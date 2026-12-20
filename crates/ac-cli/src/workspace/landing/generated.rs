@@ -437,6 +437,14 @@ pub fn rerun_waits(observed: u64, asked: u64, age_s: u64) -> bool {
     (observed <= asked) && (age_s < 1800)
 }
 
+/// While CI still shows the asked attempt, the queue asks GitHub again only when no earlier request
+/// was confirmed sent, so an accepted rerun is never asked twice.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn rerun_resend(pending: bool, sent: bool) -> bool {
+    pending && !sent
+}
+
 /// A Verify failure as the ac queue acts on it: none, or a failure whose single same-tree rerun
 /// is not asked yet (`fresh`), asked but not yet visible (`pending`), or already spent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -548,17 +556,26 @@ pub fn sha_action(f: &ShaFacts) -> Action {
 /// A reported task whose repair the queue requested, or whose repair bound it reported spent,
 /// returns to ready by main's rejection when nobody resumed it in time: five minutes, or an hour while
 /// a slot is recorded for the task or held by its sortie's owner, since that worker may be repairing;
-/// past the hour the slot is treated as abandoned. An automatic resume starting for the task holds it
-/// outright, and so does landing still pursuing that report. The rejection keeps the report, its
+/// past the hour the slot is treated as abandoned. An automatic resume named for the task holds it for
+/// three hours, since a live one assigns itself within seconds; landing still pursuing that report holds
+/// it outright. The rejection keeps the report, its
 /// checkpoint commit and the request.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn repair_handoff(reported: bool, requested: bool, progressing: bool, starting: bool, held: bool, age_ms: u64) -> bool {
-    (((reported && requested) && !progressing) && !starting) && (if held {
-        3600000 <= age_ms
+pub fn repair_grace_ms(starting: bool, held: bool) -> u64 {
+    if starting {
+        10800000
+    } else if held {
+        3600000
     } else {
-        300000 <= age_ms
-    })
+        300000
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn repair_handoff(reported: bool, requested: bool, progressing: bool, grace_ms: u64, age_ms: u64) -> bool {
+    ((reported && requested) && !progressing) && (grace_ms <= age_ms)
 }
 
 /// One run of the internal reviewer. `none` is no structured answer: the run failed, its
@@ -855,10 +872,12 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "alternative_review" => alternative_review(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "rerun_asked" => rerun_asked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "rerun_waits" => rerun_waits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "rerun_resend" => rerun_resend(Case::read(&args[0]), Case::read(&args[1])).show(),
         "failure" => failure(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
-        "repair_handoff" => repair_handoff(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "repair_grace_ms" => repair_grace_ms(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "repair_handoff" => repair_handoff(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "reviewer_verdict" => reviewer_verdict(&<Option<String>>::read(&args[0]), Case::read(&args[1])).show(),
         "combine_review" => combine_review(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),

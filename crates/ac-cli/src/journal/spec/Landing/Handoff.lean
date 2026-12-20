@@ -26,6 +26,13 @@ theorem later_attempt_is_the_rerun (observed asked ageS : Nat) (h : asked < obse
 theorem unseen_rerun_expires (observed asked : Nat) : rerunWaits observed asked 1800 = false := by
   simp [rerunWaits]
 
+/-- While CI still shows the asked attempt, the queue asks GitHub again only when no earlier request
+was confirmed sent, so an accepted rerun is never asked twice. -/
+def rerunResend (pending sent : Bool) : Bool := pending && !sent
+
+theorem a_confirmed_rerun_is_not_asked_again (pending : Bool) :
+    rerunResend pending true = false := by simp [rerunResend]
+
 /-- A Verify failure as the ac queue acts on it: none, or a failure whose single same-tree rerun
 is not asked yet (`fresh`), asked but not yet visible (`pending`), or already spent. -/
 inductive Failure where
@@ -47,34 +54,35 @@ theorem first_failure_is_fresh : failure true false false = .fresh := by rfl
 /-- A reported task whose repair the queue requested, or whose repair bound it reported spent,
 returns to ready by main's rejection when nobody resumed it in time: five minutes, or an hour while
 a slot is recorded for the task or held by its sortie's owner, since that worker may be repairing;
-past the hour the slot is treated as abandoned. An automatic resume starting for the task holds it
-outright, and so does landing still pursuing that report. The rejection keeps the report, its
+past the hour the slot is treated as abandoned. An automatic resume named for the task holds it for
+three hours, since a live one assigns itself within seconds; landing still pursuing that report holds
+it outright. The rejection keeps the report, its
 checkpoint commit and the request. -/
-def repairHandoff (reported requested progressing starting held : Bool) (ageMs : Nat) : Bool :=
-  reported && requested && !progressing && !starting &&
-    (if held then 3600000 ≤ ageMs else 300000 ≤ ageMs)
+def repairGraceMs (starting held : Bool) : Nat :=
+  if starting then 10800000 else if held then 3600000 else 300000
 
-theorem repair_handoff_iff (reported requested progressing starting held : Bool) (ageMs : Nat) :
-    repairHandoff reported requested progressing starting held ageMs = true ↔
-      reported = true ∧ requested = true ∧ progressing = false ∧ starting = false ∧
-        (if held = true then 3600000 ≤ ageMs else 300000 ≤ ageMs) := by
-  cases reported <;> cases requested <;> cases progressing <;> cases starting <;> cases held <;>
-    simp [repairHandoff]
+def repairHandoff (reported requested progressing : Bool) (graceMs ageMs : Nat) : Bool :=
+  reported && requested && !progressing && graceMs ≤ ageMs
+
+theorem repair_handoff_iff (reported requested progressing : Bool) (graceMs ageMs : Nat) :
+    repairHandoff reported requested progressing graceMs ageMs = true ↔
+      reported = true ∧ requested = true ∧ progressing = false ∧ graceMs ≤ ageMs := by
+  cases reported <;> cases requested <;> cases progressing <;> simp [repairHandoff]
 
 theorem repair_handoff_waits_for_grace :
-    repairHandoff true true false false false 299999 = false ∧
-      repairHandoff true true false false false 300000 = true ∧
-      repairHandoff true true false false true 3599999 = false ∧
-      repairHandoff true true false false true 3600000 = true := by decide
+    repairHandoff true true false (repairGraceMs false false) 299999 = false ∧
+      repairHandoff true true false (repairGraceMs false false) 300000 = true ∧
+      repairHandoff true true false (repairGraceMs false true) 3599999 = false ∧
+      repairHandoff true true false (repairGraceMs false true) 3600000 = true ∧
+      repairHandoff true true false (repairGraceMs true false) 10799999 = false ∧
+      repairHandoff true true false (repairGraceMs true true) 10800000 = true := by decide
 
-theorem a_starting_resume_is_never_displaced (reported requested progressing held : Bool)
-    (ageMs : Nat) : repairHandoff reported requested progressing true held ageMs = false := by
-  simp [repairHandoff]
+theorem a_starting_resume_waits_longest (held : Bool) :
+    repairGraceMs false held ≤ repairGraceMs true held := by
+  cases held <;> decide
 
-theorem a_held_slot_only_delays_the_handoff (reported requested progressing starting : Bool)
-    (ageMs : Nat) (h : repairHandoff reported requested progressing starting true ageMs = true) :
-    repairHandoff reported requested progressing starting false ageMs = true := by
-  cases reported <;> cases requested <;> cases progressing <;> cases starting <;>
-    simp_all [repairHandoff] <;> omega
+theorem a_held_slot_only_delays_the_handoff (starting : Bool) :
+    repairGraceMs starting false ≤ repairGraceMs starting true := by
+  cases starting <;> decide
 
 end AcLanding

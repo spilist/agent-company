@@ -322,3 +322,36 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
     );
     assert!(summary.contains("5분 동안"), "{summary}");
 }
+
+#[test]
+fn an_abandoned_automatic_resume_holds_three_hours_then_reopens() {
+    let f = Fixture::new("main");
+    f.request_repair(10790);
+    let automatic = [(format!("{}3", resume::prefix(TASK)), None)];
+    f.sweep(Some(&automatic));
+    assert_eq!(f.phase(), "reported");
+    f.age(10810);
+    assert!(f.sweep(Some(&automatic)).is_empty());
+    assert_eq!(f.phase(), "ready");
+    let handed = task(&f.db);
+    let summary = handed["assessments"].as_array().unwrap().last().unwrap()["summary"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(summary.contains("3시간 동안"), "{summary}");
+}
+
+#[test]
+fn a_rotated_main_does_not_restate_a_spent_bound() {
+    let f = Fixture::new("main");
+    repair::limit_comment(&f.db, &f.root, "main", &f.work(), "first".into()).unwrap();
+    repair::limit_comment(&f.db, &f.root, "successor", &f.work(), "again".into()).unwrap();
+    let bodies: Vec<String> =
+        f.db.prepare("SELECT body FROM workspace_comments WHERE id LIKE 'landing-limit-%'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|body| body.unwrap())
+            .collect();
+    assert_eq!(bodies, ["first"]);
+}

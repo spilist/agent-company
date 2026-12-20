@@ -307,7 +307,14 @@ impl GitHub<'_> {
             return Err("Invalid rerun ID".into());
         }
         let mut command = Command::new(self.executable);
-        command.args(["run", "rerun", run_id, "--failed"]);
+        command.args([
+            "run",
+            "rerun",
+            run_id,
+            "--failed",
+            "--repo",
+            self.repository,
+        ]);
         super::bounded_nested(command, &[], std::time::Duration::from_secs(15))?;
         Ok(())
     }

@@ -82,8 +82,16 @@ pub(super) fn limit_comment(
     work: &Work,
     body: String,
 ) -> Result<()> {
-    let request = task_comment(limit_key(&work.task, &work.report), main, work, body);
-    submit(db, root, &request)
+    let key = limit_key(&work.task, &work.report);
+    let said: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+        [&key],
+        |r| r.get(0),
+    )?;
+    if said {
+        return Ok(());
+    }
+    submit(db, root, &task_comment(key, main, work, body))
 }
 
 /// Record the independent review result on the task conversation exactly once per

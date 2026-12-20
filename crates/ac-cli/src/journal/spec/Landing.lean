@@ -477,11 +477,13 @@ rust_module rules where
   emit_type Action "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn rerunAsked
   emit_fn rerunWaits
+  emit_fn rerunResend
   emit_type Failure
   emit_fn failure
   emit_fn serialAction
   emit_type ShaFacts
   emit_fn shaAction
+  emit_fn repairGraceMs
   emit_fn repairHandoff
   emit_fn reviewerVerdict
   emit_fn combineReview

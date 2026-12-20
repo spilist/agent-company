@@ -21,7 +21,7 @@ struct Due {
     comment: String,
     body: String,
     reporter: String,
-    held: bool,
+    grace: u64,
 }
 
 fn progressing(db: &Connection, work: &Work) -> Result<bool> {
@@ -92,13 +92,12 @@ fn due(
     let age = requested
         .as_ref()
         .map_or(0, |(_, _, age)| u64::try_from(*age).unwrap_or(0));
-    let held = held(id, task, holders);
+    let grace = generated::repair_grace_ms(starting(id, holders), held(id, task, holders));
     if !generated::repair_handoff(
         task["state"]["phase"] == "reported",
         requested.is_some(),
         progressing(db, &work)?,
-        starting(id, holders),
-        held,
+        grace,
         age,
     ) {
         return Ok(None);
@@ -128,7 +127,7 @@ fn due(
         comment,
         body,
         reporter,
-        held,
+        grace,
     }))
 }
 
@@ -182,7 +181,11 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due) -> Result<()> {
         "착륙이 수리를 요청한 뒤 {wait} 동안 이어받은 대원이 없어 과업을 다시 엽니다. 체크포인트 커밋 {commit}에서 시작하세요 (보고한 대원의 인계 참조 `git fetch origin worker/{reporter}`, 또는 `git fetch origin {commit}`). 수리 요청: {body}",
         commit = work.commit,
         reporter = due.reporter,
-        wait = if due.held { "1시간" } else { "5분" },
+        wait = if due.grace >= 3_600_000 {
+            format!("{}시간", due.grace / 3_600_000)
+        } else {
+            format!("{}분", due.grace / 60_000)
+        },
         body = due.body,
     );
     let command = Command::Assess {
