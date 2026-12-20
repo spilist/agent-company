@@ -156,8 +156,13 @@ pub(super) fn stage(
     Err("Preparing arrival review".into())
 }
 
+pub(super) fn remote_main(repo: &Path) -> Result<String> {
+    serial::fetch(repo)
+}
+
+#[cfg(test)]
 pub(super) fn block_matches_remote_main(repo: &Path, block: &Value) -> Result<bool> {
-    Ok(serial::fetch(repo)? == block["base"].as_str().ok_or("Block lacks its base")?)
+    Ok(remote_main(repo)? == block["base"].as_str().ok_or("Block lacks its base")?)
 }
 
 fn checkout_lock(root: &Path) -> Result<super::LandingLock> {

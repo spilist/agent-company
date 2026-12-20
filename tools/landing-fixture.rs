@@ -261,6 +261,29 @@ fn main() {
             _ => panic!("unknown fixture {kind}"),
         };
     }
+    if name == "git"
+        && args.starts_with(&["fetch", "--no-tags", "origin"])
+        && let Some(root) = env::var_os("SERIAL_FIXTURE")
+    {
+        let root = Path::new(&root);
+        let pause = root.join("pause-block-fetch");
+        if pause.exists()
+            && fs::read_dir(root.join("store"))
+                .unwrap()
+                .flatten()
+                .any(|file| {
+                    let name = file.file_name().to_string_lossy().into_owned();
+                    name.starts_with("arrival-") && name.ends_with(".json")
+                })
+        {
+            fs::rename(pause, root.join("fetch-paused")).unwrap();
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(25);
+            while !root.join("resume-fetch").exists() {
+                assert!(std::time::Instant::now() < until);
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
     match name {
         "arrival" => landing_cases::arrival(&args),
         program @ ("cargo" | "npm" | "node")

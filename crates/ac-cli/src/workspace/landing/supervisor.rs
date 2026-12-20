@@ -115,19 +115,37 @@ pub(super) fn request_gate_retry(
     repair::gate_retry(db, root, actor, &work, text)
 }
 
+fn arrival_block_reason(main: &Result<String>, block: &Value) -> Option<String> {
+    match (main, block["base"].as_str()) {
+        (Ok(main), Some(base)) if main == base => None,
+        (Ok(_), Some(_)) => Some("main moved".to_owned()),
+        (Ok(_), None) => Some("Block lacks its base".to_owned()),
+        (Err(error), _) => Some(error.to_string()),
+    }
+}
+
+struct ArrivalCheck<'a> {
+    actor: &'a str,
+    checkout: &'a Path,
+    main: Result<String>,
+}
+
 /// Prefer an active reservation across restarts, including while the install unit runs.
 fn tick(
     root: &Path,
     provider: &Path,
     key: &Path,
     hold: &mut Option<String>,
+    checked: Option<&ArrivalCheck<'_>>,
 ) -> Result<Option<Duration>> {
     let token = fs::read_to_string(key)?;
     let actor = credentials::authenticate(root, token.trim())
         .ok_or("Invalid landing supervisor credential")?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
-    if lifecycle::main_session(&tx)?.as_deref() != Some(&actor) {
+    if lifecycle::main_session(&tx)?.as_deref() != Some(&actor)
+        || checked.is_some_and(|check| check.actor != actor)
+    {
         return Err("Landing supervisor credential must be the current main".into());
     }
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','done','retry'))) STRICT;")?;
@@ -267,6 +285,9 @@ fn tick(
     if serial {
         checks::prepare(&tx)?;
         let checkout = serial::checkout()?;
+        if checked.is_some_and(|check| check.checkout != checkout) {
+            return Err("Arrival checkout changed during main check".into());
+        }
         let held = checkout.join(super::manual::PENDING).try_exists()?;
         let installing = root.join("landing-install.json").try_exists()?;
         checks::recover(&tx, &candidates, held, installing)?;
@@ -327,18 +348,21 @@ fn tick(
             )?;
         pass.reasons.extend(holds);
         for (work, block) in blockers.into_values() {
-            match super::arrival::block_matches_remote_main(&checkout, &block) {
-                Ok(true) => (),
-                held => {
-                    let why = held
-                        .err()
-                        .map_or("main moved".to_owned(), |e| e.to_string());
-                    pass.reasons.push(format!(
-                        "Queue report {} waits. Arrival block is not current. {why}",
-                        work.report
-                    ));
-                    continue;
-                }
+            let Some(check) = checked else {
+                tx.rollback()?;
+                let check = ArrivalCheck {
+                    actor: &actor,
+                    checkout: &checkout,
+                    main: super::arrival::remote_main(&checkout),
+                };
+                return tick(root, provider, key, hold, Some(&check));
+            };
+            if let Some(why) = arrival_block_reason(&check.main, &block) {
+                pass.reasons.push(format!(
+                    "Queue report {} waits. Arrival block is not current. {why}",
+                    work.report
+                ));
+                continue;
             }
             repair::review_comment(&tx, root, &actor, &work, &block)?;
             super::step::retry(&tx, root, &actor, &work, &block)?;
@@ -397,7 +421,7 @@ pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<
         .then(|| super::lock(root))
         .transpose()?;
     let mut hold = None;
-    let result = tick(root, &provider, &key, &mut hold);
+    let result = tick(root, &provider, &key, &mut hold, None);
     if hold != *last_hold {
         if let Some(reason) = &hold {
             eprintln!("{reason}");

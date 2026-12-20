@@ -249,3 +249,105 @@ fn changed_caller_during_lookup_before_push_stops_the_branch() {
 fn changed_caller_during_lookup_before_creation_stops_the_pr() {
     changed_caller_before_effect("create", 1);
 }
+
+#[test]
+fn block_recheck_allows_writes_and_discards_replaced_reports_or_owners() {
+    for handoff in [false, true] {
+        let mut w = pending("reject-arrival");
+        let root = w.directory.path().to_owned();
+        fs::write(root.join("pause-block-fetch"), "").unwrap();
+        w.start();
+        wait(&root, "blocker fetch", || {
+            root.join("fetch-paused").exists()
+        });
+        let lane = fs::File::open(w.store.join("landing.lock")).unwrap();
+        assert!(lane.try_lock().is_err());
+        let task = "ws-request-task";
+        let (actor, change) = if handoff {
+            (
+                "worker-a",
+                json!({"operation":"bind","commission":"builtin-commission","generation":1,"session":"worker-a","reason":"Rotate main","evidence":[{"reference":"fixture","observation":"Registered"}]}),
+            )
+        } else {
+            (
+                "commander",
+                json!({"operation":"assess","task":task,"expected":w.basis_for(task),"report":"ws-arrival-report","verdict":"reject","summary":"Return to author","evidence":[{"reference":"fixture","observation":"Needs repair."}]}),
+            )
+        };
+        let output = w.command("during-fetch", actor, change).output().unwrap();
+        if output.status.success() && !handoff {
+            w.apply(
+                "take2",
+                "worker-a",
+                json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
+            );
+            let commit = run(&root.join("builtin-checkout"), &["rev-parse", "worker"]);
+            w.apply("replaced","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),
+                "sortie":"ws-take2","summary":"Replacement","commit":commit,"gate":{"status":"pass","observation":"passed"},
+                "evidence":[{"reference":"ac:queue","observation":"routine"}]}));
+        }
+        fs::write(root.join("resume-fetch"), "").unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        wait(&root, "blocker rechecked", || lane.try_lock().is_ok());
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let retried: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE status='retry')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!retried);
+        assert!(!w.show()["comments"].as_array().unwrap().iter().any(|c| {
+            c["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("repair-") || id.starts_with("landing-review-"))
+        }));
+        assert!(!root.join("created").exists());
+    }
+}
+
+#[test]
+fn base_move_during_block_fetch_leaves_no_stale_repair() {
+    let mut w = pending("reject-arrival");
+    let root = w.directory.path().to_owned();
+    let repo = root.join("builtin-checkout");
+    fs::write(root.join("pause-block-fetch"), "").unwrap();
+    w.start();
+    wait(&root, "blocker fetch", || {
+        root.join("fetch-paused").exists()
+    });
+    let lane = fs::File::open(w.store.join("landing.lock")).unwrap();
+    assert!(lane.try_lock().is_err());
+    let base = run(&repo, &["rev-parse", "main"]);
+    let tree = run(&repo, &["rev-parse", "main^{tree}"]);
+    let moved = run(
+        &repo,
+        &["commit-tree", &tree, "-p", &base, "-m", "main moved"],
+    );
+    run(
+        &repo,
+        &["push", "origin", &format!("{moved}:refs/heads/main")],
+    );
+    fs::write(root.join("resume-fetch"), "").unwrap();
+    wait(&root, "blocker rechecked", || lane.try_lock().is_ok());
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let retried: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE status='retry')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!retried);
+    assert!(!w.show()["comments"].as_array().unwrap().iter().any(|c| {
+        c["id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("repair-") || id.starts_with("landing-review-"))
+    }));
+    assert!(!root.join("created").exists());
+}
