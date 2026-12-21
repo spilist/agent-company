@@ -152,7 +152,9 @@ The entry starts only on a loopback address, with a session credential, an exist
   It reuses the board’s goal, pulse and thread rules and supplies the bridge with the selected conversation for evidence and decisions.
   The [HTTP regression](command_test/mcp_summary.rs) requires p95 at most one second per default read on loopback over twenty calls per tool with intervening writes.
   This budget excludes the opt-in full board and external proxy transit.
-  Upgrade the controller before the bridge. A controller that returns ordinary look data fails compact status and one returning status for the other reads requires an upgrade.
+  Upgrade the controller before the bridge. The default status and health check require the summary fields, even when the lists are empty.
+  Only an explicit full board accepts the earlier detailed status.
+  A controller that returns ordinary look data or status for the other reads requires an upgrade.
 - Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous admitted message, not counting the refusals written as their own line.
   A request with the token that is refused for its `Origin` or protocol version writes one line with that value, quoted and cut to 80 characters, or `undecodable`.
   A request refused without the token writes nothing and is only counted.

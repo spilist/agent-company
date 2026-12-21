@@ -46,7 +46,6 @@ fn coordination_reads_are_current_scoped_and_within_one_second_at_p95() {
         summary["recent_proposals"][0]["id"],
         after["recent_proposals"][0]["id"]
     );
-    // Sequence order breaks timestamp ties at the five-proposal boundary.
     for i in 2..=6 {
         let (failed, body) = call(
             &server.url,

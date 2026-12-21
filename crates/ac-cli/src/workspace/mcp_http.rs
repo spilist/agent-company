@@ -241,7 +241,7 @@ pub(in crate::workspace) fn run(
 
 impl Bridge<'_> {
     pub(super) fn http_status(&self, full: bool) -> Result<Value> {
-        if self.incompatible {
+        if self.incompatible && !full {
             return Err("Compact status unavailable; upgrade the workspace controller".into());
         }
 
@@ -253,7 +253,7 @@ impl Bridge<'_> {
         );
         let mut response = client::session_call(self.endpoint, self.credential, &route, None)?;
         let status = response["status"].take();
-        if !valid_status(&status, self.thread) {
+        if !valid_status(&status, self.thread) || (!full && !valid_summary(&status)) {
             if status.get("thread").is_some_and(Value::is_null) {
                 return Err("Connected thread unavailable".into());
             }
@@ -261,7 +261,6 @@ impl Bridge<'_> {
         }
         let mut status = status;
         if self.conversation.is_some() {
-            // A proposal key binds a thread, but carries no provider conversation.
             for row in status
                 .get_mut("recent_proposals")
                 .and_then(Value::as_array_mut)
@@ -282,4 +281,26 @@ impl Bridge<'_> {
         }
         Ok(status)
     }
+}
+
+fn valid_summary(status: &Value) -> bool {
+    let wip = &status["wip"];
+    wip["max_open_goals"].is_u64()
+        && wip["full"].is_boolean()
+        && status["open_goals"].as_array().is_some_and(|goals| {
+            wip["open_goals"].as_u64() == Some(goals.len() as u64)
+                && goals.iter().all(|g| {
+                    g["mission"].is_string()
+                        && g["title"].is_string()
+                        && g["repository"].is_string()
+                })
+        })
+        && status["recent_proposals"].as_array().is_some_and(|rows| {
+            rows.len() <= 5
+                && rows.iter().all(|p| {
+                    p["id"].is_string()
+                        && p["recorded_at"].is_string()
+                        && p.get("title").is_none_or(Value::is_string)
+                })
+        })
 }

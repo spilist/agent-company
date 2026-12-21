@@ -1,4 +1,3 @@
-//! One authenticated read transaction for a connected HTTP tool.
 use super::{history, snapshot, task_view};
 use crate::journal;
 use crate::workspace::{
@@ -11,7 +10,6 @@ use std::path::Path;
 pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str) -> Result<Value> {
     snapshot::read(root, |tx| {
         let viewer = Some(actor);
-        // Goals need routing for all threads. Only this thread needs coverage and a wiki basis.
         let every = threads::read(tx, |_, _| Ok(()))?;
         let Some(thread) = every.iter().find(|t| t.id == id) else {
             return Ok(json!({"status":{"thread":null}}));
@@ -120,7 +118,6 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             tx,
             &reviewers,
         )?;
-        // Thread status consumes only pending membership, never deadlines or past attempts.
         let pending = delivery::pending_for(tx, None, selected, false, false, |_, _| Ok(None))?;
 
         let threads = board::threads(
