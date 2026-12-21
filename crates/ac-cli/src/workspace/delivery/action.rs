@@ -169,7 +169,7 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
         None => action_check::detail(text, &open),
     };
     let segment = if crate::decisions::screen(&Value::String(raw_segment.clone())).is_ok() {
-        raw_segment
+        raw_segment.chars().take(160).collect()
     } else {
         "commander request withheld by the vault boundary".to_owned()
     };

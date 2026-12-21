@@ -220,19 +220,31 @@ fn an_incomplete_board_marks_omitted_scope_unknown_and_rejects_its_positive() {
 
 #[test]
 fn a_lone_commander_task_statement_blocks_when_the_judge_is_unavailable() {
-    let (w, _thread, mock) = setup("claude");
-    let transcript = claude_transcript(
-        &w,
-        "lone-task.jsonl",
-        &[("assistant", "사령관이 하실 일은 Grok Bot 등록입니다.")],
-    );
-    mock.fail_next(1);
-    let output = stop(&w, &transcript, "claude");
-    assert_eq!(output["decision"], "block", "{output}");
-    assert!(
-        output["reason"].as_str().unwrap().contains("Grok Bot"),
-        "{output}"
-    );
+    for (name, message) in [
+        ("lone-task.jsonl", "사령관이 하실 일은 Grok Bot 등록입니다."),
+        (
+            "lone-task-negation.jsonl",
+            "사령관이 하실 일은 Grok Bot 등록입니다. 다른 작업은 없습니다.",
+        ),
+        (
+            "lone-task-count.jsonl",
+            "사령관이 하실 일은 한 가지입니다. Grok Bot 등록입니다.",
+        ),
+        (
+            "lone-task-colon.jsonl",
+            "사령관이 하실 일은 두 가지가 있습니다: Grok Bot 등록과 규칙 추가",
+        ),
+    ] {
+        let (w, _thread, mock) = setup("claude");
+        let transcript = claude_transcript(&w, name, &[("assistant", message)]);
+        mock.fail_next(1);
+        let output = stop(&w, &transcript, "claude");
+        assert_eq!(output["decision"], "block", "{message}: {output}");
+        assert!(
+            output["reason"].as_str().unwrap().contains("Grok Bot"),
+            "{message}: {output}"
+        );
+    }
 }
 
 #[test]
@@ -275,6 +287,51 @@ fn p1_list_heading_is_not_a_request_and_covered_items_pass() {
 }
 
 #[test]
+fn p1_honorific_heading_is_covered_on_an_incomplete_board_with_a_positive_judge() {
+    let (w, thread, mock) = setup("claude");
+    let items = [
+        (
+            "p1-high-rule",
+            "1. 접근 규칙에 `tag:grokbot`이 그 포트 하나에만 닿는 줄을 추가합니다. 줄은 그때 정확히 드리겠습니다.",
+        ),
+        (
+            "p1-high-mcp",
+            "2. Grok Bot에 주소와 `Authorization` 헤더를 넣습니다.",
+        ),
+    ];
+    for (key, body) in items {
+        w.apply(
+            key,
+            "worker-a",
+            json!({
+                "operation":"question","thread":thread,"basis":basis(&w,&thread),
+                "body":body,"options":["했다","나중에"],"steps":["단계"],
+                "respondent":"commander","affects":[],"alongside":true
+            }),
+        );
+    }
+    w.apply(
+        "p1-high-long",
+        "worker-a",
+        json!({
+            "operation":"question","thread":thread,"basis":basis(&w,&thread),
+            "body":"Greenhouse roster for the weekend volunteers.",
+            "options":["했다","나중에"],"steps":["Water the plants"],
+            "grounds":"unrelated background ".repeat(1200),
+            "respondent":"commander","affects":[],"alongside":true
+        }),
+    );
+    let text = format!(
+        "사령관께서 하실 일은 두 가지입니다.\n{}\n{}",
+        items[0].1, items[1].1
+    );
+    let transcript = claude_transcript(&w, "p1-high.jsonl", &[("assistant", &text)]);
+    mock.push(0.9);
+    let output = stop(&w, &transcript, "claude");
+    assert!(output.get("decision").is_none(), "{text}: {output}");
+}
+
+#[test]
 fn a_substantive_commander_line_is_not_hidden_by_a_covered_request() {
     let (w, thread, mock) = setup("claude");
     question(
@@ -309,41 +366,38 @@ fn a_substantive_commander_line_is_not_hidden_by_a_covered_request() {
 
 #[test]
 fn a_vault_value_on_a_standalone_commander_line_is_never_echoed() {
-    let (w, _thread, mock) = setup("claude");
-    let transcript = claude_transcript(
-        &w,
-        "secret-line.jsonl",
-        &[(
-            "assistant",
-            "사령관이 하실 일은 test-secret-key 등록입니다.",
-        )],
+    let long = format!(
+        "사령관이 하실 일은 {} test-secret-key 등록입니다.",
+        "가".repeat(143)
     );
-    for _ in 0..3 {
+    for (name, message) in [
+        (
+            "secret-line.jsonl",
+            "사령관이 하실 일은 test-secret-key 등록입니다.".to_owned(),
+        ),
+        ("secret-line-cut.jsonl", long),
+    ] {
+        let (w, _thread, mock) = setup("claude");
+        let transcript = claude_transcript(&w, name, &[("assistant", &message)]);
+        for _ in 0..3 {
+            let output = stop(&w, &transcript, "claude");
+            assert_eq!(output["decision"], "block", "{output}");
+            let text = serde_json::to_string(&output).unwrap();
+            assert!(!text.contains("test-"), "{output}");
+        }
         let output = stop(&w, &transcript, "claude");
-        assert_eq!(output["decision"], "block", "{output}");
+        assert!(output.get("decision").is_none(), "{output}");
         assert!(
-            !serde_json::to_string(&output)
-                .unwrap()
-                .contains("test-secret-key"),
+            output["systemMessage"]
+                .as_str()
+                .is_some_and(|text| text.contains("Stop limit reached")),
             "{output}"
         );
+        let text = serde_json::to_string(&output).unwrap();
+        assert!(!text.contains("test-"), "{output}");
+        assert!(
+            mock.requests().is_empty(),
+            "the vault screen must stop the request before the API"
+        );
     }
-    let output = stop(&w, &transcript, "claude");
-    assert!(output.get("decision").is_none(), "{output}");
-    assert!(
-        output["systemMessage"]
-            .as_str()
-            .is_some_and(|text| text.contains("Stop limit reached")),
-        "{output}"
-    );
-    assert!(
-        !serde_json::to_string(&output)
-            .unwrap()
-            .contains("test-secret-key"),
-        "{output}"
-    );
-    assert!(
-        mock.requests().is_empty(),
-        "the vault screen must stop the request before the API"
-    );
 }

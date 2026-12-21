@@ -127,6 +127,17 @@ fn guard_and_local_segment_helpers_are_measured() {
     assert!(!requests_action("검토 pass와 설치 결정을 기록했습니다."));
     assert!(!requests_action("사령관이 하실 일은 없습니다."));
     assert!(!requests_action("지금은 사령관이 하실 것이 없습니다."));
+    assert!(!requests_action("사령관이 하실 일은 없어요."));
+    assert!(!requests_action("사령관이 하실 일은 없음."));
+    assert!(requests_action(
+        "사령관이 하실 일은 Grok Bot 등록입니다. 다른 작업은 없습니다."
+    ));
+    assert!(requests_action(
+        "사령관이 하실 일은 한 가지입니다. Grok Bot 등록입니다."
+    ));
+    assert!(requests_action(
+        "사령관이 하실 일은 두 가지가 있습니다: Grok Bot 등록과 규칙 추가"
+    ));
     let statement = "사령관이 하실 일은 Grok Bot 등록입니다.";
     let found = segments(statement);
     assert_eq!(found.len(), 1, "{found:?}");
@@ -153,6 +164,12 @@ fn guard_and_local_segment_helpers_are_measured() {
         "사령관께서 하실 일은 두 가지입니다.",
     );
     let found = segments(&honorific);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let honorific_nim = p1.replace(
+        "사령관이 하실 일은 두 가지입니다.",
+        "사령관님이 하실 일은 이렇습니다.",
+    );
+    let found = segments(&honorific_nim);
     assert_eq!(found.len(), 2, "{found:?}");
     assert_eq!(
         segments("배포 지역을 선택해 주세요.")[0].0,

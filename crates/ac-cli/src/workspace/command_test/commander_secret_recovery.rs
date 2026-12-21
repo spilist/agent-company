@@ -224,6 +224,7 @@ fn mixed_alongside_correction_keeps_an_issued_secret_recoverable_until_confirmed
             w.apply(key, "worker-a", command)["result"].clone()
         };
     make("mixed-a", "Open console for A", "commander", false, None);
+    issue_and_lose_response(&w, "mixed-a");
     make("mixed-b", "Open console for B", "commander", true, None);
     let corrected = make(
         "mixed-b-fixed",
@@ -254,7 +255,6 @@ fn mixed_alongside_correction_keeps_an_issued_secret_recoverable_until_confirmed
     assert_eq!(later["alongside"], true, "{later}");
     assert!(later["supersedes"].is_null(), "{later}");
     assert_eq!(view(&w, "mixed-a")["state"], "yours");
-    issue_and_lose_response(&w, "mixed-a");
     refused(&w, "mixed-a", "reveal", "issued");
     let (status, body) = step(&w, "mixed-a", "recover");
     assert_eq!(

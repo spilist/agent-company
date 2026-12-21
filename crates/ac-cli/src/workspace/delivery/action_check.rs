@@ -119,11 +119,29 @@ fn commander_header(lower: &str) -> bool {
     COMMANDER_HEADER_CUES.iter().any(|cue| lower.contains(cue))
 }
 
+fn commander_tail(lower: &str) -> Option<String> {
+    let cue = COMMANDER_HEADER_CUES
+        .iter()
+        .find(|cue| lower.contains(**cue))?;
+    let after = lower.split_once(*cue)?.1;
+    let compact: String = after.chars().filter(|c| c.is_alphanumeric()).collect();
+    let rest = ["일은", "것은", "일이", "것이", "일", "것"]
+        .iter()
+        .find_map(|prefix| compact.strip_prefix(prefix))
+        .unwrap_or(compact.as_str());
+    Some(rest.to_owned())
+}
+
 fn commander_no_task(lower: &str) -> bool {
-    if !commander_header(lower)
-        || !["없습니다", "없다", "없어요", "없어", "없음", "없으"]
-            .iter()
-            .any(|neg| lower.contains(neg))
+    if !commander_header(lower) {
+        return false;
+    }
+    let Some(rest) = commander_tail(lower) else {
+        return false;
+    };
+    if !["없습니다", "없다", "없어요", "없어", "없음", "없으"]
+        .iter()
+        .any(|neg| rest == *neg)
     {
         return false;
     }
@@ -141,20 +159,17 @@ fn heading_only(trimmed: &str, lower: &str) -> bool {
     if !commander_header(lower) {
         return false;
     }
-    if trimmed.ends_with(':') || trimmed.ends_with('：') {
+    let Some(rest) = commander_tail(lower) else {
+        return false;
+    };
+    if matches!(
+        rest.as_str(),
+        "" | "다음" | "아래" | "이렇습니다" | "그렇습니다"
+    ) {
         return true;
     }
-    let mut tail = lower.to_owned();
-    for cue in COMMANDER_HEADER_CUES {
-        tail = tail.replace(cue, " ");
-    }
-    let compact: String = tail.chars().filter(|c| c.is_alphanumeric()).collect();
-    let rest = ["일은", "것은", "일이", "것이", "일", "것"]
-        .iter()
-        .find_map(|prefix| compact.strip_prefix(prefix))
-        .unwrap_or(compact.as_str());
-    let rest = rest.trim_start_matches(['은', '는', '이', '가', '의']);
-    if rest.is_empty() || rest == "다음" || rest == "아래" {
+    if trimmed.ends_with(':') && (rest == "다음과같습니다" || rest == "아래와같습니다")
+    {
         return true;
     }
     if (rest.starts_with("다음")
@@ -172,14 +187,10 @@ fn heading_only(trimmed: &str, lower: &str) -> bool {
             && before
                 .chars()
                 .all(|c| "한두세네다섯여섯일곱여덟아홉열몇0123456789".contains(c))
-            && (after.is_empty()
-                || after == "입니다"
-                || after == "예요"
-                || after == "가있습니다"
-                || after == "가있어요"
-                || after == "가있음"
-                || after.starts_with("입니다")
-                || after.starts_with('가'))
+            && matches!(
+                after,
+                "" | "입니다" | "예요" | "가있습니다" | "가있어요" | "가있음"
+            )
         {
             return true;
         }
@@ -424,9 +435,8 @@ pub(super) fn structural_mismatch(open: &[QuestionView], text: &str) -> Option<V
             .filter(|view| matches_view(segment, view))
             .collect();
         if !matching.is_empty() && !matching.iter().any(|view| valid_match(*kind, view)) {
-            let excerpt: String = segment.chars().take(160).collect();
             return Some(json!({
-                "required": true, "matched": false, "kind": format!("{kind:?}").to_lowercase(), "segment": excerpt
+                "required": true, "matched": false, "kind": format!("{kind:?}").to_lowercase(), "segment": segment
             }));
         }
     }
@@ -441,7 +451,7 @@ pub(super) fn uncovered(open: &[QuestionView], text: &str) -> Option<Value> {
         (!covered).then(|| {
             json!({
                 "required": true, "matched": false, "kind": format!("{kind:?}").to_lowercase(),
-                "segment": segment.chars().take(160).collect::<String>()
+                "segment": segment
             })
         })
     })
@@ -454,20 +464,14 @@ pub(super) fn detail(text: &str, open: &[QuestionView]) -> (String, String) {
             .iter()
             .any(|view| matches_view(segment, view) && valid_match(*kind, view));
         if !covered {
-            return (
-                format!("{kind:?}").to_lowercase(),
-                segment.chars().take(160).collect(),
-            );
+            return (format!("{kind:?}").to_lowercase(), segment.clone());
         }
     }
     if let Some((kind, segment)) = found.first() {
-        return (
-            format!("{kind:?}").to_lowercase(),
-            segment.chars().take(160).collect(),
-        );
+        return (format!("{kind:?}").to_lowercase(), segment.clone());
     }
     let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    ("action".to_owned(), compact.chars().take(160).collect())
+    ("action".to_owned(), compact)
 }
 
 #[cfg(test)]
