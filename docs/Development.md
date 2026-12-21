@@ -89,7 +89,7 @@ It measures the checks inside xtask and excludes Cargo startup and building xtas
 These disposable timings can be removed without affecting verification or installation.
 Use `cargo xtask web-lint` for notices, rendered style tokens and web source lint.
 The web validation entry builds or obtains `ac` once and passes it to the consumers; local full verification passes along the executable it already used for documentation.
-A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those refs when needed.
+A worker pushes its commit on its [handoff branch](<Landing.md#worker-publication>) (`worker/<session>@<task>`) before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those branches when needed.
 A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of scope, OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
 Both Linux and macOS require a successful, nonempty Playwright CLI version observation. The macOS web checks use the package without launching a browser.
 On Linux the key includes names, modes and contents of the installed Chromium headless shell selected by the Playwright manifest under the isolated launcher’s browser root. Missing, unreadable or unsupported browser inputs prevent reuse. The observations before and after a run must agree to save a marker.
@@ -336,10 +336,9 @@ Nose's [configuration](../nose.toml) selects syntax and semantic comparison and 
 Nose is advisory only: `cargo xtask structural` prints the full-surface report (`nose query crates all`) for the reviewer and never fails on findings, since 2026-12-11 (commander, terminal: "아 그래 목록을 어떻게든 아예 없앴었군. 주석은 어노테이션만 하고.", "즉 nose는 차단 사유가 아니게 하고 리뷰 잘 한다.").
 The former `nose.ignore.json` exception list held line-position hashes (`family_id`) that had to be rewritten whenever lines moved and conflicted on merge, with 8 of 14 entries already pointing at nothing, so both it and the empty `nose-baseline.json` were removed; ceal retired its blocking duplicate gate the same way (`2f85ee3888`, ceal `docs/implementation-quality-gates.md`: "Source copy detection no longer blocks lint or pre-push").
 Repeated source bodies alone do not establish one semantic owner: the reviewer judges sharing from the diff and semantics, and any retention rationale is recorded as a review annotation rather than a tracked list; use the selected executable with `query crates 'all' id=ID full` to open one finding's source comparison.
-To pin a local build, install it at `~/.cargo/bin/nose` and store its verified SHA-256 alone in `~/.config/agent-company/nose.sha256`.
-Bootstrap and doctor require that executable while the pin exists. Structural checks use it directly, even when a checkout already contains another version.
+Local installation and verification require the approved private Nose at `~/.cargo/bin/nose` and its independently approved SHA-256 alone in `~/.config/agent-company/nose.sha256`. Obtain the approved build and digest independently; do not derive approval from an arbitrary executable. Missing or mismatched preparation stops the local command. Hosted CI skips Nose and reports that the local gate covers it.
+Bootstrap and doctor require that executable and pin. Structural checks use it directly, even when a checkout already contains another version.
 A missing or mismatched executable, or one the current user cannot execute, stops the check. Findings remain advisory.
-Hosts without a local pin use the release archive.
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
 Cargo-deny checks the locked dependency graph with all features enabled against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.
 The web lint command adds Oxlint correctness checks and rev-dep cycle, unresolved-import and source-to-test/build boundary checks.
