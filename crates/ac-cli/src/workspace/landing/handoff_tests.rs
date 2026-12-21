@@ -100,7 +100,15 @@ impl Fixture {
     }
 
     fn sweep(&self, holders: Option<&Holders>) -> Vec<String> {
-        run(&self.db, &self.root, "main", None, holders).unwrap()
+        run(&self.db, &self.root, "main", None, holders, &|_| None).unwrap()
+    }
+
+    fn sweep_in(&self, checkout: &std::path::Path) -> Vec<String> {
+        let checkout = checkout.to_owned();
+        run(&self.db, &self.root, "main", None, NEVER, &move |_| {
+            Some(checkout.clone())
+        })
+        .unwrap()
     }
 
     fn phase(&self) -> String {
@@ -323,10 +331,9 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
         "{summary}"
     );
     assert!(
-        summary.contains("`worker/worker-a@ws-open-task`"),
+        summary.contains("origin에 있는지 확인하지 못했습니다: 이 저장소의 체크아웃이 없습니다"),
         "{summary}"
     );
-    assert!(!summary.contains("`worker/worker-a`"), "{summary}");
     assert!(summary.contains("5분 동안"), "{summary}");
 }
 

@@ -13,10 +13,12 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::{process, time::Duration};
 
 struct Due {
     work: Work,
+    repository: Option<String>,
     expected: Expected,
     comment: String,
     body: String,
@@ -100,6 +102,7 @@ fn due(
         report: report.into(),
         commit: commit.into(),
     };
+    let repository = task_repository(db, task).ok();
     let requested: Option<(String, String, i64)> = db
         .query_row(
             "SELECT id, body, CAST(round((julianday('now') - julianday(recorded_at)) * 86400000.0) AS INTEGER)
@@ -143,6 +146,7 @@ fn due(
         .to_owned();
     Ok(Some(Due {
         work,
+        repository,
         expected,
         comment,
         body,
@@ -160,7 +164,95 @@ fn request(key: String, main: &str, command: Command) -> Request {
     }
 }
 
-fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due) -> Result<()> {
+/// Where the next member can fetch the checkpoint, as this machine saw origin at handoff.
+enum Reach {
+    /// Origin's per-task handoff ref points at the checkpoint.
+    Named,
+    /// Origin's per-task ref does not, but another fetched origin ref contains it.
+    ById,
+    /// No fetched origin ref contains it; it may exist only on the reporter's machine.
+    Absent,
+    Unknown(String),
+}
+
+fn git(checkout: &Path, args: &[&str]) -> Option<String> {
+    let output = process::Command::new("git")
+        .current_dir(checkout)
+        .args(args)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+fn reach(
+    checkout: Option<&Path>,
+    fetched: &std::result::Result<(), String>,
+    branch: &str,
+    commit: &str,
+) -> Reach {
+    let Some(checkout) = checkout else {
+        return Reach::Unknown("이 저장소의 체크아웃이 없습니다".into());
+    };
+    if let Err(error) = fetched {
+        return Reach::Unknown(format!("origin의 인계 참조를 가져오지 못했습니다: {error}"));
+    }
+    let tip = git(
+        checkout,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/remotes/origin/{branch}^{{commit}}"),
+        ],
+    );
+    if tip.as_deref() == Some(commit) {
+        return Reach::Named;
+    }
+    match git(
+        checkout,
+        &[
+            "for-each-ref",
+            "--contains",
+            commit,
+            "--format=%(refname)",
+            "refs/remotes/origin/",
+        ],
+    ) {
+        Some(refs) if !refs.is_empty() => Reach::ById,
+        _ => Reach::Absent,
+    }
+}
+
+fn fetch_label(reach: &Reach) -> &'static str {
+    match reach {
+        Reach::Named => "named",
+        Reach::ById => "by_id",
+        Reach::Absent => "absent",
+        Reach::Unknown(_) => "unknown",
+    }
+}
+
+fn start_text(reach: &Reach, commit: &str, branch: &str, reporter: &str) -> String {
+    match reach {
+        Reach::Named => format!(
+            "체크포인트 커밋 {commit}에서 시작하세요 (`git fetch origin {commit}`; origin의 이 과업 인계 참조 `{branch}`가 이 커밋을 가리킵니다)."
+        ),
+        Reach::ById => format!(
+            "체크포인트 커밋 {commit}에서 시작하세요 (`git fetch origin {commit}`). origin의 이 과업 인계 참조 `{branch}`는 이 커밋을 가리키지 않으니 그 참조에서 시작하지 마세요."
+        ),
+        Reach::Absent => format!(
+            "체크포인트 커밋 {commit}은 이 기기에서 본 origin의 어느 참조에도 없습니다(이 과업 인계 참조 `{branch}` 포함). 보고한 대원 {reporter}의 기기에만 남았을 수 있으니 `git fetch origin {commit}`가 실패하면 현재 main에서 수리 요청을 근거로 다시 만드세요."
+        ),
+        Reach::Unknown(why) => format!(
+            "체크포인트 커밋 {commit}에서 시작하세요 (`git fetch origin {commit}`). origin에 있는지 확인하지 못했습니다: {why}. 이 과업 인계 참조 `{branch}`도 확인되지 않았습니다."
+        ),
+    }
+}
+
+fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due, reach: &Reach) -> Result<()> {
     let work = &due.work;
     let mut routes = Vec::new();
     {
@@ -197,10 +289,10 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due) -> Result<()> {
             ),
         )?;
     }
+    let branch = crate::workspace::report_commit::handoff_branch(&due.reporter, &work.task);
     let summary = format!(
-        "착륙이 수리를 요청한 뒤 {wait} 동안 이어받은 대원이 없어 과업을 다시 엽니다. 체크포인트 커밋 {commit}에서 시작하세요 (`git fetch origin {commit}`; 보고한 대원의 이 과업 인계 참조는 `{branch}`). 수리 요청: {body}",
-        commit = work.commit,
-        branch = crate::workspace::report_commit::handoff_branch(&due.reporter, &work.task),
+        "착륙이 수리를 요청한 뒤 {wait} 동안 이어받은 대원이 없어 과업을 다시 엽니다. {start} 수리 요청: {body}",
+        start = start_text(reach, &work.commit, &branch, &due.reporter),
         wait = if due.grace >= 3_600_000 {
             format!("{}시간", due.grace / 3_600_000)
         } else {
@@ -222,7 +314,11 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due) -> Result<()> {
             },
             Evidence {
                 reference: format!("commit {}", work.commit),
-                observation: format!("Checkpoint of report {}.", work.report),
+                observation: format!(
+                    "Checkpoint of report {}; origin reach {} via {branch}.",
+                    work.report,
+                    fetch_label(reach)
+                ),
             },
         ],
     };
@@ -257,7 +353,14 @@ pub(super) fn pass(
             return Ok(Vec::new());
         }
         let scope = builtin_scope(&tx, provider)?;
-        let held = run(&tx, root, main, scope.as_deref(), holders.as_deref())?;
+        let held = run(
+            &tx,
+            root,
+            main,
+            scope.as_deref(),
+            holders.as_deref(),
+            &crate::workspace::repositories::checkout,
+        )?;
         tx.commit()?;
         Ok(held)
     })();
@@ -274,6 +377,7 @@ pub(super) fn run(
     main: &str,
     scope: Option<&str>,
     holders: Option<&Holders>,
+    checkouts: &dyn Fn(&str) -> Option<PathBuf>,
 ) -> Result<Vec<String>> {
     let mut found = Vec::new();
     let mut reasons = Vec::new();
@@ -293,9 +397,28 @@ pub(super) fn run(
             }
         }
     }
+    let mut fetched = std::collections::BTreeMap::new();
     for item in found {
+        let checkout = item.repository.as_deref().and_then(checkouts);
+        let fetch = checkout.as_deref().map(|checkout| {
+            fetched
+                .entry(checkout.to_owned())
+                .or_insert_with(|| {
+                    super::share::fetch_worker_refs(checkout, Duration::from_secs(10))
+                        .map_err(|error| error.to_string())
+                })
+                .clone()
+        });
+        let branch =
+            crate::workspace::report_commit::handoff_branch(&item.reporter, &item.work.task);
+        let reach = reach(
+            checkout.as_deref(),
+            &fetch.unwrap_or(Ok(())),
+            &branch,
+            &item.work.commit,
+        );
         db.execute_batch("SAVEPOINT landing_handoff")?;
-        match hand_off(db, root, main, &item) {
+        match hand_off(db, root, main, &item, &reach) {
             Ok(()) => db.execute_batch("RELEASE landing_handoff")?,
             Err(error) => {
                 db.execute_batch("ROLLBACK TO landing_handoff; RELEASE landing_handoff")?;
