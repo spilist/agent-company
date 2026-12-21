@@ -271,10 +271,12 @@ impl State {
 
     fn moved(&self, now: &Evidence, gained: u64, time: u64) -> Vec<Kind> {
         let mut kinds = Vec::new();
-        if now.log.is_some() && now.log != self.log {
+        // A reading that failed is no evidence, and a baseline that never read is none to
+        // compare with: only two successful readings that differ are movement.
+        if self.log.is_some() && now.log.is_some() && now.log != self.log {
             kinds.push(Kind::Log);
         }
-        if now.head.is_some() && now.head != self.head {
+        if self.head.is_some() && now.head.is_some() && now.head != self.head {
             kinds.push(Kind::Head);
         }
         if now.turn.is_some() && now.turn != self.turn {
@@ -320,12 +322,25 @@ impl State {
         self.sampled_at = time;
         self.readable = now.readable && !first;
         self.supported = now.supported;
-        self.log = now.log;
-        self.head = now.head.clone();
+        // The last successful reading survives a failed one, so A, unreadable, A is no change.
+        if now.log.is_some() {
+            self.log = now.log;
+        }
+        if now.head.is_some() {
+            self.head.clone_from(&now.head);
+        }
         if now.turn.is_some() {
             self.turn = now.turn;
         }
-        self.cpu = now.cpu.iter().map(|(&(p, s), &t)| (p, s, t)).collect();
+        let mut cpu: BTreeMap<(i32, u64), u64> = if now.readable {
+            BTreeMap::new()
+        } else {
+            // An incomplete listing may miss a live process; forgetting its ticks would
+            // count them all as new work when it reappears.
+            self.cpu.iter().map(|&(p, s, t)| ((p, s), t)).collect()
+        };
+        cpu.extend(now.cpu.iter().map(|(&id, &t)| (id, t)));
+        self.cpu = cpu.into_iter().map(|((p, s), t)| (p, s, t)).collect();
         self.alive = !now.cpu.is_empty();
         self.settled = first && now.readable && now.cpu.values().sum::<u64>() < WINDOW_TICKS;
         self.gained = gained;
