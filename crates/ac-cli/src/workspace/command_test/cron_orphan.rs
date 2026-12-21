@@ -90,7 +90,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     let w = Workspace::new();
     w.open();
     w.apply("second", "commander", json!({"operation":"open","title":"Held task","body":"A member is on it","requirements":"The member keeps it","session":"worker-a","consumer":"commander"}));
-    for (key, task) in [("orphan", "ws-request-task"), ("held", "ws-second-task")] {
+    for (key, task) in [("held", "ws-request-task"), ("orphan", "ws-second-task")] {
         let show = w.show();
         let thread = show["threads"]
             .as_array()
@@ -154,7 +154,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     fs::write(
         slot.join("cron-wake.json"),
         json!({"token":token,"owner":owner,"boot":machine.boot,"start":999999999999u64,
-            "phase":"starting","handed":"ws-second-task","before":["ws-orphan","ws-held"]})
+            "phase":"starting","handed":"ws-request-task","before":["ws-held","ws-orphan"]})
         .to_string(),
     )
     .unwrap();
@@ -162,10 +162,16 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     let prompt = root.join("prompt");
     let record = root.join("record");
     let ack = root.join("ack.json");
-    let request = w.show()["comments"][0].clone();
+    let view = w.show();
+    let request = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["thread"] == "ws-second-task")
+        .unwrap();
     fs::write(
         &ack,
-        json!({"key":"turn-read","command":{"operation":"acknowledge","thread":"ws-request-task",
+        json!({"key":"turn-read","command":{"operation":"acknowledge","thread":"ws-second-task",
             "comment":request["id"],"digest":request["source"]["snapshot"]}})
         .to_string(),
     )
@@ -187,12 +193,12 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     let said = fs::read_to_string(&prompt).unwrap();
     assert!(
         said.contains(
-            "continue the stopped task ws-request-task with its existing sortie ws-orphan"
+            "continue the stopped task ws-second-task with its existing sortie ws-orphan"
         ),
         "{said}"
     );
-    assert!(!said.contains("ws-second-task"), "{said}");
-    assert!(said.contains("worker-a@ws-request-task"), "{said}");
+    assert!(!said.contains("ws-request-task"), "{said}");
+    assert!(said.contains("worker-a@ws-second-task"), "{said}");
     assert_eq!(fs::read_to_string(&record).unwrap(), "-\n");
     let slots = machine.ac(&["slot", "list"]);
     assert!(slots["slots"][0]["owner"].is_null(), "{slots}");
