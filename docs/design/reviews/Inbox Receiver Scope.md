@@ -16,7 +16,9 @@ The timing of individual CI runs remains unknown.
 ## Detection gap
 
 The test already checks both actors for pending message visibility, but its receiver assertion depended on reading main before the background write.
-Checking worker-b instead preserves peer exclusion on either side of that write.
+Without a recorded observation, even a broken peer filter could return null.
+The test now uses [until](../../../crates/ac-cli/src/workspace/command_test/delivery.rs#until) to wait for worker-a’s own receiver in the main inbox before checking worker-b.
+The existing watchdog bounds the wait.
 The [delivery test](../../../crates/ac-cli/src/workspace/command_test/delivery_pending.rs#approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_manual_reads) checks a known observation and a peer read with an explicit cursor at lines 111–158.
 Whole reads and the stalled board summary intentionally show main information.
 Two independent design reviews checked actor selection and whether a missing observation could mask a leak.
@@ -25,3 +27,5 @@ Run `cargo test --locked --test workspace-command -- a_session_inbox_reads appro
 Three delayed runs passed with the corrected assertion and an observed main receiver.
 Temporarily projecting main's observations for both actors and bypassing the receiver visibility guard returned worker-a's receiver to worker-b and failed the corrected assertion.
 The delay, logging and mutation were removed.
+With the observation required, the same mutation failed even without the delay.
+Three unmodified runs took 2.52–2.61 seconds each, compared with 1.49 seconds for the original isolated run.
