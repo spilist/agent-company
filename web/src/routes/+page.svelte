@@ -436,7 +436,7 @@
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
     </Notice></main>
 {/snippet}
-<svelte:window onclickcapture={e => { const at = e.target instanceof Element ? e.target : null, card = at?.closest('[data-decision]')?.getAttribute('data-decision') ?? undefined; if (!card && (!at?.closest('a, button, input, textarea, select, summary, label, [role="button"]') || at.closest('.notice'))) return; if (queued?.from && queued.from !== card) queued = undefined; const hit = carried.find(c => c.id === card); carried = hit ? [...carried.filter(c => c !== hit), hit] : card ? carried : []; }} onkeydown={e => {
+<svelte:window onclickcapture={e => { readerNav.take(e, root, !!data); const at = e.target instanceof Element ? e.target : null, card = at?.closest('[data-decision]')?.getAttribute('data-decision') ?? undefined; if (!card && (!at?.closest('a, button, input, textarea, select, summary, label, [role="button"]') || at.closest('.notice'))) return; if (queued?.from && queued.from !== card) queued = undefined; const hit = carried.find(c => c.id === card); carried = hit ? [...carried.filter(c => c !== hit), hit] : card ? carried : []; }} onkeydown={e => {
   if (e.defaultPrevented) return;
   if (e.key === 'Escape' && inlinePanel) { e.preventDefault(); dismissPanel(); return; }
   if (readingPage) return;
@@ -454,7 +454,7 @@
   {#if opening || (targetLoading && !readingPage)}{@render targetSkeleton()}{/if}
   {#if readingPage}
     {#if token && !needsLogin}
-      {#key token}<main class="stage reader-stage"><Reader route={readerNav} origin={readerNav.embedded ? (filesRepo ? 'Files' : view === 'links' ? 'Links' : 'Back') : undefined} {root} {data} {token} boardFailed={!!connectionError} {download} {loadImage} disabled={blocked} /></main>{/key}
+      {#key token}<main class="stage reader-stage"><Reader route={readerNav} origin={readerNav.embedded ? (readerNav.source ?? (filesRepo ? 'Files' : view === 'links' ? 'Links' : 'Back')) : undefined} {root} {data} {token} boardFailed={!!connectionError} {download} {loadImage} disabled={blocked} /></main>{/key}
     {/if}
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}

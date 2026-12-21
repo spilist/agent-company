@@ -48,10 +48,16 @@ export function subjects(data: Listing, root: string, question: Question) {
   return page ? [{ title: page.title, href: wikiAddress(root, page.id) }] : [];
 }
 
-export async function downloadWiki(endpoint: string, token: string, id: string, title: string) {
-  const response = await fetch(`${endpoint}/wiki/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
+/** The verified Markdown of a published page, as Download and Copy Markdown give it. */
+export async function wikiSource(endpoint: string, token: string, id: string, signal?: AbortSignal): Promise<string> {
+  const timeout = AbortSignal.timeout(10000);
+  const response = await fetch(`${endpoint}/wiki/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? 'The verified Markdown is unavailable.');
-  const url = URL.createObjectURL(new Blob([result.content], { type: 'text/markdown;charset=utf-8' }));
+  if (!response.ok || typeof result.content !== 'string') throw new Error(result.error ?? 'The verified Markdown is unavailable.');
+  return result.content;
+}
+
+export async function downloadWiki(endpoint: string, token: string, id: string, title: string) {
+  const url = URL.createObjectURL(new Blob([await wikiSource(endpoint, token, id)], { type: 'text/markdown;charset=utf-8' }));
   const link = document.createElement('a'); link.href = url; link.download = `${title}.md`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -1,6 +1,6 @@
 import { codeReference, home, inferPage } from './repository.generated.ts';
 import { excerpt } from './publicationReading.ts';
-import { conversation, subjects, wikiAddress } from './wikiLinks.ts';
+import { conversation, mentions, subjects, wikiAddress } from './wikiLinks.ts';
 import type { Question, Workspace } from './workspace.ts';
 
 export const readThread = (root: string, id: string) => root + '?read=thread&id=' + encodeURIComponent(id);
@@ -124,12 +124,17 @@ export function readerLinks(data: Workspace | null, root: string) {
 
   const names = [...titles.keys(), ...exact.keys()].sort((a, b) => b.length - a.length).map(RegExp.escape);
   const known = names.length ? names.join('|') : '(?!)';
-  const pattern = new RegExp(String.raw`https?://[^\s<>"']+|(?<![\p{L}\p{N}_/])(?:\?wiki=[\w-]+|docs/[\p{L}\p{N} _./()-]+?\.(?:md|yaml)|${known}|(?:ws-|ask-|publish-)[\w-]+)(?![\p{L}\p{N}_])`, 'gu');
-  function parts(text: string, base?: File) {
+  const reference = String.raw`https?://[^\s<>"']+|(?<![\p{L}\p{N}_/])(?:\?wiki=[\w-]+|docs/[\p{L}\p{N} _./()-]+?\.(?:md|yaml)`;
+  const pattern = new RegExp(String.raw`${reference}|${known}|(?:ws-|ask-|publish-)[\w-]+)(?![\p{L}\p{N}_])`, 'gu');
+  // Conversation prose links only what names a document explicitly: a URL, a wiki address or a docs path. Titles and record IDs stay words there.
+  // A Korean particle may follow the path directly (`docs/Roadmap.md를`); only a Latin letter or digit continues it.
+  const explicitPattern = new RegExp(String.raw`${reference})(?![A-Za-z0-9_])`, 'gu');
+  function parts(text: string, base?: File, explicit = false) {
     const result: { title: string; link?: Link }[] = [];
     let start = 0;
-    for (const match of text.matchAll(pattern)) {
-      const title = match[0];
+    for (const match of text.matchAll(explicit ? explicitPattern : pattern)) {
+      // Closing punctuation after a URL belongs to the sentence, as in `(https://…/X.md).`
+      const title = /^https?:/.test(match[0]) ? match[0].replace(/[)\]}.,;:!?]+$/, '') : match[0];
       const link = base && title.startsWith('docs/') ? file(base.repo, title)
         : record(title) ?? (titles.has(title) ? named(title) : resolve(title, base));
       if (!link) continue;
@@ -140,6 +145,11 @@ export function readerLinks(data: Workspace | null, root: string) {
     if (start < text.length) result.push({ title: text.slice(start) });
     return result;
   }
+  /** Conversation prose: explicit document references, read in the conversation's repository, then the published wiki titles mentions() has always linked. */
+  function prose(text: string, repo?: string | null): { title: string; link?: Link }[] {
+    return parts(text, repo ? { repo, path: '' } : undefined, true).flatMap(part => part.link || !data ? [part]
+      : mentions(data, root, part.title).map(({ title, href }) => href ? { title, link: { href, title } } : { title }));
+  }
   function decisionLinks(q: Question) {
     if (data && q.about) return subjects(data, root, q);
     const found = new Map<string, string>();
@@ -148,7 +158,7 @@ export function readerLinks(data: Workspace | null, root: string) {
     }
     return [...found].map(([href, title]) => ({ href, title }));
   }
-  function render(html: string, base?: File) {
+  function render(html: string, base?: File, explicit = false) {
     const template = document.createElement('template');
     template.innerHTML = html;
     const targets = new Set<string>();
@@ -172,19 +182,19 @@ export function readerLinks(data: Workspace | null, root: string) {
       const value = text.trim();
       const path = /^((?:\.\.?\/|(?![A-Z]\/)[\w-]+\/)[\p{L}\p{N} _./()-]+?\.(?:md|markdown|ya?ml))(?::\d+(?:[-–]\d+)?)?$/u.exec(value)?.[1];
       const name = path?.replace(/^\.\//, '') ?? value;
-      const explicit = record(name);
-      switch (codeReference(!!base, !!path, !!explicit || titles.has(name))) {
+      const literal = record(name);
+      switch (codeReference(!!base, !!path, !!literal || titles.has(name))) {
         case 'path': {
           const link = base && path?.startsWith('.') ? resolve(path, base) : file(base?.repo ?? home, name);
           return [{ title: text, link }];
         }
-        case 'name': return [{ title: text, link: explicit ?? named(name) }];
-        case 'scan': return parts(text, base);
+        case 'name': return explicit ? [{ title: text }] : [{ title: text, link: literal ?? named(name) }];
+        case 'scan': return parts(text, base, explicit);
       }
     }
     for (const node of nodes) {
       const text = node.data;
-      const matches = node.parentElement?.tagName === 'CODE' ? inline(text) : parts(text, base);
+      const matches = node.parentElement?.tagName === 'CODE' ? inline(text) : parts(text, base, explicit);
       if (!matches.some(part => part.link)) continue;
       node.replaceWith(...matches.map(({ title, link }) => {
         if (!link) return title;
@@ -226,5 +236,5 @@ export function readerLinks(data: Workspace | null, root: string) {
     }
     return [...incoming].map(([href, title]) => ({ href, title }));
   }
-  return { render, article, backlinks, resolve, parts, decisionLinks };
+  return { render, article, backlinks, resolve, parts, prose, decisionLinks };
 }
