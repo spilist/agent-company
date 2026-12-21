@@ -89,13 +89,15 @@ fn issue_watch(dir: &Path, args: &[&str]) {
             // A projection pinned to landing/github.rs is applied as jq would apply it.
             match projection(args) {
                 None => item.clone(),
-                Some("map({id, body, updated_at, html_url, user: {login: .user.login}})") => json!({
-                    "id": item["id"],
-                    "body": item["body"],
-                    "updated_at": item["updated_at"],
-                    "html_url": item["html_url"],
-                    "user": {"login": item["user"]["login"]},
-                }),
+                Some("map({id, body, updated_at, html_url, user: {login: .user.login}})") => {
+                    json!({
+                        "id": item["id"],
+                        "body": item["body"],
+                        "updated_at": item["updated_at"],
+                        "html_url": item["html_url"],
+                        "user": {"login": item["user"]["login"]},
+                    })
+                }
                 Some(other) => panic!("unexpected comment projection {other}"),
             }
         });
