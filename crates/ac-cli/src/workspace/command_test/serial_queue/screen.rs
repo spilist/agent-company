@@ -18,6 +18,15 @@ fn automatic_build_failure_reaches_approval_and_install() {
     super::exercise_queue(false, Some(3));
 }
 
+pub(super) fn diagnostic(repo: &Path, reason: &str) -> String {
+    let (_, id) = reason.split_once("local log ").expect(reason);
+    assert!(id.starts_with("capture-") && !id.contains('/'));
+    let path = repo.join(".git/ac-screen-logs").join(id);
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+    fs::read_to_string(path).unwrap()
+}
+
 fn held_captures(repo: &Path) -> (std::path::PathBuf, Vec<String>) {
     let captures = repo.join(".git/ac-screens");
     let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
@@ -118,9 +127,17 @@ pub(super) fn web_trial_success(
     );
     ci();
     let evidence = captures.join(merged).join("screens.json");
+    let observed = |expected: &str| {
+        let invalid = captures.join(format!("{merged}.invalid.json"));
+        fs::read(invalid).ok().is_some_and(|bytes| {
+            let marker: Value = serde_json::from_slice(&bytes).unwrap();
+            let reason = marker["reason"].as_str().unwrap();
+            reason.contains("candidate defect") && diagnostic(repo, reason).contains(expected)
+        })
+    };
     wait(root, "product screen observation", || {
         log().contains(&format!("Screen comparison for {merged} failed"))
-            && log().contains("expected region missing")
+            && observed("expected region missing")
     });
     assert!(!evidence.exists());
     assert!(!captures.join(merged).exists());
@@ -153,7 +170,7 @@ pub(super) fn web_trial_success(
             .matches(&format!("Screen comparison for {merged} failed"))
             .count()
             > failed
-            && log().contains("exited without measurements")
+            && observed("exited without measurements")
     });
     assert!(!evidence.exists());
     assert!(!captures.join(merged).exists());
@@ -178,7 +195,7 @@ pub(super) fn web_trial_success(
     assert_eq!(saved["merge"], merged);
     assert_eq!(saved["outcome"], "no visible change");
     assert_eq!(saved["photos"].as_array().unwrap().len(), 12);
-    assert_eq!(log().matches("Screen browser failed").count(), 1);
+    assert!(!log().contains("expected region missing"));
     assert!(!root.join("failed-drivers").exists());
     assert!(!log().contains("later browser unavailable"));
     assert_eq!(fs::read_dir(&captures).unwrap().count(), 5);
@@ -225,6 +242,7 @@ pub(super) fn web_trial_failure(
     assert_eq!(saved["outcome"], "capture unavailable");
     let reason = saved["reason"].as_str().unwrap();
     assert!(reason.contains("Screen browser failed"), "{saved}");
+    let reason = diagnostic(repo, reason);
     let expected = if later {
         "later browser unavailable"
     } else {
@@ -308,7 +326,10 @@ pub(super) fn web_trial_build_failure(root: &Path, repo: &Path, merged: &str, ci
         reason.contains("Screen build failed at cargo build"),
         "{saved}"
     );
-    assert!(reason.contains("fixture build unavailable"), "{saved}");
+    assert!(!saved.to_string().contains("fixture_private_123"));
+    let detail = diagnostic(repo, reason);
+    assert!(detail.contains("TOKEN=fixture_private_123"));
+    assert!(detail.contains("fixture build unavailable: missing npm dependency"));
     assert!(!root.join("failed-drivers").exists());
     assert!(!root.join("sent").exists());
     assert!(!repo.join(".git/ac-landing-pending").exists());
@@ -333,6 +354,7 @@ pub(super) fn handoff(
         return;
     };
     let view = w.show();
+    assert!(!view.to_string().contains("fixture_private_123"));
     let row = view["goals"]
         .as_array()
         .unwrap()
@@ -349,21 +371,14 @@ pub(super) fn handoff(
         "{row}"
     );
     assert!(
-        row["standing"].as_str().unwrap().contains(if failure {
-            "browser unavailable"
-        } else {
-            "fixture build unavailable"
-        }),
+        row["standing"]
+            .as_str()
+            .unwrap()
+            .contains("environment unavailable), local log capture-"),
         "{row}"
     );
-    assert!(
-        row["standing"].as_str().unwrap().contains(if failure {
-            "browser unavailable"
-        } else {
-            "missing npm dependency"
-        }),
-        "{row}"
-    );
+    assert!(!row.to_string().contains("missing npm dependency"));
+    assert!(!row.to_string().contains("browser unavailable"));
     let main = w.show()["main_brief"]["main_session"]
         .as_str()
         .unwrap()
@@ -395,6 +410,7 @@ pub(super) fn handoff(
         .unwrap_or(false)
     });
     let view = w.show();
+    assert!(!view.to_string().contains("fixture_private_123"));
     let row = view["goals"]
         .as_array()
         .unwrap()
@@ -403,21 +419,14 @@ pub(super) fn handoff(
         .find(|work| work["task"] == task)
         .unwrap();
     assert!(
-        row["standing"].as_str().unwrap().contains(if failure {
-            "browser unavailable"
-        } else {
-            "fixture build unavailable"
-        }),
+        row["standing"]
+            .as_str()
+            .unwrap()
+            .contains("environment unavailable), local log capture-"),
         "{row}"
     );
-    assert!(
-        row["standing"].as_str().unwrap().contains(if failure {
-            "stderr: "
-        } else {
-            "missing npm dependency"
-        }),
-        "{row}"
-    );
+    assert!(!row.to_string().contains("missing npm dependency"));
+    assert!(!row.to_string().contains("browser unavailable"));
 }
 
 pub(super) fn assert_record(path: &Path, merged: &str, failure: Option<bool>) {
@@ -429,13 +438,14 @@ pub(super) fn assert_record(path: &Path, merged: &str, failure: Option<bool>) {
         return;
     }
     let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert!(!saved.to_string().contains("fixture_private_123"));
     let screens = &saved["screens"];
     assert_eq!(screens["merge"], merged);
     assert_eq!(screens["outcome"], "capture unavailable");
     let expected = if failure == Some(true) {
-        "browser unavailable"
+        "Screen browser failed (environment unavailable), local log capture-"
     } else {
-        "fixture build unavailable"
+        "Screen build failed at cargo build (environment unavailable), local log capture-"
     };
     assert!(screens["reason"].as_str().unwrap().contains(expected));
 }
@@ -445,16 +455,15 @@ pub(super) fn assert_installed(store: &Path, installed: Option<&str>, failure: O
         return;
     };
     let expected = if failure {
-        "browser unavailable"
+        "Screen browser failed (environment unavailable), local log capture-"
     } else {
-        "fixture build unavailable"
+        "Screen build failed at cargo build (environment unavailable), local log capture-"
     };
     let db = rusqlite::Connection::open(store.join("journal.sqlite3")).unwrap();
     let mut installed_detail = db
         .prepare(
             "SELECT json_extract(request,'$.command.body') FROM workspace_requests
-             WHERE json_extract(request,'$.command.operation')='comment'
-               AND json_extract(request,'$.command.body') LIKE '%Installed %'",
+             WHERE json_extract(request,'$.command.operation')='comment'",
         )
         .unwrap();
     let details = installed_detail
@@ -462,6 +471,11 @@ pub(super) fn assert_installed(store: &Path, installed: Option<&str>, failure: O
         .unwrap()
         .map(|row| row.unwrap())
         .collect::<Vec<_>>();
+    assert!(
+        details
+            .iter()
+            .all(|body| !body.contains("fixture_private_123"))
+    );
     assert!(
         details.iter().any(|body| {
             body.contains("보고 ws-second-report의 독립 검토")

@@ -21,6 +21,7 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
         ("cargo", ["build", ..]) => {
             if !root.join("screen-ac").exists() {
                 writeln!(append(&root.join("failed-builds")), "build").unwrap();
+                println!("TOKEN=fixture_private_123");
                 eprintln!("fixture build unavailable: missing npm dependency");
                 exit(1);
             }

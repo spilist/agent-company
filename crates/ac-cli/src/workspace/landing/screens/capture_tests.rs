@@ -158,3 +158,13 @@ fn unavailable_capture_does_not_accept_loss_of_its_retained_side() {
         "{error}"
     );
 }
+
+#[test]
+fn unwritable_local_log_does_not_publish_the_diagnostic() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join(".git"), "").unwrap();
+    assert_eq!(
+        failure(root.path(), "checkout", "TOKEN=fixture_private_123"),
+        "checkout, local log unavailable"
+    );
+}

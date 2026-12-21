@@ -36,26 +36,63 @@ fn seed(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn run(root: &Path, program: &str, args: &[&str]) -> WorkspaceResult<()> {
+fn failure(repo: &Path, stage: &str, detail: impl std::fmt::Display) -> String {
+    let save = || -> Result<String> {
+        use std::io::Write;
+        let dir = repo.join(".git/ac-screen-logs");
+        fs::create_dir_all(&dir)?;
+        let mut log = tempfile::Builder::new()
+            .prefix("capture-")
+            .tempfile_in(dir)?;
+        writeln!(log, "{stage}: {detail}")?;
+        let (_, path) = log.keep()?;
+        Ok(path.file_name().unwrap().to_string_lossy().into_owned())
+    };
+    match save() {
+        Ok(id) => format!("{stage}, local log {id}"),
+        Err(_) => format!("{stage}, local log unavailable"),
+    }
+}
+
+fn run(repo: &Path, root: &Path, program: &str, args: &[&str]) -> WorkspaceResult<()> {
     let mut command = Command::new(program);
     command.current_dir(root).args(args);
     let limit = std::time::Duration::from_secs(900);
-    super::super::bounded_diagnostic_for(command, &[], limit)
-        .map_err(|e| format!("Screen build failed at {program} {}. {e}", args[0]))?;
+    super::super::bounded_diagnostic_for(command, &[], limit).map_err(|e| {
+        failure(
+            repo,
+            &format!(
+                "Screen build failed at {program} {} (environment unavailable)",
+                args[0]
+            ),
+            e,
+        )
+    })?;
     Ok(())
 }
 
-fn bounded_line(root: &Path, args: &[&str]) -> WorkspaceResult<String> {
+fn bounded_line(repo: &Path, root: &Path, args: &[&str]) -> WorkspaceResult<String> {
     let mut command = Command::new("git");
     command.current_dir(root).args(args);
     let output =
         super::super::bounded_diagnostic_for(command, &[], std::time::Duration::from_secs(120))
-            .map_err(|error| format!("Screen build checkout failed: {error}"))?;
+            .map_err(|error| {
+                failure(
+                    repo,
+                    "Screen checkout failed (environment unavailable)",
+                    error,
+                )
+            })?;
     Ok(String::from_utf8(output)?.trim().to_owned())
 }
 
 // Build in the comparison's own clone so the queue never waits for a work slot.
-fn build(root: &Path, out: &Path, side: &str) -> std::result::Result<(), CaptureFailure> {
+fn build(
+    repo: &Path,
+    root: &Path,
+    out: &Path,
+    side: &str,
+) -> std::result::Result<(), CaptureFailure> {
     // The checkout stays on this revision until both builds have ended.
     let args = [
         "build",
@@ -67,10 +104,10 @@ fn build(root: &Path, out: &Path, side: &str) -> std::result::Result<(), Capture
         "target",
     ];
     std::thread::scope(|scope| -> Result<()> {
-        let cli = scope.spawn(|| run(root, "cargo", &args).map_err(|e| e.to_string()));
+        let cli = scope.spawn(|| run(repo, root, "cargo", &args).map_err(|e| e.to_string()));
         let web = [&["ci", "--ignore-scripts"][..], &["run", "workspace"]]
             .into_iter()
-            .try_for_each(|cmd| run(&root.join("web"), "npm", cmd));
+            .try_for_each(|cmd| run(repo, &root.join("web"), "npm", cmd));
         cli.join().map_err(|_| "Screen build worker panicked")??;
         web
     })
@@ -124,7 +161,7 @@ pub fn capture(merge: &str) -> Result<Value> {
         return Err("Use a full merge commit ID in the primary checkout".into());
     }
     let repo = std::env::current_dir()?;
-    let ids = bounded_line(&repo, &["show", "-s", "--format=%H %P %T", merge])?;
+    let ids = bounded_line(&repo, &repo, &["show", "-s", "--format=%H %P %T", merge])?;
     let [actual, base, head, tree] = &*ids.split_whitespace().collect::<Vec<_>>() else {
         return Err("Fetch the two-parent merge commit first".into());
     };
@@ -157,7 +194,11 @@ pub fn capture(merge: &str) -> Result<Value> {
 pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pair) -> Result<()> {
     let repo = git.parent().ok_or("Missing primary checkout")?;
     super::super::serial::fetch_ref(repo, &format!("refs/pull/{number}/merge"))?;
-    let ids = bounded_line(repo, &["show", "-s", "--format=%H %P %T", "FETCH_HEAD"])?;
+    let ids = bounded_line(
+        repo,
+        repo,
+        &["show", "-s", "--format=%H %P %T", "FETCH_HEAD"],
+    )?;
     if ids != [pair.merge, pair.base, pair.head, pair.tree].join(" ") {
         return Err("Fetched merge, parents or tree differ from Verify".into());
     }
@@ -246,17 +287,25 @@ fn compare(
         .to_str()
         .ok_or("The checkout path must be UTF-8")
         .map_err(CaptureFailure::unavailable)?;
-    bounded_line(&root, &["clone", "-q", "-n", "--shared", origin, "source"])
-        .map_err(CaptureFailure::unavailable)?;
+    bounded_line(
+        repo,
+        &root,
+        &["clone", "-q", "-n", "--shared", origin, "source"],
+    )
+    .map_err(CaptureFailure::unavailable)?;
     let mut baseline_failure = None;
     for (side, revision) in [("before", pair.base), ("after", pair.merge)] {
         let output = source.join("web/dist/workspace");
         if output.exists() {
             fs::remove_dir_all(&output).map_err(CaptureFailure::unavailable)?;
         }
-        let result = bounded_line(&source, &["checkout", "-q", "-f", "--detach", revision])
-            .map_err(CaptureFailure::unavailable)
-            .and_then(|_| build(&source, &root.join(side), side));
+        let result = bounded_line(
+            repo,
+            &source,
+            &["checkout", "-q", "-f", "--detach", revision],
+        )
+        .map_err(CaptureFailure::unavailable)
+        .and_then(|_| build(repo, &source, &root.join(side), side));
         if let Err(failure) = result {
             if side == "after" {
                 return Err(failure);
@@ -291,8 +340,21 @@ fn compare(
                     }),
                 )
                 .map_err(|error| match error {
-                    look::CaptureFailure::Unavailable(error) => CaptureFailure::Unavailable(error),
-                    look::CaptureFailure::Invalid(error) => CaptureFailure::invalid(error),
+                    look::CaptureFailure::Unavailable(error) => {
+                        CaptureFailure::Unavailable(failure(
+                            repo,
+                            "Screen browser failed (environment unavailable)",
+                            error,
+                        ))
+                    }
+                    look::CaptureFailure::Invalid(error) => {
+                        let stage = if side == "before" {
+                            "Screen browser failed (baseline unavailable)"
+                        } else {
+                            "Screen browser failed (candidate defect)"
+                        };
+                        CaptureFailure::invalid(failure(repo, stage, error))
+                    }
                 })
             })
             .and_then(|_| {

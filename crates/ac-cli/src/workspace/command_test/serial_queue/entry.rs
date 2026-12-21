@@ -254,9 +254,9 @@ fn probe(case: &str) {
         );
         let reason = result["reason"].as_str().unwrap();
         assert!(match case {
-            "environment" => reason.contains("@playwright/test"),
+            "environment" => super::screen::diagnostic(&repo, reason).contains("@playwright/test"),
             "baseline-empty" => reason.contains("Baseline capture unavailable"),
-            _ => reason.contains("exited without measurements"),
+            _ => super::screen::diagnostic(&repo, reason).contains("exited without measurements"),
         });
     } else {
         assert_eq!(result["outcome"], "no visible change");
