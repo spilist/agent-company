@@ -77,7 +77,18 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         Some(_) => return not("the automatic queue serves only the ac repository", ignored),
         None => return not("the task repository is unknown", ignored),
     }
+    let mode = landing::serial::queue_mode(
+        evidence
+            .iter()
+            .map(|e| (Some(e.reference.as_str()), Some(e.observation.as_str()))),
+    );
     if let (Some(reason), true) = (unpassed, queued) {
+        if mode.is_none() {
+            return Ok(Some(json!({
+                "status":"not_queued","reason":format!("{reason} and duplicate ac:queue rows"),
+                "next":"No automatic retry or publication follows. Main must return the task for a passing report with exactly one authorized ac:queue row or one ac:outside-queue reason."
+            })));
+        }
         return Ok(Some(json!({"status":"not_queued","reason":reason})));
     }
     if let (Some(reason), true) = (unpassed, bare) {
@@ -86,11 +97,6 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
             "next":"Nothing is published or retried. Fix the missing condition and send a passing report with one ac:queue or ac:outside-queue row, or have main decide manual delivery."
         })));
     }
-    let mode = landing::serial::queue_mode(
-        evidence
-            .iter()
-            .map(|e| (Some(e.reference.as_str()), Some(e.observation.as_str()))),
-    );
     if declared.is_empty() && landing::generated::serial_entry(true, mode.is_some(), &mode) {
         return Ok(Some(json!({"status":"handoff_recorded","mode":mode})));
     }

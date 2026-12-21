@@ -130,6 +130,9 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                     detail("reason"),
                     detail("next")
                 ),
+                Some("not_queued") if handoff["next"].is_string() => {
+                    format!(" Not queued ({}). {}", detail("reason"), detail("next"))
+                }
                 Some("not_queued") => {
                     format!(" ac:queue present but not queued ({}).", detail("reason"))
                 }

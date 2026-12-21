@@ -257,6 +257,25 @@ fn unpassed_reports_are_accepted_and_a_queue_row_is_named_not_queued() {
     }
 }
 #[test]
+fn duplicate_queue_rows_explain_why_a_failed_gate_will_not_retry() {
+    for rows in [["routine", "routine"], ["routine", "decision"]] {
+        let c = open(true, false);
+        let mut r = c.report(&rows);
+        r["gate"]["status"] = json!("fail");
+        let h = handoff(c.submit(r.clone()));
+        assert_eq!(h["status"], "not_queued");
+        assert_eq!(h["reason"], "gate failed and duplicate ac:queue rows");
+        let next = h["next"].as_str().unwrap();
+        assert!(next.contains("No automatic retry"));
+        assert!(next.contains("exactly one"));
+        let note = c.note();
+        assert!(note.contains(h["reason"].as_str().unwrap()));
+        assert!(note.contains(next));
+        assert_eq!(handoff(c.submit(r)), h);
+        c.delivered(&rows);
+    }
+}
+#[test]
 fn unpassed_report_with_a_declared_hold_keeps_the_declaration_and_names_the_next_step() {
     for (status, reason) in [
         ("fail", "gate failed"),
