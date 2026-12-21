@@ -343,7 +343,7 @@ fn tick(
             &tx,
             &mut candidates,
             held || installing,
-            serial::single_lane()?,
+            checks::single_lane()?,
             |work, check| {
                 visited.insert(work.report.clone());
                 match pass
@@ -427,22 +427,7 @@ fn tick(
         }
     }
     tx.commit()?;
-    for (work, head) in withdrawn {
-        let stopped = head
-            .as_str()
-            .ok_or_else(|| "Missing publication binding".into())
-            .and_then(serial::withdraw);
-        if let Err(error) = stopped {
-            pass.reasons
-                .push(format!("Withdrawn report {} held. {error}", work.report));
-            continue;
-        }
-        db.execute(
-            "DELETE FROM landing_progress WHERE task=?1 AND report=?2 AND status='active'",
-            params![work.task, work.report],
-        )?;
-        pass.rescan = true;
-    }
+    checks::stop_withdrawn(&db, withdrawn, &mut pass)?;
     for (_, work) in candidates {
         let result = step(root, provider, key, &actor, &work, serial, &mut pass);
         if let Err(error) = result {

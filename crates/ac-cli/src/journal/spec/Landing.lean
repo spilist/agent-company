@@ -288,19 +288,6 @@ theorem claim_between_waiters_and_arrivals (p s t high last next : Nat)
     serialPrefer false false p p (serialEarlier next 0 high (last+1)) = false := by
   simp [serialPrefer, serialEarlier] <;> omega
 
-/-- A publication lane is claimed only below the limit: two, or one when the operator asks for a
-single lane. A stale decision re-enters one at a time, counting one still being checked. -/
-def serialRoom (single reentry reentering : Bool) (held : Nat) : Bool :=
-  held < (if single then 1 else 2) && !(reentry && reentering)
-
-theorem claims_stay_within_two_lanes (single reentry reentering : Bool) (held : Nat)
-    (room : serialRoom single reentry reentering held = true) :
-    held + 1 ≤ 2 ∧ (single = true → held = 0) ∧ (reentry = true → reentering = false) := by
-  cases single <;> cases reentry <;> cases reentering <;> simp_all [serialRoom] <;> omega
-
-theorem one_failure_leaves_a_lane (reentering : Bool) :
-    serialRoom false false reentering 1 = true := by cases reentering <;> decide
-
 /-- A finished attempt or a hold without outstanding work gives up priority.
 A saved decision replaces the snapshot separately. -/
 def serialRelease (finished hold inFlight : Bool) : Bool :=

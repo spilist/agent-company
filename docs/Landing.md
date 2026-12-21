@@ -160,15 +160,19 @@ Never run manual land or install alongside the queue.
 journalctl --user -u agent-company-workspace.service -f
 ```
 
-The supervisor publishes and checks one integration at a time against the current base.
+The supervisor publishes and checks up to two integrations at once, each on the current base, and merges one at a time.
+One that fails frees only its own lane. A merge or installation in flight pauses the other lane.
+Once that installation finishes, the other report is integrated, checked and reviewed again on the new main. No earlier approval carries over.
+When main records a blocker, or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane without waiting for the run or its external review. If GitHub refuses, the lane stays held until a later request is accepted or the run ends.
+Set `AC_LANDING_LANES=1` in the service settings to claim one lane at a time. Do this and let the queue drain to one before installing a version older than the two-lane queue, which stops on a second lane.
 After a changed check, a completed screen capture, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
 The follow-up selects work again under a new lock. Pending CI and uncertain results keep the usual polling interval.
-During Verify, main can judge a complete external review while the integration keeps its turn.
+During Verify, main can judge a complete external review. A pass keeps the lane, a blocker frees it.
 After a pass on a decision report, check both old and new paths for [screen inputs](#decision-and-merge).
 If no comparison is needed and the evidence is complete, record the [separate installation choice](#who-decides) for that integration now.
 Waiting for the installation notice can yield the turn and cost a new integration if another report advances main.
 The queue checks the changed files and the current review again after Verify succeeds. A new reply invalidates the earlier judgment.
-A report waiting on an installation choice or repair yields the publication lane to the next report.
+A report waiting on an installation choice or repair yields its publication lane to the next report.
 A [completed external review](<design/reviews/Review Wait Investigation.md>) also yields after successful verification when its discussion is stable and main has made no decision.
 An explicit unknown verdict, an incomplete external review, an uncertain publication or a run, merge or installation in flight keeps the lane.
 A publication whose bound base main has moved past yields once its own Verify run and external review have finished, and its report is integrated again on the current base; each such move costs at most one new publication of the lane holder.

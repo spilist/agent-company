@@ -111,8 +111,19 @@ pub(super) fn yielded(
     abandoned(gh, work, number, head, facts)
 }
 
+pub(super) fn blocked(
+    gh: &super::github::GitHub,
+    work: &super::Work,
+    number: u64,
+    head: &str,
+    detail: String,
+) -> super::Result<Value> {
+    let facts = json!({"review":"blocker","review_detail":detail});
+    abandoned(gh, work, number, head, facts)
+}
+
 /// `facts` may release the lane once Verify of the abandoned integration is stopped.
-pub(super) fn abandoned(
+fn abandoned(
     gh: &super::github::GitHub,
     work: &super::Work,
     number: u64,

@@ -22,4 +22,17 @@ def serialLoad (active ready fenced : Bool) : Bool := active && (ready || fenced
 theorem waiting_is_free (active : Bool) : serialLoad active false false = false := by
   simp [serialLoad]
 
+/-- A publication lane is claimed only below the limit: two, or one when the operator asks for a
+single lane. A stale decision re-enters one at a time, counting one still being checked. -/
+def serialRoom (single reentry reentering : Bool) (held : Nat) : Bool :=
+  held < (if single then 1 else 2) && !(reentry && reentering)
+
+theorem claims_stay_within_two_lanes (single reentry reentering : Bool) (held : Nat)
+    (room : serialRoom single reentry reentering held = true) :
+    held + 1 ≤ 2 ∧ (single = true → held = 0) ∧ (reentry = true → reentering = false) := by
+  cases single <;> cases reentry <;> cases reentering <;> simp_all [serialRoom] <;> omega
+
+theorem one_failure_leaves_a_lane (reentering : Bool) :
+    serialRoom false false reentering 1 = true := by cases reentering <;> decide
+
 end AcLanding
