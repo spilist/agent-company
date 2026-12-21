@@ -29,6 +29,7 @@ export interface StateRead {
   settled: boolean;
   failed: boolean;
   stale: boolean;
+  whole: boolean;
 }
 
 /** Every state read from request start, in start order, with what crossed the wire and when it completed. */
@@ -38,7 +39,7 @@ export function recordState(page: Page) {
   let order = 0;
   page.on('request', request => {
     if (!request.url().endsWith('/api/state')) return;
-    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, stale: false };
+    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, stale: false, whole: request.headers()['ac-view'] === 'board' && !request.headers()['ac-refresh'] };
     pending.set(request, read);
     reads.push(read);
   });

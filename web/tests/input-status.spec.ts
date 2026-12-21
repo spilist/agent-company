@@ -383,3 +383,28 @@ test('a stale phone board never offers the previous login’s drafts and recover
     expect((await f.state()).drafts?.map(d => d.id)).toEqual(['mine']);
   } finally { await f.closeRouted(page); }
 });
+
+test('a phone rereads a stale first view at once, so an answered decision does not stay waiting', async ({ page, browser }) => {
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page, 'Choose a day.');
+    await f.enroll();
+    const question = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which day?', options: ['Friday'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const view = () => fetch(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'first' } });
+    let before = '';
+    await expect.poll(async () => { before = await (await view()).text(); return before.includes('Which day?'); }).toBe(true);
+    const asked = (await f.state()).questions.find(q => q.id === question)!;
+    await f.apply('commander', { operation: 'answer', thread, question, basis: asked.response_basis, body: 'Friday' });
+    await expect.poll(async () => (await (await view()).json()).decisions.length).toBe(0);
+    const touch = await phone.newPage();
+    await touch.clock.install();
+    await touch.goto(`${f.origin}/agent-company/`);
+    await touch.getByLabel('Access key', { exact: true }).fill(f.token);
+    await touch.clock.pauseAt(Date.now() + 60000);
+    await touch.route('**/api/state', route => route.fulfill({ body: before, contentType: 'application/json', headers: { ETag: '"before"', 'AC-Stale': '1' } }), { times: 1 });
+    await touch.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(touch.getByText('No decision is waiting for you.')).toBeVisible();
+  } finally { await phone.close(); await f.close(); }
+});
