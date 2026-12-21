@@ -196,19 +196,25 @@ pub(super) fn tick(
         Ok((_, refused)) => refused,
         Err(error) => vec![error.to_string()],
     };
-    let tasks = ready(&board);
+    let mut tasks = ready(&board);
     let stopped = continuable(&recovery, &board);
+    let mut opened = Value::Null;
+    if tasks.len() + stopped.len() <= recovery.pending {
+        let after;
+        (opened, after) = super::cron_work::open_uncovered(endpoint, key, &board);
+        tasks = after.as_ref().map_or(tasks, ready);
+    }
     if tasks.len() + stopped.len() <= recovery.pending {
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
-            "route_return": early,
+            "route_return": early, "opened": opened,
         }));
     }
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
         return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early}),
+            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early, "opened": opened}),
         );
     };
     let ac = std::env::current_exe()?;
@@ -218,7 +224,7 @@ pub(super) fn tick(
         Err(error) => {
             return Ok(json!({
                 "act": "unobservable", "ready": tasks.len(), "recovered": recovery.released,
-                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early,
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early, "opened": opened,
             }));
         }
     };
@@ -232,7 +238,7 @@ pub(super) fn tick(
         {
             return Ok(json!({
                 "act": "no_slot", "ready": tasks.len(), "recovered": recovery.released,
-                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(),
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "opened": opened,
             }));
         }
         Err(error) => return Err(error),
@@ -285,7 +291,7 @@ pub(super) fn tick(
     let returned = client::json_call(endpoint, &key, "state", None)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
-        "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,
+        "act": "ran", "cli": cli, "ready": tasks.len(), "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
