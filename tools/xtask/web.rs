@@ -133,6 +133,55 @@ pub fn verify(hosted: bool) -> Result {
     playwright(hosted)
 }
 
+const PLAYWRIGHT_OUTPUT: &str = "--output=../target/web-test-results/playwright";
+
+pub(super) fn playwright_arguments(hosted: bool, scope: &str) -> Vec<String> {
+    let mut args = vec!["test".to_string()];
+    if !matches!(scope, "all" | "") {
+        args.extend(
+            scope
+                .split(' ')
+                .map(|p| format!("{}$", p.replace('.', r"\."))),
+        );
+    }
+    if !hosted {
+        args.push(format!("--workers={}", super::generated::browser_workers()));
+    }
+    args.push(PLAYWRIGHT_OUTPUT.to_string());
+    args
+}
+
+pub(super) fn cases() -> Result {
+    for hosted in [false, true] {
+        let args = playwright_arguments(hosted, "all");
+        let outputs: Vec<_> = args
+            .iter()
+            .filter(|arg| arg.starts_with("--output="))
+            .collect();
+        assert_eq!(outputs, [PLAYWRIGHT_OUTPUT], "{args:?}");
+        let output = Path::new(PLAYWRIGHT_OUTPUT.trim_start_matches("--output="));
+        assert_eq!(
+            output.parent(),
+            Some(Path::new("../target/web-test-results"))
+        );
+    }
+    let local = playwright_arguments(false, "tests/a.spec.ts");
+    assert!(
+        local.iter().any(|arg| arg.starts_with("--workers=")),
+        "{local:?}"
+    );
+    let hosted = playwright_arguments(true, "tests/a.spec.ts");
+    assert!(
+        hosted.contains(&r"tests/a\.spec\.ts$".to_string()),
+        "{hosted:?}"
+    );
+    assert!(
+        !hosted.iter().any(|arg| arg.starts_with("--workers=")),
+        "{hosted:?}"
+    );
+    Ok(())
+}
+
 pub fn playwright(hosted: bool) -> Result {
     let scope = if hosted {
         env::var("AC_PLAYWRIGHT").unwrap_or_else(|_| "all".into())
@@ -143,20 +192,12 @@ pub fn playwright(hosted: bool) -> Result {
         eprintln!("Playwright skipped: no changed path can reach the screen (scope none)");
         return Ok(());
     }
-    let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
-    cmd.current_dir("web").arg("test");
     if !matches!(scope.as_str(), "all" | "") {
         eprintln!("Playwright scope: {scope}");
-        cmd.args(
-            scope
-                .split(' ')
-                .map(|p| format!("{}$", p.replace('.', r"\."))),
-        );
     }
-    if !hosted {
-        cmd.arg(format!("--workers={}", super::generated::browser_workers()))
-            .arg("--output=../target/web-test-results/playwright");
-    }
+    let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
+    cmd.current_dir("web");
+    cmd.args(playwright_arguments(hosted, &scope));
     super::phase("Playwright", || run(&mut cmd))
 }
 
