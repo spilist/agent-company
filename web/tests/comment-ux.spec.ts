@@ -210,6 +210,8 @@ test.describe(name, () => {
 
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Answer to the original text.', in_reply_to: original.id, reply_digest: original.source.snapshot });
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Legacy answer without a digest.', in_reply_to: original.id });
+      await f.apply('fixture-codex', { operation: 'promise', thread: original.thread, source: original.id, body: 'Promise without a read version.', deadline: '2099-01-01T00:00:00Z' });
+      expect((await f.state()).owed_replies?.some(o => o.comment === original.id && o.body === now.body)).toBe(true);
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Untargeted legacy answer.' });
       await page.reload();
       const stale = pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).filter({ hasText: 'Answer to the original text.' });
@@ -221,7 +223,7 @@ test.describe(name, () => {
       await expect(own.locator('.outcome-badge')).toHaveAttribute('data-outcome', 'none');
       await expect(own.locator('.outcome-badge')).toHaveText('No outcome yet');
       const earlierOutcomes = own.locator('[data-outcome-detail="answered"]');
-      await expect(earlierOutcomes).toHaveCount(2);
+      await expect(earlierOutcomes).toHaveCount(3);
       for (const outcome of await earlierOutcomes.all()) {
         await expect(outcome).toHaveAttribute('data-current', 'false');
         await expect(outcome).toContainText('Earlier text');

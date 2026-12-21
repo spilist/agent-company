@@ -4,6 +4,7 @@ use super::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Serialize)]
 pub struct OwedReply {
@@ -70,14 +71,107 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     Ok(())
 }
 
+fn commander_settlements(db: &Connection) -> Result<HashMap<String, (u64, u64)>> {
+    let mut events = db.prepare(&format!(
+        "SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post' ELSE 'plain' END,
+                c.id,c.digest,c.actor
+         FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
+         WHERE c.thread IN (SELECT thread FROM workspace_comments WHERE actor='commander')
+         AND (c.actor='commander' OR (
+            responder(c.route_role IS 'main',c.main_author,c.actor IS c.receiver)
+            AND json_extract(r.request,'$.command.reply_digest') IS NULL
+            AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o WHERE o.id=c.id AND o.reference=c.id)
+            AND json_extract(r.request,'$.command.request_reply') IS NOT 1 AND {message}))
+         UNION ALL
+         SELECT c.thread,r.sequence,'edit',c.id,a.digest,c.actor
+         FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment
+         JOIN workspace_requests r ON r.key=a.id WHERE c.actor='commander'
+         UNION ALL
+         SELECT thread,sequence,'read',comment,digest,session FROM main_events
+         WHERE operation='acknowledge' AND digest IS NOT NULL
+         UNION ALL
+         SELECT o.thread,r.sequence,o.kind,o.source,
+                CASE WHEN o.kind='resolved' THEN json_extract(r.request,'$.command.digest')
+                     ELSE COALESCE(json_extract(r.request,'$.command.reply_digest'),
+                         (SELECT digest FROM workspace_comments WHERE id=o.source AND o.id=o.reference)) END,NULL
+         FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+         JOIN workspace_threads t ON t.id=o.thread
+         WHERE (o.kind IN ('answered','declined') AND EXISTS(
+             SELECT 1 FROM delivery_posts d WHERE d.id=o.reference AND d.thread=o.thread
+               AND responder(t.route_role IS 'main',d.main_author,d.actor IS t.session)))
+            OR (o.kind='resolved' AND length(trim(o.reason))>0 AND
+             responder(t.route_role IS 'main',EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
+               AND b.sequence<r.sequence AND r.sequence<b.until),o.reference IS t.session))
+         ORDER BY 1,2",
+        message = threads::MESSAGE
+    ))?;
+    let mut rows = events.query([])?;
+    let mut settled = HashMap::new();
+    let mut pending = BTreeMap::<String, (String, HashSet<String>)>::new();
+    let mut thread = String::new();
+    let mut versions = 0_u64;
+    while let Some(row) = rows.next()? {
+        let current: String = row.get(0)?;
+        if current != thread {
+            thread = current;
+            versions = 0;
+            pending.clear();
+        }
+        let order = u64::try_from(row.get::<_, i64>(1)?)?;
+        let kind: String = row.get(2)?;
+        if kind == "plain" {
+            if let Some((id, (_, readers))) = pending.first_key_value()
+                && generated::plain_reply_settles(
+                    pending.len() as u64,
+                    versions == 1,
+                    readers.contains(&row.get::<_, String>(5)?),
+                )
+            {
+                settled.insert(id.clone(), (order, 0));
+                pending.clear();
+            }
+            continue;
+        }
+        let id: String = row.get(3)?;
+        let Some(digest): Option<String> = row.get(4)? else {
+            continue;
+        };
+        if kind == "post" || kind == "edit" {
+            if kind == "post" {
+                pending.clear();
+            }
+            versions += 1;
+            pending.insert(id, (digest, HashSet::new()));
+        } else if let Some((current, readers)) = pending.get_mut(&id)
+            && generated::reply_matches(&id, current, &id, &digest)
+        {
+            if kind == "read" {
+                readers.insert(row.get::<_, String>(5)?);
+            } else {
+                pending.remove(&id);
+                settled.insert(
+                    id,
+                    if kind == "resolved" {
+                        (0, order)
+                    } else {
+                        (order, 0)
+                    },
+                );
+            }
+        }
+    }
+    Ok(settled)
+}
+
 pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure(db)?;
     let main = super::lifecycle::main_session(db)?;
+    let settled = commander_settlements(db)?;
     let mut owed = Vec::new();
     let mut messages = db.prepare(
         "WITH inputs AS (
             SELECT r.sequence,c.actor,c.id,c.latest_digest,c.latest,
-                   c.thread,t.session,t.route_role IS 'main' AS follows,t.rowid AS position,
+                   c.thread,t.session,t.rowid AS position,
                    original.sequence AS original_sequence,
                    max(original.sequence) FILTER (WHERE c.actor='commander') OVER (PARTITION BY c.thread) AS newest_original
             FROM delivery_posts c JOIN workspace_threads t ON t.id=c.thread
@@ -89,7 +183,7 @@ pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
             )
         )
         SELECT i.sequence,i.actor,i.id,i.latest_digest,coalesce(a.body,c.body),coalesce(a.recorded_at,c.recorded_at),
-               i.thread,i.session,i.follows
+               i.thread,i.session
         FROM inputs i JOIN workspace_comments c ON c.id=i.id
         LEFT JOIN workspace_amendments a ON a.sequence=i.latest
         WHERE i.actor!='commander' OR i.original_sequence=i.newest_original OR i.sequence>i.newest_original
@@ -101,59 +195,34 @@ pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
         let message = u64::try_from(row.get::<_, i64>(0)?)?;
         let actor: String = row.get(1)?;
         let peer = actor != "commander";
-        let follows_main = peer || row.get::<_, bool>(8)?;
         let Some(session) = (if peer { &main } else { &assigned }) else {
             continue;
         };
         let comment: String = row.get(2)?;
         let digest: String = row.get(3)?;
-        let reply_order: i64 = if peer {
-            db.query_row(
+        let (reply, resolution) = if peer {
+            let reply: i64 = db.query_row(
                 "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
                  WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered'
                  AND reply_matches(?2,?3,o.source,COALESCE(json_extract(r.request,'$.command.reply_digest'),''))",
-                params![thread, comment, digest], |r| r.get(0))?
-        } else {
-            let explicit: i64 = db.query_row(
+                params![thread, comment, digest], |r| r.get(0))?;
+            let reply = u64::try_from(reply)?;
+            if !generated::reply_owed(true, message, reply, 0) {
+                continue;
+            }
+            let resolution: i64 = db.query_row(
                 "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
-                 LEFT JOIN delivery_posts d ON d.id=o.reference
-                 WHERE o.thread=?1 AND o.source=?2 AND o.kind IN ('answered','declined')
-                 AND reply_matches(?2,?3,o.source,COALESCE(json_extract(r.request,'$.command.reply_digest'),''))
-                 AND responder(?4,COALESCE(d.main_author,0),COALESCE(d.actor,'')=?5)",
-                params![thread, comment, digest, follows_main, session], |r| r.get(0))?;
-            let plain: i64 = db.query_row(&format!(
-                "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
-                 WHERE c.thread=?1 AND responder(?3,c.main_author,c.actor=?2)
-                 AND json_extract(r.request,'$.command.reply_digest') IS NULL
-                 AND json_extract(r.request,'$.command.request_reply') IS NOT 1
-                 AND {message}
-                 AND plain_reply_settles(
-                   ((SELECT COUNT(*) FROM workspace_comments x WHERE x.thread=?1 AND x.actor='commander')=1
-                    AND NOT EXISTS(SELECT 1 FROM workspace_amendments a WHERE a.comment=COALESCE((SELECT x.id FROM workspace_comments x WHERE x.thread=?1 AND x.actor='commander' LIMIT 1),''))),
-                   EXISTS(SELECT 1 FROM workspace_requests ack
-                     WHERE json_extract(ack.request,'$.command.operation')='acknowledge'
-                       AND json_extract(ack.request,'$.actor')=?2
-                       AND json_extract(ack.request,'$.command.thread')=?1
-                       AND json_extract(ack.request,'$.command.comment')=?4
-                       AND json_extract(ack.request,'$.command.digest')=?5
-                       AND ack.sequence<r.sequence))",
-                message = threads::MESSAGE
-            ), params![thread, session, follows_main, comment, digest], |r| r.get(0))?;
-            explicit.max(plain)
+                 WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
+                 AND responder(1,EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
+                     AND b.sequence<r.sequence AND r.sequence<b.until),o.reference=?3)
+                 AND length(trim(o.reason))>0
+                 AND reply_matches(?2,?4,o.source,COALESCE(json_extract(r.request,'$.command.digest'),''))",
+                params![thread, comment, session, digest], |r| r.get(0))?;
+            (reply, u64::try_from(resolution)?)
+        } else {
+            settled.get(&comment).copied().unwrap_or_default()
         };
-        let reply = u64::try_from(reply_order)?;
-        if !generated::reply_owed(true, message, reply, 0) {
-            continue;
-        }
-        let resolution_order: i64 = db.query_row(
-            "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
-             WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
-             AND responder(?5,EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
-                 AND b.sequence<r.sequence AND r.sequence<b.until),o.reference=?3)
-             AND length(trim(o.reason))>0
-             AND reply_matches(?2,?4,o.source,COALESCE(json_extract(r.request,'$.command.digest'),''))",
-            params![thread, comment, session, digest, follows_main], |r| r.get(0))?;
-        if generated::reply_owed(true, message, reply, u64::try_from(resolution_order)?) {
+        if generated::reply_owed(true, message, reply, resolution) {
             owed.push(OwedReply {
                 thread: thread.clone(),
                 comment,

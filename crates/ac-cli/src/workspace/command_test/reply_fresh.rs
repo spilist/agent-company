@@ -237,3 +237,72 @@ fn another_author_cannot_amend_or_impersonate_the_commander_source() {
     assert_eq!(peer_reply.status.code(), Some(2), "only the conversation's assigned session may answer");
     assert!(owed(&w.show(), "intent").is_some());
 }
+
+#[test]
+fn a_plain_reply_needs_one_target_when_written_even_after_a_later_exact_reply_or_edit() {
+    for edit_again in [false, true] {
+        let w = Workspace::new();
+        let thread = start(&w);
+        w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
+        w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected first request."}));
+        let before = w.show();
+        let a = owed(&before, "intent").unwrap();
+        let b = owed(&before, "follow").unwrap();
+        for item in [&a, &b] {
+            w.apply(&format!("read-{}", item["comment"].as_str().unwrap()), "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":item["comment"],"digest":item["digest"]}));
+        }
+        w.apply("note", "worker-a", json!({"operation":"comment","thread":thread,"body":"A general note."}));
+        assert_eq!(w.show()["owed_replies"], before["owed_replies"], "reading both identifies no target");
+        if edit_again {
+            w.apply("edit-again", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected again."}));
+            let view = w.show();
+            assert_eq!(owed(&view, "follow"), Some(b), "a later edit cannot assign the note to the follow-up");
+            assert_ne!(owed(&view, "intent").unwrap()["digest"], a["digest"]);
+        } else {
+            success(reply(&w, "worker-a", "answer-b", &thread, "follow", b["digest"].as_str().unwrap(), "Only the follow-up."));
+            assert_eq!(w.show()["owed_replies"], json!([a]), "a later explicit reply cannot assign the earlier note");
+            w.apply("legacy-b", "worker-a", json!({"operation":"comment","thread":thread,"body":"More on the follow-up.","in_reply_to":"follow"}));
+            assert_eq!(w.show()["owed_replies"], json!([a]), "a digestless link to the other message cannot close this one");
+            w.apply("promise-b", "worker-a", json!({"operation":"promise","thread":thread,"source":"follow","body":"Verify the follow-up.","deadline":"2099-01-01T00:00:00Z"}));
+            assert_eq!(w.show()["owed_replies"], json!([a]), "a promise on the follow-up cannot answer the correction");
+            w.apply("sole", "worker-a", json!({"operation":"comment","thread":thread,"body":"Now only the correction remains."}));
+            assert_eq!(w.show()["owed_replies"], json!([]));
+        }
+    }
+}
+
+#[test]
+fn a_later_correction_does_not_reopen_a_follow_up_already_answered_on_its_own() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
+    let b = owed(&w.show(), "follow").unwrap();
+    w.apply("read-b", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"follow","digest":b["digest"]}));
+    w.apply("sole", "worker-a", json!({"operation":"comment","thread":thread,"body":"Answering the follow-up."}));
+    assert_eq!(w.show()["owed_replies"], json!([]));
+    w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected after the reply."}));
+    let view = w.show();
+    assert_eq!(view["owed_replies"].as_array().unwrap().len(), 1);
+    assert_eq!(view["owed_replies"][0]["comment"], "intent");
+    let digest = &view["owed_replies"][0]["digest"];
+    w.apply("read-a", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":digest}));
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    w.apply("after-handoff", "worker-b", json!({"operation":"comment","thread":thread,"body":"A note before reading."}));
+    assert_eq!(owed(&w.show(), "intent").unwrap()["digest"], *digest, "a previous main's read does not belong to the next main");
+    assert!(owed(&w.show(), "follow").is_none(), "the previous main's answer stays bound to its read version");
+}
+
+#[test]
+fn a_legacy_link_can_identify_an_unamended_follow_up_but_not_a_corrected_version() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
+    w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected request."}));
+    let a = owed(&w.show(), "intent").unwrap();
+    w.apply("legacy-b", "worker-a", json!({"operation":"comment","thread":thread,"in_reply_to":"follow","body":"Answer the single version of the follow-up."}));
+    assert_eq!(w.show()["owed_replies"], json!([a]), "the original target has one known text");
+    w.apply("read-a", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":a["digest"]}));
+    w.apply("legacy-a", "worker-a", json!({"operation":"comment","thread":thread,"in_reply_to":"intent","body":"No version named."}));
+    w.apply("promise-a", "worker-a", json!({"operation":"promise","thread":thread,"source":"intent","body":"Verify this.","deadline":"2099-01-01T00:00:00Z"}));
+    assert_eq!(w.show()["owed_replies"], json!([a]), "a server snapshot cannot supply the version the author read");
+}

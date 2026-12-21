@@ -55,7 +55,11 @@ A receipt alone leaves [reply obligations](../owed.rs) open.
 Main's responses while bound and reasoned resolutions for the exact text count across relief.
 An unresolved reply follows the new holder through the reminder, hook and page.
 Each explicit peer request names its sender in the hook and idle reminder and stays open until main answers that version or resolves it. A peer request and its answer leave the commander's message pending.
-The hook requests peer entries with `peer_replies: true`. The hook capability is `workspace-reply-resolve-v2`; an older `ac` at the PATH name is warned and the gate remains open instead of prescribing a plain reply that cannot settle a versioned message. Both commander and peer lines name the exact `--to THREAD COMMENT DIGEST TEXT` reply. A plain comment settles a commander message only when the conversation has one unamended commander message or a hand acknowledgement request of its current digest preceded the comment.
+The hook requests peer entries with `peer_replies: true`.
+The hook capability is `workspace-reply-resolve-v2`.
+An older `ac` at the PATH name is warned and the gate remains open instead of prescribing a plain reply that cannot settle a versioned message.
+Both commander and peer lines name the exact `--to THREAD COMMENT DIGEST TEXT` reply.
+The [workspace reply rules](<../Workspace Contract.md>) allow a plain reply only for one unambiguous pending commander message at the time of writing.
 Reassigning the conversation moves the commander's reply obligation to its receiver. A peer request stays with the bound main, including its reply route and inbox entry, even if an amendment reopens the request after reassignment. Only resolution of a commander message can count toward wiki completion. Ordinary session comments create no reply obligation.
 The hook and reminder use the same list. A request grants no authority and does not cause the controller to type the peer's text into a pane.
 The [returning main's brief](../brief.rs) treats a decline after the latest edit as an explicit invalidation.

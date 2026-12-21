@@ -27,16 +27,5 @@ pub(in crate::workspace) fn ensure(db: &Connection) -> Result<()> {
             ))
         },
     )?;
-    db.create_scalar_function(
-        "plain_reply_settles",
-        2,
-        rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
-        |c| {
-            Ok(crate::workspace::generated::plain_reply_settles(
-                c.get(0)?,
-                c.get(1)?,
-            ))
-        },
-    )?;
     Ok(db.execute_batch(include_str!("../main_history.sql"))?)
 }

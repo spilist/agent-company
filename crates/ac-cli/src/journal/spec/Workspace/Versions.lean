@@ -24,14 +24,18 @@ theorem an_unknown_digest_is_not_a_version (versions : List String) (digest : St
     (unknown : versions.contains digest = false) : knownVersion versions digest = false :=
   unknown
 
-/-- A plain comment settles a commander request only with an unamended single message or an explicit
-hand acknowledgement of the current text recorded before the comment. -/
-def plainReplySettles (singleUnamended acknowledgedLatest : Bool) : Bool :=
-  singleUnamended || acknowledgedLatest
+/-- A plain comment can settle only the sole pending commander target at that point
+in request order. Other than the original singleton, the author must have read its version. -/
+def plainReplySettles (pending : Nat) (singleUnamended acknowledgedLatest : Bool) : Bool :=
+  pending == 1 && (singleUnamended || acknowledgedLatest)
 
-theorem plain_reply_needs_version_evidence (singleUnamended acknowledgedLatest : Bool)
-    (missing : singleUnamended = false ∧ acknowledgedLatest = false) :
-    plainReplySettles singleUnamended acknowledgedLatest = false := by
-  simp [plainReplySettles, missing.1, missing.2]
+theorem plain_reply_needs_a_unique_read_target (pending : Nat) (singleUnamended acknowledgedLatest : Bool) :
+    plainReplySettles pending singleUnamended acknowledgedLatest = true ↔
+      pending = 1 ∧ (singleUnamended = true ∨ acknowledgedLatest = true) := by
+  simp [plainReplySettles]
+
+theorem reading_both_does_not_choose_a_target (pending : Nat) (multiple : 1 < pending) :
+    plainReplySettles pending false true = false := by
+  simp [plainReplySettles, Nat.ne_of_gt multiple]
 
 end AcWorkspace

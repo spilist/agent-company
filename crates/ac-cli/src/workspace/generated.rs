@@ -479,12 +479,12 @@ pub fn known_version(versions: &[String], digest: &str) -> bool {
     versions.iter().any(|candidate| *candidate == *digest)
 }
 
-/// A plain comment settles a commander request only with an unamended single message or an explicit
-/// hand acknowledgement of the current text recorded before the comment.
+/// A plain comment can settle only the sole pending commander target at that point
+/// in request order. Other than the original singleton, the author must have read its version.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn plain_reply_settles(single_unamended: bool, acknowledged_latest: bool) -> bool {
-    single_unamended || acknowledged_latest
+pub fn plain_reply_settles(pending: u64, single_unamended: bool, acknowledged_latest: bool) -> bool {
+    (pending == 1) && (single_unamended || acknowledged_latest)
 }
 
 /// A partition is fenced by the exact source, the preceding proposal and attachment scope.
@@ -908,7 +908,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "reply_owed" => reply_owed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "reply_matches" => reply_matches(&<String>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2]), &<String>::read(&args[3])).show(),
         "known_version" => known_version(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1])).show(),
-        "plain_reply_settles" => plain_reply_settles(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "plain_reply_settles" => plain_reply_settles(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "partition_basis" => partition_basis(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "partition_span" => partition_span(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "partition_complete" => partition_complete(Case::read(&args[0]), Case::read(&args[1])).show(),
