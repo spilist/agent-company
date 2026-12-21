@@ -38,8 +38,8 @@
   "workspace-first-read": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: first read loading, full-board read error, Request received",
-    "disappears": "Cause: the full board loads or the read failure resolves"
+    "where": "routes/+page.svelte: first read loading, full-board read error, Request received, Updating while the answer is marked stale",
+    "disappears": "Cause: the full board loads, the read failure resolves or an unmarked first view arrives"
   },
   "workspace-target-loading": {
     "role": "status",

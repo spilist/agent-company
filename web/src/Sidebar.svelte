@@ -3,13 +3,14 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import OverlordSidebar from './OverlordSidebar.svelte';
   import Notice from './Notice.svelte';
   import Recent from './Recent.svelte';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
-  // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
+  // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for. A refreshed board holds closed conversations only in part, so both ask again before they stand as complete.
   let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
-  let search = $state(''), searchable = $state(false);
+  let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
   const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
@@ -17,12 +18,21 @@
   const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
-  const full = $derived(isFirst(data) || data.scope || (q && !searchable) ? undefined : data);
-  $effect(() => { if (!q) searchable = false; else if (!isFirst(data) && !data.scope && !data.partial) searchable = true; });
+  const full = $derived(isFirst(data) || data.scope ? undefined : data);
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
   }) : []);
+  // A refresh can leave out a notice without any sign, so each new search of a refreshed board reads it whole once; a conversation known to be partial is read whenever it appears.
+  let checked = $state('');
+  const searched = $derived(!!full && !full.partial?.length && (!full.refreshed || checked === q));
+  // A refresh always carries the commander's latest message, so a partial conversation without one hides none.
+  const listed = $derived(!!full && !full.partial?.some(id => full.actor !== 'commander' || full.comments.some(c => c.thread === id && c.actor === full.actor)));
+  $effect(() => {
+    if (!full || !expanded || mode !== 'boards') { checked = ''; return; }
+    if (q ? !searched : view === 'recent' && !listed) untrack(() => whole?.());
+    else checked = q;
+  });
   const excerpt = (body: string) => {
     const start = Math.max(0, body.toLowerCase().indexOf(q) - 30);
     return `${start ? '…' : ''}${body.slice(start, start + 160)}`;
@@ -58,9 +68,9 @@
       {:else}
       {#if q}
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
-        <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{full ? 'Nothing matches.' : 'Loading conversations…'}</p>{/each}</section>
+        <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{/each}{#if !searched}<p class="muted">Loading conversations…</p>{:else if !matches.length}<p class="muted">Nothing matches.</p>{/if}</section>
       {:else if view === 'recent'}
-        {#if full}<Recent data={full} {root} {open} />{:else}<p class="muted">Loading conversations…</p>{/if}
+        {#if full}<Recent data={full} {root} {open} />{/if}{#if !listed}<p class="muted">Loading conversations…</p>{/if}
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}
