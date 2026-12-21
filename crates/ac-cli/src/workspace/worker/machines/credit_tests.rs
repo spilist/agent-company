@@ -386,3 +386,39 @@ fn decimal_units_reject_exponents_extra_precision_and_overflow() {
         assert_eq!(parse_micros(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn serde_private_number_objects_are_invalid_not_no_credit() {
+    let mut zero: Value = serde_json::from_str(&body()).unwrap();
+    zero["credit_limit"] = json!(null);
+    zero["available_balance"] = json!(0);
+    zero["model_credits"] = json!([]);
+    zero["balance"] = json!(0);
+    assert!(parse_snapshot(zero.to_string().as_bytes()).is_some());
+    let mut ledger = zero.clone();
+    ledger["model_credits"] =
+        json!([{"models":["deepseek/*"],"remaining":0,"expires_at":"2026-12-31T00:00:00Z"}]);
+    for (path, value, number) in [
+        ("balance", &zero, "0"),
+        ("model_credits.0.remaining", &ledger, "0"),
+        ("key.spending_limit.daily.remaining", &zero, "1.25"),
+    ] {
+        for token in ["Number", "RawValue"] {
+            let mut value = value.clone();
+            let slot =
+                path.split('.')
+                    .fold(&mut value, |value, step| match step.parse::<usize>() {
+                        Ok(index) => &mut value[index],
+                        Err(_) => &mut value[step],
+                    });
+            *slot = json!({ format!("$serde_json::private::{token}"): number });
+            let raw = value.to_string();
+            assert!(parse_snapshot(raw.as_bytes()).is_none(), "{path} {token}");
+            let escaped = raw.replace("\"$serde_json", "\"\\u0024serde_json");
+            assert!(
+                parse_snapshot(escaped.as_bytes()).is_none(),
+                "{path} {token} escaped"
+            );
+        }
+    }
+}

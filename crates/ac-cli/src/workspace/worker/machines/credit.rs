@@ -150,6 +150,9 @@ fn parse_snapshot(bytes: &[u8]) -> Option<Snapshot> {
         return None;
     }
     let value: Value = serde_json::from_slice(bytes).ok()?;
+    if private_token(bytes) {
+        return None;
+    }
     let object = value.as_object()?;
     if object.get("object")?.as_str()? != "credits" || object.get("currency")?.as_str()? != "USD" {
         return None;
@@ -285,6 +288,27 @@ fn applies(pattern: &str, model: &str) -> bool {
             .strip_suffix('*')
             .filter(|prefix| prefix.ends_with('/'))
             .is_some_and(|prefix| model.starts_with(prefix) && model.len() > prefix.len())
+}
+
+fn private_token(bytes: &[u8]) -> bool {
+    let (mut start, mut escaped) = (None, false);
+    for (index, &byte) in bytes.iter().enumerate() {
+        match start {
+            None if byte == b'"' => start = Some(index),
+            Some(_) if escaped => escaped = false,
+            Some(_) if byte == b'\\' => escaped = true,
+            Some(open) if byte == b'"' => {
+                if serde_json::from_slice::<String>(&bytes[open..=index])
+                    .is_ok_and(|text| text.starts_with("$serde_json::private::"))
+                {
+                    return true;
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn micros(value: &Value) -> Option<i64> {
