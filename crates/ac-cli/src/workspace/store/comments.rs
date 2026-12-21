@@ -42,6 +42,18 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
             serde_json::from_str(row.get_ref("source")?.as_str()?)?;
         let amended = amendments::read(row)?;
         comments.push(Comment {
+            relay: if source.record["relay"] == true {
+                let (key, body) = match &amended {
+                    Some(edit) => (edit.id.as_str(), edit.body.as_str()),
+                    None => (
+                        row.get_ref("id")?.as_str()?,
+                        row.get_ref("original")?.as_str()?,
+                    ),
+                };
+                crate::workspace::mcp::relay(thread, key, body)
+            } else {
+                None
+            },
             sequence: row.get("sequence")?,
             id: row.get("id")?,
             thread: thread.into(),

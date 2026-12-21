@@ -9,6 +9,7 @@ pub struct MessageOutcome {
     kind: String,
     reference: String,
     reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     digest: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unassigned: bool,

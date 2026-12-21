@@ -14,10 +14,22 @@ pub struct OwedReply {
     pub session: String,
     pub actor: String,
     pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal_proposal: Option<serde_json::Value>,
     pub recorded_at: String,
 }
 
 pub fn check_request(db: &Connection, request: &Request, session: bool) -> Result<()> {
+    if let Command::Amend {
+        thread,
+        comment,
+        body,
+    } = &request.command
+        && comment.starts_with("mcp-")
+        && super::mcp::check_edit(db, thread, comment, &request.key, body)?
+    {
+        return check_peer(db, request, session, thread);
+    }
     let Command::Comment {
         thread,
         body,
@@ -60,12 +72,9 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
         return Err("A reply reason requires an outcome".into());
     }
     if asking {
-        let routed: bool = db.query_row(
-            "SELECT route_role IS 'main' AND session IS NOT NULL FROM workspace_threads WHERE id=?1",
-            [thread], |row| row.get(0))?;
-        let main = super::lifecycle::main_session(db)?;
-        if !generated::peer_request(session, routed, main.as_ref() == Some(&request.actor)) {
-            return Err("Only another registered session may request a reply on a conversation routed to main".into());
+        check_peer(db, request, session, thread)?;
+        if request.key.starts_with("mcp-") {
+            super::mcp::check_first(db, thread, &request.key, body)?;
         }
     }
     Ok(())
@@ -212,6 +221,22 @@ fn commander_settlements(
     }
     Ok(settled)
 }
+fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -> Result<()> {
+    let routed: bool = db.query_row(
+        "SELECT route_role IS 'main' AND session IS NOT NULL FROM workspace_threads WHERE id=?1",
+        [thread],
+        |row| row.get(0),
+    )?;
+    let main = super::lifecycle::main_session(db)?;
+    if !generated::peer_request(session, routed, main.as_ref() == Some(&request.actor)) {
+        return Err(
+            "Only another registered session may request a reply on a conversation routed to main"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 #[path = "owed_messages.rs"]
 mod messages;
 use messages::MESSAGES;
@@ -238,6 +263,9 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
         let message = u64::try_from(row.get::<_, i64>(0)?)?;
         let actor: String = row.get(1)?;
         let peer = actor != "commander";
+        if peer && main.as_deref() == Some(actor.as_str()) {
+            continue;
+        }
         let Some(session) = (if peer { &main } else { &assigned }) else {
             continue;
         };
@@ -269,13 +297,20 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
             settled.get(&comment).copied().unwrap_or_default()
         };
         if generated::reply_owed(true, message, reply, resolution) {
+            let body: String = row.get(4)?;
+            let goal_proposal = if peer {
+                super::mcp::goal_proposal(&thread, &comment, &body)
+            } else {
+                None
+            };
             owed.push(OwedReply {
                 thread: thread.clone(),
                 comment,
                 digest,
                 session: session.clone(),
                 actor,
-                body: row.get(4)?,
+                body,
+                goal_proposal,
                 recorded_at: row.get(5)?,
             });
         }

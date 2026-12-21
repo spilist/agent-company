@@ -124,7 +124,7 @@ The [process test](command_test/mcp.rs) runs the bridge against a disposable con
 ## Connected conversation over HTTP
 
 A client that can only add a URL and a header, such as a Grok Bot custom connector, reaches the same bridge through `ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write`.
-The tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
+By default the tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
 The entry starts only on a loopback address, with a session credential, an existing thread, a usable token file and the mode named; the operator's reverse proxy decides who can reach it.
 
 - The token is `mcp-` followed by 64 hexadecimal digits, which no workspace credential matches, so a workspace credential cannot serve as the token.
@@ -157,6 +157,39 @@ The [check](mcp_check.rs#run) accepts a loopback `ADDRESS` or an explicit fixed-
 The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
 The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
 The [operations guide](../../../../web/Workspace.md#remote-conversation-entry) owns exposure and shutdown.
+
+### Dedicated statement relay
+
+Set `AC_MCP_CONVERSATION` on the HTTP entry to one stable provider-qualified conversation ID that distinguishes the dedicated bot and chat.
+Use a separate session from main, a thread routed to main and `write` mode.
+Restart without the variable to return to ordinary evidence-only quotes.
+The sender must supply the same conversation and `role=user` for each original message, a stable provider event ID, its revision and verbatim text including the opening request.
+Keep independent events separate even when the text matches.
+Never substitute a forwarded quotation, a bot reply, a summary or a guessed ID.
+The [bridge](mcp.rs#Bridge::call) checks the declared fields only.
+Anyone holding the token can misstate them.
+The label stays unverified and supplies no identity or approval.
+
+A provider conversation and event identify one relayed message. A revision is an opaque identifier.
+Send the first version without `previous_revision`. For an edit, supply the source's exact predecessor in `previous_revision`.
+The bridge cannot infer order from a timestamp, a number in a label or the order of calls.
+If the source cannot supply the link, leave the edit unconfirmed.
+A missing original, competing edit or mismatched predecessor creates no new request for a reply.
+Identical calls, including retries of an older version, replay their original receipts.
+The same request key spans both modes.
+Replaying a legacy quote in dedicated mode gives a conflict without adding a message or retroactively requesting a reply.
+Treat a missing receipt, connection error or tool error as unconfirmed and check the original thread before retrying identical input.
+`status.statements` reports whether the entry requests replies and explains the limits of coverage.
+The bridge has no feed of unsent messages and cannot establish completeness.
+
+[Peer requests](owed.rs#check_request) reach main through the existing reply hook and idle reminder.
+Main answers with `ac workspace reply --to THREAD COMMENT DIGEST TEXT` from `owed_replies`.
+A correction uses the existing author's amendment on the original comment. The writer checks its predecessor in the transaction after receipt replay.
+The hook and idle reminder carry one outstanding request per event with the latest digest. Acknowledging the earlier text or answering that digest cannot clear the new request.
+Dedicated `evidence` is scoped to the relaying session, thread and configured conversation. Recent and evidence associate replies and resolutions with the current text. Earlier versions and outcomes stay in the workspace record.
+The [process tests](command_test/mcp_relay.rs) exercise conflicting first versions, replay, corrections after receipt, competing edits, main handoff and reminders.
+Other tools retain their thread and board scope.
+The [browser test](../../../../web/tests/conversation-fold.spec.ts) follows a request from loopback HTTP through the hook, Recent and the linked reply, alongside a correction and an independent identical message.
 
 ## Tailscale access rules and farm-name MCP
 
@@ -229,6 +262,10 @@ For delegated creation the body remains an assistant message; the mission's orig
 `comment` and `acknowledge` identify `thread`; an acknowledgement names the `digest` of the text its session read, the message's own or one amendment's, records receipt of that text only, and never lowers what the session already holds.
 In a conversation routed to the bound main, another registered session may set `request_reply: true` on a `comment` with text. The [rule](../journal/spec/Workspace.lean) checks the sender and route when the write commits.
 [Reply obligations](owed.rs) retain each such request separately from the latest commander message. Each row in `owed_replies` names the sender as `actor` and the receiver as `session`.
+A quote or goal proposal that a registered session posted through the MCP bridge without `request_reply` (the entry without `AC_MCP_CONVERSATION`, or a comment stored before reply requests) is owed the same way while its conversation routes to main and its author is not the current main. It keeps its unverified label, never becomes a mission or an approval, and stays open until answered or resolved.
+On the compact and full boards, Decisions shows a pending session goal proposal for main once, in place of its reply card.
+The current title and intent must match the tool schema and the proposal key must reproduce the comment ID for that thread.
+A proposal links to its conversation and adds no commander question. Other session comments, including a `suggest_answer`, stay ordinary.
 The responsible session answers an owed commander or peer message with a comment carrying `in_reply_to` and `reply_digest`, or records a reason with `resolve_reply`.
 A peer reply requires the exact pending version and refuses a stale digest.
 A commander reply names any stored text version of that message.
@@ -275,9 +312,10 @@ A missing revision stays unknown, including on legacy messages.
 `interpret` links a mission interpretation to a preserved human source and thread; `work` creates related journal work against the current mission revision.
 Neither operation erases previous interpretations or manufactures human acceptance.
 `question` appends an assistant proposal with a named respondent and alternatives; `answer` binds its exact subject and the question's subject premise, so it is accepted while the subject holds even if new text arrived since.
-An optional `about` on `question` holds `{"kind":"wiki","id":"PUBLICATION_ID"}` or `{"kind":"thread","id":"THREAD_ID"}`.
-The subject must exist when the question lands. A wiki subject must be published, including when it is an earlier revision.
+An optional `about` on `question` holds `{"kind":"wiki","id":"PUBLICATION_ID"}`, `{"kind":"thread","id":"THREAD_ID"}` or `{"kind":"issue","id":"https://github.com/OWNER/REPO/issues/NUMBER"}`.
+The subject must exist when the question lands. A wiki subject must be published, including when it is an earlier revision. An issue subject must be a canonical ordinary GitHub issue URL (not a pull request) in a repository whose registered remote matches that GitHub repository; the server reads the issue and its bounded comment listing before the write transaction and refuses a new question if that baseline cannot be read. Replay and same-content reuse read nothing.
 The subject participates in question reuse and keyed replay. It changes neither authority nor the work named in `affects`.
+A new or replacement question with an issue subject inserts its `workspace_issue_watches` row in the same transaction: `baseline` holds each issue comment id mapped to a digest of its update time and body, `stopped_at` and `stop_reason` record a terminal stop, and `attempted_at`, `failed_attempts` and `last_error` record polling attempts. The controller pass polls open watches at least every 30 seconds, backing off 30, 60, 120, 240 and at most 300 seconds after transient failures, reading through the same 15-second bounded GitHub transport as landing. Each read asks `gh api --jq` for only the fields its callers use: an issue's number, state, `closed_at` and pull-request marker, and each comment's id, body, update time, link and author login, which the landing external review reads from the same listing. A comment page may then carry what GitHub accepts rather than the 65536-byte default output bound: one `per_page=100` page is bounded by 100 comments of at most 65536 characters, counted as code points, at six bytes each, the longest `\uXXXX` escape (gh writes other characters, including those beyond the Basic Multilingual Plane, as at most four bytes of raw UTF-8), plus 1 KiB of other fields per comment. Output beyond that bound fails as a transient read, so a watch held back by an earlier smaller bound resumes once this one is installed. The landing review presence probes read only comment ids for the same reason. A deleted or unreadable issue still retries: the bounded transport keeps no HTTP status, so its 404 and 410 never reach a permanent stop. A comment version absent from the baseline produces one `controller` comment with source kind `issue_comment` in the question conversation and, when the question was written by a session holding main and that conversation differs, one in main's operational conversation; each has a deterministic id over question, destination conversation, issue and comment version. The ordinary `issue_comment` message counts in conversation coverage and is not a `report_notice` or `wait_notice`. The watch stops permanently on answer, recognized answer, withdrawal, replacement, stale question, accepted or cancelled task, closed issue, PR target, unregistered repository, a comment listing over its bound and a malformed issue or comment payload; a stop is never cleared and a later reopened issue does not notify. Delivery selection excludes an `issue_comment` comment whose watch is stopped. A transient read failure advances no baseline and records its error for retry. No GitHub write, message send or credential change is made.
 `question` accepts Markdown `grounds`, a static HTML evidence page (`evidence_html`, at most 262144 bytes, stored and shown unchanged inside the decision in a sandbox with no scripts and no same-origin access), and up to eight preserved `images` as its evidence, refusing unknown images before the question lands; the reader sees Markdown with the same safe rendering as wiki conclusions, and a link in them opens apart from this page. The evidence page is deliberately static: it can paint text, pictures and canvas without scripts, but scripts never run. A question record carries only whether evidence is present; the page body is served for the one opened decision at `GET /api/evidence/{id}` as JSON, so accumulated evidence stays out of the state read. Within grounds text, authored HTML in prose stays literal (for example `Vec<T>`), while inline and fenced code keep their original text.
 The choice buttons send the chosen alternative first, then the opinion after a blank line.
 A written answer without an alternative is still accepted.
@@ -565,6 +603,7 @@ Schema 18 adds the `workspace_settings` table with the default open-goal limit o
 Schema 20 adds the `workspace_partitions` table.
 Schema 21 adds the `workspace_terminal_openings` table.
 Schema 22 adds promise outcome columns to `workspace_promises`: `outcome_kind`, `outcome_reference`, and `outcome_phase` bind a promise to one existing record (`task`, `comment`, or `commit`), and `notified_at` records the single overdue notification; a rebind keeps the original notification. When a bound outcome is observed exactly matching, the next write closes that promise with the matching record id as evidence and a resolution comment; the write that binds or rebinds a promise does not close it. Schema 22 also adds the `workspace_retros` table and the default retro schedule of 09:00(KST) every 24 hours, and changes no stored row.
+Schema 28 adds the `workspace_issue_watches` table for linked issue comment baselines, stops and polling attempts and changes no stored row.
 Older binaries reject the upgraded schema; rollback requires restoring a consistent previous store and reconciling any later work.
 The [schema-3 fixture](fixtures/schema3.json) was produced by revision `53487f4`; it contains an adopted publication, an interrupted publication with a file, and journal work without a route.
 The [migration test](command_test/migration.rs) qualifies both migration and restoration from its consistent SQLite backup, including a subsequent evidenced adoption.
