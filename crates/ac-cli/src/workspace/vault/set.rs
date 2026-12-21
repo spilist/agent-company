@@ -81,7 +81,6 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
     )
     .is_err()
     {
-        // A retry after verified replacement could overwrite a later update.
         let _ = writeln!(
             io::stderr(),
             "Settings saved, but the readiness receipt could not be written."

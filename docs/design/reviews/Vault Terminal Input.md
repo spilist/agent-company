@@ -23,7 +23,7 @@ These Linux terminal observations do not establish behavior over a remote link o
 
 ## Receipt failure after a verified save
 
-The [receipt test](../../../crates/ac-cli/src/workspace/vault/command_test.rs#set_reports_success_when_the_receipt_sink_is_full) redirects standard output to a full device after seeding an existing value.
+The [receipt test](../../../crates/ac-cli/src/workspace/vault/command_test/receipt.rs#set_reports_success_when_the_receipt_sink_is_full) redirects standard output to a full device after seeding an existing value.
 The worker reader saw the new value even when the command exited 2.
 Earlier cancellation and write tests stopped before replacement and could not detect this ordering.
 A closed pipe also produced exit 2, and a full error stream as well as a full output stream produced exit 101.
