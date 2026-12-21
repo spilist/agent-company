@@ -26,3 +26,30 @@ Draft writes and batch sends check the connection generation, and saved submissi
 The [composition model](../../../crates/ac-cli/src/journal/spec/Compose.lean) covers ownership in storage, while the browser test covers the visible outbox.
 Two independent design reviews covered recovery and delayed operations.
 This test does not measure cache rebuild latency or prove a cross-user post was accepted.
+
+## Conversation history on reconnect
+
+A retained board also supplies the two high water marks for full messages and edits.
+After a rejected key, the browser used the previous viewer's positions on the first request for the new viewer.
+The server correctly returned the tail with no pending work, then the page replaced the conversation on the change of viewer.
+The old draft test fit inside one page, so the tail looked complete.
+Clearing access now invalidates both positions and the board validator together while keeping the route.
+The same phone test adds a corrected opener and three 40 KB messages.
+Before the change only the first viewer saw the middle message.
+Afterwards the next login omits the comment cursor, starts edits at zero and displays the middle message once.
+
+## Consumers of partial reads
+
+Two checks from the integrated branch caught other cases where the screen did not request the data it showed.
+In [Recent](../../../web/tests/conversation-fold.spec.ts), the final edit of a relay stayed at the prior revision.
+The [comment preview](../../../crates/ac-cli/src/workspace/store/comments.rs) selected the beginning and end of closed conversations and omitted relay metadata.
+The unscoped screen now includes visible relay records and reads their current identity before shortening the comment.
+A phone board scoped to a goal does not request the additional relay history.
+The browser check verifies the final text, ordering and reply attribution together.
+
+The [repository navigation test](../../../web/tests/repositories.spec.ts) opened a matching publication from a goal at 390 pixels and reported a file mismatch.
+The [wiki preview](../../../crates/ac-cli/src/workspace/wiki/preview.rs) renders only the selected conversation's publications.
+The embedded reader had kept polling the goal without selecting the publication's conversation.
+It now shows loading for omitted matching content and requests that conversation during refresh.
+The test checks the rendered article and copy recovery at both phone and desktop widths.
+These checks establish content recovery. The cost of a long relay history on unscoped refresh remains unmeasured.

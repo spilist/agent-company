@@ -153,6 +153,7 @@ pub(super) fn build(
                 _ => store::SnapshotKind::Full,
             },
             screen: use_screen.then_some(store::Screen {
+                include_relays: scope.is_none(),
                 selected: selected.as_deref(),
                 after,
                 amended_after,

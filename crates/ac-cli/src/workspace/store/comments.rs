@@ -104,6 +104,19 @@ pub(super) fn preview(
     }
     let mut order: BTreeMap<String, Brief> = BTreeMap::new();
     let mut chosen: BTreeSet<String> = BTreeSet::new();
+    if screen.include_relays {
+        let mut relays = tx.prepare(
+            "SELECT id,thread FROM workspace_comments
+             WHERE id GLOB 'mcp-*' AND json_extract(source,'$.record.relay')=1",
+        )?;
+        let mut rows = relays.query([])?;
+        while let Some(row) = rows.next()? {
+            let thread = row.get_ref(1)?.as_str()?;
+            if selected != Some(thread) && visible.contains(thread) {
+                chosen.insert(row.get(0)?);
+            }
+        }
+    }
     let mut statement =
         tx.prepare("SELECT sequence,id,thread,actor FROM workspace_comments ORDER BY sequence")?;
     let mut rows = statement.query([])?;
@@ -270,6 +283,16 @@ pub(super) fn preview(
             Some(a) => a.body.clone(),
             None => row.get("original")?,
         };
+        let relay = if (screen.include_relays || selected == Some(thread.as_str()))
+            && source.record["relay"] == true
+        {
+            let key = amended
+                .as_ref()
+                .map_or(id.as_str(), |edit| edit.id.as_str());
+            crate::workspace::mcp::relay(&thread, key, &body)
+        } else {
+            None
+        };
         if selected != Some(thread.as_str()) {
             if body.chars().count() > 512 {
                 body = body.chars().take(512).collect();
@@ -287,14 +310,7 @@ pub(super) fn preview(
             }
         }
         comments.push(Comment {
-            relay: if selected == Some(thread.as_str()) && source.record["relay"] == true {
-                let key = amended
-                    .as_ref()
-                    .map_or(id.as_str(), |edit| edit.id.as_str());
-                crate::workspace::mcp::relay(&thread, key, &body)
-            } else {
-                None
-            },
+            relay,
             sequence: row.get("sequence")?,
             id,
             thread,

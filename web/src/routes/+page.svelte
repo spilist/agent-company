@@ -32,7 +32,7 @@
   import { pushTargetMatches, pushTargetMessage } from '../pushTargets';
   import { loadOverlordFonts } from '../fonts';
   import Reader, { readerRoute } from '../Reader.svelte';
-  import { downloadWiki } from '../wikiLinks.ts';
+  import { downloadWiki, publication } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
   import { boardKeyOf, scopeHeaders, scopeOfPath, stillBuilding, threadOfPath, type Intent } from '../boardScope.ts';
   import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
@@ -51,8 +51,7 @@
   let lastObservationAt = $state(0), disconnectedSince = $state(0), clockNow = $state(Date.now()), connectionKind = $state<'' | 'network' | 'read'>(''); let busy = $state(false), activeSubmission = $state('');
   const connectionAlert = $derived(connectionKind === 'read' || (disconnectedSince > 0 && clockNow - disconnectedSince >= staleAlertMs)); let loaded = $state(false);
   let error = $state(''), connectionError = $state(''), tag = '';
-  let reading = $state<{ thread: string; id: string }>(), selected = $state('');
-  let zoomed = $state(''), repo = $state('');
+  let reading = $state<{ thread: string; id: string }>(), selected = $state(''); let zoomed = $state(''), repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
   snapshot({ id: 'links', capture: () => view === 'links', restore: links => { if (links) view = 'links'; } });
   let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0); let theme = $state<Theme>(storedTheme()); let fontsFrom = '';
@@ -160,7 +159,8 @@
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
-      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? scopeHeaders(scoping, data, scope, selected, wanted) : !firstOnly && data && !scope && !nextFull ? screenHeaders(data, selected) : {}) }; nextFull = false;
+      const active = readingPage && data ? publication(data, new URLSearchParams(location.search).get('wiki') ?? '')?.thread ?? selected : selected;
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? scopeHeaders(scoping, data, scope, active, wanted) : !firstOnly && data && !scope && !nextFull ? screenHeaders(data, active) : {}) }; nextFull = false;
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;

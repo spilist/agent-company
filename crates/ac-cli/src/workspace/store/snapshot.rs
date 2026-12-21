@@ -25,6 +25,7 @@ pub(in crate::workspace) struct Screen<'a> {
     pub selected: Option<&'a str>,
     pub after: Option<i64>,
     pub amended_after: Option<u64>,
+    pub include_relays: bool,
 }
 
 pub(in crate::workspace) struct Selection<'a> {
