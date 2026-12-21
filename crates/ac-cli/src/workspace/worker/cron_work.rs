@@ -45,6 +45,24 @@ pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(us
     Ok((threads.len() - refused.len(), refused))
 }
 
+pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Value, Option<Value>) {
+    let mission = &board["uncovered"]["mission"];
+    match super::next_create::open(endpoint, key, board) {
+        Ok(None) => (Value::Null, None),
+        Ok(Some(task)) => match client::json_call(endpoint, key, "state", None) {
+            Ok(after) => (json!({"task": task, "mission": mission}), Some(after)),
+            Err(error) => (
+                json!({"task": task, "mission": mission, "board": error.to_string()}),
+                None,
+            ),
+        },
+        Err(error) => (
+            json!({"mission": mission, "error": error.to_string()}),
+            None,
+        ),
+    }
+}
+
 pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();

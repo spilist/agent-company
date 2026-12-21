@@ -146,6 +146,264 @@ fn failed_envelope_write_keeps_prior_key_and_document_usable() {
     only(&home.join(".config/agent-company/vault"));
 }
 
+fn matches(home: &Path, expected: &[u8]) {
+    let file = home.join("expected");
+    fs::write(&file, expected).unwrap();
+    vault(
+        home,
+        &[
+            "deliver",
+            "fixture",
+            "live",
+            "--",
+            "cmp",
+            "-",
+            file.to_str().unwrap(),
+        ],
+        b"",
+        0,
+    );
+}
+
+#[test]
+fn set_prompts_by_name_without_any_shell_and_keeps_other_values() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    vault(
+        home,
+        &["import", "fixture", "live"],
+        b"KEEP='old value'\nID=previous\n",
+        0,
+    );
+    let out = vault(
+        home,
+        &["set", "fixture", "live", "ID", "SECRET"],
+        b"synthetic-id\nsynthetic p@ss\n",
+        0,
+    );
+    let receipt: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        receipt["settings"],
+        serde_json::json!({"ID":true,"KEEP":true,"SECRET":true})
+    );
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("synthetic"));
+    matches(
+        home,
+        b"ID=synthetic-id\nKEEP='old value'\nSECRET='synthetic p@ss'\n",
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[path = "command_test/receipt.rs"]
+mod receipt;
+
+#[test]
+fn set_changes_nothing_when_input_stops_empty_or_names_are_bad() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let before: &[u8] = b"ID=previous-id\nKEEP=old\nSECRET=previous-secret\n";
+    vault(home, &["import", "fixture", "live"], before, 0);
+    for (args, input) in [
+        (&["ID", "SECRET"][..], &b"synthetic-id\n"[..]),
+        (&["ID", "SECRET"], &b"synthetic-id\nsynthetic-secret"[..]),
+        (&["ID"], b"\n"),
+        (&["ID"], b"\x03\n"),
+        (&["ID"], b"a\\b\n"),
+        (&["ID"], b"   \n"),
+        (&["ID", "ID"], b"a\nb\n"),
+        (&["1BAD"], b"a\n"),
+    ] {
+        let mut full = vec!["set", "fixture", "live"];
+        full.extend(args);
+        vault(home, &full, input, 2);
+        matches(home, before);
+    }
+}
+
+#[test]
+fn set_creates_a_missing_scope_and_encodes_awkward_values_for_the_reader() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic p@ss \"q\" # $x\n",
+        0,
+    );
+    let read = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("HOME", home)
+        .args(["vault", "deliver", "fixture", "live", "--", "tee", "got"])
+        .current_dir(home)
+        .status()
+        .unwrap();
+    assert!(read.success());
+    assert_eq!(
+        fs::read_to_string(home.join("got")).unwrap(),
+        "ID='synthetic p@ss \"q\" # $x'\n"
+    );
+}
+
+#[test]
+fn set_refuses_settings_beyond_the_limit_and_keeps_the_old_ones() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let mut before = b"BIG=".to_vec();
+    before.resize(1024 * 1024 - 8, b'x');
+    before.push(b'\n');
+    vault(home, &["import", "fixture", "live"], &before, 0);
+    let out = vault(home, &["set", "fixture", "live", "MORE"], b"value\n", 2);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nothing changed"));
+    matches(home, &before);
+}
+
+#[test]
+fn set_hides_input_on_a_real_terminal() {
+    use std::io::Read;
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let mut child = Command::new("script")
+        .args([
+            "-qec",
+            &format!("{} vault set fixture live ID", env!("CARGO_BIN_EXE_ac")),
+            "/dev/null",
+        ])
+        .env("HOME", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(child) = child.as_mut() else { return };
+    let mut out = child.stdout.take().unwrap();
+    let mut seen = Vec::new();
+    let mut byte = [0u8; 1];
+    while !seen.ends_with(b"ID: ") {
+        assert_eq!(out.read(&mut byte).unwrap(), 1, "{seen:?}");
+        seen.push(byte[0]);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"synthetic-id\n")
+        .unwrap();
+    out.read_to_end(&mut seen).unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(
+        !String::from_utf8_lossy(&seen).contains("synthetic-id"),
+        "{seen:?}"
+    );
+    matches(home, b"ID=synthetic-id\n");
+}
+
+#[test]
+fn set_succeeds_for_two_updates_of_the_same_scope() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    vault(
+        home,
+        &["import", "fixture", "live"],
+        b"KEEP=old\nID=before\n",
+        0,
+    );
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic-first\n",
+        0,
+    );
+    vault(
+        home,
+        &["set", "fixture", "live", "ID"],
+        b"synthetic-second\n",
+        0,
+    );
+    matches(home, b"ID=synthetic-second\nKEEP=old\n");
+    let lock = fs::File::open(home.join(".config/agent-company/vault")).unwrap();
+    lock.lock().unwrap();
+    let spawn = |value: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .env("HOME", home)
+            .args(["vault", "set", "fixture", "live", "ID"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(value.as_bytes())
+            .unwrap();
+        child
+    };
+    let first = spawn("synthetic-first\n");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let second = spawn("synthetic-second\n");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    drop(lock);
+    for child in [first, second] {
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        for bytes in [&out.stdout, &out.stderr] {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(!text.contains("synthetic"), "{text}");
+        }
+        let row: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(row["settings"], serde_json::json!({"ID":true,"KEEP":true}));
+    }
+    let final_path = home.join("final");
+    vault(
+        home,
+        &[
+            "deliver",
+            "fixture",
+            "live",
+            "--",
+            "tee",
+            final_path.to_str().unwrap(),
+        ],
+        b"",
+        0,
+    );
+    let final_value = fs::read_to_string(final_path).unwrap();
+    assert!(
+        final_value == "ID=synthetic-first\nKEEP=old\n"
+            || final_value == "ID=synthetic-second\nKEEP=old\n",
+        "{final_value}"
+    );
+}
+
+#[test]
+fn worker_flags_match_the_variable_reader() {
+    use ac_cli::workspace::vault::worker_provider_key;
+    let home = tempfile::tempdir().unwrap();
+    for (document, expected) in [
+        ("SAMPLE_ID=fictional # note\n", true),
+        ("SAMPLE_ID=$OTHER\n", false),
+        ("SAMPLE_ID='fictional' # note\n", true),
+    ] {
+        for (operation, input) in [("import", document), ("list", ""), ("rotate", "")] {
+            let receipt = vault(
+                home.path(),
+                &[operation, "ac", "worker-codex"],
+                input.as_bytes(),
+                0,
+            );
+            let row: serde_json::Value = serde_json::from_slice(&receipt.stdout).unwrap();
+            let read = worker_provider_key(home.path(), "codex", "SAMPLE_ID");
+            assert_eq!(read.as_deref() == Some("fictional"), expected);
+            assert_eq!(row["settings"]["SAMPLE_ID"], expected);
+            assert!(!String::from_utf8_lossy(&receipt.stdout).contains("fictional"));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[path = "command_test/lock_wait.rs"]
+mod lock_wait;
+
 #[test]
 fn worker_delivery_checks_the_receiver_without_replaying_a_replacement() {
     let a = tempfile::tempdir().unwrap();
