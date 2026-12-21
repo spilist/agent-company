@@ -97,6 +97,14 @@
   $effect(() => { if (reading) mode = 'conversation'; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });
 </script>
+{#snippet referenceLink(text: string, repository: string | null | undefined)}
+  {#if !text.startsWith('/') && references.prose(text, repository).some(part => part.link)}
+    <code><LinkedText {text} links={references} {data} {root} repo={repository} /></code>
+  {:else if fileLink(data, text, here)}
+    <a href={fileLink(data, text, here)}>{text}</a>
+  {:else}<code>{text}</code>{/if}
+{/snippet}
+
 {#snippet receipt(message: Comment)}
   {#if message.actor === 'commander'}
     <Notice id="message-delivery" class="receipt" aria-label={!local && message.id === latest?.id ? 'Latest input delivery' : 'Message delivery'}>{messageDelivery(data, thread, message)}{connected ? '' : ' · last observation'}</Notice>
@@ -124,7 +132,7 @@
               <p class="prose"><LinkedText text={card.summary} links={references} {data} {root} repo={taskRepo} /></p>
               {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
-              {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{#if references.prose(evidence.reference, taskRepo).some(part => part.link)}<code><LinkedText text={evidence.reference} links={references} {data} {root} repo={taskRepo} /></code>{:else if fileLink(data, evidence.reference, here)}<a href={fileLink(data, evidence.reference, here)}>{evidence.reference}</a>{:else}<code>{evidence.reference}</code>{/if}</p>{/each}
+              {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</p>{/each}
               {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
               <p class="review-status">{reviewLine(data, card)}</p>
               {#if state.kind === 'ready'}<p class="preview"><a href={state.url}>Open preview</a></p>
@@ -144,7 +152,7 @@
             {/each}
           {/each}</section>
       {/each}
-      {#if thread.target.kind === 'document'}<p class="work-line">Document · {#if references.prose(thread.target.reference, repo).some(part => part.link)}<code><LinkedText text={thread.target.reference} links={references} {data} {root} {repo} /></code>{:else if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if} · version {thread.target.version}</p>{/if}
+      {#if thread.target.kind === 'document'}<p class="work-line">Document · {@render referenceLink(thread.target.reference, repo)} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:earlier={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <details class="work-line" class:empty={!hasDelivery}><summary>Delivery</summary>{#if hasDelivery}<Delivery {data} {thread} />{/if}</details>
       <Conversation {root} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />

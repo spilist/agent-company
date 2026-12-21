@@ -921,7 +921,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
     } finally { await f.close(); }
   });
 
-  test('absolute file-viewer references keep their file and line when a wiki has the same name', async ({ page }) => {
+  for (const directory of ['docs', 'My Project']) test(`absolute file-viewer references keep their file and line when a wiki has the same name in ${directory}`, async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start();
@@ -934,14 +934,15 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       const work = (await f.state()).threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id;
       const expected = async () => (await f.thread(work)).basis.task!.expected;
       const take = await f.apply('fixture-codex', { operation: 'take', task, expected: await expected() });
-      const reference = '/checkout/docs/Architecture.md:12';
+      const path = `/checkout/${directory}/Architecture.md`;
+      const reference = `${path}:12`;
       await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie: take.result.key, summary: 'Reported against the architecture.', evidence: [{ reference, observation: 'Read the relevant section.' }] });
       const proposal = await f.apply('fixture-codex', { operation: 'propose', thread: work, basis: (await f.thread(work)).basis, title: 'Architecture', markdown: 'How it fits together.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
       await f.apply('fixture-codex', { operation: 'publish', thread: work, proposal: proposal.key, digest: proposal.result.digest });
       const document = await f.apply('commander', { operation: 'discuss', target: { kind: 'document', id: 'architecture-rule', reference, version: 'fixture-v1', anchor: null }, body: 'One shared rule.', session: 'fixture-codex' });
       await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
       await f.connect(page);
-      const target = `https://overlord.test/f/fixture?file=${encodeURIComponent('/checkout/docs/Architecture.md')}&line=12&from=`;
+      const target = `https://overlord.test/f/fixture?file=${encodeURIComponent(path)}&line=12&from=`;
       await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${work}`);
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
       const evidence = pane.locator('.report-card .evidence').filter({ hasText: reference });
