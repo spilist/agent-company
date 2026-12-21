@@ -328,6 +328,7 @@ fn project(
     let seat = {
         let status = worker::seat::status(root, tx);
         SeatStatus {
+            automatic_queue: crate::workspace::landing::serial::enabled(),
             machines: worker::machines::project(root, &journal, &sessions, &status),
             enabled: status.enabled,
             skip: status.seat.entries().to_vec(),

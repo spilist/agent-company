@@ -153,3 +153,6 @@ pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
     assert_eq!(facts, expected, "the compact reply must describe only this worker");
     facts
 }
+
+#[path = "queue_pass_peer.rs"]
+mod queue_pass_peer;

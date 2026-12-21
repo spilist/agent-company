@@ -83,10 +83,10 @@ For friction first seen after reporting, the author or main adds the same kind o
 
 ## Automatic queue handoff
 
-Use only with an explicit queue prompt for a public ac change.
+Use only for a public ac change when the launch prompt names this handoff or the task view shows `seat.automatic_queue` true.
 Workers still use a local [handoff branch](#worker-publication), a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
-A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. Pull requests, merge and external review remain with the queue.
+A gate-failed ac report with one `ac:queue` row shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. Pull requests, merge and external review remain with the queue.
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the integration push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
@@ -101,7 +101,20 @@ Explain how to exercise them and supply the relevant evidence on the task.
 When uncertain use `decision`.
 `decision` asks for a recorded choice. Main makes it or asks the commander, as under [Who decides](#who-decides). Report and stop; do not wait for the commander.
 Never include the row for private work or when publication is forbidden.
-A report without this handoff stays outside the queue, including PRs opened before activation.
+A recorded report without this handoff stays outside the queue, including PRs opened before activation.
+While the queue is enabled, the server refuses an ac report with a passing gate and a full commit that has neither a valid row nor exactly one `{"reference":"ac:outside-queue","observation":"<why>"}` row; nothing is recorded, the take stays open and the corrected request can reuse its key.
+Use the `ac:outside-queue` row for intended manual, private or unapproved delivery, never both rows; a report with both is refused whether or not the queue is enabled.
+The receipt's `result.handoff.status` says `handoff_recorded`, `outside_queue`, `not_queued` or `not_applicable`.
+Main's report notice names the same state before the summary.
+For every `not_queued` report, read `result.handoff.next` or the same instruction in the notice.
+A missing commit, omitted gate, unrun gate or missing handoff row requires main to return the task for verification and resubmission.
+For a failed gate with a commit and a single queue row, check for the same-commit retry before returning the task.
+An unpassed report with one `ac:outside-queue` row keeps the declared reason and adds `unpassed` and `next`.
+Main can return the task or decide manual delivery while respecting the hold.
+With duplicate `ac:queue` rows, an unpassed report is accepted as `not_queued`. The receipt and notice name both problems and explain that main must return the task for correction because automatic retry requires a single row.
+A recorded handoff is not yet a queue result; follow the task for it.
+If an authorized handoff was missed, the consumer can return the current report with the specific gap and request fresh verification from its checkpoint.
+A later comment cannot enroll an existing report.
 
 ### Enable for the first run
 

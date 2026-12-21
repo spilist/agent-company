@@ -451,3 +451,6 @@ fn cancel_and_assign_alone_deliver_no_verdict() {
             .all(|c| c["id"].as_str().is_none_or(|s| !s.contains("-verdict")))
     );
 }
+
+#[path = "queue_pass.rs"]
+mod queue_pass;

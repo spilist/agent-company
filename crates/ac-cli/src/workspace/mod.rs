@@ -16,7 +16,6 @@ mod drafts;
 pub(crate) mod duty;
 mod evidence;
 mod generated;
-
 mod idle_offer;
 mod images;
 mod landing;
@@ -36,6 +35,7 @@ mod push;
 mod readings;
 mod reply_config;
 mod report_commit;
+mod report_handoff;
 mod repository_rules;
 mod work_index;
 pub(crate) use repository_rules::return_rules;
