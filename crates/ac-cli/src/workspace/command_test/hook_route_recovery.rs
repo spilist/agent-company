@@ -111,6 +111,26 @@ fn a_route_repaired_while_another_stays_held_is_told_again_when_it_breaks() {
         "a Stop continuation keeps the still-held route's memory: {kept}"
     );
 
+    let busy = scenario("busy");
+    let memory = busy.join("agent-company/reply-fault");
+    std::fs::create_dir_all(&memory).unwrap();
+    let lock = std::fs::File::create(memory.join(OWN)).unwrap();
+    lock.lock().unwrap();
+    let contended = stop(&busy);
+    let gated: Value = serde_json::from_str(&contended).unwrap();
+    assert_eq!(
+        gated["decision"], "block",
+        "contention still gates: {contended}"
+    );
+    assert!(told(&contended).is_none(), "{contended}");
+    assert_eq!(std::fs::read_to_string(memory.join(OWN)).unwrap(), "");
+    drop(lock);
+    let uncontended = stop(&busy);
+    assert!(
+        told(&uncontended).is_some_and(|m| m.contains(&a) && m.contains(&b)),
+        "the next hook tells what a contended hook skipped: {uncontended}"
+    );
+
     let continuation = scenario("continuation");
     assert!(told(&stop(&continuation)).is_some());
     repair(&continuation);

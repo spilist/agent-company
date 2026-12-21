@@ -63,22 +63,28 @@ enum Scope {
     Held { tell: bool },
 }
 
-pub(super) struct Faults<'a> {
-    session: &'a str,
-    stop: bool,
-    seen: String,
+enum Memory {
+    Held(fs::File),
+    Busy,
+    Unsaved,
 }
 
-impl<'a> Faults<'a> {
-    pub(super) fn observe(session: &'a str, stop: bool) -> Self {
-        let seen = folder("reply-fault")
-            .and_then(|dir| fs::read_to_string(dir.join(session)).ok())
-            .unwrap_or_default();
-        Self {
-            session,
-            stop,
-            seen,
-        }
+pub(super) struct Faults {
+    memory: Memory,
+    stop: bool,
+}
+
+impl Faults {
+    pub(super) fn observe(session: &str, stop: bool) -> Self {
+        let memory = match reply_file("reply-fault", session) {
+            None => Memory::Unsaved,
+            Some(file) => match file.try_lock() {
+                Ok(()) => Memory::Held(file),
+                Err(fs::TryLockError::WouldBlock) => Memory::Busy,
+                Err(fs::TryLockError::Error(_)) => Memory::Unsaved,
+            },
+        };
+        Self { memory, stop }
     }
 
     pub(super) fn settle(&self, kind: &str, details: &[String]) -> Vec<String> {
@@ -94,18 +100,17 @@ impl<'a> Faults<'a> {
             Scope::Held { tell: false } => Vec::new(),
             _ => details.to_vec(),
         };
-        if details.is_empty() && self.seen.is_empty() {
-            return Vec::new();
-        }
-        let Some(mut file) = reply_file("reply-fault", self.session) else {
-            return unsaved();
+        let mut file = match &self.memory {
+            Memory::Held(file) => file,
+            Memory::Busy => return Vec::new(),
+            Memory::Unsaved => return unsaved(),
         };
         let mut old = String::new();
-        if file.lock().is_err() || file.read_to_string(&mut old).is_err() {
+        if file.rewind().is_err() || file.read_to_string(&mut old).is_err() {
             return unsaved();
         }
         let channel = if self.stop { "stop" } else { "tool" };
-        let (text, fresh) = next(&old, &self.seen, channel, kind, details, scope);
+        let (text, fresh) = next(&old, channel, kind, details, scope);
         if old != text
             && (file.rewind().is_err()
                 || file.write_all(text.as_bytes()).is_err()
@@ -119,7 +124,6 @@ impl<'a> Faults<'a> {
 
 fn next(
     old: &str,
-    seen: &str,
     channel: &str,
     kind: &str,
     details: &[String],
@@ -136,7 +140,7 @@ fn next(
             Scope::Channel if !details.is_empty() => line_channel == Some(channel),
             _ => true,
         };
-        line_kind != Some(kind) || current || !mine || !seen.lines().any(|s| s == *line)
+        line_kind != Some(kind) || current || !mine
     };
     let mut lines: Vec<String> = old.lines().filter(keeps).map(str::to_owned).collect();
     let fresh: Vec<String> = details
