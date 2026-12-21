@@ -287,6 +287,14 @@ pub(super) fn preview(
             }
         }
         comments.push(Comment {
+            relay: if selected == Some(thread.as_str()) && source.record["relay"] == true {
+                let key = amended
+                    .as_ref()
+                    .map_or(id.as_str(), |edit| edit.id.as_str());
+                crate::workspace::mcp::relay(&thread, key, &body)
+            } else {
+                None
+            },
             sequence: row.get("sequence")?,
             id,
             thread,
