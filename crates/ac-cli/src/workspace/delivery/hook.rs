@@ -95,7 +95,7 @@ pub(in crate::workspace) fn mark(
     if main.is_some() {
         let held = routes?;
         if *told != held {
-            eprintln!("Reply routes not published: [{}]", held.join("; "));
+            eprintln!("Held reply routes: [{}]", held.join("; "));
             *told = held;
         }
     }

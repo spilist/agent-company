@@ -188,7 +188,7 @@ Startup also finishes this cleanup if the current route already exists alongside
 Removing or replacing a claim requires a regular file named by the digest of its recorded loopback endpoint and an exact session credential path in this store.
 If another store used the port and its claim occupies the same name, that claim stays untouched and only that conversation's route is held.
 The listener, commands, the pending marker and every other route proceed; the service log names the held conversations when the set changes, and the hook tells main when a held conversation owes a reply.
-If no route can be published, for example without a usable runtime directory, the command reports the failure before changing the pending marker.
+If the shared route directory cannot be created or read, the command reports the failure before changing the pending marker.
 Readers and publishers refuse a conflicting lock.
 Automatic selection requires a single regular file in the conversation directory with a name matching the recorded endpoint digest.
 The reader refuses a symbolic link in place of the conversation directory or route file.

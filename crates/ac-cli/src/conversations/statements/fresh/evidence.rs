@@ -15,12 +15,8 @@ pub(super) enum Basis {
 pub(super) struct Record {
     pub id: Option<String>,
     pub text: String,
-    pub second: Option<i64>,
+    pub time: Option<time::OffsetDateTime>,
     pub basis: Basis,
-}
-
-fn second(timestamp: Option<&str>) -> Option<i64> {
-    instant(timestamp?).map(|time| time.unix_timestamp())
 }
 
 fn record(row: ReceiptRow) -> Option<Record> {
@@ -28,7 +24,7 @@ fn record(row: ReceiptRow) -> Option<Record> {
         ReceiptRow::Withdrawn { text, queued_at } => Some(Record {
             id: None,
             text,
-            second: second(queued_at.as_deref()),
+            time: queued_at.as_deref().and_then(instant),
             basis: Basis::Withdrawn,
         }),
         ReceiptRow::Delivered {
@@ -58,7 +54,7 @@ fn record(row: ReceiptRow) -> Option<Record> {
             Some(Record {
                 id,
                 text,
-                second: second(delivered_at.as_deref()),
+                time: delivered_at.as_deref().and_then(instant),
                 basis: Basis::Automated(label),
             })
         }

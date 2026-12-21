@@ -333,6 +333,20 @@ fn automated_rows_out_of_order_with_the_receipts_cannot_hide_a_new_prompt() {
     );
     shown(&before, &[(27, "check")], 1);
     shown(
+        &[meta("m-1", 10, "check"), first()],
+        &[(10, "first"), (27, "check")],
+        2,
+    );
+    shown(
+        &[
+            person("p-0", 1, "zero"),
+            meta("m-1", 12, "check"),
+            person("p-1", 14, "first"),
+        ],
+        &[(1, "zero"), (10, "first"), (27, "check")],
+        3,
+    );
+    shown(
         &[first(), meta("m-1", 30, "check")],
         &[(5, "check"), (10, "first")],
         1,

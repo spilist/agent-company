@@ -75,7 +75,7 @@ fn one_unpublishable_route_holds_only_its_thread_through_commands_and_a_restart(
         "not a directory"
     );
     let log = std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap();
-    let named = |line: &&str| line.contains("Reply routes not published") && line.contains(&held);
+    let named = |line: &&str| line.contains("Held reply routes") && line.contains(&held);
     assert_eq!(log.lines().filter(named).count(), 1, "{log}");
     let output = said(hook_in(
         &w,

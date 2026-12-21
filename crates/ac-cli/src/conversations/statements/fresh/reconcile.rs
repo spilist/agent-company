@@ -8,6 +8,7 @@ use std::{
     collections::{HashMap, HashSet},
     path::Path,
 };
+use time::OffsetDateTime;
 
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
 pub struct Captures {
@@ -37,12 +38,28 @@ impl Captures {
 const EVIDENCE_WINDOW: u64 = 60;
 const MATCH_WINDOW: u64 = 25;
 
+#[derive(Clone, Copy)]
+struct Limit {
+    first_receipt: i64,
+    after: Option<OffsetDateTime>,
+    until: i64,
+}
+
+impl Limit {
+    fn allows(&self, time: OffsetDateTime, receipt: i64) -> bool {
+        let second = time.unix_timestamp();
+        second.abs_diff(receipt) <= EVIDENCE_WINDOW
+            && (self.first_receipt..=self.until).contains(&second)
+            && self.after.is_none_or(|event| event < time)
+    }
+}
+
 fn account(
     hooks: &HookData,
     archived: &[ArchivedUser],
     open: &[usize],
     evidence: &[Vec<Record>],
-    limits: &[(i64, i64)],
+    limits: &[Limit],
 ) -> Vec<Option<Basis>> {
     let stored: HashSet<&str> = archived.iter().map(|user| user.event.as_str()).collect();
     let mut cursor = vec![0; evidence.len()];
@@ -54,10 +71,9 @@ fn account(
             let offset = records[cursor[source]..].iter().position(|record| {
                 record.text == row.text
                     && record.id.as_deref().is_none_or(|id| !stored.contains(id))
-                    && record.second.is_some_and(|second| {
-                        let (first, last) = limits[index];
-                        second.abs_diff(at) <= EVIDENCE_WINDOW && first <= second && second <= last
-                    })
+                    && record
+                        .time
+                        .is_some_and(|time| limits[index].allows(time, at))
             })?;
             let found = cursor[source] + offset;
             cursor[source] = found + 1;
@@ -66,27 +82,30 @@ fn account(
         .collect()
 }
 
-fn evidence_limits(hooks: &HookData, matched: &[Option<i64>]) -> Vec<(i64, i64)> {
-    let mut limits = vec![(i64::MAX, i64::MAX); hooks.rows.len()];
-    let mut first = vec![None; hooks.source_pairs.len()];
-    let mut last = vec![i64::MAX; hooks.source_pairs.len()];
+fn evidence_limits(hooks: &HookData, matched: &[Option<OffsetDateTime>]) -> Vec<Limit> {
+    let open = Limit {
+        first_receipt: i64::MAX,
+        after: None,
+        until: i64::MAX,
+    };
+    let mut limits = vec![open; hooks.rows.len()];
+    let mut seen = vec![open; hooks.source_pairs.len()];
     for ((row, event), limit) in hooks.rows.iter().zip(matched).zip(&mut limits) {
         let (Some(source), Some(at)) = (row.source, row.at) else {
             continue;
         };
-        let floor = first[source].get_or_insert(at);
-        limit.0 = *floor;
-        if let Some(event) = event {
-            *floor = (*floor).max(at.min(*event));
-        }
+        let seen = &mut seen[source];
+        seen.first_receipt = seen.first_receipt.min(at);
+        *limit = *seen;
+        seen.after = seen.after.max(*event);
     }
     for ((row, event), limit) in hooks.rows.iter().zip(matched).zip(&mut limits).rev() {
         let (Some(source), Some(at)) = (row.source, row.at) else {
             continue;
         };
-        limit.1 = last[source];
+        limit.until = seen[source].until;
         if let Some(event) = event {
-            last[source] = last[source].min(at.max(*event));
+            seen[source].until = limit.until.min(at.max(event.unix_timestamp()));
         }
     }
     limits
@@ -171,7 +190,8 @@ pub(super) fn reconcile(
         .map(|(row, matched)| {
             let index = matched.filter(|&index| uses[index] == 1)?;
             let entry = &archived[index];
-            let second = instant(&entry.time)?.unix_timestamp();
+            let time = instant(&entry.time)?;
+            let second = time.unix_timestamp();
             let at = row.at?;
             if entry.sender == Sender::Unknown || at.abs_diff(second) > MATCH_WINDOW {
                 return None;
@@ -180,13 +200,10 @@ pub(super) fn reconcile(
             *first = (*first).min(second);
             *last = (*last).max(second);
             *receipt = (*receipt).max(at);
-            Some((entry.sender, second))
+            Some((entry.sender, time))
         })
         .collect();
-    let matched: Vec<_> = senders
-        .iter()
-        .map(|s| s.map(|(_, second)| second))
-        .collect();
+    let matched: Vec<_> = senders.iter().map(|s| s.map(|(_, time)| time)).collect();
     let limits = evidence_limits(hooks, &matched);
     let open: Vec<usize> = (0..hooks.rows.len())
         .filter(|&index| matches[index].is_none())
@@ -255,7 +272,7 @@ mod tests {
         let evidence = vec![vec![Record {
             id: Some("row-1".into()),
             text: "notice".into(),
-            second: Some(100),
+            time: OffsetDateTime::from_unix_timestamp(100).ok(),
             basis: Basis::Automated("task-notification".into()),
         }]];
         let free = reconcile(&hooks, &[archived("row-0")], &evidence);
