@@ -11,13 +11,14 @@ use std::time::{Duration, Instant};
 use std::{fs, path::Path};
 
 fn board(ready: usize) -> Vec<u8> {
-    let tasks: Vec<Value> = (0..ready)
-        .map(|n| json!({"id": format!("t{n}"), "state": {"phase": "ready"}}))
-        .collect();
     let selection: Vec<Value> = (0..ready)
-        .map(|n| json!({"task": format!("t{n}"), "candidate": true, "phase": "ready", "ground": "goal", "repository": "ac"}))
+        .map(|n| {
+            json!({"task": format!("t{n}"), "candidate": true, "phase": "ready",
+            "ground": "goal", "repository": "ac", "route":"open", "blocked":[], "rank":2,
+            "goal":{"mission":"m","remaining":1}})
+        })
         .collect();
-    json!({"actor": "cron", "threads": [], "comments": [], "journal": {"tasks": tasks}, "selection": selection})
+    json!({"actor": "cron", "threads": [], "comments": [], "journal": {"tasks": []}, "selection": selection})
         .to_string()
         .into_bytes()
 }
@@ -226,7 +227,7 @@ fn bare(root: &Path) {
 
 #[test]
 fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing() {
-    let candidate = json!([{"task": "t0", "candidate": true, "phase": "ready", "ground": "goal", "repository": "ac"}]);
+    let candidate = serde_json::from_slice::<Value>(&board(1)).unwrap()["selection"].take();
     let dir = tempfile::tempdir().unwrap();
     bare(dir.path());
     let selection = candidate.clone();
@@ -261,10 +262,13 @@ fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing(
     assert_eq!(turns(dir.path()), 0);
     let dir = tempfile::tempdir().unwrap();
     bare(dir.path());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
     let port = serve_with(move |n| {
+        count.fetch_add(1, Ordering::SeqCst);
         match n {
         0 => json!({"actor": "cron", "selection": candidate,
-            "journal": {"tasks": [{"id": "done", "state": {"phase": "reported"}}]},
+            "journal": {"tasks": [{"id": "done", "state": {"phase": "accepted"}, "sorties":[], "current_sortie":null}]},
             "threads": [{"id": "done", "target": {"kind": "task", "id": "done"}, "session": "cron", "generation": 3}],
             "comments": []}),
         1 => json!({"receipt": "returned"}),
@@ -275,5 +279,127 @@ fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing(
     });
     let result = answer(wake(dir.path(), port));
     assert_eq!(result["act"], "unreadable", "{result}");
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(turns(dir.path()), 0);
+}
+
+fn rejected(view: Value) {
+    let dir = tempfile::tempdir().unwrap();
+    bare(dir.path());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let port = serve_with(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+        view.to_string().into_bytes()
+    });
+    let result = answer(wake(dir.path(), port));
+    assert_eq!(result["act"], "unreadable", "{result}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(turns(dir.path()), 0);
+}
+
+#[test]
+fn contradictory_candidates_never_start_a_turn() {
+    let view: Value = serde_json::from_slice(&board(1)).unwrap();
+    for patch in [
+        json!({"phase":"reported"}),
+        json!({"phase":"running"}),
+        json!({"task":" "}),
+        json!({"blocked":[{"code":"held"}]}),
+        json!({"route":"assigned"}),
+        json!({"route":"mine"}),
+        json!({"goal":null}),
+        json!({"rank":0}),
+        json!({"ground":null}),
+        json!({"repository":null}),
+    ] {
+        let mut bad = view.clone();
+        bad["selection"][0]
+            .as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        rejected(bad);
+    }
+    for key in ["phase", "blocked", "route", "task", "candidate"] {
+        let mut bad = view.clone();
+        bad["selection"][0].as_object_mut().unwrap().remove(key);
+        rejected(bad);
+    }
+    let mut mixed = view.clone();
+    mixed["selection"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"task":"other","phase":"reported","candidate":true}));
+    rejected(mixed);
+    let mut duplicate = view.clone();
+    duplicate["selection"]
+        .as_array_mut()
+        .unwrap()
+        .push(view["selection"][0].clone());
+    rejected(duplicate);
+}
+
+#[test]
+fn invalid_waiting_evidence_cannot_resume_a_turn() {
+    let waiting = json!({"actor":"cron","selection":[{"task":"w","phase":"waiting","candidate":false,
+        "route":"mine","blocked":[{"code":"phase"}]}],
+        "journal":{"tasks":[{"id":"w","state":{"phase":"waiting"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}]},
+        "threads":[{"id":"w","target":{"kind":"task","id":"w"},"generation":1,"session":"cron"}],
+        "comments":[{"thread":"w","actor":"main","acknowledged_by":[]}]});
+    let mut stale = waiting.clone();
+    stale["journal"]["tasks"][0]["sorties"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"new","owner":"other"}));
+    rejected(stale);
+    let mut conflicting = waiting.clone();
+    conflicting["journal"]["tasks"][0]["state"]["phase"] = json!("ready");
+    rejected(conflicting);
+    let mut missing = waiting.clone();
+    missing["comments"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("actor");
+    rejected(missing);
+    let mut malformed = waiting.clone();
+    malformed["comments"][0]["acknowledged_by"] = json!([null]);
+    rejected(malformed);
+    let mut duplicate = waiting;
+    duplicate["journal"]["tasks"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"x","state":{"phase":"cancelled"},"current_sortie":null,"sorties":[]}));
+    duplicate["threads"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"w","target":{"kind":"task","id":"x"},"generation":1,"session":"cron"}));
+    rejected(duplicate);
+}
+
+#[test]
+fn secondary_routes_allow_open_candidates_and_finished_routes_return() {
+    let mut view: Value = serde_json::from_slice(&board(1)).unwrap();
+    view["selection"].as_array_mut().unwrap().push(json!({"task":"r","phase":"reported","candidate":false,"route":"main","blocked":[{"code":"phase"}]}));
+    view["threads"] = json!([
+        {"id":"extra","target":{"kind":"task","id":"t0"},"session":"cron","generation":1},
+        {"id":"x","target":{"kind":"task","id":"x"},"session":"cron","generation":1}
+    ]);
+    view["journal"]["tasks"] = json!([
+        {"id":"t0","state":{"phase":"ready"},"current_sortie":null,"sorties":[]},
+        {"id":"x","state":{"phase":"cancelled"},"current_sortie":null,"sorties":[]}
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    bare(dir.path());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let port = serve_with(move |n| {
+        count.fetch_add(1, Ordering::SeqCst);
+        match n {
+            0 => view.to_string().into_bytes(),
+            1 | 2 => br#"{"receipt":"returned"}"#.to_vec(),
+            _ => board(0),
+        }
+    });
+    assert_eq!(answer(wake(dir.path(), port))["act"], "idle");
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
 }

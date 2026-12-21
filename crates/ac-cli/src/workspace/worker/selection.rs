@@ -53,7 +53,7 @@ pub(crate) fn company_work(tx: &rusqlite::Connection, session: &str) -> Result<b
     }))
 }
 
-const GROUNDS: [&str; 4] = ["commander", "recovery", "goal", "other"];
+pub(in crate::workspace) const GROUNDS: [&str; 4] = ["commander", "recovery", "goal", "other"];
 
 fn millis(at: &str) -> Option<i128> {
     task_time::timestamp(at).map(|t| t.unix_timestamp_nanos() / 1_000_000)

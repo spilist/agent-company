@@ -11,25 +11,100 @@ pub(in crate::workspace) fn select_call(endpoint: &str, credential: &Path) -> Re
         "Selection read",
         30,
     )?;
-    let rows_typed = view["selection"].as_array().is_some_and(|rows| {
-        rows.iter()
-            .all(|row| row["task"].is_string() && row["candidate"].is_boolean())
-    });
-    let own_typed = view["comments"].is_array()
-        && view["threads"].as_array().is_some_and(|threads| {
-            threads.iter().all(|t| {
-                t["id"].is_string() && t["generation"].is_u64() && t["target"]["kind"].is_string()
-            })
-        })
-        && view["journal"]["tasks"].as_array().is_some_and(|tasks| {
-            tasks
-                .iter()
-                .all(|t| t["id"].is_string() && t["state"]["phase"].is_string())
-        });
-    if !rows_typed || !own_typed || !view["actor"].is_string() {
-        return Err("Workspace server did not answer the selection read; update the server".into());
+    if valid_selection(&view).is_none() {
+        return Err(
+            "Workspace server returned invalid selection or ownership data; update the server"
+                .into(),
+        );
     }
     Ok(view)
+}
+
+fn name(value: &Value) -> Option<&str> {
+    value.as_str().filter(|s| !s.trim().is_empty())
+}
+
+fn valid_selection(view: &Value) -> Option<()> {
+    use std::collections::{HashMap, HashSet};
+
+    let actor = name(&view["actor"])?;
+    let mut threads = HashMap::new();
+    let mut targets = HashSet::new();
+    for thread in view["threads"].as_array()? {
+        let id = name(&thread["id"])?;
+        let task = name(&thread["target"]["id"])?;
+        thread["generation"].as_u64()?;
+        if thread["session"] != actor
+            || thread["target"]["kind"] != "task"
+            || threads.insert(id, task).is_some()
+        {
+            return None;
+        }
+        targets.insert(task);
+    }
+    for comment in view["comments"].as_array()? {
+        name(&comment["actor"])?;
+        threads.get(name(&comment["thread"])?)?;
+        for reader in comment["acknowledged_by"].as_array()? {
+            name(reader)?;
+        }
+    }
+    let mut rows = HashMap::new();
+    for row in view["selection"].as_array()? {
+        let task = name(&row["task"])?;
+        let phase = row["phase"].as_str()?;
+        let candidate = row["candidate"].as_bool()?;
+        let blocked = row["blocked"].as_array()?;
+        for reason in blocked {
+            name(&reason["code"])?;
+        }
+        let route = row["route"].as_str();
+        if !matches!(phase, "ready" | "running" | "waiting" | "reported")
+            || rows.insert(task, phase).is_some()
+            || candidate != blocked.is_empty()
+            || (route == Some("mine")) != (threads.get(task) == Some(&task))
+        {
+            return None;
+        }
+        if candidate {
+            name(&row["repository"])?;
+            name(&row["goal"]["mission"])?;
+            row["goal"]["remaining"].as_u64()?;
+            let rank = usize::try_from(row["rank"].as_u64()?).ok()?;
+            if phase != "ready"
+                || !matches!(route, Some("main" | "open" | "mine"))
+                || super::perf::automatic(task)
+                || *super::worker::selection::GROUNDS.get(rank)? != row["ground"].as_str()?
+            {
+                return None;
+            }
+        }
+    }
+    let mut sorties = HashSet::new();
+    for task in view["journal"]["tasks"].as_array()? {
+        let id = name(&task["id"])?;
+        let phase = task["state"]["phase"].as_str()?;
+        let finished = matches!(phase, "accepted" | "cancelled");
+        if !targets.remove(id) || rows.get(id).copied() != (!finished).then_some(phase) {
+            return None;
+        }
+        let history = task["sorties"].as_array()?;
+        for sortie in history {
+            name(&sortie["owner"])?;
+            if !sorties.insert(name(&sortie["id"])?) {
+                return None;
+            }
+        }
+        let current = task.get("current_sortie")?;
+        if current.is_null() {
+            if matches!(phase, "running" | "waiting") {
+                return None;
+            }
+        } else if phase == "ready" || current != &history.last()?["id"] {
+            return None;
+        }
+    }
+    targets.is_empty().then_some(())
 }
 
 const DRILL: &str = "'.selection'";
