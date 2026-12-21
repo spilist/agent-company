@@ -265,6 +265,8 @@ fn a_plain_reply_needs_one_target_when_written_even_after_a_later_exact_reply_or
             assert_eq!(w.show()["owed_replies"], json!([a]), "a digestless link to the other message cannot close this one");
             w.apply("promise-b", "worker-a", json!({"operation":"promise","thread":thread,"source":"follow","body":"Verify the follow-up.","deadline":"2099-01-01T00:00:00Z"}));
             assert_eq!(w.show()["owed_replies"], json!([a]), "a promise on the follow-up cannot answer the correction");
+            w.apply("withdraw-b", "worker-a", json!({"operation":"resolve_promise","thread":thread,"promise":"promise-b","evidence":null,"reason":"No longer needed."}));
+            assert_eq!(w.show()["owed_replies"], json!([a]), "the comment a promise resolution writes answers nothing");
             w.apply("sole", "worker-a", json!({"operation":"comment","thread":thread,"body":"Now only the correction remains."}));
             assert_eq!(w.show()["owed_replies"], json!([]));
         }
@@ -328,4 +330,25 @@ fn a_note_counts_only_for_the_session_responsible_when_it_was_written() {
     assert!(owed(&w.show(), "intent").is_none());
     w.apply("delegate-again", "worker-a", assign("worker-b"));
     assert!(owed(&w.show(), "intent").is_none(), "an answer by the responsible session survives a later assignment");
+}
+
+#[test]
+fn an_exact_resolution_and_the_note_it_left_unambiguous_survive_reassignment() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
+    w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected first request."}));
+    let before = w.show();
+    for item in before["owed_replies"].as_array().unwrap() {
+        w.apply(&format!("read-{}", item["comment"].as_str().unwrap()), "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":item["comment"],"digest":item["digest"]}));
+    }
+    let b = owed(&before, "follow").unwrap();
+    w.apply("resolve-b", "worker-a", json!({"operation":"resolve_reply","thread":thread,"source":"follow","digest":b["digest"],"reason":"Settled in person."}));
+    w.apply("sole", "worker-a", json!({"operation":"comment","thread":thread,"body":"Answering the correction."}));
+    assert_eq!(w.show()["owed_replies"], json!([]));
+    let generation = || w.show()["threads"][0]["generation"].clone();
+    w.apply("delegate", "worker-a", json!({"operation":"assign","thread":thread,"generation":generation(),"session":"worker-b","reason":"Own the request."}));
+    assert_eq!(w.show()["owed_replies"], json!([]), "a later owner does not undo what the responsible session settled");
+    w.apply("return", "worker-a", json!({"operation":"return_thread","thread":thread,"generation":generation(),"session":"worker-b"}));
+    assert_eq!(w.show()["owed_replies"], json!([]));
 }

@@ -333,27 +333,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 Err(error) => return Err(error.into()),
             };
             crate::journal::store::validate_key(&key)?;
-            let command = match args.as_slice() {
-                ["reply", "--promise", _, source, deadline, _] => {
-                    serde_json::json!({"operation":"promise","thread":thread,"source":source,"deadline":deadline,"body":body})
-                }
-                ["reply", "--request", _, _] => {
-                    serde_json::json!({"operation":"comment", "thread":thread, "body":body, "request_reply":true})
-                }
-                ["reply", "--to", _, source, digest, _] => {
-                    serde_json::json!({"operation":"comment", "thread":thread, "body":body, "in_reply_to":source, "reply_digest":digest})
-                }
-                ["reply", "--decline", _, source, digest, reason, _] => {
-                    serde_json::json!({"operation":"comment", "thread":thread, "body":body, "in_reply_to":source, "reply_digest":digest, "outcome":"declined", "reason":reason})
-                }
-                ["reply", _, _] => {
-                    serde_json::json!({"operation":"comment", "thread":thread, "body":body})
-                }
-                ["resolve", _, source, digest, _] => {
-                    serde_json::json!({"operation":"resolve_reply", "thread":thread, "source":source, "digest":digest, "reason":body})
-                }
-                _ => unreachable!(),
-            };
+            let command = reply_config::command(&args, thread, body);
             let request = serde_json::json!({"key": key, "command": command});
             let receipt = client::json_call(
                 &endpoint,

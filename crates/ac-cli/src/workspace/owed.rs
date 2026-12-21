@@ -85,7 +85,8 @@ fn commander_settlements(
             COALESCE(json_extract(c.source,'$.record.receiver'),responder(c.route_role IS 'main',c.main_author,c.actor IS c.receiver))
             AND json_extract(r.request,'$.command.reply_digest') IS NULL
             AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o WHERE o.id=c.id AND o.reference=c.id)
-            AND json_extract(r.request,'$.command.request_reply') IS NOT 1 AND {message}))
+            AND json_extract(r.request,'$.command.request_reply') IS NOT 1
+            AND json_extract(r.request,'$.command.operation')='comment' AND {message}))
          UNION ALL
          SELECT c.thread,r.sequence,'edit',c.id,a.digest,c.actor
          FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment
@@ -108,9 +109,7 @@ fn commander_settlements(
          WHERE o.thread IN scope AND ((o.kind IN ('answered','declined') AND EXISTS(
              SELECT 1 FROM delivery_posts d WHERE d.id=o.reference AND d.thread=o.thread
                AND COALESCE(json_extract(d.source,'$.record.receiver'),responder(t.route_role IS 'main',d.main_author,d.actor IS t.session))))
-            OR (o.kind='resolved' AND length(trim(o.reason))>0 AND
-             responder(t.route_role IS 'main',EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
-               AND b.sequence<r.sequence AND r.sequence<b.until),o.reference IS t.session)))
+            OR (o.kind='resolved' AND length(trim(o.reason))>0))
          ORDER BY 1,2",
         message = threads::MESSAGE
     ))?;
