@@ -409,7 +409,19 @@ pub(super) fn cases() -> Result {
     let long_scope = full_scope().to_owned();
     assert_eq!(
         environment::Scope::from_long(&long_scope),
+        Some(if cfg!(target_os = "linux") {
+            environment::Scope::Full
+        } else {
+            environment::Scope::Macos
+        })
+    );
+    assert_eq!(
+        environment::Scope::from_long(scope_for("linux")),
         Some(environment::Scope::Full)
+    );
+    assert_eq!(
+        environment::Scope::from_long(scope_for("macos")),
+        Some(environment::Scope::Macos)
     );
     assert!(reuse_ok(
         &saved.tree,

@@ -51,12 +51,47 @@ fn fill(request: &mut crate::workspace::types::ClientRequest) -> Result<()> {
         .into());
     }
     let fresh = crate::workspace::verify_environment::observe(Path::new(&root)).descriptor();
+    let marker = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .ok()
+        .and_then(|common| {
+            let name = head_tree.get(..2)?;
+            std::fs::read_to_string(Path::new(&common).join("ac-verify/reuse").join(name)).ok()
+        });
+    let expected = marker
+        .and_then(|text| produced(&text, &head_tree, &fresh))
+        .unwrap_or(fresh);
     if let Some(supplied) = &gate.environment {
-        if supplied != &fresh {
+        if supplied != &expected {
             return Err("The supplied gate.environment does not match the current checkout environment; omit it or run from the reported environment".into());
         }
     } else {
-        gate.environment = Some(fresh);
+        gate.environment = Some(expected);
     }
     Ok(())
 }
+
+/// The descriptor `cargo xtask verify` recorded for this tree in the local reuse marker, when every
+/// field this process can observe again still agrees. Only `env` is taken on the producer's word:
+/// it digests the variables of the verifying process, which Cargo and rustup start with settings
+/// (`RUSTUP_TOOLCHAIN`, Cargo's `[env]` table, a wrapper's exports) that this process never sees.
+fn produced(marker: &str, tree: &str, fresh: &str) -> Option<String> {
+    use crate::workspace::verify_environment::EnvironmentFields;
+    let lines: Vec<&str> = marker.lines().collect();
+    let [marked_tree, _, _, _, descriptor] = lines[..] else {
+        return None;
+    };
+    if marked_tree != tree {
+        return None;
+    }
+    let recorded = EnvironmentFields::parse(descriptor).ok()?;
+    let fresh = EnvironmentFields::parse(fresh).ok()?;
+    let observable = EnvironmentFields {
+        env: fresh.env.clone(),
+        ..recorded
+    };
+    (observable == fresh).then(|| descriptor.to_owned())
+}
+
+#[cfg(test)]
+#[path = "report_environment_tests.rs"]
+mod tests;

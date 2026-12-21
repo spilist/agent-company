@@ -93,3 +93,117 @@ fn real_tool_outputs_yield_canonical_version_tokens() {
         "pub const AWIKI: &str = \"0.8.0\";\npub const SHEAR: &str = \"1.14.1\";\npub const DENY: &str = \"0.22.3\";\npub const ELAN: &str = \"4.5.0\";\nconst TLC_SHA: &str = \"936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88\";",
     ).is_ok());
 }
+
+/// Names rustup and Cargo add for a child process, measured by running one probe binary from the
+/// shell, through `cargo run` and through `cargo test`.
+fn launcher_added(name: &str) -> bool {
+    matches!(
+        name,
+        "CARGO"
+            | "CARGO_HOME"
+            | "CARGO_MANIFEST_DIR"
+            | "CARGO_MANIFEST_PATH"
+            | "LD_LIBRARY_PATH"
+            | "DYLD_FALLBACK_LIBRARY_PATH"
+            | "RUSTUP_HOME"
+            | "RUSTUP_TOOLCHAIN"
+            | "RUST_RECURSION_COUNT"
+            | "SSL_CERT_DIR"
+            | "SSL_CERT_FILE"
+    ) || name.starts_with("CARGO_PKG_")
+}
+
+#[test]
+fn producer_under_cargo_and_standalone_cli_share_the_environment_digest() {
+    use super::verify_observe::env_digest;
+    let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+    let shell = vec![pair("LANG", "C.UTF-8"), pair("HOME", "/fixture/worker")];
+    let mut producer = shell.clone();
+    for name in [
+        "CARGO",
+        "CARGO_HOME",
+        "CARGO_MANIFEST_DIR",
+        "CARGO_MANIFEST_PATH",
+        "CARGO_PKG_NAME",
+        "CARGO_PKG_VERSION",
+        "LD_LIBRARY_PATH",
+        "DYLD_FALLBACK_LIBRARY_PATH",
+        "RUSTUP_HOME",
+        "RUSTUP_TOOLCHAIN",
+        "RUST_RECURSION_COUNT",
+        "SSL_CERT_DIR",
+        "SSL_CERT_FILE",
+    ] {
+        assert!(launcher_added(name));
+        producer.push(pair(name, "set-by-the-launcher"));
+    }
+    let digest = env_digest(shell.clone().into_iter());
+    assert_eq!(env_digest(producer.into_iter()), digest);
+
+    // What can change a result still changes the address.
+    for (name, value) in [
+        ("RUSTFLAGS", "-Cdebug-assertions=off"),
+        ("CARGO_ENCODED_RUSTFLAGS", "-Copt-level=3"),
+        ("RUSTC_WRAPPER", "wrapper"),
+        ("CARGO_BUILD_RUSTFLAGS", "-Copt-level=3"),
+        ("CARGO_PROFILE_DEV_DEBUG", "0"),
+        ("CI", "true"),
+        ("LANG", "ko_KR.UTF-8"),
+    ] {
+        let mut changed: Vec<_> = shell.iter().filter(|(k, _)| k != name).cloned().collect();
+        changed.push(pair(name, value));
+        assert_ne!(env_digest(changed.into_iter()), digest, "{name}");
+    }
+
+    // The real variables of this test process, which Cargo started.
+    let real: Vec<(String, String)> = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .collect();
+    let standalone = real.iter().filter(|(k, _)| !launcher_added(k)).cloned();
+    assert_eq!(env_digest(real.clone().into_iter()), env_digest(standalone));
+}
+
+#[test]
+fn tools_resolve_alike_with_and_without_the_launcher_path() {
+    use super::verify_observe::observation_paths;
+    use std::path::{Path, PathBuf};
+    let root = Path::new("/checkout");
+    let home = Some(PathBuf::from("/fixture/worker"));
+    let paths = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
+    // Standalone CLI: no CARGO_HOME, and a PATH that rustup never touched.
+    assert_eq!(
+        observation_paths(root, home.clone(), None, "/usr/bin".into()),
+        paths(&[
+            "/checkout/.tools/bin",
+            "/fixture/worker/.elan/bin",
+            "/usr/bin",
+            "/fixture/worker/.cargo/bin"
+        ])
+    );
+    // Producer: rustup set CARGO_HOME and prepended its bin directory. What PATH resolves keeps
+    // the order verification ran with; only the first directory holding a tool matters.
+    assert_eq!(
+        observation_paths(
+            root,
+            home.clone(),
+            Some("/fixture/worker/.cargo".into()),
+            "/fixture/worker/.cargo/bin:/usr/bin".into(),
+        ),
+        paths(&[
+            "/checkout/.tools/bin",
+            "/fixture/worker/.elan/bin",
+            "/fixture/worker/.cargo/bin",
+            "/usr/bin",
+            "/fixture/worker/.cargo/bin"
+        ])
+    );
+    // An empty CARGO_HOME is unset, and a set one wins over the default.
+    assert_eq!(
+        observation_paths(root, home.clone(), Some("".into()), "".into()).last(),
+        Some(&PathBuf::from("/fixture/worker/.cargo/bin"))
+    );
+    assert_eq!(
+        observation_paths(root, home, Some("/opt/cargo".into()), "".into()).last(),
+        Some(&PathBuf::from("/opt/cargo/bin"))
+    );
+}

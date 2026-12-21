@@ -24,14 +24,38 @@ pub(crate) struct Observed {
     pub(crate) env_digest: String,
 }
 
+/// Where tools are looked up. Rustup puts its Cargo bin directory on `PATH` only for the producer
+/// it starts, so that directory is the last resort here: a tool `PATH` already resolves is found
+/// where verification ran it, and a standalone CLI still finds the ones rustup supplied.
+pub(super) fn observation_paths(
+    root: &Path,
+    home: Option<PathBuf>,
+    cargo_home: Option<PathBuf>,
+    path: std::ffi::OsString,
+) -> Vec<PathBuf> {
+    let mut paths = vec![root.join(".tools/bin")];
+    if let Some(home) = &home {
+        paths.push(home.join(".elan/bin"));
+    }
+    paths.extend(env::split_paths(&path));
+    if let Some(cargo) = cargo_home
+        .filter(|path| !path.as_os_str().is_empty())
+        .or_else(|| home.map(|home| home.join(".cargo")))
+    {
+        paths.push(cargo.join("bin"));
+    }
+    paths
+}
+
 fn verify_command(root: &Path, program: &str, args: &[&str]) -> Option<String> {
     let mut cmd = Command::new(program);
     cmd.current_dir(root).args(args);
-    let mut paths = vec![root.join(".tools/bin")];
-    if let Some(home) = env::var_os("HOME") {
-        paths.push(PathBuf::from(home).join(".elan/bin"));
-    }
-    paths.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+    let paths = observation_paths(
+        root,
+        env::var_os("HOME").map(PathBuf::from),
+        env::var_os("CARGO_HOME").map(PathBuf::from),
+        env::var_os("PATH").unwrap_or_default(),
+    );
     cmd.env("PATH", env::join_paths(paths).ok()?);
     for (key, _) in env::vars_os() {
         if key == "CARGO_MANIFEST_DIR"
@@ -56,17 +80,25 @@ fn tool_version(root: &Path, program: &str, args: &[&str]) -> String {
 }
 
 fn relevant_env_digest() -> String {
-    let mut variables: Vec<(String, String)> = env::vars_os()
-        .filter_map(|(k, v)| {
-            let k = k.into_string().ok()?;
-            let v = v.into_string().ok()?;
-            let include = matches!(
+    env_digest(
+        env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))),
+    )
+}
+
+/// Digest of the variables that can change a verification result. It leaves out what rustup and
+/// Cargo always add for their children (`RUSTUP_TOOLCHAIN`, `CARGO`, `CARGO_HOME`,
+/// `CARGO_MANIFEST_*`, `CARGO_PKG_*`), so the producer under `cargo xtask` and a standalone CLI
+/// agree; the toolchain actually used is recorded by the `rustc` and `cargo` fields and compared
+/// with the tree pin.
+pub(super) fn env_digest(variables: impl Iterator<Item = (String, String)>) -> String {
+    let mut variables: Vec<(String, String)> = variables
+        .filter(|(k, _)| {
+            matches!(
                 k.as_str(),
                 "RUSTFLAGS"
                     | "CARGO_ENCODED_RUSTFLAGS"
                     | "RUSTC"
                     | "RUSTC_WRAPPER"
-                    | "RUSTUP_TOOLCHAIN"
                     | "NODE_OPTIONS"
                     | "NODE_ENV"
                     | "COMPANY_SOURCE"
@@ -78,14 +110,10 @@ fn relevant_env_digest() -> String {
                     | "LANG"
                     | "LC_ALL"
             ) || (k.starts_with("CARGO_")
-                && k != "CARGO_MANIFEST_DIR"
-                && k != "CARGO_MANIFEST_PATH"
                 && k != "CARGO_HOME"
-                && k != "CARGO_TARGET_DIR"
-                && k != "RUSTUP_HOME"
                 && !k.ends_with("_DIR")
-                && !k.starts_with("CARGO_PKG_"));
-            include.then_some((k, v))
+                && !k.starts_with("CARGO_MANIFEST_")
+                && !k.starts_with("CARGO_PKG_"))
         })
         .collect();
     variables.sort();
