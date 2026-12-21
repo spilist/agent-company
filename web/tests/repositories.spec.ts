@@ -756,6 +756,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
     } finally { await f.close(); }
   });
 
+  // Wiki titles cannot hold a path separator, so the nearest same name is the file's own; the path index ignores titles either way.
   test('a company conversation keeps a unique checkout path linked when a wiki has its name', async ({ page }) => {
     const f = new Fixture();
     try {
@@ -764,7 +765,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       const thread = await f.say(page, 'Where are the panes?');
       await f.enroll();
       const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-        title: 'docs/Panes.md', markdown: 'A summary of the panes.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+        title: 'Panes.md', markdown: 'A summary of the panes.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
       await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Read docs/Panes.md first.' });
       const link = page.locator('.message').filter({ hasText: 'Read docs/Panes.md' }).getByRole('link', { name: 'docs/Panes.md', exact: true });
