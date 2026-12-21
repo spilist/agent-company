@@ -271,7 +271,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 Err("Controller response lacks a reply list.".into())
             }
         });
-        // Every call still checks for replies; only repeated notices are suppressed.
+        // Suppress only repeated notices. Every call still checks for replies.
         if is_main && let Some(file) = error.filter(|f| f.try_lock().is_ok()) {
             let _ = remember(file, response.as_ref().err().map_or("", String::as_str));
         }
