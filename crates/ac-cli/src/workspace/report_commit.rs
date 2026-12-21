@@ -18,12 +18,6 @@ pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> R
     verify(checkout, actor, task, commit, true)
 }
 
-/// The branch a worker pushes its handoff to: one per session and task, so members sharing a
-/// session name, who always hold different tasks, never share one. Session names and task IDs
-/// never contain `@`, so the readable form is unambiguous. A pair whose readable form Git would
-/// refuse, whose name would be too long for a file, or that has an uppercase letter (so two
-/// names differing only in case never alias as files on a case-insensitive checkout) falls back
-/// to a digest of the pair.
 pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
     let name = format!("{actor}@{task}");
     let safe = name.len() <= 200
@@ -82,8 +76,6 @@ fn verify(
     };
     let task_branch = handoff_branch(actor, task);
     let session_branch = format!("worker/{actor}");
-    // Once the task branch exists only it speaks for this task, so a commit another task left
-    // at the session-wide branch cannot be reported here.
     let branch = if exists(&task_branch) || !exists(&session_branch) {
         &task_branch
     } else {

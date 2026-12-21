@@ -36,7 +36,6 @@ fn a_reported_commit_must_match_the_existing_worker_branch_tip() {
     assert!(check(repo, "alice", "t", &tip[..8]).is_err());
     assert!(check(repo, "bob", "t", &typo).is_err());
     assert!(check(repo, "bob", "t", &tip).is_err());
-    // Once a task has its own branch, the session-wide tip no longer speaks for it.
     git(repo, &["switch", "-qc", "worker/alice@t"]);
     fs::write(repo.join("f"), "b").unwrap();
     git(repo, &["commit", "-qam", "b"]);
