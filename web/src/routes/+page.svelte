@@ -32,7 +32,7 @@
   import { pushTargetMatches, pushTargetMessage } from '../pushTargets';
   import { loadOverlordFonts } from '../fonts';
   import Reader, { readerRoute } from '../Reader.svelte';
-  import { downloadWiki } from '../wikiLinks.ts';
+  import { downloadWiki } from '../wikiLinks.ts'; import { identityReader } from '../identity.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
   import { workspaceAccessKey, actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
@@ -64,7 +64,7 @@
   let wide = $state(true);
   $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false), menu = $state(false);
-  let unanswered = $state(false), identifying = false; // unanswered: the last identity read got no clear answer, so it is asked again.
+  let unanswered = $state(false);
   let pending = $state<SavedSubmission | null>(null);
   let written = $state<Draft[]>([]);
   let draftEpoch = 0;
@@ -224,27 +224,12 @@
         drainPreparedPush(); } }
     if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; await identify(); }
   }
-  // Only a clear refusal asks for a key. A slow, restarting or unreachable controller is asked again on the next wake.
-  async function identify() {
-    if (identifying) return;
-    identifying = true; // Held through the read it leads to: a credential that read rejects is asked again on the next wake, not at once.
-    try { await ask(); } finally { identifying = false; }
-  }
-  async function ask() {
-    const epoch = connection;
-    let offered: unknown, refused = false;
-    try {
-      const response = await fetch(`${endpoint}/identity`, { signal: AbortSignal.timeout(10000) });
-      refused = [401, 403, 404].includes(response.status);
-      if (response.ok) offered = (await response.json()).credential;
-    } catch { /* @recovery No answer is not a refusal: the next wake asks again. */ }
-    if (epoch !== connection || token) return; // A Disconnect or an entered key has replaced this question.
-    unanswered = !refused && !(typeof offered === 'string' && offered);
-    if (unanswered && !needsLogin && connectionKind === 'read') connectionError = 'The workspace has not answered yet.'; // A rejected key is no longer the news.
-    if (typeof offered === 'string' && offered) { token = offered; await connect(); }
-    else if (refused) { needsLogin = true; targetLoading = false; }
-  }
-  /** Reads again with the key in hand, or asks who is looking while no form is required. */
+  const identify = identityReader(endpoint, () => connection, async answer => {
+    if (token) return;
+    unanswered = answer === 'unanswered';
+    if (unanswered && !needsLogin && connectionKind === 'read') connectionError = 'The workspace has not answered yet.';
+    if (typeof answer === 'object') { token = answer.credential; await connect(); } else if (answer === 'refused') { needsLogin = true; targetLoading = false; }
+  });
   function reconnect(kind: RefreshKind = 'confirm') { if (token) void refresh(kind); else if (!needsLogin) void identify(); }
   async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
@@ -374,7 +359,6 @@
     if (decision && !thread) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
   }
   const opening = $derived(!shown && !needsLogin && !(readingPage && token));
-  const retrying = $derived(unanswered || disconnectedSince > 0);
   const timings = trackBrowserTimings(() => shown?.actor, () => needsLogin);
   onMount(() => {
     token = sessionStorage.getItem(workspaceAccessKey) ?? '';
@@ -442,7 +426,7 @@
 {/snippet}
 {#snippet targetSkeleton()}
   <main class="stage target-stage"><Notice id="workspace-target-loading" tag="div" class="target-skeleton">
-      <span class="target-skeleton-label">{retrying ? 'Connecting to the workspace… retrying.' : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
+      <span class="target-skeleton-label">{unanswered || disconnectedSince > 0 ? 'Connecting to the workspace… retrying.' : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
       <span class="sk-line sk-title" aria-hidden="true"></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
