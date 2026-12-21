@@ -389,13 +389,10 @@ fn tick(
     let holdings =
         super::holdings::locked(store).map_err(|error| fail(store, "read held slots", error))?;
     let mut problems = Vec::new();
-    let mut reasoned = false;
+    let mut reasons = Vec::new();
     for task_id in &list {
         if let Some(hold) = holdings.of(task_id) {
-            if !reasoned {
-                set_reason(store, &hold.grounds);
-                reasoned = true;
-            }
+            reasons.push(hold.grounds);
             continue;
         }
         let task = view["journal"]["tasks"]
@@ -409,13 +406,10 @@ fn tick(
             .map(|until| ("backoff", until, String::new()))
             .or_else(|| seat_cooldown(store, task_id, &basis).map(|(t, c)| ("cooldown", t, c)));
         if let Some((reason, deadline, cause)) = wait {
-            if !reasoned {
-                set_reason(
-                    store,
-                    &format!("{reason} until {}{cause}", resume::until_text(deadline)),
-                );
-                reasoned = true;
-            }
+            reasons.push(format!(
+                "{reason} until {}{cause}",
+                resume::until_text(deadline)
+            ));
             continue;
         }
         let reserved = match resume::reserve(
@@ -430,10 +424,7 @@ fn tick(
             Err(error) => return Err(fail(store, "reserve a name", error)),
         };
         let Some(name) = reserved else {
-            if !reasoned {
-                set_reason(store, &format!("restart limit reached · {task_id}"));
-                reasoned = true;
-            }
+            reasons.push(format!("restart limit reached · {task_id}"));
             continue;
         };
         match start(
@@ -468,8 +459,10 @@ fn tick(
     if !problems.is_empty() {
         return Err(format!("Seat loop needs attention: {}", problems.join("; ")).into());
     }
-    if !reasoned {
+    if reasons.is_empty() {
         set_reason(store, "already_held");
+    } else {
+        set_reason(store, &reasons.join("; "));
     }
     Ok(Some(Duration::from_secs(2)))
 }

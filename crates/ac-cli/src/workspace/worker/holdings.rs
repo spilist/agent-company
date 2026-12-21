@@ -45,7 +45,13 @@ pub(super) fn locked(store: &Path) -> Result<Holdings> {
 
 /// What a board's validator reads of the slots: the record, whose generations only grow, and each
 /// held slot's worker record, which names its task and start time.
-pub(super) fn tag() -> (Option<String>, Vec<Option<String>>) {
+fn attempts_db(store: &Path) -> Option<rusqlite::Connection> {
+    let db = super::seat::read_db(store)?;
+    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
+    Some(db)
+}
+
+pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) {
     let digest = |bytes: Vec<u8>| crate::storage::digest(&bytes);
     let records = slots::peek().map_or_else(
         |_| Vec::new(),
@@ -59,7 +65,53 @@ pub(super) fn tag() -> (Option<String>, Vec<Option<String>>) {
                 .collect()
         },
     );
-    (slots::stamp().map(digest), records)
+    let attempts = attempts_db(root).map_or_else(String::new, |db| {
+        db.prepare("SELECT task,report,trigger,last,count FROM attempts ORDER BY task")
+            .and_then(|mut statement| {
+                statement
+                    .query_map([], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, String>(2)?,
+                            row.get::<_, String>(3)?,
+                            row.get::<_, i64>(4)?,
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .ok()
+            .map(|rows| digest(serde_json::to_vec(&rows).unwrap_or_default()))
+            .unwrap_or_default()
+    });
+    (slots::stamp().map(digest), records, attempts)
+}
+
+pub(crate) fn exhausted(
+    store: &Path,
+    journal: &Journal,
+) -> std::collections::BTreeMap<String, String> {
+    let Some(db) = attempts_db(store) else {
+        return Default::default();
+    };
+    journal
+        .tasks
+        .iter()
+        .filter(|task| task.state.phase == Phase::Ready)
+        .filter_map(|task| {
+            let basis = super::seat_policy::attempt_basis_task(task);
+            matches!(
+                super::resume::next_attempt(&db, &task.id, basis, super::seat::TRIGGER),
+                Ok(None)
+            )
+            .then(|| {
+                (
+                    task.id.clone(),
+                    format!("restart limit reached · {}", task.id),
+                )
+            })
+        })
+        .collect()
 }
 
 /// Why each ready task is not offered, read once for a board from the slot record as last

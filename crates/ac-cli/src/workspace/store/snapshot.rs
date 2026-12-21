@@ -322,6 +322,7 @@ fn project(
             unknown_skip: worker::machines::unknown_skip(root, &status.seat),
             version: status.version,
             reason: status.reason,
+            exhausted: worker::holdings::exhausted(root, &journal),
         }
     };
     let idle_offer = idle_offer::project(tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;

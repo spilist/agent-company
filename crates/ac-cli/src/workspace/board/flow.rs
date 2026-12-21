@@ -51,12 +51,20 @@ fn missing_handoff(w: &GoalWork, report: Option<&Report>) -> bool {
     handoff_fault(w, report).is_some()
 }
 
-fn reason(w: &GoalWork, report: Option<&Report>, waiting_why: Option<&str>) -> String {
+fn reason(
+    w: &GoalWork,
+    report: Option<&Report>,
+    waiting_why: Option<&str>,
+    exhausted: Option<&str>,
+) -> String {
     if let Some(hold) = &w.start {
         return format!("{} · {}", hold.by, short(&hold.grounds));
     }
     if w.phase == Phase::Waiting {
         return short(waiting_why.unwrap_or(&w.standing));
+    }
+    if let Some(reason) = exhausted {
+        return short(reason);
     }
     if let Some(fault) = handoff_fault(w, report) {
         return format!("outside queue · {fault} · {}", short(&w.standing));
@@ -210,6 +218,10 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
                 who.into()
             }
         };
+        let exhausted =
+            (w.phase == Phase::Ready && held.is_none() && !w.undecided && w.start.is_none())
+                .then(|| view.seat.exhausted.get(w.task.as_str()).map(String::as_str))
+                .flatten();
         let owner = if w.undecided {
             "decision pending".into()
         } else if w.phase == Phase::Waiting {
@@ -217,8 +229,15 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
                 .unwrap_or("Unassigned")
                 .into()
         } else if w.phase == Phase::Ready {
-            held.map_or("unassigned · see auto check", |h| h.by.as_str())
-                .into()
+            held.map_or(
+                if exhausted.is_some() {
+                    "unassigned"
+                } else {
+                    "unassigned · see auto check"
+                },
+                |h| h.by.as_str(),
+            )
+            .into()
         } else if let Some(who) = row.and_then(|(session, _)| session.as_deref()) {
             main(who)
         } else {
@@ -235,7 +254,10 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             w.label,
             short(&w.title),
             owner,
-            held.map_or_else(|| reason(w, report, waiting_why), |h| short(&h.grounds)),
+            held.map_or_else(
+                || reason(w, report, waiting_why, exhausted),
+                |h| short(&h.grounds)
+            ),
             age(if w.queued || w.standing.starts_with("Queue blocked ·") {
                 report.map_or("", |r| r.recorded_at.as_str())
             } else {

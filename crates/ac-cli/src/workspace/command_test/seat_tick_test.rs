@@ -336,3 +336,87 @@ fn overloaded_local_seat_defers_starts_with_a_visible_reason() {
         "overloaded host starts no window"
     );
 }
+
+#[test]
+fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    super::delivery::worker::register_starter(&w);
+    let open = |key: &str, title: &str| -> String {
+        w.apply(
+            key,
+            "commander",
+            json!({"operation":"open","title":title,"body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
+        )["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let a = open("limit-a", "Restart limit A");
+    let b = open("limit-b", "Restart limit B");
+    let source = w.show()["comments"][0]["source"].clone();
+    seat_loop::bind_main(&w, source);
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT;")
+        .unwrap();
+    for id in [&a, &b] {
+        db.execute(
+            "INSERT INTO attempts(task,report,trigger,last,count) VALUES(?1,'','seat','3',2)",
+            [id],
+        )
+        .unwrap();
+    }
+    seat_loop::enable(&w);
+    let view = until("the seat tick to name both restart-limited tasks", || {
+        let view = w.show();
+        view["seat"]["reason"]
+            .as_str()?
+            .starts_with("restart limit reached")
+            .then_some(view)
+    });
+    let reason = view["seat"]["reason"].as_str().unwrap();
+    for id in [&a, &b] {
+        assert!(
+            reason.contains(&format!("restart limit reached · {id}")),
+            "the check names both tasks: {reason}"
+        );
+    }
+    let flow = view["home"]["flow"].clone();
+    let lines: Vec<String> = ["alerts", "tasks"]
+        .iter()
+        .flat_map(|key| flow[key].as_array().unwrap().iter())
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    for (id, title) in [(&a, "Restart limit A"), (&b, "Restart limit B")] {
+        let line = lines
+            .iter()
+            .find(|line| line.contains(&format!(" · {title} · ")))
+            .unwrap_or_else(|| panic!("one flow line for {title}: {flow}"));
+        assert!(
+            line.contains(&format!("restart limit reached · {id}")),
+            "{line}"
+        );
+        assert!(!line.contains("see auto check"), "{line}");
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look"])
+        .arg(&w.endpoint)
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    for (id, title) in [(&a, "Restart limit A"), (&b, "Restart limit B")] {
+        let expected = format!("restart limit reached · {id}");
+        assert!(
+            text.lines()
+                .any(|line| line.contains(&format!(" · {title} · ")) && line.contains(&expected)),
+            "{title} reason missing in look:\n{text}"
+        );
+    }
+    assert!(!stand.requested_window(), "no window for blocked tasks");
+    w.stop();
+}
