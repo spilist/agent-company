@@ -493,22 +493,3 @@ fn audit_weekly_old_survey_cannot_certify_fresh_quota() {
     assert_eq!(rows[0]["fresh"], false);
     assert_eq!(rows[0]["limits"][0]["state"], "expired");
 }
-
-#[test]
-fn one_unsupported_peer_survey_does_not_hide_other_peers() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let at = now();
-    let survey = json!({"host":"local","checked_at":at,"agents":{}});
-    fs::write(
-        root.join(LOCAL),
-        json!([survey, ["good", "bad"]]).to_string(),
-    )
-    .unwrap();
-    let good = json!({"host":"good","checked_at":at,"agents":{}});
-    let bad = json!({"host":"bad","checked_at":at,"agents":{},"future":"unknown"});
-    fs::write(root.join(PEERS), json!({"good":good,"bad":bad}).to_string()).unwrap();
-    let (_, peers) = readings(root);
-    assert!(peers["good"].is_some());
-    assert!(peers["bad"].is_none());
-}

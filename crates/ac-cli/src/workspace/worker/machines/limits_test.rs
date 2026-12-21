@@ -251,3 +251,24 @@ fn credit_freshness_requires_both_survey_and_observation_and_old_surveys_have_no
     let view = super::panel(dir.path(), &json!({"updated_at":at}));
     assert_eq!(view["credits"], json!([]));
 }
+
+#[test]
+fn one_unsupported_peer_survey_does_not_hide_other_peers() {
+    use super::super::{LOCAL, PEERS, now, readings};
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let at = now();
+    let survey = json!({"host":"local","checked_at":at,"agents":{}});
+    fs::write(
+        root.join(LOCAL),
+        json!([survey, ["good", "bad"]]).to_string(),
+    )
+    .unwrap();
+    let good = json!({"host":"good","checked_at":at,"agents":{}});
+    let bad = json!({"host":"bad","checked_at":at,"agents":{},"future":"unknown"});
+    fs::write(root.join(PEERS), json!({"good":good,"bad":bad}).to_string()).unwrap();
+    let (_, peers) = readings(root);
+    assert!(peers["good"].is_some());
+    assert!(peers["bad"].is_none());
+}
