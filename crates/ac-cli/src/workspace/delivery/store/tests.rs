@@ -1,5 +1,5 @@
 use super::undo::undo_failed_problem;
-use super::{Attempt, Delivery, UNREAD, Unread, WATCHED, pending, unseen};
+use super::{Attempt, Delivery, Refusal, UNREAD, Unread, WATCHED, pending, unseen};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -121,6 +121,46 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     assert_eq!(pending[0].count, 1);
     assert_eq!(pending[0].thread, "t1");
     assert_eq!(pending[0].session, "worker-a");
+
+    let mut observation: super::Observation = serde_json::from_value(json!({
+        "session":"worker-a", "receiver":"ready", "detail":"refused", "observed_at":"now",
+        "refused":[{"id":"c2","digest":"x"}]
+    }))
+    .unwrap();
+    assert_eq!(
+        super::refusing_now(&db, &observation).unwrap(),
+        Refusal::Other
+    );
+    observation.refusal = Some(Refusal::Unreachable);
+    assert_eq!(
+        super::refusing_now(&db, &observation).unwrap(),
+        Refusal::Unreachable,
+        "the stored cause is the current refusal's cause"
+    );
+    db.execute("INSERT INTO workspace_amendments(comment,body,digest,recorded_at) VALUES ('c2','corrected','new-digest','now')", []).unwrap();
+    assert_eq!(
+        super::refusing_now(&db, &observation).unwrap(),
+        Refusal::Absent,
+        "old refusal must not block the corrected pending text"
+    );
+    observation.refused[0].digest = "new-digest".into();
+    assert_eq!(
+        super::refusing_now(&db, &observation).unwrap(),
+        Refusal::Unreachable
+    );
+    db.execute("INSERT INTO workspace_acknowledgements VALUES ('worker-a','c2','now',(SELECT sequence FROM workspace_amendments WHERE comment='c2'))", []).unwrap();
+    assert_eq!(
+        super::refusing_now(&db, &observation).unwrap(),
+        Refusal::Absent,
+        "read text must not remain blocked"
+    );
+    db.execute(
+        "DELETE FROM workspace_acknowledgements WHERE comment='c2'",
+        [],
+    )
+    .unwrap();
+    db.execute("DELETE FROM workspace_amendments WHERE comment='c2'", [])
+        .unwrap();
 
     // The 3b8e549 regression walked workspace_requests once per comment and
     // answer. Both lookups in the actual plan must be keyed, even through views.
