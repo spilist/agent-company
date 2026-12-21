@@ -285,3 +285,49 @@ fn open_promise_against_a_decision_answer_keeps_an_agent_started_thread_unfinish
     assert_eq!(thread_view(&w, &thread)["finished"], json!(true));
     assert_eq!(thread_view(&w, &thread)["done"], json!(true));
 }
+
+#[test]
+fn an_open_promise_survives_amendment_and_keeps_a_current_answer_unfinished() {
+    let w = Workspace::new();
+    let main = start(&w);
+    w.apply(
+        "promise",
+        "worker-a",
+        json!({"operation":"promise","thread":main,"source":"intent","body":"Deliver the original.","deadline":"2099-01-01T00:00:00Z"}),
+    );
+    w.apply(
+        "amend",
+        "commander",
+        json!({"operation":"amend","thread":main,"comment":"intent","body":"Edited request"}),
+    );
+    let view = w.show();
+    let digest = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "intent")
+        .unwrap()["amended"]["digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "answer",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"body":"Answer to the edited request.","in_reply_to":"intent"}),
+    );
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest',?1) WHERE key='answer'",
+        [&digest],
+    )
+    .unwrap();
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+    assert_eq!(thread_view(&w, &main)["done"], json!(false));
+    w.apply(
+        "withdraw",
+        "worker-a",
+        json!({"operation":"resolve_promise","thread":main,"promise":"promise","evidence":null,"reason":"Superseded by the edit."}),
+    );
+    assert_eq!(thread_view(&w, &main)["finished"], json!(true));
+    assert_eq!(thread_view(&w, &main)["done"], json!(true));
+}

@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 const binary = resolve('../target/debug/ac');
@@ -375,7 +376,7 @@ test('an open promise against a decision answer keeps the conversation unfolded 
     expect((await f.thread(thread)).done).toBe(true);
     await page.reload();
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    await expect(page.locator(`[data-recent="${thread}"]`)).toHaveCount(0);
+    await expect(page.locator(`details.finished [data-recent="${thread}"]`)).toHaveCount(1);
     await page.locator('details.finished summary').click();
     card = page.locator(`[data-recent="${thread}"]`);
     await expect(card).toContainText('Decision');
@@ -408,6 +409,52 @@ test('an amended request marks a linked old outcome Earlier text while an untarg
     const ordinary = conversation.locator(`[data-entry="message:${untargeted.result.comment}"]`);
     await expect(ordinary).toContainText('Untargeted note after edit');
     await expect(ordinary.locator('[data-outcome-detail]')).toHaveCount(0);
+  } finally { await f.close(); }
+});
+
+test('an old open promise stays visible and unfinished after the amended request gets a current answer', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Original request', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const request = (await f.state()).comments.find(c => c.thread === thread && c.body === 'Original request')!;
+    const promise = await f.apply('fixture-codex', { operation: 'promise', thread, source: request.id, body: 'Deliver the original promise.', deadline: '2099-01-01T00:00:00Z' });
+    await f.apply('commander', { operation: 'amend', thread, comment: request.id, body: 'Amended request' });
+    const digest = (await f.state()).comments.find(c => c.id === request.id)!.amended!.digest;
+    const answer = await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answer to the amended request', in_reply_to: request.id });
+    const answerId = answer.result.comment as string;
+    await f.stop();
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    try {
+      db.prepare("UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest',?) WHERE key=?").run(digest, answerId);
+    } finally { db.close(); }
+    await f.restart();
+    expect((await f.thread(thread)).finished).toBe(false);
+    expect((await f.thread(thread)).done).toBe(false);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    let card = page.locator(`[data-recent="${thread}"]`);
+    let row = card.locator(`[data-said="${request.id}"]`);
+    await expect(row).toHaveAttribute('data-handled', 'false');
+    await expect(row).toContainText('Edited');
+    await expect(row).toContainText('Earlier text · Promise · open');
+    await expect(row).toContainText('Deliver the original promise.');
+    await expect(row).toContainText('Answered');
+    await expect(row).toContainText('Answer to the amended request');
+    await f.apply('fixture-codex', { operation: 'resolve_promise', thread, promise: promise.result.promise, evidence: null, reason: 'Superseded by the edit.' });
+    expect((await f.thread(thread)).finished).toBe(true);
+    expect((await f.thread(thread)).done).toBe(true);
+    await page.reload();
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    await expect(page.locator(`details.finished [data-recent="${thread}"]`)).toHaveCount(1);
+    await page.locator('details.finished summary').click();
+    card = page.locator(`[data-recent="${thread}"]`);
+    row = card.locator(`[data-said="${request.id}"]`);
+    await expect(row).toHaveAttribute('data-handled', 'true');
+    await expect(row).toContainText('Answered');
+    await expect(row).toContainText('Earlier text · Promise · withdrawn');
+    await expect(row).not.toContainText('Promise · open');
   } finally { await f.close(); }
 });
 
