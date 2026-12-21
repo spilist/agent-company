@@ -54,6 +54,14 @@ impl<'a> Completion<'a> {
         }
     }
 
+    fn finished_work(&self, outcome: &Outcome) -> bool {
+        outcome.kind == "work"
+            && self
+                .phases
+                .get(outcome.reference.as_str())
+                .is_some_and(|phase| super::generated::finished(*phase))
+    }
+
     fn handled(&self, outcome: &Outcome, comments: &[&Comment]) -> bool {
         let present = !self.open.contains(outcome.reference.as_str())
             && match outcome.kind.as_str() {
@@ -64,16 +72,17 @@ impl<'a> Completion<'a> {
                 "work" => self.phases.contains_key(outcome.reference.as_str()),
                 _ => false,
             };
-        let task_finished = outcome.kind == "work"
-            && self
-                .phases
-                .get(outcome.reference.as_str())
-                .is_some_and(|phase| super::generated::finished(*phase));
         let reasoned = outcome
             .reason
             .as_deref()
             .is_some_and(|reason| !reason.trim().is_empty());
-        compose::outcome_handled(&outcome.kind, true, present, task_finished, reasoned)
+        compose::outcome_handled(
+            &outcome.kind,
+            true,
+            present,
+            self.finished_work(outcome),
+            reasoned,
+        )
     }
 
     fn settled(
@@ -83,17 +92,18 @@ impl<'a> Completion<'a> {
         comments: &[&Comment],
         questions: &[QuestionView],
     ) -> bool {
-        if self.open_sources.contains(comment.id.as_str()) {
+        let rows = self.outcomes.get(comment.id.as_str()).into_iter().flatten();
+        // Editing changes what answers the request, but cannot end work already started.
+        if self.open_sources.contains(comment.id.as_str())
+            || rows
+                .clone()
+                .any(|row| row.kind == "work" && !self.finished_work(row))
+        {
             return false;
         }
+        let mut current = rows.filter(|row| applies(comment, row));
         if is_decision(comment, questions) {
-            return self
-                .outcomes
-                .get(comment.id.as_str())
-                .into_iter()
-                .flatten()
-                .filter(|row| applies(comment, row))
-                .all(|row| self.handled(row, comments));
+            return current.all(|row| self.handled(row, comments));
         }
         if is_question_body(comment, questions) {
             if comment.actor == "commander" {
@@ -113,13 +123,7 @@ impl<'a> Completion<'a> {
         }
         let opening = task.is_some_and(|t| comment.opens_task.as_deref() == Some(t.id.as_str()))
             && comment.amended.is_none();
-        let mut current = self
-            .outcomes
-            .get(comment.id.as_str())
-            .into_iter()
-            .flatten()
-            .filter(|row| applies(comment, row))
-            .peekable();
+        let mut current = current.peekable();
         (opening || current.peek().is_some()) && current.all(|row| self.handled(row, comments))
     }
 

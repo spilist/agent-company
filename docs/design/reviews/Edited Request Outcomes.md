@@ -23,3 +23,17 @@ The [process tests](../../../crates/ac-cli/src/workspace/command_test/conversati
 An untargeted comment alone cannot close the request.
 The [board](../../../crates/ac-cli/src/workspace/board/mod.rs#threads) groups comments in their original order by thread before checking completion and folding.
 This keeps other conversations out of each lookup.
+
+## Work that survives an edit
+
+A current answer hid a running task attached to earlier text.
+The completion check filtered by digest before looking up the task phase.
+The display likewise moved the task to history and omitted its phase.
+The previous acceptance case edited the request only after the task had finished.
+
+The request version determines which outcomes can answer it.
+The linked task ID determines whether work remains, across all versions.
+The command test `edited_answer_cannot_hide_unfinished_work_on_earlier_text` took the task, edited the request and answered it.
+Before the repair the server returned finished at that point.
+After the repair the thread stayed open until acceptance.
+The [phone case](../../../web/tests/conversation-fold.spec.ts) checks that the earlier task phase and the current answer appear together.

@@ -441,13 +441,22 @@ test('Recent pairs each answer with its remark, distinguishes work and declined,
     card = page.locator(`[data-recent="${workThread}"]`);
     await expect(card).toContainText('Work · In progress');
     await expect(card).toContainText('Running task');
+    await f.apply('commander', { operation: 'amend', thread: workThread, comment: workRequest.id, body: 'Edited work ask' });
+    await f.apply('fixture-codex', { operation: 'comment', thread: workThread, body: 'Current answer', in_reply_to: workRequest.id });
+    await recent();
+    const edited = opened.locator(`[data-said="${workRequest.id}"]`);
+    await expect(edited).toHaveAttribute('data-handled', 'false');
+    await expect(edited).toContainText('Earlier text · Work · In progress');
+    await expect(edited).toContainText('Current answer');
+    await edited.screenshot({ path: info.outputPath('edited-work-390.png') });
     const report = await f.apply('fixture-codex', { operation: 'report', task, expected: (await f.thread(task)).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'fixture', observation: 'Delivered.' }] });
+    expect((await f.thread(workThread)).done).toBe(false);
     await f.apply('fixture-codex', { operation: 'assess', task, expected: (await f.thread(task)).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Running work hidden.\nRuled out by reading the task phase.' }] });
     await recent();
     await expect(opened.locator(`[data-recent="${workThread}"]`)).toHaveCount(0);
     await page.locator('details.finished summary').click();
     card = page.locator(`[data-recent="${workThread}"]`);
-    await expect(card).toContainText('Work · Complete');
+    await expect(card).toContainText('Earlier text · Work · Complete');
     await page.locator('details.finished summary').click();
 
     const openedTask = (await f.apply('commander', { operation: 'open', title: 'Opened task', body: 'Opening request', requirements: 'Complete it.', session: 'fixture-codex', consumer: 'fixture-codex' })).result.object as string;

@@ -51,16 +51,24 @@ fn work(w: &Workspace, key: &str, tid: &str, goal: &str, source: Option<&str>) -
         .to_owned()
 }
 
-fn accept(w: &Workspace, task: &str, tag: &str) {
+fn take_work(w: &Workspace, task: &str, tag: &str) -> String {
     let expected = thread_view(w, task)["basis"]["task"]["expected"].clone();
-    let sortie = w.apply(
+    w.apply(
         &format!("{tag}-take"),
         "worker-a",
         json!({"operation":"take","task":task,"expected":expected}),
     )["result"]["key"]
         .as_str()
         .unwrap()
-        .to_owned();
+        .to_owned()
+}
+
+fn accept(w: &Workspace, task: &str, tag: &str) {
+    let sortie = take_work(w, task, tag);
+    finish_work(w, task, tag, &sortie);
+}
+
+fn finish_work(w: &Workspace, task: &str, tag: &str, sortie: &str) {
     let expected = thread_view(w, task)["basis"]["task"]["expected"].clone();
     let report = w.apply(&format!("{tag}-report"), "worker-a", json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Ready.","evidence":[{"reference":"fixture","observation":"Delivered."}]}));
     let expected = thread_view(w, task)["basis"]["task"]["expected"].clone();
@@ -343,4 +351,28 @@ fn an_open_promise_survives_amendment_and_keeps_a_current_answer_unfinished() {
     );
     assert_eq!(thread_view(&w, &main)["finished"], json!(true));
     assert_eq!(thread_view(&w, &main)["done"], json!(true));
+}
+
+#[test]
+fn edited_answer_cannot_hide_unfinished_work_on_earlier_text() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let goal = mission(&w, &main);
+    let task = work(&w, "linked", &main, &goal, Some("intent"));
+    let sortie = take_work(&w, &task, "linked");
+    w.apply(
+        "edit",
+        "commander",
+        json!({"operation":"amend","thread":main,"comment":"intent","body":"Updated request"}),
+    );
+    w.apply(
+        "answer",
+        "worker-a",
+        json!({"operation":"comment","thread":main,"in_reply_to":"intent","body":"Current answer"}),
+    );
+    let view = thread_view(&w, &main);
+    assert_eq!(view["finished"], false);
+    assert_eq!(view["done"], false);
+    finish_work(&w, &task, "linked", &sortie);
+    assert_eq!(thread_view(&w, &main)["finished"], true);
 }

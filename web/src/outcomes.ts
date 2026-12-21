@@ -40,20 +40,20 @@ export function outcomeView(data: Workspace, comment: Comment, outcome: MessageO
   const present = outcome.kind === 'work' ? !!task
     : outcome.kind === 'resolved' ? !!outcome.reference.trim()
     : !!reply;
-  const outstanding = promise?.status === 'open';
   const taskFinished = !!task && phaseFinished(task.state.phase);
+  const outstanding = promise?.status === 'open' || (outcome.kind === 'work' && !taskFinished);
   const reasoned = !!(outcome.reason ?? '').trim();
   const handled = outcomeHandled(outcome.kind, applies, present && !outstanding, taskFinished, reasoned);
-  const label = promise ? `${!applies ? 'Earlier text · ' : ''}Promise · ${promise.status}`
-    : !applies ? `Earlier text · ${outcomeLabel(outcome.kind)}`
+  const status = promise ? `Promise · ${promise.status}`
     : outcome.kind === 'work' ? `Work · ${task ? phaseLabel(task.state.phase) : 'Unknown'}`
     : outcomeLabel(outcome.kind);
+  const label = applies ? status : `Earlier text · ${status}`;
   const detail = outcome.kind === 'work' ? task?.revisions.at(-1)?.title ?? outcome.reference
     : outcome.kind === 'resolved' ? (outcome.reason ?? '').trim()
     : outcome.kind === 'declined' ? (outcome.reason?.trim() || reply?.body || '')
     : reply?.body ?? outcome.reason ?? '';
   const actor = reply?.actor ?? (outcome.kind === 'resolved' ? outcome.reference : null);
-  const tone: HandlingTone = outstanding ? 'open'
+  const tone: HandlingTone = outstanding ? (outcome.kind === 'work' ? 'work' : 'open')
     : !applies ? 'earlier'
     : outcome.kind === 'declined' ? 'declined'
     : outcome.kind === 'work' ? (taskFinished ? 'work-done' : 'work')
@@ -77,20 +77,21 @@ function questionView(data: Workspace, comment: Comment, question: Question): Ha
 export function messageHandling(data: Workspace, comment: Comment): { decision?: Question; current: HandlingView[]; earlier: HandlingView[]; handled: boolean } {
   const decision = decisionOf(data, comment);
   const question = questionOf(data, comment);
-  if (question && comment.actor === 'commander') {
-    const view = questionView(data, comment, question);
-    return { current: [view], earlier: [], handled: view.handled };
-  }
   const task = comment.opens_task ? data.journal.tasks.find(t => t.id === comment.opens_task) : undefined;
   const views = messageOutcomes(data, comment.id).map((outcome, index) => ({ ...outcomeView(data, comment, outcome), key: String(index) }));
   const current = views.filter(view => view.applies || view.outstanding);
   const earlier = views.filter(view => !view.applies && !view.outstanding);
+  if (question && comment.actor === 'commander') {
+    const view = questionView(data, comment, question);
+    const pending = current.filter(row => row.outstanding);
+    return { current: [view, ...pending], earlier, handled: view.handled && !pending.length };
+  }
   if (decision) {
     current.unshift({ key: `decision:${comment.id}`, kind: 'decision', label: 'Decision', detail: firstLine(decision.body, 140), actor: null, applies: true, handled: true, outstanding: false, tone: 'decision', question: decision });
   }
-  if (task && !comment.amended) {
+  if (task && (!comment.amended || !phaseFinished(task.state.phase))) {
     const finished = phaseFinished(task.state.phase);
-    current.unshift({ key: `task:${task.id}`, kind: 'work', label: `Work · ${phaseLabel(task.state.phase)}`, detail: firstLine(task.revisions.at(-1)?.title ?? task.id, 180), actor: null, applies: true, handled: finished, outstanding: false, tone: finished ? 'work-done' : 'work' });
+    current.unshift({ key: `task:${task.id}`, kind: 'work', label: `${comment.amended ? 'Earlier text · ' : ''}Work · ${phaseLabel(task.state.phase)}`, detail: firstLine(task.revisions.at(-1)?.title ?? task.id, 180), actor: null, applies: !comment.amended, handled: finished, outstanding: !finished, tone: finished ? 'work-done' : 'work' });
   }
   return { decision, current, earlier, handled: current.length > 0 && current.every(view => view.handled) };
 }
