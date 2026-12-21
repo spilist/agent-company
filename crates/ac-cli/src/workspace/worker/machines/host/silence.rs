@@ -18,7 +18,7 @@ use std::{
 };
 
 const OUTAGE_RESTARTS_OBSERVATION_MS: u64 = 120_000;
-pub(in crate::workspace::worker) const MIN_SILENCE_SECONDS: u64 = 900;
+pub(in crate::workspace::worker) const MIN_SILENCE_SECONDS: u64 = 1200;
 pub(in crate::workspace::worker) const SESSION_RECORD_INTERVAL: Duration = Duration::from_secs(60);
 
 fn threshold_seconds(raw: Option<&str>) -> u64 {
@@ -307,6 +307,7 @@ impl Main<'_> {
                 &json!(row.task),
                 Some(sortie),
                 false,
+                None,
             )?;
         }
         reclaim::return_threads(self.endpoint, &self.key, name)?;
@@ -336,9 +337,6 @@ impl Main<'_> {
                 return Ok(());
             }
             self.say(&task, body)?;
-            if silent()?.is_none() {
-                return Ok(());
-            }
             reclaim::return_to_ready(
                 self.endpoint,
                 &self.key,
@@ -346,6 +344,7 @@ impl Main<'_> {
                 &json!(task),
                 Some(&json!(sortie)),
                 true,
+                Some(&|| Ok(silent()?.is_some())),
             )?;
         }
         let mut view = client::json_call(self.endpoint, &self.key, "state", None)?;

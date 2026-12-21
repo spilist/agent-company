@@ -349,6 +349,7 @@ impl Controller<'_> {
             &json!(row.task),
             None,
             false,
+            None,
         )?;
         let path = credentials::path(self.root, Some(name))?;
         if path.exists() {

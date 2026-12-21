@@ -280,6 +280,7 @@ pub(in crate::workspace::worker) fn return_to_ready(
     id: &Value,
     sortie: Option<&Value>,
     wait_ends: bool,
+    live: Option<&dyn Fn() -> Result<bool>>,
 ) -> Result<()> {
     let view = client::json_call(endpoint, starter, "state", None)?;
     let Some(task) = named(&view["journal"]["tasks"], "id", id) else {
@@ -304,12 +305,11 @@ pub(in crate::workspace::worker) fn return_to_ready(
     let command = json!({"operation":"revise","task":task["id"],"expected":expected,"title":revision["title"],"requirements":revision["requirements"],"consumer":revision["consumer"],"reason":"The worker session ended; returning the task to ready"});
     let digest = crate::storage::digest(format!("{name}\n{id}\n{expected}").as_bytes());
     let key = format!("revise-to-ready-{}", &digest[..32]);
-    client::json_call(
-        endpoint,
-        starter,
-        "commands",
-        Some(&json!({"key": key, "command": command})),
-    )?;
+    if !live.map_or(Ok(true), |live| live())? {
+        return Ok(());
+    }
+    let request = json!({"key": key, "command": command});
+    client::json_call(endpoint, starter, "commands", Some(&request))?;
     Ok(())
 }
 

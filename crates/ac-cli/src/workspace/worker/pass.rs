@@ -456,6 +456,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                             &record["task"],
                             None,
                             false,
+                            None,
                         )?;
                         if let Some(pane_id) = record["pane"].as_str()
                             && overlord::sessions(&base)?.iter().any(|p| here(&p))

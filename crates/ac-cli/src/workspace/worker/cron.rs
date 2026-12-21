@@ -371,8 +371,8 @@ mod tests {
             "the next wake can be heard before silence"
         );
         assert!(
-            HEARTBEAT * 3 <= minimum + SESSION_RECORD_INTERVAL,
-            "three heartbeats fit before the minimum threshold expires"
+            HEARTBEAT * 3 + Duration::from_secs(crate::workspace::client::CALL_SECONDS) <= minimum,
+            "recording coalescence plus two missed heartbeats and a timed-out third arrive before silence"
         );
     }
 
@@ -384,7 +384,8 @@ mod tests {
         assert_eq!(threshold_ms(Some("0")), 1800 * 1000);
         assert_eq!(threshold_ms(Some("120")), MIN_SILENCE_SECONDS * 1000);
         assert_eq!(threshold_ms(Some("300")), MIN_SILENCE_SECONDS * 1000);
-        assert_eq!(threshold_ms(Some("900")), 900 * 1000);
+        assert_eq!(threshold_ms(Some("900")), MIN_SILENCE_SECONDS * 1000);
+        assert_eq!(threshold_ms(Some("1200")), 1200 * 1000);
         assert_eq!(threshold_ms(Some("1800")), 1800 * 1000);
         assert_eq!(threshold_ms(Some("18446744073709552")), u64::MAX);
     }
