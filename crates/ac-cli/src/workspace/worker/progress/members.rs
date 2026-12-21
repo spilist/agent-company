@@ -191,7 +191,24 @@ pub(in crate::workspace::worker) fn members(base: &str, now: u64) -> Option<Vec<
     Some(found)
 }
 
-pub(crate) fn bind_turn(request: &serde_json::Value, receipt: &serde_json::Value) {
+pub(crate) fn apply(
+    endpoint: &str,
+    credential: &str,
+    acting: Option<&Path>,
+    request: &serde_json::Value,
+) -> Result<serde_json::Value> {
+    let receipt = crate::workspace::client::acting_call(
+        endpoint,
+        Path::new(credential),
+        acting,
+        "commands",
+        Some(request),
+    )?;
+    bind_turn(request, &receipt);
+    Ok(receipt)
+}
+
+fn bind_turn(request: &serde_json::Value, receipt: &serde_json::Value) {
     let Some(path) = std::env::var_os("AC_CRON_MEMBER").map(PathBuf::from) else {
         return;
     };

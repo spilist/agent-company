@@ -12,7 +12,7 @@ pub(super) const SAMPLE_MS: u64 = 60_000;
 pub(super) const RECORD: &str = "progress.json";
 
 mod members;
-pub(crate) use members::bind_turn;
+pub(crate) use members::apply;
 pub(in crate::workspace::worker) use members::{
     CRON_MEMBER, CRON_RECORD, Member, cron_file, members, pane_claim, write_binding,
 };
