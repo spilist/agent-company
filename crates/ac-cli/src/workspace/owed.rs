@@ -71,7 +71,10 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     Ok(())
 }
 
-fn commander_settlements(db: &Connection, only: Option<&str>) -> Result<HashMap<String, (u64, u64)>> {
+fn commander_settlements(
+    db: &Connection,
+    only: Option<&str>,
+) -> Result<HashMap<String, (u64, u64)>> {
     let mut events = db.prepare(&format!(
         "WITH scope AS (SELECT id FROM workspace_threads WHERE ?1 IS NULL OR session=?1)
          SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post' ELSE 'plain' END,
@@ -102,12 +105,12 @@ fn commander_settlements(db: &Connection, only: Option<&str>) -> Result<HashMap<
                          (SELECT digest FROM workspace_comments WHERE id=o.source AND o.id=o.reference)) END,NULL
          FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
          JOIN workspace_threads t ON t.id=o.thread
-         WHERE o.thread IN scope AND (o.kind IN ('answered','declined') AND EXISTS(
+         WHERE o.thread IN scope AND ((o.kind IN ('answered','declined') AND EXISTS(
              SELECT 1 FROM delivery_posts d WHERE d.id=o.reference AND d.thread=o.thread
                AND COALESCE(json_extract(d.source,'$.record.receiver'),responder(t.route_role IS 'main',d.main_author,d.actor IS t.session))))
             OR (o.kind='resolved' AND length(trim(o.reason))>0 AND
              responder(t.route_role IS 'main',EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
-               AND b.sequence<r.sequence AND r.sequence<b.until),o.reference IS t.session))
+               AND b.sequence<r.sequence AND r.sequence<b.until),o.reference IS t.session)))
          ORDER BY 1,2",
         message = threads::MESSAGE
     ))?;

@@ -63,8 +63,7 @@ fn probe_escape() -> bool {
                 let mut text = String::new();
                 return status.success()
                     && child.stdout.take().is_some_and(|mut output| {
-                        output.read_to_string(&mut text).is_ok()
-                            && text.trim() == CAPABILITY
+                        output.read_to_string(&mut text).is_ok() && text.trim() == CAPABILITY
                     });
             }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
