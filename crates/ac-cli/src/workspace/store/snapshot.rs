@@ -232,7 +232,17 @@ fn project(
     let promises = promises::project(tx, &threads)?;
     measured(Phase::Board);
     let mut history = match kind {
-        SnapshotKind::First => None,
+        SnapshotKind::First => {
+            if comments.iter().any(|c| {
+                c.id.starts_with("mcp-") && c.body.starts_with(crate::workspace::mcp::GOAL_LABEL)
+            }) {
+                let mut history = history::look(tx, session)?;
+                history.owed_replies.retain(|r| r.goal_proposal.is_some());
+                Some(history)
+            } else {
+                None
+            }
+        }
         SnapshotKind::Look => Some(history::look(tx, session)?),
         SnapshotKind::Full if screen.is_some() => Some(history::preview(
             tx,
