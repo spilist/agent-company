@@ -1,0 +1,11 @@
+[Unit]
+Description=Agent Company member wake %i
+
+[Timer]
+OnCalendar=*:0/10
+Persistent=false
+RandomizedDelaySec=20
+Unit=agent-company-member@%i.service
+
+[Install]
+WantedBy=timers.target

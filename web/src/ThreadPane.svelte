@@ -16,7 +16,7 @@
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
-  let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
+  let { recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
   const decision = setContext(DecisionDock, new DecisionDock());
   let reader: ReturnType<typeof followConversation>;
@@ -37,7 +37,7 @@
   let mode = $state('conversation');
   let opened = $state(false), firstOpen = true, marked = '';
   async function markSeen(force = false) {
-    if (!opened || data.actor !== 'commander' || !thread.finished || thread.done) return;
+    if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
     const key = `${thread.coverage.digest}:${thread.fold_revision ?? 0}`;
     if (marked === key) return;
     if (!force) {
@@ -45,20 +45,29 @@
       if (!latest || latest.actor === data.actor) return;
     }
     marked = key;
+    const speculative = observedSpeculatively;
     try {
       const response = await fetch(`${root.replace(/\/$/, '')}/api/conversation-fold`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0 }),
         signal: AbortSignal.timeout(15000)
       });
-      if (response.ok) await refresh();
+      if (response.ok) await refresh(speculative);
       else if (response.status === 409) marked = '';
     } catch { marked = ''; }
   }
-  $effect(() => {
-    if (!opened) return;
+  function acknowledge() {
+    if (!opened || !available || mode !== 'conversation' || document.hidden) return;
     void markSeen(firstOpen);
     firstOpen = false;
+  }
+  $effect(() => {
+    if (!opened) return;
+    const visibleReady = mode === 'conversation' && available && !document.hidden;
+    const active = visibleReady && data.actor === 'commander' && thread.finished && !thread.done;
+    const digest = thread.coverage.digest, revision = thread.fold_revision ?? 0;
+    if (!visibleReady || digest === undefined || revision === undefined) return;
+    if (active) acknowledge(); else firstOpen = false;
   });
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
@@ -79,6 +88,9 @@
     // Opening a conversation is ready to type on a keyboard device; on a touch screen focusing the input would raise the keyboard unasked, so the title takes focus there.
     (matchMedia('(pointer: coarse)').matches ? heading : pane.querySelector<HTMLElement>('textarea[aria-label="Message"]') ?? heading)?.focus({ preventScroll: true });
     opened = true;
+    const wake = () => acknowledge();
+    document.addEventListener('visibilitychange', wake);
+    return () => document.removeEventListener('visibilitychange', wake);
   });
   $effect(() => { if (reading) mode = 'conversation'; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });

@@ -83,13 +83,23 @@ def comparableCounter (previous sample : Nat) (known present : Bool) : Bool :=
 theorem gap_cannot_charge_previous_period (previous sample : Nat) (present : Bool) :
     comparableCounter previous sample false present = false := by simp [comparableCounter]
 
-def productChange (accepted linked installed passed evidence unique : Bool) : Bool :=
-  accepted && linked && installed && passed && evidence && unique
+/-- A verified delivered change needs a known product, independent acceptance, linked landing, review and gate
+evidence, consumer confirmation with a nonblank observation, and a single delivery key. The
+consumer's product marker is not required; it only names the product outcome in `namedChange`. -/
+def verifiedChange (known accepted linked reviewed passed confirmed unique : Bool) : Bool :=
+  known && accepted && linked && reviewed && passed && confirmed && unique
 
-theorem no_credit_for_repeat_or_uninstalled (accepted linked installed passed evidence unique : Bool)
-    (excluded : unique = false ∨ installed = false) :
-    productChange accepted linked installed passed evidence unique = false := by
-  rcases excluded with h | h <;> simp [productChange, h]
+theorem unmarked_delivery_counts (known accepted linked reviewed passed confirmed unique : Bool) :
+    verifiedChange known accepted linked reviewed passed confirmed unique = true ↔
+      known = true ∧ accepted = true ∧ linked = true ∧ reviewed = true ∧ passed = true ∧
+      confirmed = true ∧ unique = true := by
+  simp [verifiedChange, and_assoc]
+
+def namedChange (verified named : Bool) : Bool := verified && named
+
+theorem named_change_requires_verified (verified named : Bool) :
+    namedChange verified named = true ↔ verified = true ∧ named = true := by
+  cases verified <;> cases named <;> simp [namedChange]
 
 
 

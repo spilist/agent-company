@@ -72,6 +72,9 @@ fn create_work(w: &Workspace, main: &str) -> (String, String) {
     (mission, task)
 }
 
+#[path = "company_pickup.rs"]
+mod company_pickup;
+
 #[test]
 fn installed_command_descriptions_construct_authenticated_requests_without_a_checkout() {
     let w = Workspace::new();
@@ -412,75 +415,8 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(thread(&w, &plain)["session"], Value::Null);
     assert_eq!(thread(&w, &plain)["status"]["label"], "Needs an owner");
 }
-#[test]
-fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let routed = |key: &str, session: &str| {
-        let mut command = work(&w, &main, &mission);
-        command["session"] = json!(session);
-        w.apply(key, "worker-a", command)["result"]["object"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
-    let mine = routed("mine", "worker-a");
-    let theirs = routed("theirs", "worker-b");
-    assert_eq!(w.show()["goals"][0]["untouched"], true);
-    w.apply("ask-theirs", "worker-a", question(&w, &theirs, "commander"));
-    assert_eq!(w.show()["goals"][0]["untouched"], false);
-    w.apply("frame", "worker-a", frame(&w, &main));
-    cancel(&w, "cancel-mine", &mine);
-    w.apply("frame-again", "worker-a", frame(&w, &main));
-    w.apply("revise","commander",json!({"operation":"revise","task":theirs,"expected":thread(&w,&theirs)["basis"]["task"]["expected"],"title":"Changed","requirements":"Changed criteria","consumer":"worker-b","reason":"Intent clarified"}));
-    let narrowed = inbox(&w, "worker-a");
-    let other = inbox(&w, "worker-b");
-    let waiting = &narrowed["main_brief"]["waiting_delivery"];
-    assert!(!waiting.as_array().unwrap().is_empty());
-    assert_eq!(other["main_brief"]["waiting_delivery"], *waiting);
-    assert!(
-        other["delivery"]["pending"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["session"] == "worker-b")
-    );
-    let asked = |goals: &Value| {
-        goals[0]["work"].as_array().unwrap().iter().any(|t| {
-            t["task"] == theirs.as_str() && t["undecided"] == true && t["title"] == "Changed"
-        })
-    };
-    assert!(asked(&narrowed["goals"]));
-    assert!(
-        narrowed["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["id"] != theirs.as_str())
-    );
-    for actor in ["worker-a", "commander"] {
-        let whole = super::success(
-            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "show"])
-                .arg(&w.endpoint)
-                .arg(w.credential(actor))
-                .output()
-                .unwrap(),
-        );
-        assert_eq!(whole["main_brief"]["waiting_delivery"], *waiting);
-        let here = found(&whole, "threads", "id", &main);
-        assert_eq!(
-            here["interpretation"],
-            json!({"frame":"frame-again","current":false})
-        );
-        assert_eq!(found(&whole, "goals", "mission", &mission)["closed"], false);
-        if actor == "worker-a" {
-            assert_eq!(found(&narrowed, "threads", "id", &main), here);
-            assert_eq!(narrowed["goals"], whole["goals"]);
-        }
-    }
-}
+#[path = "conversation/inbox_board_test.rs"]
+mod inbox_board_test;
 
 #[path = "derived_work_test.rs"]
 mod derived_work_test;
