@@ -29,8 +29,8 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
             &w.endpoint,
             cred,
             thread,
-            "svc:ac",
-            "10000",
+            "svc:relay",
+            "10001",
             "example.com",
         ],
     );
@@ -40,11 +40,43 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
         String::from_utf8_lossy(&service.stderr)
     );
     let service_json: Value = serde_json::from_slice(&service.stdout).unwrap();
-    assert_eq!(service_json["url"], "https://ac.example.com:10000/mcp");
+    assert_eq!(service_json["url"], "https://relay.example.com:10001/mcp");
     let service_q = question(&w, service_json["question"].as_str().unwrap());
     let grounds = service_q["grounds"].as_str().unwrap();
-    assert!(grounds.contains("--bg --service=svc:ac --https=10000"));
-    assert!(grounds.contains("https://ac.example.com:10000/mcp"));
+    assert!(grounds.contains("--bg --service=svc:relay --https=10001"));
+    assert!(grounds.contains("https://relay.example.com:10001/mcp"));
+    for expected in [
+        "AC_WORKSPACE_ENDPOINT",
+        "AC_MCP_THREAD",
+        "AC_MCP_MODE",
+        "TOKEN_FILE",
+        "workspace mcp-check",
+        "EXPECTED_SESSION",
+        "controller/journal",
+    ] {
+        assert!(grounds.contains(expected), "{expected}: {grounds}");
+    }
+    let mut previous = 0;
+    for step in [
+        "workspace mcp-check 127.0.0.1:4819",
+        "tailscale serve --bg --service",
+        "서비스 호스트로 승인",
+        "serve drain svc:relay",
+        "mcp-check https://relay.example.com:10001/mcp EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION",
+        "serve advertise svc:relay",
+        "stop here",
+        "wait for existing connections",
+        "serve clear svc:relay",
+        "tailscale serve --https=10001 --set-path /mcp off",
+        "stop the old entry",
+        "remove its token copy",
+    ] {
+        let position = grounds
+            .find(step)
+            .unwrap_or_else(|| panic!("missing {step}: {grounds}"));
+        assert!(position > previous, "out of order {step}: {grounds}");
+        previous = position;
+    }
     answer(&w, service_json["question"].as_str().unwrap(), "나중에");
 
     seed_vault(&w);

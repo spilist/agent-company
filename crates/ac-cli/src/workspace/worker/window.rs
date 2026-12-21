@@ -64,11 +64,11 @@ pub(super) fn prompt_tail(
         prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
     }
     if super::super::report_handoff::automatic(view, slug) {
-        prompt.push_str("Use the automatic queue handoff in docs/Landing.md for verified public repository work with permission to publish. Keep a clean local worker branch. Only then push the handoff ref with `git push origin HEAD:refs/heads/worker/<your session name>` and report exactly one extra ac:queue evidence row with decision or routine. The queue owns PRs, review and installation. For private, publication-forbidden, manual, unfinished or uncertain work, report instead one ac:outside-queue evidence row whose observation says why. A passing report with a commit and neither row is refused; never publish to clear that. Check result.handoff in the receipt before finishing.\n");
+        prompt.push_str("Use the automatic queue handoff in docs/Landing.md for verified public repository work with permission to publish. Keep a clean local worker branch. Only then push the handoff branch your take receipt names with `git push origin HEAD:refs/heads/<handoff>` and report exactly one extra ac:queue evidence row with decision or routine. The queue owns PRs, review and installation. For private, publication-forbidden, manual, unfinished or uncertain work, report instead one ac:outside-queue evidence row whose observation says why. A passing report with a commit and neither row is refused; never publish to clear that. Check result.handoff in the receipt before finishing.\n");
     } else if slug == "ac" {
         prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
     } else {
-        prompt.push_str("Commit on a branch named `worker/<your session name>`, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
+        prompt.push_str("Commit on the handoff branch your take receipt names, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
     }
     if let Some((report, commit)) = checkpoint {
         prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));

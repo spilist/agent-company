@@ -313,3 +313,29 @@ fn queue_pass_declared_outside_report_reaches_the_current_main() {
     w.apply("report-old", "worker-b", command);
     delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-old")]);
 }
+
+#[test]
+fn waits_survive_main_rotation_and_follow_the_current_report() {
+    let (mut w, stand, thread, sortie) = taken_by_b();
+    let read = |w: &Workspace| crate::success(Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "waits", &w.endpoint])
+        .arg(w.credential("worker-e"))
+        .output().unwrap());
+    w.apply("first-wait", "worker-b", json!({"operation":"wait","task":thread,"expected":w.basis(),
+        "sortie":sortie,"reason":"Need decision","resume_when":"Decision recorded","uncertain":false}));
+    notice_to_main(&w, &stand, "first-wait", &["Need decision"]);
+    rotate_main(&w, || {});
+    w.stop();
+    w.start();
+    let task = &w.show_as("worker-e")["journal"]["tasks"][0];
+    assert_eq!(read(&w), json!([{"task":thread,"title":task["revisions"][0]["title"],"report":task["reports"][0]}]));
+    w.apply("next-wait", "worker-b", json!({"operation":"wait","task":thread,"expected":w.basis(),
+        "sortie":sortie,"reason":"Receipt unknown","resume_when":"Receipt found","uncertain":true}));
+    let current = read(&w);
+    assert_eq!(current[0]["report"], w.show()["journal"]["tasks"][0]["reports"][1]);
+    assert_eq!(current[0]["report"]["summary"], "Receipt unknown");
+    assert_eq!(current.as_array().unwrap().len(), 1);
+    w.apply("finished", "worker-b", json!({"operation":"report","task":thread,"expected":w.basis(),
+        "sortie":sortie,"summary":"Receipt found","evidence":[{"reference":"fixture","observation":"Recorded"}]}));
+    assert_eq!(read(&w), json!([]));
+}

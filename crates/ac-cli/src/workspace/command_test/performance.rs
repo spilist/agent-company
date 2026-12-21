@@ -1,5 +1,7 @@
 use super::*;
 use crate::{delivery::until, success, upgrade_test::fixture_link};
+#[path = "performance/journal_open.rs"]
+mod journal_open;
 use std::{
     fs,
     path::Path,
@@ -45,9 +47,6 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
         .unwrap();
     let mut early_exit = false;
     if delay_ms > 0 {
-        // Service readiness can consume the whole delay after perf-pending appears.
-        // Wait for the measured show to open the locked journal in the upgrade process.
-        let fds = format!("/proc/{}/fd", process.id());
         let journal = w.store.join("journal.sqlite3");
         early_exit = until("installed state read", || {
             if process.try_wait().unwrap().is_some() {
@@ -56,11 +55,7 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
             if !w.store.join("evidence/perf-pending.json").exists() {
                 return None;
             }
-            fs::read_dir(&fds)
-                .unwrap()
-                .flatten()
-                .any(|fd| fs::read_link(fd.path()).is_ok_and(|path| path == journal))
-                .then_some(false)
+            journal_open::open(process.id(), &journal).then_some(false)
         });
         if !early_exit {
             std::thread::sleep(Duration::from_millis(delay_ms));
