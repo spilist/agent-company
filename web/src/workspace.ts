@@ -20,7 +20,7 @@ export function outcomeApplies(comment: Pick<Comment, 'amended' | 'source'>, out
 }
 export function currentOutcomes(data: Pick<Workspace, 'message_outcomes' | 'comments'>, id: string) {
   const message = data.comments.find(c => c.id === id);
-  return messageOutcomes(data, id).filter(o => !message || outcomeApplies(message, o));
+  return messageOutcomes(data, id).filter(o => !o.unassigned && message && outcomeApplies(message, o));
 }
 export function outcomeSummary(data: Pick<Workspace, 'message_outcomes' | 'comments'>, id: string) {
   const outcomes = currentOutcomes(data, id);
@@ -111,7 +111,7 @@ export interface TerminalOutcome { kind: 'work' | 'commissioned' | 'authority' |
 export interface TerminalStatement { session: string; event: string; recorded_at: string; text: string; outcomes: TerminalOutcome[] }
 export interface TerminalReach { session: string; read_through: string | null; captured_later: number | null; log: 'matches' | 'changed' | 'unverified' | 'unlocated' }
 export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
-export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null; digest: string | null }
+export interface MessageOutcome { unassigned?: true; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null; digest: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
 export interface TerminalOpening { key: string; thread: string; actor: string; recorded_at: string; status: 'opened' | 'uncertain'; host: string | null; pane: string | null }

@@ -255,6 +255,13 @@ test.describe(name, () => {
       await expect(followRow.locator('.response')).toHaveCount(0);
       await expect(card.locator('.said').filter({ hasText: now.body }).locator('.response')).toContainText('Answer to corrected A');
       expect((await f.state()).owed_replies?.some(o => o.comment === follow.id)).toBe(true);
+      const note = await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Peer observation' });
+      await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: follow.id, kind: 'answered', reference: note.key });
+      await nextPoll(page);
+      await expect(pane(page).locator('[data-current=false]').filter({ hasText: 'Peer observation' })).toContainText('Not the assigned responder');
+      expect((await f.state()).owed_replies?.some(o => o.comment === follow.id)).toBe(true);
+      await expect(followRow).toContainText('No outcome yet');
+      await expect(followRow.locator('.response')).toHaveCount(0);
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answer to B', in_reply_to: follow.id, reply_digest: follow.source.snapshot });
       await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Unrelated peer note' });
       await page.setViewportSize({ width: 390, height: 844 });

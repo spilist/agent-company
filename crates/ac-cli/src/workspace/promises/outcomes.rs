@@ -10,6 +10,8 @@ pub struct MessageOutcome {
     reference: String,
     reason: Option<String>,
     digest: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unassigned: bool,
 }
 
 pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcome>> {
@@ -18,7 +20,10 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
                 COALESCE(json_extract(r.request,'$.command.reply_digest'),
                          json_extract(r.request,'$.command.digest'),
                          (SELECT p.source_digest FROM workspace_promises p JOIN workspace_comments c ON c.id=p.source
-                          WHERE p.id=o.id AND p.source_digest=c.digest))
+                          WHERE p.id=o.id AND p.source_digest=c.digest)),
+                o.kind IN ('answered','declined') AND EXISTS (
+                    SELECT 1 FROM workspace_comments c WHERE c.id=o.reference AND c.thread=o.thread
+                    AND json_extract(c.source,'$.record.receiver') IS 0)
          FROM workspace_message_outcomes o LEFT JOIN workspace_requests r ON r.key=o.id
          ORDER BY o.rowid",
     )?;
@@ -30,6 +35,7 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
             reference: r.get(3)?,
             reason: r.get(4)?,
             digest: r.get(5)?,
+            unassigned: r.get(6)?,
         })
     })?;
     Ok(super::visible(
