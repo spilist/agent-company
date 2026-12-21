@@ -96,13 +96,13 @@ fn relevant_env_digest() -> String {
         hash.update(v.as_bytes());
         hash.update([0]);
     }
-    hex(&hash.finalize()[..16])
+    hex(&hash.finalize()[..8])
 }
 
 fn hash_prefix(path: &Path) -> String {
     fs::read(path)
         .ok()
-        .map(|bytes| hex(&Sha256::digest(bytes)[..16]))
+        .map(|bytes| hex(&Sha256::digest(bytes)[..8]))
         .unwrap_or_else(|| "missing".into())
 }
 
