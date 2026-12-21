@@ -720,9 +720,10 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     // The second reading resets 20 s after the survey; only fastForward may move the page's time,
     // or a slow machine passes that reset before the first poll that should show it.
+    // Install a minute early so the pause is always ahead of the running clock.
     const checked_at = Date.now();
-    await page.clock.install({ time: checked_at });
-    await page.clock.pauseAt(checked_at + 1000);
+    await page.clock.install({ time: checked_at - 60000 });
+    await page.clock.pauseAt(checked_at);
     let reading = 0;
     const hosts = ['desktop', 'server', 'laptop'];
     const data = await connectOverlord(page, route => {

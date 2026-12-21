@@ -23,7 +23,10 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
     let mut request = agent
         .get(format!("{}/api/state", w.endpoint))
         .header("AC-View", "board")
-        .header("Authorization", format!("Bearer {}", key.trim()));
+        .header("Authorization", format!("Bearer {}", key.trim()))
+        .config()
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build();
     if let Some(etag) = etag {
         request = request.header("If-None-Match", etag);
     }
@@ -41,6 +44,9 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
 /// Polls the board until a full answer that `want` accepts is followed by 304, and returns that
 /// answer with its tag. A read waits at most 250 ms for a queued import and delivery is eventual
 /// (Recent Terminal Polls), so a slow import lands on a later poll; the cap is only a watchdog.
+/// Every caller waits for input that a positive hook already confirmed, so a full answer that does
+/// not show it yet must not count zero newer input: that would be the false zero the tail reader
+/// exists to prevent.
 fn settled(
     w: &Workspace,
     mut tag: Option<String>,
@@ -51,7 +57,13 @@ fn settled(
     loop {
         let (status, next, body) = state(w, tag.as_deref());
         match status {
-            200 => (tag, last) = (next, Some(body)),
+            200 => {
+                assert!(
+                    want(&body) || body["terminal"]["captured_later"] != 0,
+                    "unshown input counted as zero: {body}"
+                );
+                (tag, last) = (next, Some(body));
+            }
             304 if last.as_ref().is_some_and(&want) => return (tag.unwrap(), last.unwrap()),
             304 => {}
             other => panic!("unexpected {other}: {body}"),

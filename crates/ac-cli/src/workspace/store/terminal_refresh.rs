@@ -2,7 +2,7 @@ use crate::{conversations, storage::digest};
 use serde::Serialize;
 use std::{
     collections::HashMap,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex, mpsc},
     time::{Duration, Instant, SystemTime},
@@ -225,9 +225,11 @@ static QUEUE: LazyLock<mpsc::SyncSender<Job>> = LazyLock::new(|| {
             let imported =
                 conversations::import(&agent, &watch.key.0, std::slice::from_ref(&watch.path));
             if let Err(error) = &imported {
-                eprintln!(
-                    "ac terminal import failed session={:?} path={:?}: {error}",
-                    watch.key.1, watch.path
+                // This thread is the only consumer: a closed stderr must not stop the queue.
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ac terminal import failed session={:?}: {error}",
+                    watch.key.1
                 );
             }
             let ok = imported.is_ok();

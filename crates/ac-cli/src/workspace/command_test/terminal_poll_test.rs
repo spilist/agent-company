@@ -111,8 +111,13 @@ fn backlog(size: usize) {
     drop(lock);
     assert!(start.elapsed() < Duration::from_secs(4));
     let count = |body: &Value| body["terminal"]["statements"].as_array().unwrap().len();
-    // The held writer keeps the oversized log out; otherwise only the import waited for within
-    // the read's 250 ms may add a row, so a slow import leaves two.
+    // Both archived rows stay shown. The held writer keeps the oversized log out; otherwise only
+    // the import waited for within the read's 250 ms may add a row, so a slow import leaves two.
+    assert_eq!(
+        events(&body).iter().filter(|e| *e == "old").count(),
+        2,
+        "{body}"
+    );
     if size > 1024 * 1024 {
         assert_eq!(count(&body), 2);
     } else {
