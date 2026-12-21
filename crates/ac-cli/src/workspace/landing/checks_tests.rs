@@ -398,6 +398,13 @@ fn probe_completed_review_wait_allows_another_report() {
         check["head"].as_str().unwrap(),
     )
     .unwrap();
+    confirm(
+        &db,
+        &work,
+        check["base"].as_str().unwrap(),
+        check["head"].as_str().unwrap(),
+    )
+    .unwrap();
     record(
         &db,
         &work,
@@ -435,6 +442,7 @@ fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect(
             .unwrap();
         }
         let before = snapshot(&db, &work).unwrap();
+        assert!(stale_unresolved(&db, &work).unwrap());
         assert!(select(&db, &mut queue(&["second"]), false, ordinary).is_err());
         for outcome in [
             json!({"terminal_hold":true}),

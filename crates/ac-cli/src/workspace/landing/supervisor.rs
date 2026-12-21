@@ -274,7 +274,7 @@ fn tick(
                 report: report.clone(),
                 commit: String::new(),
             };
-            if checks::unresolved(&checks::snapshot(&tx, &prior)?) {
+            if checks::stale_unresolved(&tx, &prior)? {
                 return Err("Reconcile stale publication before starting the ac queue".into());
             }
         }

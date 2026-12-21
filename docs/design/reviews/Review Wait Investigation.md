@@ -19,3 +19,13 @@ These are process observations against fixtures and do not establish what happen
 The supervisor records the report, base and integration head before publication.
 A legacy publisher without that binding may already have produced an external effect.
 It stays held for reconciliation because the live PR base cannot establish the original tested base after main has moved.
+
+## Withdrawal during verification
+
+The restart check originally kept both reports current.
+Withdrawing the first report during Verify instead left the next publication waiting for reconciliation after restart.
+The publisher had observed the PR but saved only the intent to publish.
+An exact open PR on the bound base now confirms that binding before verification.
+A current report still owns the lane during Verify.
+A withdrawn one can leave selection after confirmation, subject to the existing merge and installation fences.
+An unknown creation outcome still needs reconciliation.

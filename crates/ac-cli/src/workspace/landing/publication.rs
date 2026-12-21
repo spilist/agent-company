@@ -29,6 +29,64 @@ pub(in crate::workspace::landing) fn unresolved(check: &Value) -> bool {
     check["publishing"] == true && (check["claim_version"] != 1 || !check["binding"].is_null())
 }
 
+pub(in crate::workspace::landing) fn bind_authorized(
+    root: &Path,
+    actor: &str,
+    key: &Path,
+    work: &Work,
+    base: &str,
+    head: &str,
+) -> Result<bool> {
+    let mut db = crate::storage::database(&root.join("journal.sqlite3"))?;
+    let tx = crate::journal::store::begin(&mut db)?;
+    if !authorized(&tx, root, actor, key, work)? {
+        return Err("Publication authority changed before binding".into());
+    }
+    bind(&tx, work, base, head)?;
+    let known = confirmed(&tx, &work.report, base, head)?;
+    tx.commit()?;
+    Ok(known)
+}
+
+pub(in crate::workspace::landing) fn confirm(
+    db: &Connection,
+    work: &Work,
+    base: &str,
+    head: &str,
+) -> Result<()> {
+    if db.execute("UPDATE landing_publication_bindings SET confirmed=1 WHERE report=?1 AND base=?2 AND head=?3",
+        params![work.report, base, head])? != 1 {
+        return Err("Missing publication binding".into());
+    }
+    Ok(())
+}
+
+fn confirmed(db: &Connection, report: &str, base: &str, head: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT confirmed FROM landing_publication_bindings WHERE report=?1 AND base=?2 AND head=?3",
+        params![report, base, head], |row| row.get(0),
+    )?)
+}
+
+pub(in crate::workspace::landing) fn stale_unresolved(
+    db: &Connection,
+    work: &Work,
+) -> Result<bool> {
+    let check = snapshot(db, work)?;
+    if !unresolved(&check) {
+        return Ok(false);
+    }
+    match (
+        check["binding"]["base"].as_str(),
+        check["binding"]["head"].as_str(),
+    ) {
+        (Some(base), Some(head)) if check["claim_version"] == 1 => {
+            Ok(!confirmed(db, &work.report, base, head)?)
+        }
+        _ => Ok(true),
+    }
+}
+
 pub(in crate::workspace::landing) fn snapshot(db: &Connection, work: &Work) -> Result<Value> {
     let row: Option<String> = db
         .query_row(
@@ -177,10 +235,10 @@ pub(in crate::workspace::landing) fn record(
             let head = prior["binding"]["head"]
                 .as_str()
                 .ok_or("Missing publication binding")?;
-            if check["base"] != base || check["head"] != head || db.execute(
-                "UPDATE landing_publication_bindings SET parked=1 WHERE report=?1 AND base=?2 AND head=?3",
-                params![work.report, base, head],
-            )? != 1 {
+            if check["base"] != base
+                || check["head"] != head
+                || !confirmed(db, &work.report, base, head)?
+            {
                 return Err("Review wait does not match its bound publication".into());
             }
         }

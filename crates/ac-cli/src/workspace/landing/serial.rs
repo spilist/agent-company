@@ -182,24 +182,10 @@ fn publish(
     if arrival && let Some(stop) = super::arrival::guard(root, work, &base, &head)? {
         return Ok(stop);
     }
-    let parked = {
-        let mut db = storage::database(&root.join("journal.sqlite3"))?;
-        let tx = crate::journal::store::begin(&mut db)?;
-        if !super::checks::authorized(&tx, root, actor, key, work)? {
-            return Err("Publication authority changed before binding".into());
-        }
-        super::checks::bind(&tx, work, &base, &head)?;
-        let parked: bool = tx.query_row(
-            "SELECT parked FROM landing_publication_bindings WHERE report=?1 AND base=?2 AND head=?3",
-            params![work.report, base, head],
-            |row| row.get(0),
-        )?;
-        tx.commit()?;
-        parked
-    };
+    let confirmed = super::checks::bind_authorized(root, actor, key, work, &base, &head)?;
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
     let mut superseded = false;
-    let published = if parked {
+    let published = if confirmed {
         github_publish::lookup(REPO, &identity, &head, repo, gh.executable)
     } else {
         github_publish::publish_checked(gh, &identity, &head, repo, Path::new("git"), root, || {
@@ -216,8 +202,6 @@ fn publish(
     let pr = match published {
         Ok(Some(pr)) => pr,
         Ok(None) => return Ok(json!({"flight":true})),
-        // The callback runs only after excluding a pending PR creation and before
-        // the push or POST. Restart admission on the new base only in that case.
         Err(error) if superseded => {
             return Ok(json!({"terminal_hold":true,"observed_publication":observed,
                 "hold_reason":error.to_string()}));
@@ -233,6 +217,14 @@ fn publish(
         Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
+    if !confirmed && pr["state"] == "open" && pr["base"]["sha"] == base {
+        super::checks::confirm(
+            &storage::database(&root.join("journal.sqlite3"))?,
+            work,
+            &base,
+            &head,
+        )?;
+    }
     let state = || {
         let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
         let tx = db.transaction()?;

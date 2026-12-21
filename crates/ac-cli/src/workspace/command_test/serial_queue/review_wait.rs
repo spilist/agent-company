@@ -66,6 +66,15 @@ pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
 
 #[test]
 fn review_wait_survives_restart_and_sends_next_report_to_repair() {
+    exercise(false);
+}
+
+#[test]
+fn cancelled_confirmed_publication_frees_the_lane_after_restart() {
+    exercise(true);
+}
+
+fn exercise(cancel: bool) {
     let (mut w, reports) = setup(&["manual", "first", "third"]);
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -143,6 +152,19 @@ fn review_wait_survives_restart_and_sends_next_report_to_repair() {
     w.start();
     wait(&root, "first CI", || helpers::pending(&root, head) > 0);
     assert_eq!(posts().len(), 1);
+    if cancel {
+        w.apply(
+            "cancel-first",
+            "commander",
+            json!({"operation":"cancel","task":"ws-first-task",
+            "expected":w.basis_for("ws-first-task"),"reason":"Withdraw while Verify is running"}),
+        );
+        w.stop();
+        w.start();
+        publication(1);
+        assert!(!sent.exists() && !hold.exists());
+        return;
+    }
     verify(&first);
     let prior = helpers::review(&w, "ws-first-task", head, None);
     let third = publication(1);
