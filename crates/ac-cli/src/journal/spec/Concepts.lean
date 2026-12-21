@@ -1,5 +1,6 @@
 import Emit
 import Workspace
+import Delivery.Recipient
 import Landing
 import Worker.Observation
 import Lean
@@ -139,6 +140,26 @@ def concepts : List Concept := [
       .code "crates/ac-cli/src/workspace/worker/cron_recovery.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_work.rs",
       .design "docs/design/Cron Wake.md"] },
+  { id := "session", name := "Session", alias := "registered session", vocabulary := some "session",
+    purpose := "Give one CLI context an identity for receiving messages and acting on delegated work."
+    state := [⟨"identity", "The registered provider session and its host."⟩,
+      ⟨"receiver", "Evidence of which running context can receive input."⟩]
+    actions := [⟨"register", "Record the session identity."⟩,
+      ⟨"resume", "Check the receiver and recover pending work from original records."⟩,
+      ⟨"act", "Request an operation under the applicable grant or commission."⟩]
+    principle := "Ending a session leaves shared work and conversation history intact. A local checkpoint helps locate originals. Recovery after arbitrary interruption and sustained operation remain unverified."
+    evidence := [.lean ``AcWorkspace.Action.register, .design "docs/Operating Coverage.md"] },
+  { id := "relief", name := "Relief", alias := "main, commission, binding generation", vocabulary := some "main",
+    purpose := "Replace the operations officer while preserving the main role, unit memory and scope of each order."
+    state := [⟨"commission", "The delegated scope, capabilities and enrolled sessions."⟩,
+      ⟨"binding", "The current holder and generation."⟩,
+      ⟨"memory", "The stable main conversation retains orders, pending messages and exact receipts."⟩]
+    actions := [⟨"bind", "Select an enrolled successor at the expected generation and advance the generation."⟩,
+      ⟨"inherit", "Read outstanding orders and messages on the existing main route."⟩]
+    principle := "Binding changes who may exercise the commission. It cannot widen an order or confer new capabilities. Delivery can remain pending after authority transfers."
+    evidence := [.lean ``AcWorkspace.Action.bind, .lean ``AcWorkspace.replaced_binding_denied,
+      .lean ``AcWorkspace.a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_enrolled_session,
+      .design "docs/design/Relief.md"] },
   { id := "conversation", name := "Conversation", alias := "thread, comment, inbox", vocabulary := some "thread",
     purpose := "Keep the original messages on a stable target so a summary never replaces or hides what was said."
     state := [⟨"target", "A task, mission, session or main role."⟩,
@@ -157,7 +178,21 @@ def concepts : List Concept := [
       .lean ``AcWorkspace.only_its_author_amends_a_message,
       .lean ``AcWorkspace.return_never_overrides_a_changed_route] }]
 
+-- Probe the emitted decisions independently of the names cited below.
+#guard !AcWorkspace.commissioned true false true false true true
+#guard !AcWorkspace.commissioned true true true false false true
+#guard !AcDelivery.incoming true false true && AcDelivery.incoming true false false
+
 def syncs : List Sync := [
+  ⟨"binding-fences", "relief.bind", "session.act",
+    "Only a current binding can exercise the commission within its delegated scope.",
+    .lean ``AcWorkspace.commissioned⟩,
+  ⟨"holder-responds", "relief.bind", "conversation.comment",
+    "On a main route the bound holder is the responder even if the prior session remains assigned.",
+    .lean ``AcDelivery.responder_exactly⟩,
+  ⟨"receipts-survive", "conversation.acknowledge", "relief.inherit",
+    "On main duty an exact receipt keeps that version in history without presenting it again as incoming.",
+    .lean ``AcDelivery.incoming_exactly⟩,
   ⟨"report-names-latest", "report.report", "verdict.accept",
     "A verdict must name the latest delivered report of the current sortie.",
     .lean ``AcJournal.Guard.report⟩,
@@ -272,7 +307,7 @@ def mapSource : String :=
   "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
   "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.\n" ++
   "Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.\n" ++
-  "Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.\n\n" ++
+  "Not covered yet: the product apps, the mission concept, and vocabulary entries for landing and cron wake.\n\n" ++
   "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++
   "## Task phases\n\nThe transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.\n\n```mermaid\n" ++ phaseMermaid ++ "```\n\n" ++
   "Rules open from many phases are not drawn:\n\n" ++ broadText ++ "\n" ++

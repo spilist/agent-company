@@ -6,7 +6,7 @@ The last column of the synchronization table says how far each arrow is checked.
 
 Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.
 Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.
-Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.
+Not covered yet: the product apps, the mission concept, and vocabulary entries for landing and cron wake.
 
 ## Map
 
@@ -17,7 +17,12 @@ flowchart TD
     verdict["Verdict"]:::named
     landing["Landing"]:::named
     wake["Cron wake"]:::named
+    session["Session"]:::named
+    relief["Relief"]:::named
     conversation["Conversation"]:::named
+    relief -->|"binding-fences"| session
+    relief -->|"holder-responds"| conversation
+    conversation -->|"receipts-survive"| relief
     report -->|"report-names-latest"| verdict
     verdict -->|"accept-completes"| task
     verdict -->|"reject-reopens"| task
@@ -60,6 +65,9 @@ Rules open from many phases are not drawn:
 
 | Name | When | Then | Meaning | Evidence | Status |
 |---|---|---|---|---|---|
+| binding-fences | relief.bind | session.act | Only a current binding can exercise the commission within its delegated scope. | Lean `AcWorkspace.commissioned` | Lean name resolves |
+| holder-responds | relief.bind | conversation.comment | On a main route the bound holder is the responder even if the prior session remains assigned. | Lean `AcDelivery.responder_exactly` | Lean name resolves |
+| receipts-survive | conversation.acknowledge | relief.inherit | On main duty an exact receipt keeps that version in history without presenting it again as incoming. | Lean `AcDelivery.incoming_exactly` | Lean name resolves |
 | report-names-latest | report.report | verdict.accept | A verdict must name the latest delivered report of the current sortie. | Lean `AcJournal.Guard.report` | Lean name resolves |
 | accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | reject-reopens | verdict.reject | task.claim | Rejecting returns the task to ready and clears the sortie, so the next claim starts a new generation. | Lean `AcJournal.Action.rule` | Lean name resolves |
@@ -233,6 +241,62 @@ After checking slots, a wake can resume owned stopped work only when no cron slo
 - Code [crates/ac-cli/src/workspace/worker/cron_recovery.rs](<../crates/ac-cli/src/workspace/worker/cron_recovery.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_work.rs](<../crates/ac-cli/src/workspace/worker/cron_work.rs>)
 - Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>)
+
+## Session
+
+Purpose: Give one CLI context an identity for receiving messages and acting on delegated work.
+Code names: registered session.
+Vocabulary entry: `session` in the [company vocabulary](<Company Vocabulary.yaml>).
+Status: cites Lean names that resolve.
+
+### State
+
+- identity: The registered provider session and its host.
+- receiver: Evidence of which running context can receive input.
+
+### Actions
+
+- register: Record the session identity.
+- resume: Check the receiver and recover pending work from original records.
+- act: Request an operation under the applicable grant or commission.
+
+### Operational principle
+
+Ending a session leaves shared work and conversation history intact. A local checkpoint helps locate originals. Recovery after arbitrary interruption and sustained operation remain unverified.
+
+### Evidence
+
+- Lean `AcWorkspace.Action.register`
+- Design [docs/Operating Coverage.md](<../docs/Operating Coverage.md>)
+
+## Relief
+
+Purpose: Replace the operations officer while preserving the main role, unit memory and scope of each order.
+Code names: main, commission, binding generation.
+Vocabulary entry: `main` in the [company vocabulary](<Company Vocabulary.yaml>).
+Status: cites Lean names that resolve.
+
+### State
+
+- commission: The delegated scope, capabilities and enrolled sessions.
+- binding: The current holder and generation.
+- memory: The stable main conversation retains orders, pending messages and exact receipts.
+
+### Actions
+
+- bind: Select an enrolled successor at the expected generation and advance the generation.
+- inherit: Read outstanding orders and messages on the existing main route.
+
+### Operational principle
+
+Binding changes who may exercise the commission. It cannot widen an order or confer new capabilities. Delivery can remain pending after authority transfers.
+
+### Evidence
+
+- Lean `AcWorkspace.Action.bind`
+- Lean `AcWorkspace.replaced_binding_denied`
+- Lean `AcWorkspace.a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_enrolled_session`
+- Design [docs/design/Relief.md](<../docs/design/Relief.md>)
 
 ## Conversation
 
