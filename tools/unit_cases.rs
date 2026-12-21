@@ -2,6 +2,22 @@ use serde_json::Value;
 use std::{fs, io, io::Write, path::Path, process::exit};
 
 pub fn run(kind: &str, dir: &Path, args: &[&str]) {
+    // Records each call and replays NAME.out, so a test can change a unit's state between calls.
+    if let Some(name) = kind.strip_prefix("unit-replay-") {
+        let mut log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join(format!("{name}.args")))
+            .unwrap();
+        writeln!(log, "{}", args.join(" ")).unwrap();
+        if args.contains(&"start") && dir.join(format!("{name}.reject")).exists() {
+            exit(1);
+        }
+        if let Ok(out) = fs::read_to_string(dir.join(format!("{name}.out"))) {
+            print!("{out}");
+        }
+        return;
+    }
     if kind == "unit-activating" {
         println!("ActiveState=activating");
         return;

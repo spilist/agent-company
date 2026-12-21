@@ -70,6 +70,24 @@ pub(super) fn comment(
     submit(db, root, &request)
 }
 
+/// Post each installer notice the queue observed once; its key is the comment identity.
+pub(super) fn install_notices(db: &Connection, work: &Work, observed: &Value) -> Result<()> {
+    for row in observed["install_notices"].as_array().into_iter().flatten() {
+        let (Some(key), Some(text)) = (row["key"].as_str(), row["text"].as_str()) else {
+            continue;
+        };
+        let sent: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)",
+            [key],
+            |r| r.get(0),
+        )?;
+        if !sent {
+            notice(db, work, key.to_owned(), text)?;
+        }
+    }
+    Ok(())
+}
+
 /// Record the independent review result on the task conversation exactly once per
 /// report+commit+detail. The request key makes a repeat observation a replay.
 pub(super) fn review_comment(

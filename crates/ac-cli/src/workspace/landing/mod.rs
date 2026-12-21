@@ -398,6 +398,7 @@ pub fn pass_observed(
     if operation == Some("enqueue") {
         return Ok(json!({"action":"reserve_enqueue", "task":work.task, "report":work.report}));
     }
+    let mut install_notices = Value::Null;
     if operation == Some("install")
         && std::env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
     {
@@ -431,7 +432,10 @@ pub fn pass_observed(
                     json!({"action":"wait", "task":work.task, "report":work.report, "merged":true, "queue":queue}),
                 );
             }
-            let state = installer::status(store, Path::new(&systemctl))?;
+            let journalctl =
+                std::env::var_os("AC_LANDING_JOURNALCTL").unwrap_or_else(|| "journalctl".into());
+            let state = installer::supervise(store, Path::new(&systemctl), Path::new(&journalctl))?;
+            install_notices = installer::notices(store, work, merged, &state)?;
             if state["status"] == "installed" {
                 if invoke(
                     store,
@@ -471,6 +475,7 @@ pub fn pass_observed(
         }
     }
     Ok(
-        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt}),
+        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt,
+        "install_notices":install_notices}),
     )
 }

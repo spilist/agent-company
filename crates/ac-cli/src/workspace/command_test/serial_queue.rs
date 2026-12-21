@@ -6,6 +6,8 @@ use std::fs;
 
 #[path = "serial_queue/helpers.rs"]
 mod helpers;
+#[path = "serial_queue/install_failure.rs"]
+mod install_failure;
 #[path = "serial_queue/retired.rs"]
 mod retired;
 use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
@@ -361,7 +363,14 @@ fn exercise_queue(close_first: bool) {
         if clock.is_some() {
             save("inline", json!([{"id":42}]));
         }
+        let failing = turn == 2 && !close_first;
+        if failing {
+            install_failure::arm(&w, &root);
+        }
         green(&merged);
+        if failing {
+            install_failure::recover(&w, &root, task, &merged);
+        }
         if let Some(path) = clock {
             twice(&root, "inline-reads");
             assert!(!path.exists());

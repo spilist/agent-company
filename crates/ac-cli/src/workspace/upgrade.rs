@@ -21,7 +21,8 @@ It then times one full workspace snapshot and appends `{rev, at, ms, build?, loc
 `evidence/perf-series.jsonl` (30 days, 500 lines, flock). The optional build timings stay private to
 the series. It then removes every release except this one and the one it replaced, and every such
 backup except the three newest.
-Write-once evidence (including the state-build series), append-only source containers, releases and earlier backups are not copied. If a unit
+Write-once evidence (including the state-build series), append-only source containers, releases and earlier backups are not copied.
+A failed backup copy names its path. If a unit
 does not come back, it reports the backup and the previous release, removes nothing and fails.
 A state-build measurement failure is printed and never fails the install.
 The disposable `ac workspace look` capture excludes evidence, so its photographs show `unknown` for the state-build line;
@@ -62,6 +63,11 @@ pub(super) fn copy(from: &Path, to: &Path) -> Result<()> {
         fs::copy(from, to)?;
     }
     Ok(())
+}
+
+/// Copy one store entry into the backup, naming the entry when it fails.
+fn back_up(from: &Path, to: &Path) -> Result<()> {
+    copy(from, to).map_err(|error| format!("Backup of {} failed: {error}", from.display()).into())
 }
 
 fn entries(directory: &Path) -> Result<Vec<PathBuf>> {
@@ -219,7 +225,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     fs::create_dir_all(backup.join("store"))?;
     for entry in entries(store)? {
         if !UNCOPIED.contains(&named(&entry)) {
-            copy(&entry, &backup.join("store").join(named(&entry)))?;
+            back_up(&entry, &backup.join("store").join(named(&entry)))?;
         }
     }
     let before = previous.as_deref().map(Path::to_string_lossy);
@@ -317,4 +323,29 @@ pub fn run(args: &[&str]) -> Result<()> {
     fs::remove_file(required)?;
     println!("Backup at {}.", backup.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2026-12-21 11:38: a store entry vanished between the listing and its copy, most likely the
+    /// rollback journal of worker-resume.sqlite. The bare copy logged only the message below.
+    #[test]
+    fn a_backup_entry_that_vanishes_after_the_listing_names_its_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let backup = temp.path().join("backup");
+        fs::create_dir_all(&backup).unwrap();
+        let journal = temp.path().join("store/worker-resume.sqlite-journal");
+        let bare = copy(&journal, &backup.join(named(&journal))).unwrap_err();
+        assert_eq!(bare.to_string(), "No such file or directory (os error 2)");
+        let error = back_up(&journal, &backup.join(named(&journal))).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Backup of {} failed: No such file or directory (os error 2)",
+                journal.display()
+            )
+        );
+    }
 }

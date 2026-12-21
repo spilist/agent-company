@@ -137,12 +137,21 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     fs::create_dir(&bin).unwrap();
     fs::write(w.store.join("check-settings"), "").unwrap();
     super::upgrade_test::fixture_link(&bin.join("cargo"));
-    let root = w.directory.path();
+    let root = w.directory.path().to_path_buf();
     super::upgrade_test::fixture_link(&root.join("fake-systemd-run"));
     super::upgrade_test::fixture_link(&root.join("unit-status"));
     let state = root.join("landing-state");
     fs::write(root.join("revisions"), json!([head, merged]).to_string()).unwrap();
     fs::write(root.join("managed-landing"), "").unwrap();
+    // The first run fails like 2026-12-21; this path reruns it and tells main too.
+    fs::write(w.store.join("fail-upgrade"), "").unwrap();
+    super::upgrade_test::fixture_link(&root.join("journalctl"));
+    fs::write(root.join("journalctl.fixture"), "unit-replay-journalctl").unwrap();
+    fs::write(
+        root.join("journalctl.out"),
+        "No such file or directory (os error 2)\n",
+    )
+    .unwrap();
     start_provider(&mut w, "case-managed", "install-pickup");
     w.apply("install-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-install-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let fence_deadline = Instant::now() + Duration::from_secs(45);
@@ -166,6 +175,49 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     }
     w.reject("cancel-during-install", "commander", json!({"operation":"cancel","task":"ws-request-task","expected":w.basis(),"reason":"Fixture cancellation"}));
     w.reject("revoke-main-during-install", "commander", json!({"operation":"revoke_commission","commission":"install-commission","reason":"Fixture revocation"}));
+    let until = Instant::now() + Duration::from_secs(45);
+    while fs::read_to_string(w.store.join("upgrade-failed")).ok() != Some(merged.clone()) {
+        assert!(Instant::now() < until, "the first install did not fail");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    fs::write(
+        root.join("unit-status.out"),
+        format!(
+            "LoadState=loaded\nActiveState=failed\nResult=exit-code\nInvocationID={}\n",
+            "a".repeat(32)
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("unit-status.fixture"), "unit-replay-unit-status").unwrap();
+    let notice = || {
+        w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| {
+                c["thread"] == "ws-request-task"
+                    && c["id"].as_str().unwrap().starts_with("install-failed-")
+                    && c["body"]
+                        .as_str()
+                        .unwrap()
+                        .contains("No such file or directory (os error 2)")
+            })
+            .count()
+    };
+    while notice() == 0 {
+        assert!(Instant::now() < until, "no installer failure notice");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        fs::read_to_string(root.join("unit-status.args"))
+            .unwrap()
+            .contains("--no-block start ac-landing-")
+    );
+    // Main installs the same merge by hand; the failed unit no longer decides.
+    fs::remove_file(w.store.join("fail-upgrade")).unwrap();
+    fs::create_dir_all(w.store.join("runtime/current")).unwrap();
+    fs::write(w.store.join("runtime/current/revision"), &merged).unwrap();
+    fs::remove_file(w.store.join("runtime/upgrade-pending")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
         if let Ok(data) = fs::read(&state)
@@ -202,6 +254,7 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
         assert!(Instant::now() < until, "install fence was not released");
         std::thread::sleep(Duration::from_millis(50));
     }
+    assert_eq!(notice(), 1);
     w.apply("revoke-main-after-install", "commander", json!({"operation":"revoke_commission","commission":"install-commission","reason":"Fixture revocation after completion"}));
 }
 

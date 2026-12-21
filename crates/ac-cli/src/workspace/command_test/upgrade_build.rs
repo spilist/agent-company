@@ -95,6 +95,36 @@ fn refreshes_pins_and_stages_locked_web_without_replacing_worker_modules() {
 }
 
 #[test]
+fn a_second_upgrade_stops_before_the_stage_while_one_runs() {
+    let w = Workspace::new();
+    let mut install = fixture(w.directory.path());
+    fs::create_dir_all(w.store.join("runtime")).unwrap();
+    let running = fs::File::create(w.store.join("runtime/upgrade.lock")).unwrap();
+    rustix::fs::flock(
+        &running,
+        rustix::fs::FlockOperation::NonBlockingLockExclusive,
+    )
+    .unwrap();
+    let pending = w.store.join("runtime/upgrade-pending");
+    fs::write(&pending, "2026-12-21T02:38:00Z running-upgrade\n").unwrap();
+    let refused = install.env("OUTCOME", "success").output().unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("Another upgrade is running"));
+    assert!(!w.store.join("calls").exists());
+    assert_eq!(
+        fs::read_to_string(&pending).unwrap(),
+        "2026-12-21T02:38:00Z running-upgrade\n"
+    );
+    drop(running);
+    let result = install.output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn failed_install_survives_restart_until_a_verified_upgrade() {
     let mut w = Workspace::new();
     let mut install = fixture(w.directory.path());

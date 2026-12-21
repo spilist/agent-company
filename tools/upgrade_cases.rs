@@ -27,6 +27,11 @@ pub(super) fn build(program: &str, args: &[&str]) {
             if outcome == "compiler" {
                 exit(1);
             }
+            if store.join("fail-upgrade").is_file() {
+                eprintln!("No such file or directory (os error 2)");
+                fs::write(store.join("upgrade-failed"), &rev).unwrap();
+                exit(2);
+            }
             if let Some(xtask) = env::var_os("XTASK") {
                 let status = std::process::Command::new(xtask)
                     .arg("upgrade")
