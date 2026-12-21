@@ -1,6 +1,6 @@
 use super::{
     Mark,
-    fault::{remember, reply_file, settle, settle_held, stop_limit, with_notice},
+    fault::{Faults, remember, reply_file, stop_limit, with_notice},
     generated, store as attempts,
     types::Channel,
 };
@@ -221,19 +221,18 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     let heard_at_stop = hook.moment == Moment::Stop && event["stop_hook_active"] != true;
     let silent_stop = hook.moment == Moment::Stop && !heard_at_stop;
     let marker_path = || folder("pending").map(|dir| dir.join(&hook.session));
+    let faults = Faults::observe(&hook.session, heard_at_stop);
     let run = || {
         let marker = fs::read_to_string(marker_path()?).ok()?;
         let mut marker_lines = marker.lines();
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
         let is_main = marker_lines.next() == Some("main");
-        settle(&hook.session, heard_at_stop, "marker", &[]);
+        faults.settle("marker", &[]);
         if is_main && generated::debt_gate(true, escape_available()) {
-            settle(&hook.session, heard_at_stop, "path", &[]);
+            faults.settle("path", &[]);
         } else if is_main {
-            if silent_stop
-                || settle(&hook.session, heard_at_stop, "path", &[String::new()]).is_empty()
-            {
+            if silent_stop || faults.settle("path", &[String::new()]).is_empty() {
                 return Some(String::new());
             }
             return Some(warning(
@@ -277,20 +276,16 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         }
         let response = match response {
             Ok(r) => {
-                settle(&hook.session, heard_at_stop, "outage", &[]);
+                faults.settle("outage", &[]);
                 r
             }
             Err(reason) if is_main => {
                 if silent_stop {
                     return Some(String::new());
                 }
-                let told = !settle(
-                    &hook.session,
-                    heard_at_stop,
-                    "outage",
-                    std::slice::from_ref(&reason),
-                )
-                .is_empty();
+                let told = !faults
+                    .settle("outage", std::slice::from_ref(&reason))
+                    .is_empty();
                 return Some(if told {
                     warning(&format!("Reply check skipped. {reason}"))
                 } else {
@@ -319,7 +314,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .collect();
         held.sort();
         held.dedup();
-        let fresh = settle_held(&hook.session, heard_at_stop, &held, !silent_stop);
+        let fresh = faults.settle_held(&held, !silent_stop);
         let notice = (!fresh.is_empty()).then(|| {
             format!(
                 "Workspace reply gate disabled for {}: a reply route is missing, ambiguous, or points elsewhere. Those messages are held, not answered from here; other replies are unaffected.",
@@ -431,7 +426,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             return String::new();
         }
         if marker_path().is_some_and(|path| path.exists()) {
-            if settle(&hook.session, heard_at_stop, "marker", &[String::new()]).is_empty() {
+            if faults.settle("marker", &[String::new()]).is_empty() {
                 return String::new();
             }
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");

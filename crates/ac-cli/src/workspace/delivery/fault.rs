@@ -57,69 +57,97 @@ pub(super) fn stop_limit(session: &str, identity: &str) -> bool {
     count < 3
 }
 
-pub(super) fn settle(session: &str, stop: bool, kind: &str, details: &[String]) -> Vec<String> {
-    record(session, stop, kind, details, None)
+#[derive(Clone, Copy)]
+enum Scope {
+    Channel,
+    Held { tell: bool },
 }
 
-pub(super) fn settle_held(session: &str, stop: bool, held: &[String], tell: bool) -> Vec<String> {
-    record(session, stop, "route", held, Some(tell))
-}
-
-fn record(
-    session: &str,
+pub(super) struct Faults<'a> {
+    session: &'a str,
     stop: bool,
+    seen: String,
+}
+
+impl<'a> Faults<'a> {
+    pub(super) fn observe(session: &'a str, stop: bool) -> Self {
+        let seen = folder("reply-fault")
+            .and_then(|dir| fs::read_to_string(dir.join(session)).ok())
+            .unwrap_or_default();
+        Self {
+            session,
+            stop,
+            seen,
+        }
+    }
+
+    pub(super) fn settle(&self, kind: &str, details: &[String]) -> Vec<String> {
+        self.record(kind, details, Scope::Channel)
+    }
+
+    pub(super) fn settle_held(&self, held: &[String], tell: bool) -> Vec<String> {
+        self.record("route", held, Scope::Held { tell })
+    }
+
+    fn record(&self, kind: &str, details: &[String], scope: Scope) -> Vec<String> {
+        let unsaved = || match scope {
+            Scope::Held { tell: false } => Vec::new(),
+            _ => details.to_vec(),
+        };
+        if details.is_empty() && self.seen.is_empty() {
+            return Vec::new();
+        }
+        let Some(mut file) = reply_file("reply-fault", self.session) else {
+            return unsaved();
+        };
+        let mut old = String::new();
+        if file.lock().is_err() || file.read_to_string(&mut old).is_err() {
+            return unsaved();
+        }
+        let channel = if self.stop { "stop" } else { "tool" };
+        let (text, fresh) = next(&old, &self.seen, channel, kind, details, scope);
+        if old != text
+            && (file.rewind().is_err()
+                || file.write_all(text.as_bytes()).is_err()
+                || file.set_len(text.len() as u64).is_err())
+        {
+            return unsaved();
+        }
+        fresh
+    }
+}
+
+fn next(
+    old: &str,
+    seen: &str,
+    channel: &str,
     kind: &str,
     details: &[String],
-    snapshot: Option<bool>,
-) -> Vec<String> {
-    let unsaved = || match snapshot {
-        Some(false) => Vec::new(),
-        _ => details.to_vec(),
-    };
-    let channel = if stop { "stop" } else { "tool" };
-    let held = folder("reply-fault")
-        .map(|dir| dir.join(session))
-        .is_some_and(|path| fs::metadata(path).is_ok_and(|m| m.len() > 0));
-    if details.is_empty() && !held {
-        return Vec::new();
-    }
-    let Some(mut file) = reply_file("reply-fault", session) else {
-        return unsaved();
-    };
-    let mut old = String::new();
-    if file.lock().is_err() || file.read_to_string(&mut old).is_err() {
-        return unsaved();
-    }
+    scope: Scope,
+) -> (String, Vec<String>) {
     let one_line = |text: &str| text.replace('\n', " ");
-    let entry = |channel: &str, detail: &str| format!("{channel} {kind} {}", one_line(detail));
+    let entry = |detail: &str| format!("{channel} {kind} {}", one_line(detail));
     let keeps = |line: &&str| {
         let mut words = line.splitn(3, ' ');
         let (line_channel, line_kind, detail) =
             (words.next(), words.next(), words.next().unwrap_or(""));
         let current = details.iter().any(|d| one_line(d) == detail);
-        if details.is_empty() || snapshot.is_some() {
-            return line_kind != Some(kind) || current;
-        }
-        line_channel != Some(channel) || line_kind != Some(kind) || current
+        let mine = match scope {
+            Scope::Channel if !details.is_empty() => line_channel == Some(channel),
+            _ => true,
+        };
+        line_kind != Some(kind) || current || !mine || !seen.lines().any(|s| s == *line)
     };
-    let mut lines: Vec<&str> = old.lines().filter(keeps).collect();
+    let mut lines: Vec<String> = old.lines().filter(keeps).map(str::to_owned).collect();
     let fresh: Vec<String> = details
         .iter()
-        .filter(|_| snapshot != Some(false))
-        .filter(|detail| !old.lines().any(|line| line == entry(channel, detail)))
+        .filter(|_| !matches!(scope, Scope::Held { tell: false }))
+        .filter(|detail| !old.lines().any(|line| line == entry(detail)))
         .cloned()
         .collect();
-    let added: Vec<String> = fresh.iter().map(|detail| entry(channel, detail)).collect();
-    lines.extend(added.iter().map(String::as_str));
-    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-    if old != text
-        && (file.rewind().is_err()
-            || file.write_all(text.as_bytes()).is_err()
-            || file.set_len(text.len() as u64).is_err())
-    {
-        return unsaved();
-    }
-    fresh
+    lines.extend(fresh.iter().map(|detail| entry(detail)));
+    let text = lines.iter().map(|line| format!("{line}\n")).collect();
+    (text, fresh)
 }
 
 pub(super) fn with_notice(output: &str, notice: &str) -> String {
@@ -148,3 +176,6 @@ pub(super) fn with_notice(output: &str, notice: &str) -> String {
     }
     format!("{value}\n")
 }
+
+#[cfg(test)]
+mod tests;

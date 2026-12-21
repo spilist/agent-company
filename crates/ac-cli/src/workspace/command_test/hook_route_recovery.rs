@@ -100,6 +100,17 @@ fn a_route_repaired_while_another_stays_held_is_told_again_when_it_breaks() {
         "the still-held route is not told again at Stop after the other one is repaired: {still_held}"
     );
 
+    let quiet_persistent = scenario("continuation-persistent");
+    assert!(told(&stop(&quiet_persistent)).is_some());
+    repair(&quiet_persistent);
+    let pruned = call(&quiet_persistent, "Stop", json!({"stop_hook_active":true}));
+    assert!(told(&pruned).is_none(), "{pruned}");
+    let kept = stop(&quiet_persistent);
+    assert!(
+        told(&kept).is_none(),
+        "a Stop continuation keeps the still-held route's memory: {kept}"
+    );
+
     let continuation = scenario("continuation");
     assert!(told(&stop(&continuation)).is_some());
     repair(&continuation);
