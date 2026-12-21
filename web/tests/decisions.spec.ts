@@ -248,7 +248,8 @@ test('a decision, a page name and a source question lead to the exact publicatio
     issueView.questions.at(-1)!.about = { kind: 'issue', id: 'https://github.com/example/project/issues/42' };
     await page.route('**/api/state', route => route.fulfill({ json: issueView }));
     await page.goto(root);
-    const issueLink = page.locator('.question').getByRole('link', { name: 'Issue · https://github.com/example/project/issues/42 ↗' });
+    const issueCard = page.locator(`[data-decision="${issueView.questions.at(-1)!.id}"]`);
+    const issueLink = issueCard.getByRole('link', { name: 'Issue · https://github.com/example/project/issues/42 ↗' });
     await expect(issueLink).toHaveAttribute('href', 'https://github.com/example/project/issues/42');
     await page.unroute('**/api/state');
 

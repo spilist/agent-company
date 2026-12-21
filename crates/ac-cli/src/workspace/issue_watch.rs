@@ -11,9 +11,8 @@ pub(crate) use source::{
     Baseline, IssueRef, baseline_from_document, canonical_issue_url, capture, gh_path,
     parse_issue_url,
 };
-use source::{Comment, baseline_json, fetch, parse_baseline};
+use source::{Comment, fetch, parse_baseline};
 use std::{
-    collections::BTreeMap,
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -85,6 +84,9 @@ fn permanent(error: &str) -> bool {
         "pull request",
         "watch bound",
         "incomplete",
+        "has no",
+        "invalid",
+        "no valid id",
     ]
     .iter()
     .any(|marker| error.contains(marker))
@@ -245,21 +247,16 @@ fn process(
     let owner = view.question.thread.clone();
     let targets = destinations(tx, question, &owner)?;
     for item in &comments {
-        if old.get(&item.id) == Some(&item.version) {
+        if old.contains_key(&item.id) {
             continue;
         }
         for destination in &targets {
             write_notice(tx, question, destination, reference, item, at)?;
         }
     }
-    let versions: BTreeMap<u64, String> = comments
-        .into_iter()
-        .map(|item| (item.id, item.version))
-        .collect();
-    let baseline = baseline_json(&versions).to_string();
     tx.execute(
-        "UPDATE workspace_issue_watches SET baseline=?2,attempted_at=?3,failed_attempts=0,last_error=NULL WHERE question=?1 AND stopped_at IS NULL",
-        params![question, baseline, i64::try_from(now)?],
+        "UPDATE workspace_issue_watches SET attempted_at=?2,failed_attempts=0,last_error=NULL WHERE question=?1 AND stopped_at IS NULL",
+        params![question, i64::try_from(now)?],
     )?;
     Ok(())
 }

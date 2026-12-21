@@ -189,6 +189,17 @@ fn linked_issue_new_and_edited_comments_notify_once_and_next_question_ignores_ol
     assert_eq!(rows.len(), 3, "only q2 new comment: {rows:?}");
     assert!(rows[2].2.contains("answer for second question"));
     assert!(!rows.iter().any(|row| row.2.contains("old answer")));
+    f.set_state(state(vec![
+        comment(10, "2026-12-20T00:00:00Z", "old answer"),
+        comment(11, "2026-12-20T00:01:00Z", "edited old answer after q2"),
+        comment(12, "2026-12-20T00:02:00Z", "answer for second question"),
+    ]));
+    tick_at(&f.root, &f.fake, Some(1124)).unwrap();
+    assert_eq!(
+        f.notices().len(),
+        3,
+        "pre-baseline comment edits do not notify q2"
+    );
 }
 
 #[test]
