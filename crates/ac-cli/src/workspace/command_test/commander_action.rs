@@ -473,3 +473,6 @@ mod secret_recovery;
 
 #[path = "action_turn.rs"]
 mod action_turn;
+
+#[path = "commander_action_coverage.rs"]
+mod coverage;

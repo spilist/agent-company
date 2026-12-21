@@ -255,8 +255,6 @@ pub(super) fn relevance_order(open: &[QuestionView], text: &str) -> Vec<usize> {
     ranked.into_iter().map(|(_, index)| index).collect()
 }
 
-// A bag of words can rank candidates, but cannot establish that an action is
-// the same: reversing its source and destination leaves that bag unchanged.
 fn exact_field_match(segment: &str, view: &QuestionView) -> bool {
     let normalize = |s: &str| {
         s.split_whitespace()
