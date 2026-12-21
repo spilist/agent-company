@@ -20,13 +20,14 @@
     }
     let caller: WeakRef<HTMLElement> | undefined;
     // A refresh can redraw or reuse the clicked link while it is hidden: find the same link in the same message, report or reply again.
-    let place: { scope?: string; href: string } | undefined;
+    // A button opener (a Files row) has no href: null matches null, so it is focused again while it is connected.
+    let place: { scope?: string; href: string | null } | undefined;
     let source = $state<'Links' | 'Back'>();
     function open(href: string, from: HTMLElement, label?: 'Links' | 'Back') {
       caller = new WeakRef(from);
       const scope = from.closest<HTMLElement>('[data-entry], [data-reference-scope]');
       const [name, value] = scope?.dataset.entry != null ? ['data-entry', scope.dataset.entry] : ['data-reference-scope', scope?.dataset.referenceScope];
-      place = { scope: value != null ? `[${name}="${CSS.escape(value)}"]` : undefined, href: from.getAttribute('href') ?? '' };
+      place = { scope: value != null ? `[${name}="${CSS.escape(value)}"]` : undefined, href: from.getAttribute('href') };
       source = label;
       push(href, 0);
       active = true;
@@ -36,7 +37,7 @@
       if (link?.isConnected && link.getAttribute('href') === place?.href) return link.focus();
       // Never focus a reused link that now leads elsewhere.
       const scope = place?.scope ? document.querySelector<HTMLElement>(place.scope) : null;
-      const again = scope?.querySelector<HTMLElement>(`a[href="${CSS.escape(place!.href)}"]`);
+      const again = place?.href != null ? scope?.querySelector<HTMLElement>(`a[href="${CSS.escape(place.href)}"]`) : undefined;
       if (again) again.focus();
       else scope?.scrollIntoView({ block: 'center' });
     }
