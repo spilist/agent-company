@@ -268,8 +268,8 @@ A written answer without an alternative is still accepted.
 **Note only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
 A conversation holds at most one unsettled question across all respondents, except that `alongside` questions may coexist with other unsettled questions.
 Within the workspace write transaction a new question replaces the previous unsettled one, except that an `alongside` previous question is kept and the new question joins it; this applies including a controller question, even when the request omits `supersedes`; an `alongside` question stays open with the others and later questions do not implicitly supersede it.
-An explicit `supersedes` names the last question in this conversation or a current open or stale question and can also correct its answer, preserving the original answer.
-On older stores the next non-`alongside`, non-explicitly-superseding question in the same conversation also closes an unanswered non-`alongside` predecessor that lacks an explicit successor, even after the new question is answered.
+An explicit `supersedes` names the last question in this conversation or a current open or stale question and can also correct its answer, preserving the original answer; the replacement inherits the target's `alongside` flag.
+On older stores the immediately following question by sequence in the same conversation also closes an unanswered non-`alongside` predecessor that lacks an explicit successor, even after the new question is answered, only when that next question is non-`alongside`, non-explicitly-superseding, and a question for the commander may replace a commander's question.
 Explicit links between retro periods take precedence.
 The same projection checks old answer links, decision lists, push capture and goal conditions.
 Without an explicit replacement, identical text, respondent, ordered alternatives, affected targets, subject and evidence [reuse a current question still awaiting an answer](../journal/spec/Board/Questions.lean).

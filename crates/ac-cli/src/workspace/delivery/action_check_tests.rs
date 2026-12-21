@@ -125,6 +125,35 @@ fn guard_and_local_segment_helpers_are_measured() {
     ));
     assert!(!requests_action("괜찮으신지 확인했습니다. 할 일 없다."));
     assert!(!requests_action("검토 pass와 설치 결정을 기록했습니다."));
+    assert!(!requests_action("사령관이 하실 일은 없습니다."));
+    assert!(!requests_action("지금은 사령관이 하실 것이 없습니다."));
+    let statement = "사령관이 하실 일은 Grok Bot 등록입니다.";
+    let found = segments(statement);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, Kind::Action);
+    assert_eq!(found[0].1, statement);
+    let p1 = data["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "P1")
+        .unwrap()["text"]
+        .as_str()
+        .unwrap();
+    let found = segments(p1);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found
+            .iter()
+            .all(|(_, segment)| !segment.contains("두 가지입니다")),
+        "the list heading is not a request: {found:?}"
+    );
+    let honorific = p1.replace(
+        "사령관이 하실 일은 두 가지입니다.",
+        "사령관께서 하실 일은 두 가지입니다.",
+    );
+    let found = segments(&honorific);
+    assert_eq!(found.len(), 2, "{found:?}");
     assert_eq!(
         segments("배포 지역을 선택해 주세요.")[0].0,
         Kind::Choice,

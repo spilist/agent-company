@@ -56,8 +56,8 @@ pub(in crate::workspace) fn question(
         None
     } else {
         db.query_row(
-            "SELECT id FROM workspace_questions WHERE thread=?1 AND sequence>(SELECT sequence FROM workspace_questions WHERE id=?2) AND supersedes IS NULL AND COALESCE(json_extract(document,'$.alongside'),0)=0 ORDER BY sequence LIMIT 1",
-            params![q.thread, id],
+            "SELECT id FROM workspace_questions WHERE thread=?1 AND sequence=(SELECT MIN(sequence) FROM workspace_questions WHERE thread=?1 AND sequence>(SELECT sequence FROM workspace_questions WHERE id=?2)) AND supersedes IS NULL AND COALESCE(json_extract(document,'$.alongside'),0)=0 AND (?3 != 'commander' OR json_extract(document,'$.respondent')='commander')",
+            params![q.thread, id, q.respondent],
             |r| r.get(0),
         )
         .optional()?
@@ -245,6 +245,7 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
             ) {
                 return Err("Only a question for the commander can replace the commander's question in this conversation".into());
             }
+            alongside = target_stored.alongside;
             replaces = Some(target.to_owned());
         } else {
             let mut replacement = board::replacement(
@@ -253,6 +254,9 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
                 same,
                 existing.state,
             );
+            if supersedes.is_some() {
+                alongside = stored.alongside;
+            }
             if stored.alongside && supersedes.is_none() {
                 if replacement == Replacement::Replace {
                     replacement = Replacement::Fresh;

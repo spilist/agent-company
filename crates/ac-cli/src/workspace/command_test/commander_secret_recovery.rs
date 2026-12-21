@@ -205,3 +205,65 @@ fn recovery_never_starts_from_nothing_and_closes_with_the_question() {
     closed(&w, "cancelled");
     closed(&w, "replacement");
 }
+
+#[test]
+fn mixed_alongside_correction_keeps_an_issued_secret_recoverable_until_confirmed() {
+    let w = fixture();
+    let thread = "ws-request-task";
+    let make =
+        |key: &str, body: &str, respondent: &str, alongside: bool, supersedes: Option<&str>| {
+            let mut command = json!({
+                "operation":"question","thread":thread,"basis":super::basis(&w, thread),
+                "body":body,"options":["했다","나중에"],"respondent":respondent,
+                "affects":[],"alongside":alongside,"steps":["Open console"],
+                "secret":{"slug":"ac","destination":"preview","name":"TOKEN"}
+            });
+            if let Some(target) = supersedes {
+                command["supersedes"] = json!(target);
+            }
+            w.apply(key, "worker-a", command)["result"].clone()
+        };
+    make("mixed-a", "Open console for A", "commander", false, None);
+    make("mixed-b", "Open console for B", "commander", true, None);
+    let corrected = make(
+        "mixed-b-fixed",
+        "Open console for B again",
+        "commander",
+        false,
+        Some("mixed-b"),
+    );
+    assert_eq!(corrected["alongside"], true, "{corrected}");
+    w.apply(
+        "answer-b-fixed",
+        "commander",
+        json!({
+            "operation":"answer","thread":thread,"question":"mixed-b-fixed",
+            "basis":corrected["response_basis"],"body":"했다"
+        }),
+    );
+    let later = w.apply(
+        "mixed-c",
+        "worker-a",
+        json!({
+            "operation":"question","thread":thread,"basis":super::basis(&w, thread),
+            "body":"Worker question after the correction?","options":["예","아니오"],
+            "respondent":"worker-a","affects":[],"alongside":false
+        }),
+    )["result"]
+        .clone();
+    assert_eq!(later["alongside"], true, "{later}");
+    assert!(later["supersedes"].is_null(), "{later}");
+    assert_eq!(view(&w, "mixed-a")["state"], "yours");
+    issue_and_lose_response(&w, "mixed-a");
+    refused(&w, "mixed-a", "reveal", "issued");
+    let (status, body) = step(&w, "mixed-a", "recover");
+    assert_eq!(
+        (status, &body["value"], &body["recoveries"]),
+        (200, &json!(VALUE), &json!(1))
+    );
+    assert_eq!(view(&w, "mixed-a")["secret_recoveries"], 1);
+    let (status, body) = step(&w, "mixed-a", "shown");
+    assert_eq!((status, &body["reveal"]), (200, &json!("shown")), "{body}");
+    refused(&w, "mixed-a", "recover", "shown");
+    assert_eq!(view(&w, "mixed-a")["secret_shown"], true);
+}

@@ -161,12 +161,17 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
     if !required {
         return Ok(json!({"required": false, "probability": probability}));
     }
-    let (kind, segment) = match &structural {
+    let (kind, raw_segment) = match &structural {
         Some(detail) => (
             detail["kind"].as_str().unwrap_or("action").to_owned(),
             detail["segment"].as_str().unwrap_or_default().to_owned(),
         ),
         None => action_check::detail(text, &open),
+    };
+    let segment = if crate::decisions::screen(&Value::String(raw_segment.clone())).is_ok() {
+        raw_segment
+    } else {
+        "commander request withheld by the vault boundary".to_owned()
     };
     let thread = match super::super::duty::main_conversation(&tx)? {
         Some(thread) => Some(thread),

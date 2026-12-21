@@ -113,6 +113,80 @@ const MAIN_MARKERS: &[&str] = &[
     "기록했습니다",
     "상황 보고",
 ];
+const COMMANDER_HEADER_CUES: &[&str] = &["사령관이 하실", "사령관님이 하실", "사령관께서 하실"];
+
+fn commander_header(lower: &str) -> bool {
+    COMMANDER_HEADER_CUES.iter().any(|cue| lower.contains(cue))
+}
+
+fn commander_no_task(lower: &str) -> bool {
+    if !commander_header(lower)
+        || !["없습니다", "없다", "없어요", "없어", "없음", "없으"]
+            .iter()
+            .any(|neg| lower.contains(neg))
+    {
+        return false;
+    }
+    let other_action = ACTION_CUES.iter().any(|cue| {
+        !COMMANDER_HEADER_CUES.contains(cue)
+            && !matches!(*cue, "하실 일" | "하실 것")
+            && lower.contains(cue)
+            && !(matches!(*cue, "해 주세요" | "주세요") && lower.contains("정해 주세요"))
+    });
+    let other_choice = IMPERATIVE_CHOICE_CUES.iter().any(|cue| lower.contains(cue));
+    !other_action && !other_choice
+}
+
+fn heading_only(trimmed: &str, lower: &str) -> bool {
+    if !commander_header(lower) {
+        return false;
+    }
+    if trimmed.ends_with(':') || trimmed.ends_with('：') {
+        return true;
+    }
+    let mut tail = lower.to_owned();
+    for cue in COMMANDER_HEADER_CUES {
+        tail = tail.replace(cue, " ");
+    }
+    let compact: String = tail.chars().filter(|c| c.is_alphanumeric()).collect();
+    let rest = ["일은", "것은", "일이", "것이", "일", "것"]
+        .iter()
+        .find_map(|prefix| compact.strip_prefix(prefix))
+        .unwrap_or(compact.as_str());
+    let rest = rest.trim_start_matches(['은', '는', '이', '가', '의']);
+    if rest.is_empty() || rest == "다음" || rest == "아래" {
+        return true;
+    }
+    if (rest.starts_with("다음")
+        || rest.starts_with("아래")
+        || rest.starts_with("이렇")
+        || rest.starts_with("그렇"))
+        && rest.ends_with("같습니다")
+    {
+        return true;
+    }
+    if let Some(index) = rest.find("가지") {
+        let before = &rest[..index];
+        let after = &rest[index + "가지".len()..];
+        if !before.is_empty()
+            && before
+                .chars()
+                .all(|c| "한두세네다섯여섯일곱여덟아홉열몇0123456789".contains(c))
+            && (after.is_empty()
+                || after == "입니다"
+                || after == "예요"
+                || after == "가있습니다"
+                || after == "가있어요"
+                || after == "가있음"
+                || after.starts_with("입니다")
+                || after.starts_with('가'))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
     let mut found = Vec::new();
     let mut carry: Option<Kind> = None;
@@ -163,11 +237,17 @@ pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
             None
         };
         let numbered = raw.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '*');
-        let header = lower.contains("사령관이 하실") || trimmed == "사령관이 하실 것";
+        let header = commander_header(&lower);
+        if header && commander_no_task(&lower) {
+            continue;
+        }
+        let heading = header && heading_only(trimmed, &lower);
         if header && direct.is_some() {
             carry = direct;
             section = direct;
-            continue;
+            if heading {
+                continue;
+            }
         }
         let kind = direct.or(if numbered { carry.or(section) } else { None });
         let Some(kind) = kind else {
@@ -274,7 +354,9 @@ pub(super) fn all_covered(open: &[QuestionView], text: &str) -> bool {
             continue;
         }
         let lower = trimmed.to_lowercase();
-        if lower.contains("사령관이 하실") || found.iter().any(|(_, segment)| segment == trimmed)
+        if (commander_header(&lower)
+            && (heading_only(trimmed, &lower) || commander_no_task(&lower)))
+            || found.iter().any(|(_, segment)| segment == trimmed)
         {
             continue;
         }
