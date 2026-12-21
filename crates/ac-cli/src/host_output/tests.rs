@@ -68,15 +68,22 @@ fn acquisitions(source: &str) -> usize {
         let name = text(at);
         let captured = after_dot && called && matches!(name, "output" | "wait_with_output");
         let field = after_dot && !called && matches!(name, "stdout" | "stderr");
-        let runner = called
-            && text(at.wrapping_sub(1)) != "fn"
-            && (RUNNERS.contains(&name) || name.starts_with("bounded_diagnostic"));
+        let runner = called && text(at.wrapping_sub(1)) != "fn" && RUNNERS.contains(&name);
         if ident && (captured || field || runner) {
             count += 1;
         }
         at += 1;
     }
     count
+}
+
+fn test_only(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    matches!(
+        name.as_ref(),
+        "command_test" | "tests" | "tests.rs" | "command_test.rs"
+    ) || name.ends_with("_test.rs")
+        || name.ends_with("_tests.rs")
 }
 
 fn audit(root: &Path) -> BTreeMap<String, usize> {
@@ -90,7 +97,7 @@ fn audit(root: &Path) -> BTreeMap<String, usize> {
                 .unwrap()
                 .to_string_lossy()
                 .into_owned();
-            if relative.contains("test") {
+            if test_only(&path) {
                 continue;
             }
             if path.is_dir() {
@@ -164,7 +171,7 @@ fn every_subprocess_output_form_is_counted_and_lookalikes_are_not() {
         "let e = String::from_utf8_lossy(&out.stderr);",
         "let s = child\n    .stdout\n    .take();",
         "let b = crate::workspace::landing::bounded_for(command, &[], LIMIT);",
-        "let b = super::bounded_diagnostic_for(command, &[], limit);",
+        "let e = child.stderr.as_mut().map(read_tail);",
     ];
     for source in counted {
         assert_eq!(acquisitions(source), 1, "{source}");
@@ -198,9 +205,16 @@ fn a_new_read_in_a_reviewed_file_or_a_new_file_fails_the_audit() {
         "bounded_for(c, &[], d)?;\n",
     )
     .unwrap();
+    fs::write(root.path().join("latest.rs"), "let o = c.output()?;\n").unwrap();
+    fs::write(
+        root.path().join("worker/old_tests.rs"),
+        "let o = c.output()?;\n",
+    )
+    .unwrap();
     assert_eq!(
         differences(&audit(root.path()), &listed),
         [
+            "latest.rs: 1 found, 0 reviewed",
             "old.rs: 3 found, 2 reviewed",
             "worker/new.rs: 1 found, 0 reviewed"
         ]
@@ -302,15 +316,23 @@ fn the_host_keeps_only_the_newest_logs() {
     let dir = tempfile::tempdir().unwrap();
     let logs = dir.path().join("host-output");
     let count = || fs::read_dir(&logs).unwrap().count();
-    let first = HostFailure::keep(&logs, "git show", Some(128), "", b"first");
-    let first = serde_json::to_value(&first).unwrap()["log"]["name"].clone();
+    let keep = |n: usize| {
+        HostFailure::keep(
+            &logs,
+            "git show",
+            Some(128),
+            "",
+            format!("fatal: {n}").as_bytes(),
+        )
+    };
+    let first = serde_json::to_value(keep(0)).unwrap()["log"]["name"].clone();
     std::thread::sleep(std::time::Duration::from_millis(20));
-    for _ in 1..200 {
-        HostFailure::keep(&logs, "git show", Some(128), "", b"fatal: bad object");
+    for n in 1..200 {
+        keep(n);
     }
     assert_eq!(count(), 200);
     assert!(logs.join(first.as_str().unwrap()).exists());
-    HostFailure::keep(&logs, "git show", Some(128), "", b"fatal: bad object");
+    keep(200);
     assert_eq!(count(), 200);
     assert!(!logs.join(first.as_str().unwrap()).exists());
 }
@@ -321,11 +343,14 @@ fn concurrent_failures_each_get_their_own_log_and_the_cap_holds() {
     let logs = dir.path().join("host-output");
     let names: Vec<String> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..8)
-            .map(|_| {
-                scope.spawn(|| {
+            .map(|worker| {
+                let logs = &logs;
+                scope.spawn(move || {
                     (0..30)
-                        .map(|_| {
-                            let failure = HostFailure::keep(&logs, "git fetch", Some(1), "", b"x");
+                        .map(|n| {
+                            let raw = format!("fatal: {worker} {n}");
+                            let failure =
+                                HostFailure::keep(logs, "git fetch", Some(1), "", raw.as_bytes());
                             serde_json::to_value(&failure).unwrap()["log"]["name"]
                                 .as_str()
                                 .unwrap()
@@ -342,7 +367,60 @@ fn concurrent_failures_each_get_their_own_log_and_the_cap_holds() {
     });
     let unique: std::collections::BTreeSet<_> = names.iter().collect();
     assert_eq!(unique.len(), 240);
-    assert!(fs::read_dir(&logs).unwrap().count() <= 200);
+    let left: Vec<_> = fs::read_dir(&logs).unwrap().flatten().collect();
+    assert!(left.len() <= 200);
+    assert!(
+        left.iter()
+            .all(|e| e.file_name().to_string_lossy().starts_with("host-output-"))
+    );
+}
+
+#[test]
+fn a_repeated_failure_shares_the_same_text_and_keeps_one_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("host-output");
+    let keep = |heading: &str| {
+        HostFailure::keep(&logs, "git show", Some(128), heading, b"fatal: bad object")
+    };
+    let (once, again) = (keep("git show x"), keep("git show x"));
+    assert_eq!(once.to_string(), again.to_string());
+    assert_eq!(fs::read_dir(&logs).unwrap().count(), 1);
+    assert_ne!(once.to_string(), keep("git show y").to_string());
+}
+
+#[test]
+fn a_relative_state_root_keeps_nothing() {
+    let failure = HostFailure::keep(
+        Path::new("relative/host-output"),
+        "git show",
+        None,
+        "",
+        b"x",
+    );
+    assert_eq!(
+        failure.to_string(),
+        "git show failed; raw output could not be kept on this host"
+    );
+    assert!(!Path::new("relative").exists());
+}
+
+#[test]
+fn an_uncommitted_slot_reading_counts_entries_without_naming_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(repo.success());
+    fs::write(dir.path().join(TOKEN), "").unwrap();
+    fs::write(dir.path().join("other"), "").unwrap();
+    assert!(
+        crate::slots::uncommitted(dir.path())
+            .unwrap()
+            .contains(TOKEN)
+    );
+    assert_eq!(crate::slots::uncommitted_count(dir.path()).unwrap(), 2);
 }
 
 #[test]

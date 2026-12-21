@@ -3,7 +3,7 @@ use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::{collections::BTreeSet, process::Command, time::Duration};
 
 const TOKEN: &str = "ghp_RunnerOutputSecret0123456789abcdefAB";
-const COVERED: [&str; 4] = ["bounded", "bounded_for", "bounded_nested", "bounded_mode"];
+const REACHED_THROUGH_FOR_AND_NESTED: &str = "bounded_mode";
 
 fn defined_runners() -> BTreeSet<String> {
     let source = include_str!("landing/bounded.rs");
@@ -39,7 +39,7 @@ impl Children {
             .status()
             .unwrap();
         assert!(repo.success());
-        let flood = format!("{}{TOKEN}\n", "x".repeat(70_000));
+        let flood = format!("{TOKEN}\n{}\n", "x".repeat(70_000));
         std::fs::write(dir.path().join("flood"), flood).unwrap();
         std::fs::write(dir.path().join("line"), format!("{TOKEN}\n")).unwrap();
         Self { dir }
@@ -64,9 +64,19 @@ impl Children {
 
 type Runner = fn(Command, &[u8], Duration) -> super::super::Result<Vec<u8>>;
 
+fn runners() -> [(&'static str, Runner); 3] {
+    let short: Runner = |command, input, _| bounded(command, input);
+    [
+        ("bounded", short),
+        ("bounded_for", bounded_for),
+        ("bounded_nested", bounded_nested),
+    ]
+}
+
 #[test]
 fn every_landing_runner_has_a_raw_output_case() {
-    let covered: BTreeSet<String> = COVERED.iter().map(|name| (*name).to_owned()).collect();
+    let mut covered: BTreeSet<String> = runners().iter().map(|r| r.0.to_owned()).collect();
+    covered.insert(REACHED_THROUGH_FOR_AND_NESTED.to_owned());
     assert_eq!(
         defined_runners(),
         covered,
@@ -77,12 +87,6 @@ fn every_landing_runner_has_a_raw_output_case() {
 
 #[test]
 fn landing_runner_errors_carry_no_child_output() {
-    let short: Runner = |command, input, _| bounded(command, input);
-    let runners: [(&str, Runner); 3] = [
-        ("bounded", short),
-        ("bounded_for", bounded_for),
-        ("bounded_nested", bounded_nested),
-    ];
     let children = Children::new();
     let leaked = Command::new("git")
         .args(["rev-parse", TOKEN])
@@ -91,12 +95,19 @@ fn landing_runner_errors_carry_no_child_output() {
         .unwrap();
     assert!(String::from_utf8_lossy(&leaked.stdout).contains(TOKEN));
     assert!(String::from_utf8_lossy(&leaked.stderr).contains(TOKEN));
-    for (name, run) in runners {
-        for case in ["exit", "timeout", "size", "spawn"] {
+    let expected = [
+        ("exit", "failed"),
+        ("timeout", "timed out"),
+        ("size", "exceeds limit"),
+        ("spawn", "os error 2"),
+    ];
+    for (name, run) in runners() {
+        for (case, words) in expected {
             let error = run(children.case(case), b"", Duration::from_millis(500))
                 .expect_err(&format!("{name} {case} must fail"))
                 .to_string();
             assert!(!error.contains(TOKEN), "{name} {case}: {error}");
+            assert!(error.contains(words), "{name} {case}: {error}");
         }
     }
 }

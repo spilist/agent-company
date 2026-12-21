@@ -567,12 +567,13 @@ The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps liv
 
 ## Host output
 
-Raw subprocess output stays on the host that produced it: no comment, board row, decision or notice carries a child's stdout, stderr or a failure text built from them.
-A failure that needs diagnosis becomes a [`HostFailure`](../host_output.rs): a step named in code, a kind from the installer's closed vocabulary (missing, denied, space, memory, network, other), the exit code and the name of a 0600 log in `agent-company/host-output` under the state directory, which is created 0700 and must be a real directory owned by the user with no group or other access, or nothing is kept and the text says so.
-The newest two hundred logs are kept. A failure that printed nothing writes no log.
-The landing runners discard stderr, and [runner tests](runner_output_tests.rs) require every runner that `landing/bounded.rs` defines to fail with no child output in its error. A child that prints a token and exits nonzero, times out, floods its output or cannot start must fail this way. A slot's git failure is a `HostFailure` too.
+In controller and worker code (the workspace and slot modules), raw subprocess output stays on the host that produced it. No comment, board row, decision or notice carries a child's stdout or stderr or a failure text built from them. The one declared exception is a watch check, whose single summary line is its published reading.
+A failure that needs diagnosis becomes a [`HostFailure`](../host_output.rs). It carries a step named in code, a kind from the installer's closed vocabulary (missing, denied, space, memory, network, other), the exit code and the name of a host log.
+The log lives in `agent-company/host-output` under an absolute `XDG_STATE_HOME` or `~/.local/state`. The directory is created 0700 and opened without following a symlink, and the log is written only when that open directory is owned by the user and has no group or other access. Otherwise nothing is kept and the text says so.
+Each log is written through a 0600 temporary file in that open directory and renamed to a name derived from its content, so a repeated failure shares the same text and keeps one log. The newest two hundred logs are kept, and a failure that printed nothing writes none.
+The landing runners discard stderr, and [runner tests](runner_output_tests.rs) require every runner that `landing/bounded.rs` defines to fail with no child output in its error. The cases are a child that prints a token and exits nonzero, times out, floods past 64 KiB or cannot start. A slot's git failure is a `HostFailure`, its git runs under the C locale, and the reading for a worker that ended with uncommitted changes gives their count, not a file name.
 The [site audit](../host_output/tests.rs) lexes the workspace and slot sources and fails when a file reads subprocess output (`.output()`, `.wait_with_output()`, a `stdout` or `stderr` field, a landing runner call) more often than its [reviewed entry](../host_output/sites.txt), which says where that output goes.
-The audit is a per-file count, not a data-flow proof. A reviewed site that later formats parsed stdout into shared text, or a read of a host diagnostic file, is not seen by it. A watch check's summary line is a declared publication.
+The audit is a per-file count, not a data-flow proof. It does not see a reviewed site that later formats parsed stdout into shared text, a caller that publishes a value an existing producer already returned, or a read of a host diagnostic file.
 
 ## Provider identity
 

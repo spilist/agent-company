@@ -110,9 +110,8 @@ pub fn show_ownerless(
     tree: &Path,
     token: &str,
 ) -> Result<()> {
-    let changes = slots::uncommitted(tree)?;
-    let first = changes.lines().next().unwrap_or("").trim();
-    let summary = format!("Worker {name} ended with uncommitted changes in {first}");
+    let count = slots::uncommitted_count(tree)?;
+    let summary = format!("Worker {name} ended with {count} uncommitted changes in its slot");
     show(
         endpoint,
         starter,

@@ -74,12 +74,14 @@ pub(crate) struct HostFailure {
 }
 
 pub(crate) fn directory() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
-        })
-        .join("agent-company/host-output")
+    let absolute = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    absolute("XDG_STATE_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".local/state")))
+        .map_or_else(PathBuf::new, |root| root.join("agent-company/host-output"))
 }
 
 impl HostFailure {
@@ -93,7 +95,7 @@ impl HostFailure {
         let log = if raw.iter().all(u8::is_ascii_whitespace) {
             Log::Empty
         } else {
-            save(dir, &[heading.as_bytes(), raw].concat()).map_or(Log::Unkept, Log::Kept)
+            save(dir, heading.as_bytes(), raw).map_or(Log::Unkept, Log::Kept)
         };
         Self {
             step,
@@ -104,33 +106,46 @@ impl HostFailure {
     }
 }
 
-fn private(dir: &Path) -> std::io::Result<()> {
+fn save(dir: &Path, heading: &[u8], raw: &[u8]) -> std::io::Result<String> {
+    use rustix::fs::{Mode, OFlags, openat, renameat, unlinkat};
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    if !dir.is_absolute() {
+        return Err(std::io::Error::other(
+            "host output directory must be absolute",
+        ));
+    }
     crate::storage::create_directory(dir)?;
-    let meta = std::fs::symlink_metadata(dir)?;
-    let owner = rustix::process::getuid().as_raw();
-    if !meta.is_dir() || meta.uid() != owner || meta.permissions().mode() & 0o077 != 0 {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let folder = std::fs::File::from(rustix::fs::open(dir, flags, Mode::empty())?);
+    let meta = folder.metadata()?;
+    if meta.uid() != rustix::process::getuid().as_raw() || meta.permissions().mode() & 0o077 != 0 {
         return Err(std::io::Error::other(
             "host output directory is not private",
         ));
     }
-    Ok(())
-}
-
-fn save(dir: &Path, raw: &[u8]) -> std::io::Result<String> {
-    private(dir)?;
-    let mut file = tempfile::Builder::new()
-        .prefix("host-output-")
-        .suffix(".log")
-        .tempfile_in(dir)?;
-    file.write_all(raw)?;
-    file.as_file().sync_all()?;
-    let (_, path) = file.keep().map_err(|error| error.error)?;
+    let digest = crate::storage::digest(&[heading, raw].concat());
+    let name = format!("host-output-{}.log", &digest[..16]);
+    let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+    let partial = format!(".{name}.{}.{serial}", std::process::id());
+    let create =
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let file = openat(&folder, &partial, create, Mode::RUSR | Mode::WUSR)?;
+    let written = (|| {
+        let mut file = std::fs::File::from(file);
+        file.write_all(heading)?;
+        file.write_all(raw)?;
+        file.sync_all()?;
+        renameat(&folder, &partial, &folder, &name)?;
+        Ok(())
+    })();
+    if let Err(error) = written {
+        let _ = unlinkat(&folder, &partial, rustix::fs::AtFlags::empty());
+        return Err(error);
+    }
     prune(dir);
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .map(str::to_owned)
-        .ok_or_else(|| std::io::Error::other("host log name"))
+    Ok(name)
 }
 
 fn prune(dir: &Path) {

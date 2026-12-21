@@ -33,6 +33,7 @@ pub(crate) fn git_logged(logs: &Path, directory: &Path, args: &[&str]) -> Result
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
+        .env("LC_ALL", "C")
         .output()?;
     if !output.status.success() {
         let heading = format!("git {} in {}\n", args.join(" "), directory.display());

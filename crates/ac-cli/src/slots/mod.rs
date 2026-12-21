@@ -138,6 +138,9 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
 pub(crate) fn uncommitted(tree: &Path) -> Result<String> {
     line(tree, &["status", "--porcelain", "--untracked-files=normal"])
 }
+pub(crate) fn uncommitted_count(tree: &Path) -> Result<usize> {
+    Ok(uncommitted(tree)?.lines().count())
+}
 
 pub(crate) fn unreferenced(tree: &Path) -> Result<bool> {
     Ok(git(tree, &["for-each-ref", "--count=1", "--contains", "HEAD"])?.is_empty())
