@@ -421,6 +421,10 @@ def tsSource : String :=
   "export const tallies = { " ++ String.intercalate ", " (phases.map fun p => (Phase.name p).toLower ++ ": '" ++ (tally p).name ++ "'") ++ " } as const;\n" ++
   "export type Tally = typeof tallies[keyof typeof tallies];\n" ++
   "export function tallyOf(phase: string): Tally | undefined {\n  return (tallies as Record<string, Tally>)[phase];\n}\n" ++
+  "export const phaseLabels = { " ++ String.intercalate ", " (phases.map fun p => (Phase.name p).toLower ++ ": '" ++ phaseLabel p ++ "'") ++ " } as const;\n" ++
+  "export function phaseLabel(phase: string): string {\n  return (phaseLabels as Record<string, string>)[phase] ?? phase;\n}\n" ++
+  "export const finishedPhaseNames = [" ++ String.intercalate ", " (finishedPhases.map fun p => "'" ++ (Phase.name p).toLower ++ "'") ++ "] as const;\n" ++
+  "export function phaseFinished(phase: string): boolean {\n  return (finishedPhaseNames as readonly string[]).includes(phase);\n}\n" ++
   "/** Whether a goal has left the goal overview, by [closed][undecided]: a closed goal with undecided work has not. */\n" ++
   "const settles = [[" ++ toString (settled false false) ++ ", " ++ toString (settled false true) ++ "], [" ++
     toString (settled true false) ++ ", " ++ toString (settled true true) ++ "]] as const;\n" ++

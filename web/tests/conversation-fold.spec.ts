@@ -4,6 +4,9 @@ import { join, resolve } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 const binary = resolve('../target/debug/ac');
+import { outcomeHandled } from '../src/compose.generated.ts';
+import { messageHandling } from '../src/outcomes.ts';
+import type { Workspace } from '../src/workspace.ts';
 
 async function finishedTask(f: Fixture, page: import('@playwright/test').Page, body: string) {
   const original = await f.say(page, body);
@@ -225,4 +228,166 @@ test('a prepared update waits for a visible Conversation before folding finished
     await folded;
     await expect.poll(async () => (await f.thread(task)).done).toBe(true);
   } finally { await f.close(); }
+});
+test('Recent pairs each answer with its remark, distinguishes work and declined, and folds ordinary completed threads on a phone', async ({ page }, info) => {
+  const f = new Fixture();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.start();
+    const start = async (actor: string, body: string) => (await f.apply(actor, { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
+    const recent = async () => {
+      await page.reload();
+      await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Recent conversations' })).toBeVisible();
+    };
+    const first = await start('commander', 'First ask');
+    await f.enroll();
+    const firstId = (await f.state()).comments.find(c => c.thread === first && c.body === 'First ask')!.id;
+    await f.apply('fixture-codex', { operation: 'comment', thread: first, in_reply_to: firstId, body: 'First answer' });
+    const second = await f.apply('commander', { operation: 'comment', thread: first, body: 'Second ask' });
+    const secondId = second.result.comment as string;
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    let card = page.locator(`[data-recent="${first}"]`);
+    let firstRow = card.locator(`[data-said="${firstId}"]`);
+    let secondRow = card.locator(`[data-said="${secondId}"]`);
+    await expect(firstRow).toContainText('Answered');
+    await expect(firstRow).toContainText('First answer');
+    await expect(secondRow).toContainText('No outcome yet');
+    await expect(secondRow).not.toContainText('First answer');
+    await expect(firstRow).not.toContainText('Second ask');
+    await f.apply('fixture-codex', { operation: 'comment', thread: first, in_reply_to: secondId, body: 'Second answer' });
+    await recent();
+    const opened = page.getByRole('region', { name: 'Conversations started by you' });
+    await expect(opened.locator(`[data-recent="${first}"]`)).toHaveCount(0);
+    await page.locator('details.finished summary').click();
+    card = page.locator(`[data-recent="${first}"]`);
+    await expect(card).toContainText('Second ask');
+    await expect(card).toContainText('Second answer');
+    await page.locator('details.finished summary').click();
+    await page.getByLabel('Find a conversation').fill('Second answer');
+    await expect(page.getByLabel('Matching conversations')).toContainText('First ask');
+    await page.getByLabel('Find a conversation').fill('');
+    await f.apply('commander', { operation: 'comment', thread: first, body: 'Third ask' });
+    await recent();
+    await expect(opened.locator(`[data-recent="${first}"]`)).toContainText('Third ask');
+    await expect(opened.locator(`[data-recent="${first}"] [data-said="${secondId}"]`)).toContainText('Second answer');
+
+    const ackThread = await start('commander', 'Ack ask');
+    await f.apply('fixture-codex', { operation: 'comment', thread: ackThread, body: 'Acknowledged; answer follows' });
+    await f.apply('fixture-codex', { operation: 'comment', thread: ackThread, body: 'Actual detailed answer' });
+    await f.apply('commander', { operation: 'comment', thread: ackThread, body: 'Follow-up ask' });
+    await recent();
+    card = page.locator(`[data-recent="${ackThread}"]`);
+    await expect(card).not.toContainText('Acknowledged; answer follows');
+    await expect(card).not.toContainText('Actual detailed answer');
+
+    const workThread = await start('commander', 'Work ask');
+    const workRequest = (await f.state()).comments.find(c => c.thread === workThread && c.body === 'Work ask')!;
+    const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: workThread, basis: (await f.thread(workThread)).basis, mission: null, mission_revision: null, title: 'Recent work', intent: 'Show work state.', source: workRequest.source, reason: 'Interpret the ask.' })).result.object as string;
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread: workThread, basis: (await f.thread(workThread)).basis, mission: goal, mission_revision: 1, title: 'Running task', requirements: 'Show remaining work.', consumer: 'fixture-codex', session: 'fixture-codex', in_reply_to: workRequest.id })).result.object as string;
+    const take = await f.apply('fixture-codex', { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected });
+    await recent();
+    card = page.locator(`[data-recent="${workThread}"]`);
+    await expect(card).toContainText('Work · In progress');
+    await expect(card).toContainText('Running task');
+    const report = await f.apply('fixture-codex', { operation: 'report', task, expected: (await f.thread(task)).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'fixture', observation: 'Delivered.' }] });
+    await f.apply('fixture-codex', { operation: 'assess', task, expected: (await f.thread(task)).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Running work hidden.\nRuled out by reading the task phase.' }] });
+    await recent();
+    await expect(opened.locator(`[data-recent="${workThread}"]`)).toHaveCount(0);
+    await page.locator('details.finished summary').click();
+    card = page.locator(`[data-recent="${workThread}"]`);
+    await expect(card).toContainText('Work · Complete');
+    await page.locator('details.finished summary').click();
+
+    const openedTask = (await f.apply('commander', { operation: 'open', title: 'Opened task', body: 'Opening request', requirements: 'Complete it.', session: 'fixture-codex', consumer: 'fixture-codex' })).result.object as string;
+    const openTake = await f.apply('fixture-codex', { operation: 'take', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected });
+    const openReport = await f.apply('fixture-codex', { operation: 'report', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected, sortie: openTake.result.key, summary: 'Ready.', evidence: [{ reference: 'fixture', observation: 'Delivered.' }] });
+    await f.apply('fixture-codex', { operation: 'assess', task: openedTask, expected: (await f.thread(openedTask)).basis.task!.expected, report: openReport.result.key, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Opening shows no outcome.\nRuled out by reading the task phase.' }] });
+    await recent();
+    await page.locator('details.finished summary').click();
+    card = page.locator(`[data-recent="${openedTask}"]`);
+    await expect(card).toContainText('Work · Complete');
+    await expect(card).not.toContainText('No outcome yet');
+    const legacyThread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: openedTask }, body: 'Legacy opening request', session: 'fixture-codex' })).result.thread as string;
+    expect(legacyThread).not.toBe(openedTask);
+    await recent();
+    await expect(opened.locator(`[data-recent="${legacyThread}"]`)).toContainText('No outcome yet');
+
+    const declinedThread = await start('commander', 'Decline ask');
+    const declinedRequest = (await f.state()).comments.find(c => c.thread === declinedThread && c.body === 'Decline ask')!;
+    await f.apply('fixture-codex', { operation: 'comment', thread: declinedThread, body: 'Not doing that.', in_reply_to: declinedRequest.id, outcome: 'declined', reason: 'Outside scope.' });
+    await f.apply('commander', { operation: 'comment', thread: declinedThread, body: 'Still open ask' });
+    const editedThread = await start('commander', 'Original ask');
+    const editedRequest = (await f.state()).comments.find(c => c.thread === editedThread && c.body === 'Original ask')!;
+    const answer = await f.apply('fixture-codex', { operation: 'comment', thread: editedThread, body: 'Answer before edit' });
+    await f.apply('fixture-codex', { operation: 'message_outcome', thread: editedThread, source: editedRequest.id, kind: 'answered', reference: answer.result.comment });
+    await f.apply('commander', { operation: 'amend', thread: editedThread, comment: editedRequest.id, body: 'Edited ask' });
+    const decisionThread = await start('fixture-codex', 'Agent started decision');
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread: decisionThread, basis: (await f.thread(decisionThread)).basis, body: 'Choose a road?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null });
+    await f.apply('commander', { operation: 'answer', thread: decisionThread, question: asked.result.id, basis: asked.result.response_basis, body: 'A' });
+    await recent();
+    card = page.locator(`[data-recent="${declinedThread}"]`);
+    await expect(card).toContainText('Declined');
+    await expect(card).toContainText('Outside scope.');
+    await expect(card).toContainText('Still open ask');
+    const editedRow = page.locator(`[data-recent="${editedThread}"] [data-said="${editedRequest.id}"]`);
+    await expect(editedRow).toContainText('Edited');
+    await expect(editedRow).toContainText('Earlier text · Answered');
+    await expect(editedRow).toContainText('Answer before edit');
+    await expect(editedRow).toContainText('No outcome yet');
+    await expect(editedRow.locator('.outcome-badge[data-tone="earlier"]')).toHaveCount(1);
+    await page.locator('details.finished summary').click();
+    card = page.locator(`[data-recent="${decisionThread}"]`);
+    await expect(card).toContainText('Decision');
+    await expect(card).not.toContainText('No outcome yet');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath('recent-390.png') });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.screenshot({ path: info.outputPath('recent-1280.png') });
+  } finally { await f.close(); }
+});
+
+test('generated outcome rule matches every kind and flag combination', () => {
+  for (const kind of ['answered', 'declined', 'resolved', 'work', 'other', 'unknown']) {
+    for (const current of [false, true]) {
+      for (const present of [false, true]) {
+        for (const taskFinished of [false, true]) {
+          for (const reasoned of [false, true]) {
+            const expected = ['answered', 'declined', 'resolved', 'work'].includes(kind)
+              && current && present
+              && (kind === 'answered' || (kind === 'work' ? taskFinished : reasoned));
+            expect(outcomeHandled(kind, current, present, taskFinished, reasoned), `${kind} ${current} ${present} ${taskFinished} ${reasoned}`).toBe(expected);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('message handling ignores stale outcomes and accepts a matching current digest', () => {
+  const data = {
+    questions: [],
+    journal: { tasks: [] },
+    comments: [{ id: 'r', thread: 't', actor: 'fixture-codex', body: 'Reply' }],
+    message_outcomes: [
+      { thread: 't', source: 'm', kind: 'answered', reference: 'r', reason: null, digest: 'old' },
+    ],
+  } as unknown as Workspace;
+  const comment = {
+    sequence: 1, id: 'm', thread: 't', actor: 'commander', body: 'Edited text', recorded_at: '2026-01-01T00:00:00Z',
+    source: { session: 'ac.workspace', event: 'm', snapshot: 'old' }, acknowledged_by: [], images: [], report: null,
+    report_commit: null, amended: { id: 'a', at: '2026-01-01T00:01:00Z', digest: 'new', original: 'Original text' },
+    mark: 'covered' as const,
+  };
+  const stale = messageHandling(data, comment);
+  expect(stale.current).toEqual([]);
+  expect(stale.earlier).toHaveLength(1);
+  expect(stale.earlier[0].label).toBe('Earlier text · Answered');
+  expect(stale.earlier[0].detail).toBe('Reply');
+  expect(stale.handled).toBe(false);
+  const current = messageHandling({ ...data, message_outcomes: [{ ...data.message_outcomes![0], digest: 'new' }] }, comment);
+  expect(current.current).toHaveLength(1);
+  expect(current.current[0].handled).toBe(true);
+  expect(current.earlier).toEqual([]);
 });

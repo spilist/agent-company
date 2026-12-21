@@ -1,4 +1,6 @@
 use super::*;
+#[path = "conversation_fold.rs"]
+mod conversation_fold;
 
 fn bound_promise<'a>(view: &'a Value, id: &str) -> &'a Value {
     view["promises"]

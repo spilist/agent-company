@@ -7,7 +7,8 @@
   import Notice from './Notice.svelte';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  import { actorName, isControllerNotice, isLandingRecord, outcomeText, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  import { messageHandling, messageOutcomeSummary } from './outcomes.ts';
   let { root, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
@@ -47,7 +48,7 @@
 </script>
 {#snippet controls(message: Comment)}
   <div class="meta">
-    {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === 'commander'}<span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>{/if}{/if}
+    {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === 'commander'}<span class="outcome-badge" data-outcome={messageHandling(data, message).current.map(o => o.kind).join(' ') || 'none'}>{messageOutcomeSummary(data, message)}</span>{/if}{/if}
     {#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}
     <details class="message-menu" class:record={isLandingRecord(message)}><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Recorded for ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No recipient recorded yet'}</p>{#if message.actor === 'commander' && !partitionFor(message)}<p class="muted">No record shows how each part of this message was handled.</p>{/if}<code>{message.source.snapshot}</code></div></details>
   </div>
@@ -81,8 +82,11 @@
         {#if partition}
           <div class="outcome"><strong>Proposed interpretation · {actorName(data, partition.actor)}</strong>{#each partition.spans as span}<p>“{spanText(message.body, span.start, span.end)}” · {span.kind}{#if span.reference} · {outcomeTextFor(span.kind, span.reference)}{/if}{#if span.reason} · {span.reason}{/if}</p>{/each}</div>
         {/if}
-        {@const outcomes = messageOutcomes(data, message.id)}
-        {#if outcomes.length}{#if message.amended}<p class="outcome">These links reference the message; their applicability to the edited text is unverified.</p>{/if}{#each outcomes as outcome}<p class="outcome" data-outcome-detail={outcome.kind}>→ {outcomeTextFor(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{/if}
+        {@const handling = messageHandling(data, message)}
+        {#if handling.current.length || handling.earlier.length}
+          {#each handling.current as view (view.key)}<p class="outcome" data-outcome-detail={view.kind}>{#if view.kind === 'decision'}→ Decision{:else}→ {view.label}{#if view.actor} · {actorName(data, view.actor)}{/if}{#if view.detail} · {view.detail}{/if}{/if}</p>{/each}
+          {#each handling.earlier as view (view.key)}<p class="outcome" data-outcome-detail={view.kind} data-applies="false">→ {view.label}{#if view.actor} · {actorName(data, view.actor)}{/if}{#if view.detail} · {view.detail}{/if}</p>{/each}
+        {/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}
           <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}{promise.status === 'open' && !promise.checkable ? ' · 확인 불가' : ''}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.outcome_reference}<br />Outcome: {promise.outcome_kind} {promise.outcome_reference}{promise.outcome_phase ? ` (${promise.outcome_phase})` : ''}{promise.outcome_holds ? ' · 조건 충족' : ''}{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
         {/each}

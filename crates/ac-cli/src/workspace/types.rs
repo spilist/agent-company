@@ -343,6 +343,9 @@ pub struct Comment {
     /// Absence means not main or unknown (older records); amendments never change it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub main_at_write: bool,
+    /// Only an opening receipt links this message to the task it created.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opens_task: Option<String>,
 }
 
 /// The boldest daily retro: its thread, window and next-time proposal.

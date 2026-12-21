@@ -15,6 +15,24 @@ pub fn folded(done: bool, same_messages: bool) -> bool {
     done && same_messages
 }
 
+/// A linked outcome settles its commander request only on the current text and
+/// with an existing record: an answer needs its response, a refusal or resolution
+/// needs a reason, work needs an accepted or cancelled task, and another kind does
+/// not settle.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn outcome_handled(kind: &str, current: bool, present: bool, task_finished: bool, reasoned: bool) -> bool {
+    (current && present) && (if *kind == *(&"answered".to_owned()) {
+        true
+    } else if (*kind == *(&"declined".to_owned())) || (*kind == *(&"resolved".to_owned())) {
+        reasoned
+    } else if *kind == *(&"work".to_owned()) {
+        task_finished
+    } else {
+        false
+    })
+}
+
 /// The most drafts one identity keeps; a draft holds at most one message's bytes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -204,6 +222,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "may_fold" => may_fold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "folded" => folded(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "outcome_handled" => outcome_handled(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "draft_limit" => draft_limit().show(),
         "mine" => mine(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "keep" => keep(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

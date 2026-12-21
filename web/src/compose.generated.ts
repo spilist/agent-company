@@ -48,5 +48,11 @@ export function keepsTag(current: boolean): boolean {
 export function readsAgain(current: boolean): boolean {
   return [true, false][Number(current)]!;
 }
+export const outcomeHandledKinds = ["answered", "declined", "resolved", "work", "other"] as const;
+export function outcomeHandled(kind: string, current: boolean, present: boolean, taskFinished: boolean, reasoned: boolean): boolean {
+  const index = (outcomeHandledKinds as readonly string[]).indexOf(kind);
+  if (index < 0) return false;
+  return [false, false, false, false, false, false, false, false, false, false, false, false, true, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, true, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, true, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false][index * 16 + Number(current) * 8 + Number(present) * 4 + Number(taskFinished) * 2 + Number(reasoned)]!;
+}
 export const receiptTimeoutMs = 15000;
 export const draftLimit = 200;

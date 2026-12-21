@@ -62,36 +62,40 @@ impl Seen {
         if !commander {
             return None;
         }
-        let same = match self.saved.get(thread) {
-            Some((Some(digest), _)) => digest == coverage,
-            _ => {
-                let finish = task.and_then(|t| match t.state.phase {
-                    Phase::Accepted => t
-                        .assessments
-                        .last()
-                        .map(|a| a.recorded_at.clone())
-                        .or_else(|| t.reports.last().map(|r| r.recorded_at.clone())),
-                    Phase::Cancelled => self.cancelled.get(&t.id).cloned(),
-                    _ => None,
-                });
-                let ordinary = comments.iter().filter(|c| {
-                    c.thread == thread
-                        && !c.landing_review
-                        && !matches!(
-                            c.source_kind.as_str(),
-                            "report_notice" | "wait_notice" | "landing_review"
-                        )
-                });
-                let last = ordinary.map(|c| c.recorded_at.as_str()).max();
-                let changed = self
-                    .amended
-                    .get(thread)
-                    .zip(finish.as_ref())
-                    .is_some_and(|(at, done_at)| at > done_at);
-                !changed
-                    && last
-                        .zip(finish.as_deref())
-                        .is_none_or(|(at, done_at)| at <= done_at)
+        let same = if task.is_none() {
+            true
+        } else {
+            match self.saved.get(thread) {
+                Some((Some(digest), _)) => digest == coverage,
+                _ => {
+                    let finish = task.and_then(|t| match t.state.phase {
+                        Phase::Accepted => t
+                            .assessments
+                            .last()
+                            .map(|a| a.recorded_at.clone())
+                            .or_else(|| t.reports.last().map(|r| r.recorded_at.clone())),
+                        Phase::Cancelled => self.cancelled.get(&t.id).cloned(),
+                        _ => None,
+                    });
+                    let ordinary = comments.iter().filter(|c| {
+                        c.thread == thread
+                            && !c.landing_review
+                            && !matches!(
+                                c.source_kind.as_str(),
+                                "report_notice" | "wait_notice" | "landing_review"
+                            )
+                    });
+                    let last = ordinary.map(|c| c.recorded_at.as_str()).max();
+                    let changed = self
+                        .amended
+                        .get(thread)
+                        .zip(finish.as_ref())
+                        .is_some_and(|(at, done_at)| at > done_at);
+                    !changed
+                        && last
+                            .zip(finish.as_deref())
+                            .is_none_or(|(at, done_at)| at <= done_at)
+                }
             }
         };
         Some(compose::folded(finished && !share, same))

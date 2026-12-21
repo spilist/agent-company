@@ -130,6 +130,19 @@ def mayFold (commander sameMessages sameRevision : Bool) : Bool :=
 
 def folded (done sameMessages : Bool) : Bool := done && sameMessages
 
+/-- A linked outcome settles its commander request only on the current text and
+with an existing record: an answer needs its response, a refusal or resolution
+needs a reason, work needs an accepted or cancelled task, and another kind does
+not settle. -/
+def outcomeHandled (kind : String) (current present taskFinished reasoned : Bool) : Bool :=
+  current && present &&
+    if kind == "answered" then true
+    else if kind == "declined" || kind == "resolved" then reasoned
+    else if kind == "work" then taskFinished
+    else false
+
+def outcomeHandledKinds : List String := ["answered", "declined", "resolved", "work", "other"]
+
 theorem stale_fold_refused (commander sameMessages sameRevision : Bool) :
     mayFold commander sameMessages sameRevision = true ↔
     commander = true ∧ sameMessages = true ∧ sameRevision = true := by
@@ -138,9 +151,23 @@ theorem stale_fold_refused (commander sameMessages sameRevision : Bool) :
 theorem changed_messages_visible (done : Bool) : folded done false = false := by
   simp [folded]
 
+theorem a_stale_outcome_never_handles (kind : String) (present taskFinished reasoned : Bool) :
+    outcomeHandled kind false present taskFinished reasoned = false := by
+  simp [outcomeHandled]
+
+theorem unfinished_work_never_handles (current present reasoned : Bool) :
+    outcomeHandled "work" current present false reasoned = false := by
+  simp [outcomeHandled]
+
+theorem a_refusal_or_resolution_needs_a_reason (current present taskFinished : Bool) :
+    outcomeHandled "declined" current present taskFinished false = false ∧
+    outcomeHandled "resolved" current present taskFinished false = false := by
+  simp [outcomeHandled]
+
 rust_module rules where
   emit_fn mayFold
   emit_fn folded
+  emit_fn outcomeHandled
   emit_fn draftLimit
   emit_type Draft
   emit_fn mine
@@ -315,6 +342,11 @@ def tsSource : String :=
   "/** Whether the full board is read again at once; exactly when its drafts were skipped. */\n" ++
   "export function readsAgain(current: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.map fun c => toString (readsAgain c)) ++ "][Number(current)]!;\n}\n" ++
+  "export const outcomeHandledKinds = [" ++ String.intercalate ", " (outcomeHandledKinds.map fun k => "\"" ++ k ++ "\"") ++ "] as const;\n" ++
+  "export function outcomeHandled(kind: string, current: boolean, present: boolean, taskFinished: boolean, reasoned: boolean): boolean {\n" ++
+  "  const index = (outcomeHandledKinds as readonly string[]).indexOf(kind);\n" ++
+  "  if (index < 0) return false;\n" ++
+  "  return [" ++ String.intercalate ", " (outcomeHandledKinds.flatMap fun k => bools.flatMap fun c => bools.flatMap fun e => bools.flatMap fun t => bools.map fun r => toString (outcomeHandled k c e t r)) ++ "][index * 16 + Number(current) * 8 + Number(present) * 4 + Number(taskFinished) * 2 + Number(reasoned)]!;\n}\n" ++
   "export const receiptTimeoutMs = " ++ toString receiptTimeoutMs ++ ";\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
 

@@ -22,13 +22,13 @@ pub(super) fn read(
 ) -> Result<History> {
     acknowledgements(tx, comments)?;
     let owed_replies = owed_replies(tx, session)?;
-    let message_outcomes = workspace::promises::outcomes(tx, threads)?;
+
     let message_partitions = workspace::partition::project(tx, threads)?;
     Ok(History {
         work_sources: workspace::work_sources::project(tx, interpretations)?,
         owed_replies,
         promises,
-        message_outcomes,
+        message_outcomes: Vec::new(),
         message_partitions,
         terminal: None,
     })
