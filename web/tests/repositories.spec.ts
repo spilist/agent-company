@@ -671,3 +671,29 @@ test('the company shows each product with its decisions, owners, linked work and
     }
   } finally { await f.close(); }
 });
+
+test('cancelled work stays with its product when the company and product exchange places', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.apply('commander', { operation: 'repository', slug: 'slides', remote: null, reason: 'Presentation editor' });
+    for (const repository of ['slides', 'ac']) {
+      const task = (await f.apply('commander', { operation: 'open', title: 'Restore draft', body: 'Restore a draft.', requirements: '1. Keep edits.', session: null, consumer: 'commander', repository })).result.object;
+      if (repository === 'slides') await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'Deferred.' });
+    }
+    const mission = (await f.state()).goals.find(g => g.repository === 'slides')!.mission;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    const slides = page.getByRole('region', { name: 'slides repository' });
+    await expect(slides).toContainText('No areas');
+    await expect(slides.locator('summary')).toContainText('1 closed goal');
+    await slides.getByRole('link', { name: 'slides', exact: true }).click();
+    await slides.locator('summary').click();
+    const history = slides.locator(`[data-history="${mission}"]`);
+    await expect(history).toContainText('No area · 0 accepted · 1 cancelled');
+    await expect(page.locator('[data-goal]')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Company', exact: true }).click();
+    await expect(page.locator('[data-goal]')).toHaveCount(1);
+    await expect(page.locator('[data-history]')).toHaveCount(1);
+  } finally { await f.close(); }
+});

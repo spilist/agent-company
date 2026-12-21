@@ -6,10 +6,12 @@
   let { data, root, zoom, enter, open, repo = '' }: { data: Workspace; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const mine = $derived(data.goals.filter(g => !repo || g.repository === repo));
+  const registered = $derived(new Set(data.repositories.map(r => r.slug)));
   const live = $derived(mine.filter(g => !g.closed));
   // A closed goal with undecided work is not settled: it keeps its card, its question and its link,
   // and is named apart from the open goals counted here.
-  const cards = $derived(mine.filter(g => !isSettled(g)));
+  const pending = $derived(mine.filter(g => g.closed && !isSettled(g)));
+  const cards = $derived(mine.filter(g => !isSettled(g) || !registered.has(g.repository)));
   // Areas as the server places goals (Lean `areaOf` behind boards.list), in board order; goals in none come last.
   const groups = $derived.by(() => {
     const areas = data.boards.list.filter(b => b.kind === 'area');
@@ -29,7 +31,7 @@
 
 {#if cards.length}
   <section class="goals board-section" aria-label="Goals" data-destination="goals">
-    <p class="head section-title"><strong>Goals</strong><span class="count">{live.length}{#if cards.length > live.length}{` open · ${cards.length - live.length} closed awaiting a decision`}{/if}</span>
+    <p class="head section-title"><strong>Goals</strong><span class="count">{live.length}{#if pending.length}{` open · ${pending.length} closed awaiting a decision`}{/if}</span>
       <button class="jump" onclick={e => e.currentTarget.closest('main')?.querySelector('.waiting')?.scrollIntoView()}>Waiting ↓</button>
     </p>
     {#if built}<details class="build-details" data-build-details><summary>Installed build</summary><p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p></details>{/if}
@@ -41,11 +43,13 @@
         <div class="goal board-card" data-goal={goal.mission}>
           <p class="goal-head">
             <a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>
-            {#if goal.closed}<span class="repo closed" data-closed>Closed · awaiting a decision</span>{/if}
-            {#if goal.repository}<span class="repo"><a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository!))}>{goal.repository}</a></span>{/if}
+            {#if isSettled(goal)}<span class="repo">Closed · {goal.met} accepted</span>{:else if goal.closed}<span class="repo closed" data-closed>Closed · awaiting a decision</span>{/if}
+            {#if goal.dropped}<span class="repo">{goal.dropped} cancelled</span>{/if}
+            {#if !registered.has(goal.repository)}<span class="repo">Unknown product {goal.repository}</span>{:else}<span class="repo"><a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository!))}>{goal.repository}</a></span>{/if}
           </p>
           <div class="squares-row" class:whole={shown(detail, false)}><Squares squares={drawn(squares, shown(detail, false))} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>
           {#if shown(detail, false)}<ConditionList wrap conditions={goal.work.flatMap(w => w.conditions)} />{/if}
+          {#if !goal.work.length}<p>No work assigned</p>{:else if !goal.closed && !goal.pulse?.turns.length}<p>No next step recorded</p>{/if}
           {#if goal.pulse}<GoalPulse pulse={goal.pulse} summary={summary(goal.mission)} mission={goal.mission} repository={goal.repository} {data} {root} {open} {zoom} />{/if}
         </div>
       {/each}
