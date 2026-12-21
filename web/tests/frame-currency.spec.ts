@@ -718,8 +718,11 @@ test('Escape leaves an open edit before closing the open Tokens panel', async ({
 for (const width of [390, 1280]) {
   test(`three machine surveys survive empty limits, resume and reopen at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.clock.install();
+    // The second reading resets 20 s after the survey; only fastForward may move the page's time,
+    // or a slow machine passes that reset before the first poll that should show it.
     const checked_at = Date.now();
+    await page.clock.install({ time: checked_at });
+    await page.clock.pauseAt(checked_at + 1000);
     let reading = 0;
     const hosts = ['desktop', 'server', 'laptop'];
     const data = await connectOverlord(page, route => {
