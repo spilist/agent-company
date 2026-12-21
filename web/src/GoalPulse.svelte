@@ -52,6 +52,7 @@
       {@const link = go(answer.thread)}
       <p class="turn" data-respondent={answer.who}><a href={link.href} onclick={e => inside(e, link.run)}>Waiting for {named(answer.who)} to answer ↗</a></p>
     {/each}
+    {#if pulse.turns.length}<p class="status">Oldest first · No priority recorded</p>{/if}
     {#each pulse.turns as turn (turn.task)}
       {@const link = go(turn.thread)}
       <p class="turn" data-turn={turn.task} data-who={turn.who} data-former={turn.former || null}><a href={link.href} onclick={e => inside(e, link.run)}><span class="who">{whoLabel(turn)}</span> · {next(turn)} · {turn.title}{turn.repository !== repository ? ` · in\u00a0${turn.repository}` : ''} · {#if turn.since}<time datetime={turn.since} title={new Date(turn.since).toLocaleString()}>{dated(turn)}</time>{:else}{dated(turn)}{/if} ↗</a></p>

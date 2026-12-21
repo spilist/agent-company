@@ -73,3 +73,16 @@ fn authored_changes_reach_all_views_with_exact_text_and_source_digest() {
             .any(|edge| edge.label == "new declared relation")
     );
 }
+
+#[test]
+fn concept_map_references_resolve_in_the_vocabulary_and_the_checkout() {
+    use super::concepts_generated::{FILES, VOCABULARY};
+    let catalogue = parse(&source()).unwrap();
+    for (concept, id) in VOCABULARY {
+        assert!(catalogue.concepts.contains_key(*id), "{concept}: {id}");
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (owner, path) in FILES {
+        assert!(root.join(path).exists(), "{owner}: {path}");
+    }
+}

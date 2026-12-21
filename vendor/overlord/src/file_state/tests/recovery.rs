@@ -335,3 +335,38 @@ fn requests_before_state_tail_survive_restart_partial_append_and_truncation() {
     assert!(log.latest_request.is_none());
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn pi_error_stop_reason_survives_checkpoint_restore() {
+    let path = std::env::temp_dir().join(format!("overlord-pi-err-cp-{}.jsonl", std::process::id()));
+    let mut f = File::create(&path).unwrap();
+    writeln!(f, "{}", json!({"type":"session","id":"pi-1","cwd":"/tmp/p"})).unwrap();
+    writeln!(
+        f,
+        "{}",
+        json!({"type":"message","timestamp":"2026-12-02T01:00:00Z","message":{"role":"user","content":"run"}})
+    )
+    .unwrap();
+    writeln!(
+        f,
+        "{}",
+        json!({"type":"message","timestamp":"2026-12-02T01:00:05Z","message":{"role":"assistant","stopReason":"error","errorMessage":"API 500","content":[]}})
+    )
+    .unwrap();
+    drop(f);
+    let mut log = Log::default();
+    log.refresh(&path).unwrap();
+    assert!(log.last_stop_error);
+    let cp = log.checkpoint(&path, 1_000).unwrap();
+    let mut legacy = serde_json::to_value(&cp).unwrap();
+    legacy.as_object_mut().unwrap().remove("last_stop_error");
+    let legacy = serde_json::from_value(legacy).unwrap();
+    assert!(Log::restore(legacy).is_none());
+    for mut resumed in [Log::restore(saved_copy(&cp)).unwrap(), Log::default()] {
+        resumed.refresh(&path).unwrap();
+        let state = crate::file_state::tracker::transcript_state(&resumed, "pi_transcript", false).unwrap();
+        assert_eq!(state.kind, "error");
+        assert!(resumed.latest_response.is_none());
+    }
+    std::fs::remove_file(path).unwrap();
+}
