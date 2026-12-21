@@ -43,6 +43,10 @@ pub(super) fn locked(store: &Path) -> Result<Holdings> {
     Holdings::read(store, slot_holders(&slots::list()?)?)
 }
 
+pub(super) fn saved(store: &Path) -> Result<Holdings> {
+    Holdings::read(store, slot_holders(&slots::peek()?)?)
+}
+
 /// What a board's validator reads of the slots: the record, whose generations only grow, and each
 /// held slot's worker record, which names its task and start time.
 pub(super) fn tag() -> (Option<String>, Vec<Option<String>>) {
@@ -106,6 +110,27 @@ impl Holdings {
 
     pub(super) fn into_held(self) -> Vec<(String, Option<String>)> {
         self.held
+    }
+
+    pub(super) fn into_held_since(self) -> Vec<(String, Option<String>, Option<i64>)> {
+        let slots = self.slots;
+        let peers = self.peers;
+        self.held
+            .into_iter()
+            .map(|(owner, task)| {
+                let since = peers
+                    .iter()
+                    .find(|row| row.name == owner)
+                    .map(|row| row.reserved_at)
+                    .or_else(|| {
+                        slots
+                            .iter()
+                            .find(|slot| slot.owner == owner)
+                            .and_then(|slot| slot.started)
+                    });
+                (owner, task, since)
+            })
+            .collect()
     }
 
     /// The holder `resume::already_held` finds for an automatic start of `task`, with the

@@ -352,7 +352,13 @@ fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) ->
     Ok(())
 }
 
-pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> Result<Value> {
+pub(super) fn advance(
+    root: &Path,
+    actor: &str,
+    work: &Work,
+    check: &Value,
+    rerun: Option<(Option<&str>, u64)>,
+) -> Result<Value> {
     let repo = checkout()?;
     let gh = GitHub {
         repository: REPO,
@@ -391,6 +397,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
     };
     loop {
         let merged = facts["merged_commit"].as_str();
+        let (failed, why) = super::rerun::failure(rerun, &facts);
         let action = generated::serial_action(
             held,
             merged.is_some(),
@@ -398,14 +405,17 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
             facts["conflict"] == true,
             facts["review"] == "blocker",
             !facts.is_null(),
-            &facts["ci"].as_str().map(str::to_owned),
+            failed,
         );
         match action {
             Action::Open => {
                 facts = observe(publish(root, &repo, &gh, actor, work, check));
                 held = pending.try_exists()?;
             }
-            Action::Wait | Action::Retry => {
+            Action::Wait | Action::Retry | Action::Rerun => {
+                if action == Action::Retry && failed == generated::Failure::Spent {
+                    facts["rerun"] = json!(why);
+                }
                 facts["queue"] = json!(held);
                 facts["action"] = json!(action);
                 return Ok(facts);
