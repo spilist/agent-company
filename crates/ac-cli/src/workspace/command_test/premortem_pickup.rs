@@ -194,7 +194,7 @@ fn a_sample_cannot_clear_later_work_or_cover_an_equal_size_replacement() {
 }
 
 #[test]
-fn a_same_identity_hold_reason_change_is_changed_and_worker_view_reads_consistently() {
+fn a_same_identity_hold_reason_change_is_changed_and_a_worker_view_hides_the_commander_check() {
     let mut w = Workspace::new();
     let main = start(&w);
     let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
@@ -230,10 +230,27 @@ fn a_same_identity_hold_reason_change_is_changed_and_worker_view_reads_consisten
             .as_array()
             .unwrap()
             .iter()
-            .any(|g| g["mission"] == mission && g["check"].is_object())
+            .all(|g| g.get("check").is_none()),
+        "{worker}"
     );
     assert!(
         worker["schedules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s.get("premortem").is_none()),
+        "{worker}"
+    );
+    let commander = w.show();
+    assert!(
+        commander["home"]["goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["mission"] == mission && g["check"].is_object())
+    );
+    assert!(
+        commander["schedules"]
             .as_array()
             .unwrap()
             .iter()

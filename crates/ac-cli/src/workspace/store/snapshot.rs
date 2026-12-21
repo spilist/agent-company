@@ -352,7 +352,7 @@ fn project(
         &wip,
         installed.as_ref(),
     );
-    if session.is_none() {
+    if session.is_none() && viewer == Some("commander") {
         let asked_all = conversation::questions(tx, &every, None)?;
         schedule::goal_check::read(
             tx,
@@ -391,7 +391,7 @@ fn project(
         links,
         repositories,
         stats,
-        schedules: schedule::project(tx, session.is_none())?,
+        schedules: schedule::project(tx, session.is_none() && viewer == Some("commander"))?,
         journal,
         sessions,
         threads,
