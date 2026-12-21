@@ -5,12 +5,27 @@ pub(crate) fn panel(root: &Path, snapshot: &Value) -> Value {
     let at = now();
     let (local, peers) = readings(root);
     let mut surveys = Vec::new();
+    let mut credits = Vec::new();
     for survey in local.iter().chain(peers.values().flatten()) {
         for (cli, reading) in &survey.agents {
             if let Some(q) = &reading.quota {
                 surveys.push(json!({
                     "host": survey.host, "checked_at": survey.checked_at, "cli": cli,
                     "quota": q, "fresh": q.fresh(at) && rules::reading_fresh(survey.checked_at, at, None)
+                }));
+            }
+            if cli == "pi"
+                && let Some(reading) = &reading.credits
+            {
+                let (error, snapshot) = match (reading.error, &reading.snapshot) {
+                    (None, Some(snapshot)) if snapshot.currency == "USD" => (None, Some(snapshot)),
+                    (Some(error), None) => (Some(error), None),
+                    _ => (Some(super::credit::Error::Invalid), None),
+                };
+                credits.push(json!({
+                    "host": survey.host, "checked_at": survey.checked_at, "cli": cli,
+                    "fresh": reading.fresh(at) && rules::reading_fresh(survey.checked_at, at, None),
+                    "observed_at": reading.observed_at, "error": error, "snapshot": snapshot
                 }));
             }
         }
@@ -22,7 +37,7 @@ pub(crate) fn panel(root: &Path, snapshot: &Value) -> Value {
         })
         .ok();
     json!({"updated_at":snapshot["updated_at"].as_u64().unwrap_or_default(),
-           "accounts":accounts(snapshot, at, ledger.as_ref()), "surveys":surveys})
+           "accounts":accounts(snapshot, at, ledger.as_ref()), "surveys":surveys, "credits":credits})
 }
 
 fn accounts(snapshot: &Value, at: u64, ledger: Option<&rusqlite::Connection>) -> Vec<Value> {
