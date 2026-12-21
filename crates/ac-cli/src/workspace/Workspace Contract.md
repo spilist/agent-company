@@ -124,7 +124,7 @@ The [process test](command_test/mcp.rs) runs the bridge against a disposable con
 ## Connected conversation over HTTP
 
 A client that can only add a URL and a header, such as a Grok Bot custom connector, reaches the same bridge through `ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write`.
-The tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
+By default the tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
 The entry starts only on a loopback address, with a session credential, an existing thread, a usable token file and the mode named; the operator's reverse proxy decides who can reach it.
 
 - The token is `mcp-` followed by 64 hexadecimal digits, which no workspace credential matches, so a workspace credential cannot serve as the token.
@@ -157,6 +157,39 @@ The [check](mcp_check.rs#run) accepts a loopback `ADDRESS` or an explicit fixed-
 The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
 The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
 The [operations guide](../../../../web/Workspace.md#remote-conversation-entry) owns exposure and shutdown.
+
+### Dedicated statement relay
+
+Set `AC_MCP_CONVERSATION` on the HTTP entry to one stable provider-qualified conversation ID that distinguishes the dedicated bot and chat.
+Use a separate session from main, a thread routed to main and `write` mode.
+Restart without the variable to return to ordinary evidence-only quotes.
+The sender must supply the same conversation and `role=user` for each original message, a stable provider event ID, its revision and verbatim text including the opening request.
+Keep independent events separate even when the text matches.
+Never substitute a forwarded quotation, a bot reply, a summary or a guessed ID.
+The [bridge](mcp.rs#Bridge::call) checks the declared fields only.
+Anyone holding the token can misstate them.
+The label stays unverified and supplies no identity or approval.
+
+A provider conversation and event identify one relayed message. A revision is an opaque identifier.
+Send the first version without `previous_revision`. For an edit, supply the source's exact predecessor in `previous_revision`.
+The bridge cannot infer order from a timestamp, a number in a label or the order of calls.
+If the source cannot supply the link, leave the edit unconfirmed.
+A missing original, competing edit or mismatched predecessor creates no new request for a reply.
+Identical calls, including retries of an older version, replay their original receipts.
+The same request key spans both modes.
+Replaying a legacy quote in dedicated mode gives a conflict without adding a message or retroactively requesting a reply.
+Treat a missing receipt, connection error or tool error as unconfirmed and check the original thread before retrying identical input.
+`status.statements` reports whether the entry requests replies and explains the limits of coverage.
+The bridge has no feed of unsent messages and cannot establish completeness.
+
+[Peer requests](owed.rs#check_request) reach main through the existing reply hook and idle reminder.
+Main answers with `ac workspace reply --to THREAD COMMENT DIGEST TEXT` from `owed_replies`.
+A correction uses the existing author's amendment on the original comment. The writer checks its predecessor in the transaction after receipt replay.
+The hook and idle reminder carry one outstanding request per event with the latest digest. Acknowledging the earlier text or answering that digest cannot clear the new request.
+Dedicated `evidence` is scoped to the relaying session, thread and configured conversation. Recent and evidence associate replies and resolutions with the current text. Earlier versions and outcomes stay in the workspace record.
+The [process tests](command_test/mcp_relay.rs) exercise conflicting first versions, replay, corrections after receipt, competing edits, main handoff and reminders.
+Other tools retain their thread and board scope.
+The [browser test](../../../../web/tests/conversation-fold.spec.ts) follows a request from loopback HTTP through the hook, Recent and the linked reply, alongside a correction and an independent identical message.
 
 ## Tailscale access rules and farm-name MCP
 
@@ -229,6 +262,10 @@ For delegated creation the body remains an assistant message; the mission's orig
 `comment` and `acknowledge` identify `thread`; an acknowledgement names the `digest` of the text its session read, the message's own or one amendment's, records receipt of that text only, and never lowers what the session already holds.
 In a conversation routed to the bound main, another registered session may set `request_reply: true` on a `comment` with text. The [rule](../journal/spec/Workspace.lean) checks the sender and route when the write commits.
 [Reply obligations](owed.rs) retain each such request separately from the latest commander message. Each row in `owed_replies` names the sender as `actor` and the receiver as `session`.
+A quote or goal proposal that a registered session posted through the MCP bridge without `request_reply` (the entry without `AC_MCP_CONVERSATION`, or a comment stored before reply requests) is owed the same way while its conversation routes to main and its author is not the current main. It keeps its unverified label, never becomes a mission or an approval, and stays open until answered or resolved.
+On the compact and full boards, Decisions shows a pending session goal proposal for main once, in place of its reply card.
+The current title and intent must match the tool schema and the proposal key must reproduce the comment ID for that thread.
+A proposal links to its conversation and adds no commander question. Other session comments, including a `suggest_answer`, stay ordinary.
 Main answers a peer with a comment carrying `in_reply_to` and `reply_digest`, or records a reason with `resolve_reply`. Both require the exact pending version. An amendment opens the corrected version again.
 Messages and source digests are immutable and ordered.
 `amend` gives a message a new text and is allowed only to the identity that wrote the message, so the commander's words are changed by the commander alone.
