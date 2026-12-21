@@ -321,7 +321,33 @@ pub fn pulse(
         .iter()
         .map(|(id, t)| (*id, t.session.clone()))
         .collect();
-    super::resumer::resolve(goals, &sessions, reviewers, live);
+    // Who answers each undecided task's pending question, as its pending answer card names.
+    let deciders: HashMap<String, String> = goals
+        .iter()
+        .flat_map(|g| &g.work)
+        .filter(|w| w.undecided)
+        .filter_map(|w| {
+            asked
+                .iter()
+                .find(|q| {
+                    threads.iter().any(|t| {
+                        t.id == q.question.thread
+                            && generated::undecided(
+                                &w.task,
+                                &super::object(&t.target),
+                                &q.question
+                                    .affects
+                                    .iter()
+                                    .filter_map(super::object)
+                                    .collect::<Vec<_>>(),
+                                q.state,
+                            )
+                    })
+                })
+                .map(|q| (w.task.clone(), q.question.respondent.clone()))
+        })
+        .collect();
+    super::resumer::resolve(goals, &sessions, reviewers, &deciders, live);
     for goal in goals {
         let mut turns: Vec<PulseTurn> = Vec::new();
         let mut last: Option<PulseResult> = None;

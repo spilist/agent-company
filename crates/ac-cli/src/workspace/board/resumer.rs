@@ -2,7 +2,8 @@ use super::Goal;
 use crate::journal::{generated::Phase, prerequisites::By};
 use std::collections::{HashMap, HashSet};
 
-type Turns = HashMap<String, (Phase, Option<By>)>;
+/// Each row's phase, its own next step's owner, and whether a pending question holds it.
+type Turns = HashMap<String, (Phase, Option<By>, bool)>;
 
 /// Names who can move each waiting row: nobody in particular for member pickup, the live main for a
 /// decision, and for an open prerequisite whoever can move that prerequisite. A waiting
@@ -13,18 +14,19 @@ pub(super) fn resolve(
     goals: &mut [Goal],
     sessions: &HashMap<&str, Option<String>>,
     reviewers: &HashMap<String, String>,
+    deciders: &HashMap<String, String>,
     live: &Option<String>,
 ) {
     let turns: Turns = goals
         .iter()
         .flat_map(|g| &g.work)
-        .map(|w| (w.task.clone(), (w.phase, w.resumes_by.clone())))
+        .map(|w| (w.task.clone(), (w.phase, w.resumes_by.clone(), w.undecided)))
         .collect();
     for work in goals.iter_mut().flat_map(|g| g.work.iter_mut()) {
         work.resumer = work.resumes_by.as_ref().map(|by| match by {
             By::Member => None,
             By::Main => live.clone(),
-            By::Task(id) => actor(id, &turns, sessions, reviewers, live),
+            By::Task(id) => actor(id, &turns, sessions, (reviewers, deciders), live),
         });
     }
 }
@@ -33,7 +35,7 @@ fn actor<'a>(
     mut id: &'a str,
     turns: &'a Turns,
     sessions: &HashMap<&str, Option<String>>,
-    reviewers: &HashMap<String, String>,
+    (reviewers, deciders): (&HashMap<String, String>, &HashMap<String, String>),
     live: &Option<String>,
 ) -> Option<String> {
     let mut seen = HashSet::new();
@@ -43,16 +45,18 @@ fn actor<'a>(
             return live.clone();
         }
         return match turns.get(id) {
+            // A pending question holds the prerequisite in any phase: its respondent moves it.
+            Some((.., true)) => deciders.get(id).cloned().or_else(|| live.clone()),
             // Only a reviewer who may assess now moves a report; without one, main finds one.
-            Some((Phase::Reported, _)) => reviewers.get(id).cloned().or_else(|| live.clone()),
-            Some((Phase::Ready, _)) | Some((Phase::Waiting, Some(By::Member))) => None,
-            Some((Phase::Waiting, Some(By::Task(next)))) => {
+            Some((Phase::Reported, ..)) => reviewers.get(id).cloned().or_else(|| live.clone()),
+            Some((Phase::Ready, ..)) | Some((Phase::Waiting, Some(By::Member), _)) => None,
+            Some((Phase::Waiting, Some(By::Task(next)), _)) => {
                 id = next;
                 continue;
             }
-            // A waiting prerequisite that needs a decision, or whose step is undecided, is main's;
-            // its stopped worker cannot move it.
-            Some((Phase::Waiting, Some(By::Main) | None)) => live.clone(),
+            // A waiting prerequisite that needs main's decision, or has no step, is main's; its
+            // stopped worker cannot move it.
+            Some((Phase::Waiting, Some(By::Main) | None, _)) => live.clone(),
             _ => sessions.get(id).cloned().flatten(),
         };
     }
@@ -64,7 +68,7 @@ mod tests {
 
     fn turns(rows: &[(&str, Phase, Option<By>)]) -> Turns {
         rows.iter()
-            .map(|(id, phase, by)| ((*id).into(), (*phase, by.clone())))
+            .map(|(id, phase, by)| ((*id).into(), (*phase, by.clone(), false)))
             .collect()
     }
 
@@ -81,7 +85,13 @@ mod tests {
         let authorized: HashMap<String, String> = [("c".into(), "reviewer-r".into())].into();
         let live = Some("main".to_owned());
         let who = |rows: &[(&str, Phase, Option<By>)], id: &str, reviewers: &HashMap<_, _>| {
-            actor(id, &turns(rows), &sessions, reviewers, &live)
+            actor(
+                id,
+                &turns(rows),
+                &sessions,
+                (reviewers, &HashMap::new()),
+                &live,
+            )
         };
         // A waits on B, B waits on C, C is reported to R: R acts, not B's stopped worker.
         let chain = [
@@ -105,8 +115,16 @@ mod tests {
         assert_eq!(at((Phase::Ready, None)), None);
         assert_eq!(at((Phase::Waiting, Some(By::Member))), None);
         assert_eq!(at((Phase::Waiting, Some(By::Main))), live);
-        // An undecided waiting prerequisite has no step; main, not its stopped worker, acts.
+        // A waiting prerequisite with no step is main's, not its stopped worker's.
         assert_eq!(at((Phase::Waiting, None)), live);
+        // A pending question on a prerequisite, in any phase, is its respondent's to move.
+        let mut held = turns(&deeper((Phase::Waiting, None)));
+        held.get_mut("d").unwrap().2 = true;
+        let deciders: HashMap<String, String> = [("d".into(), "commander".into())].into();
+        let asked = |t: &Turns| actor("b", t, &sessions, (&authorized, &deciders), &live);
+        assert_eq!(asked(&held), Some("commander".into()));
+        held.get_mut("d").unwrap().0 = Phase::Reported;
+        assert_eq!(asked(&held), Some("commander".into()));
         // A cycle that slipped past recording is main's to break and does not loop.
         let cycle = [
             ("b", Phase::Waiting, task("c")),

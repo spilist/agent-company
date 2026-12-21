@@ -156,7 +156,9 @@ fn next(text: impl Into<String>, by: By) -> Option<Next> {
 
 pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> Option<Next> {
     let wait = current_wait(task)?;
-    if wait.outcome == Outcome::Uncertain {
+    let uncertain = wait.outcome == Outcome::Uncertain;
+    // An uncertain wait over an earlier open hold still waits for that hold first.
+    if uncertain && unheld(task, &lookup) {
         return next("Uncertain wait · main decides", By::Main);
     }
     if holds(task).next().is_none() {
@@ -204,6 +206,9 @@ pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> 
         );
     }
     let mut step = held.join("; ");
+    if uncertain {
+        step.push_str("; then main decides the uncertain wait");
+    }
     if let Some(first) = step.get(..1) {
         step = first.to_uppercase() + &step[1..];
     }
@@ -356,6 +361,27 @@ mod tests {
         assert_eq!(
             (n.text.as_str(), n.by),
             ("B revised since the wait · main decides", By::Main)
+        );
+        // An uncertain re-wait over an open hold names that hold's mover before main's decision.
+        let mut unsure = a.clone();
+        unsure.reports[1].outcome = Outcome::Uncertain;
+        let open = |id: &str| match id {
+            "b" => Some((Phase::Reported, 1)),
+            _ => Some((Phase::Accepted, 1)),
+        };
+        let n = next_step(&unsure, open).unwrap();
+        assert_eq!(
+            (n.text.as_str(), n.by),
+            (
+                "Waits for b · Reported; then main decides the uncertain wait",
+                By::Task("b".into())
+            )
+        );
+        let met = |_: &str| Some((Phase::Accepted, 1));
+        let n = next_step(&unsure, met).unwrap();
+        assert_eq!(
+            (n.text.as_str(), n.by),
+            ("Uncertain wait · main decides", By::Main)
         );
         let tasks = [a.clone()];
         let load = |id: &str| Ok(tasks.iter().find(|t| t.id == id).cloned());

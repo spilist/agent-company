@@ -575,4 +575,36 @@ fn a_chain_of_waits_names_who_may_assess_its_end_on_pulse_and_home() {
     );
     assert_eq!(blocked(&w, a)["who"], "worker-a", "{}", blocked(&w, a));
     assert_eq!(turn(&w, a)["who"], "worker-a", "{}", turn(&w, a));
+    // A question on B for the commander holds B until answered: the commander acts for A.
+    w.apply("b-ask", "worker-a", question(&w, b, "commander"));
+    assert_eq!(blocked(&w, a)["who"], "commander", "{}", blocked(&w, a));
+    assert_eq!(turn(&w, a)["who"], "commander", "{}", turn(&w, a));
+    w.apply("b-decide","commander",json!({"operation":"answer","thread":b,"question":"b-ask","basis":thread(&w,b)["basis"],"body":"Whole first use"}));
+    assert_eq!(turn(&w, a)["who"], "worker-a", "{}", turn(&w, a));
+}
+
+#[test]
+fn an_uncertain_wait_over_an_open_hold_names_the_hold_first() {
+    let w = Workspace::new();
+    let p = pair(&w);
+    let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
+    w.apply(
+        "draft-wait",
+        "worker-a",
+        wait(&w, draft, &p.draft_sortie, json!([composer]), false),
+    );
+    w.apply(
+        "draft-unsure",
+        "worker-a",
+        wait(&w, draft, &p.draft_sortie, json!(null), true),
+    );
+    let step = format!("Waits for {composer} · Running; then main decides the uncertain wait");
+    assert_eq!(standing(&w, draft), step);
+    assert_eq!(
+        blocked(&w, draft)["who"],
+        "worker-a",
+        "the composer's worker"
+    );
+    accept(&w, composer, &p.composer_sortie, "composer-done");
+    assert_eq!(standing(&w, draft), "Uncertain wait · main decides");
 }

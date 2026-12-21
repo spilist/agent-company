@@ -245,6 +245,10 @@ pub(crate) fn message_restartable(
 /// `message_restartable` against the committed journal, for the restart assignment's guard.
 /// `valid_trigger` stays provenance only, so displaced-restart cleanup still proves its trigger
 /// after the task left the waiting phase.
+/// Bound: a hold's prerequisite revised between launch and assignment refuses the assignment
+/// while the task stays waiting, the same as an owner's re-wait in that window. Displaced cleanup
+/// (`generated::idle`) covers only idle phases, so such a keyless attempt keeps its slot until main
+/// acts on the supervisor's refusal; extending cleanup to a still-waiting task is a model change.
 pub(crate) fn restartable_now(
     db: &rusqlite::Connection,
     task: &crate::journal::types::Task,
