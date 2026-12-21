@@ -29,9 +29,9 @@
   // A refresh always carries the commander's latest message, so a partial conversation without one hides none.
   const listed = $derived(!!full && !full.partial?.some(id => full.actor !== 'commander' || full.comments.some(c => c.thread === id && c.actor === full.actor)));
   $effect(() => {
-    if (!full || !expanded || mode !== 'boards') return;
+    if (!full || !expanded || mode !== 'boards') { checked = ''; return; }
     if (q ? !searched : view === 'recent' && !listed) untrack(() => whole?.());
-    else if (q) checked = q;
+    else checked = q;
   });
   const excerpt = (body: string) => {
     const start = Math.max(0, body.toLowerCase().indexOf(q) - 30);
@@ -70,7 +70,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{/each}{#if !searched}<p class="muted">Loading conversations…</p>{:else if !matches.length}<p class="muted">Nothing matches.</p>{/if}</section>
       {:else if view === 'recent'}
-        {#if !listed}<p class="muted">Loading conversations…</p>{/if}{#if full}<Recent data={full} {root} {open} />{/if}
+        {#if full}<Recent data={full} {root} {open} />{/if}{#if !listed}<p class="muted">Loading conversations…</p>{/if}
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}

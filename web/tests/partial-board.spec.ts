@@ -42,7 +42,8 @@ for (const viewport of sizes) {
       const send = pane.getByRole('button', { name: 'Answer', exact: true });
       if (await send.isVisible()) await send.click();
       await expect.poll(async () => (await f.state()).decisions?.length).toBe(0);
-      await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeEnabled();
+      // Until its receipt is read back, closing loads the full board to recover the submission instead of the first view.
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('ac.pending.actor.commander'))).toBeNull();
 
       // With the clock stopped no three-second poll runs, so only an immediate second read can bring the answer.
       await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
