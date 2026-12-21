@@ -128,15 +128,21 @@ fn heartbeat(
     every: Duration,
     mut ping: impl FnMut() -> Result<Value>,
 ) {
-    let mut ping_now = true;
-    let mut last = Instant::now();
+    let mut next = Instant::now();
     while !over.load(std::sync::atomic::Ordering::Relaxed) {
-        if ping_now || last.elapsed() >= every {
+        let now = Instant::now();
+        if now >= next {
             let _ = ping();
-            last = Instant::now();
-            ping_now = false;
+            next += every;
+            let after = Instant::now();
+            if next <= after {
+                next = after + every;
+            }
         }
-        std::thread::sleep(every.min(Duration::from_millis(200)));
+        let wait = next
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_millis(200));
+        std::thread::sleep(wait);
     }
 }
 
@@ -338,10 +344,10 @@ mod tests {
             });
             let began = Instant::now();
             while pings.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-                assert!(
-                    began.elapsed() < Duration::from_secs(2),
-                    "no immediate ping"
-                );
+                if began.elapsed() >= Duration::from_secs(2) {
+                    over.store(true, std::sync::atomic::Ordering::Relaxed);
+                    panic!("no immediate ping");
+                }
                 std::thread::sleep(Duration::from_millis(10));
             }
             over.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -355,6 +361,8 @@ mod tests {
         };
         let timer = include_str!("../../../../../deploy/agent-company-member@.timer");
         assert!(timer.lines().any(|line| line == "OnCalendar=*:0/10"));
+        assert!(timer.lines().any(|line| line == "RandomizedDelaySec=20"));
+        assert!(!timer.lines().any(|line| line.starts_with("AccuracySec=")));
         let wake = Duration::from_secs(10 * 60);
         let jitter = Duration::from_secs(20 + 60);
         let minimum = Duration::from_secs(MIN_SILENCE_SECONDS);
@@ -366,6 +374,19 @@ mod tests {
             HEARTBEAT * 3 <= minimum + SESSION_RECORD_INTERVAL,
             "three heartbeats fit before the minimum threshold expires"
         );
+    }
+
+    #[test]
+    fn a_configured_threshold_below_the_minimum_is_raised_to_it_and_large_values_saturate() {
+        use crate::workspace::worker::machines::silence::{MIN_SILENCE_SECONDS, threshold_ms};
+        assert_eq!(threshold_ms(None), 1800 * 1000);
+        assert_eq!(threshold_ms(Some("nonsense")), 1800 * 1000);
+        assert_eq!(threshold_ms(Some("0")), 1800 * 1000);
+        assert_eq!(threshold_ms(Some("120")), MIN_SILENCE_SECONDS * 1000);
+        assert_eq!(threshold_ms(Some("300")), MIN_SILENCE_SECONDS * 1000);
+        assert_eq!(threshold_ms(Some("900")), 900 * 1000);
+        assert_eq!(threshold_ms(Some("1800")), 1800 * 1000);
+        assert_eq!(threshold_ms(Some("18446744073709552")), u64::MAX);
     }
 
     #[test]

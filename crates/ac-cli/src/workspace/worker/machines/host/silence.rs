@@ -28,9 +28,8 @@ fn threshold_seconds(raw: Option<&str>) -> u64 {
         .max(MIN_SILENCE_SECONDS)
 }
 
-fn threshold_ms() -> u64 {
-    threshold_seconds(std::env::var("AC_WORKER_SILENCE_SECONDS").ok().as_deref())
-        .saturating_mul(1000)
+pub(in crate::workspace::worker) fn threshold_ms(raw: Option<&str>) -> u64 {
+    threshold_seconds(raw).saturating_mul(1000)
 }
 
 fn state(root: &Path, wait: Duration) -> Result<Connection> {
@@ -329,10 +328,17 @@ impl Main<'_> {
         };
         view["actor"] = json!(session);
         for (task, sortie) in cron_work::stopped(&view) {
-            let refs = [format!("{session}-{task}")];
-            self.say(&task, format!(
+            let body = format!(
                 "{session} has been silent since {heard}, so its turn on this task ended: the task is ready again and its conversation goes back to main. {}",
-                checkpoint(&view, &task, &refs)))?;
+                checkpoint(&view, &task, &[format!("{session}-{task}")])
+            );
+            if silent()?.is_none() {
+                return Ok(());
+            }
+            self.say(&task, body)?;
+            if silent()?.is_none() {
+                return Ok(());
+            }
             reclaim::return_to_ready(
                 self.endpoint,
                 &self.key,
@@ -391,10 +397,11 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
     });
     db.execute_batch(if marked.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
     marked?;
+    let raw = std::env::var("AC_WORKER_SILENCE_SECONDS").ok();
     let clock = Clock {
         now,
         since,
-        threshold: threshold_ms(),
+        threshold: threshold_ms(raw.as_deref()),
     };
     let journal = storage::read_database(&root.join("journal.sqlite3"))?;
     let Some(main) = lifecycle::main_session(&journal)? else {
@@ -470,25 +477,5 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
         Ok(None)
     } else {
         Err(problems.join("; ").into())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_configured_threshold_below_the_minimum_is_raised_to_it_and_large_values_saturate() {
-        assert_eq!(threshold_seconds(None), 1800);
-        assert_eq!(threshold_seconds(Some("nonsense")), 1800);
-        assert_eq!(threshold_seconds(Some("0")), 1800);
-        assert_eq!(threshold_seconds(Some("120")), MIN_SILENCE_SECONDS);
-        assert_eq!(threshold_seconds(Some("300")), MIN_SILENCE_SECONDS);
-        assert_eq!(threshold_seconds(Some("900")), 900);
-        assert_eq!(threshold_seconds(Some("1800")), 1800);
-        assert_eq!(
-            threshold_seconds(Some("18446744073709552")).saturating_mul(1000),
-            u64::MAX
-        );
     }
 }
