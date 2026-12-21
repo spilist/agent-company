@@ -22,7 +22,15 @@ fn run(
     questions: &[QuestionView],
     perf: &perf::Perf,
 ) -> Result<Option<NextWork>> {
-    project::<()>(db, j, goals, threads, questions, perf, &reviewers(j), None)
+    project::<()>(
+        db,
+        j,
+        goals,
+        (threads, questions),
+        perf,
+        &reviewers(j),
+        None,
+    )
 }
 
 fn task(id: &str, phase: Phase, consumer: &str, requirements: &str) -> Task {
@@ -226,8 +234,7 @@ fn all_blocked_returns_the_first_blocked_reason_and_scopes_goals() {
         &db,
         &j2,
         &goals2,
-        &[thread("t1", None), thread("t2", None)],
-        &[],
+        (&[thread("t1", None), thread("t2", None)], &[]),
         &ok_perf(),
         &reviewers(&j),
         None,
