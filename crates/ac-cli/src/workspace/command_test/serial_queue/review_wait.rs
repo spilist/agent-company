@@ -186,7 +186,33 @@ fn exercise(mode: &str) {
         });
         assert_eq!(posts().len(), 1);
         w.stop();
+        let mut foreign = drifted.clone();
+        foreign["number"] = json!(99);
+        save(
+            "ci",
+            json!({"workflow_runs":[{"id":10,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
+            "status":"completed","conclusion":"success","pull_requests":[foreign]}]}),
+        );
+        w.start();
+        wait(&root, "another PR's run keeps the lane", || {
+            fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&waiting))
+        });
+        assert_eq!(posts().len(), 1);
+        w.stop();
         verify(&drifted);
+        let review = fs::read(root.join("comments")).unwrap();
+        save(
+            "comments",
+            json!([{"id":13,"user":{"login":"worker"},"body":"Pending"}]),
+        );
+        w.start();
+        let pending = format!("waits for the external review of {head}");
+        wait(&root, "pending external review keeps the lane", || {
+            fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&pending))
+        });
+        assert_eq!(posts().len(), 1);
+        w.stop();
+        save("comments", serde_json::from_slice(&review).unwrap());
         w.start();
         let next = published(1, &moved, 1, 8);
         let other = next["head"]["sha"].as_str().unwrap();
@@ -200,6 +226,13 @@ fn exercise(mode: &str) {
         let review = helpers::review(&w, "ws-third-task", other, None);
         w.apply("repair-moved","worker-b",json!({"operation":"comment","landing_review":true,"thread":"ws-third-task","report":"ws-third-report",
             "body":json!({"review":review,"verdict":"blocker"}).to_string()}));
+        wait(&root, "repair on moved main", || {
+            exists(
+                "SELECT 1 FROM landing_progress WHERE report='ws-third-report' AND status='retry'",
+            ) && exists(
+                "SELECT 1 FROM workspace_comments WHERE thread='ws-third-task' AND id GLOB 'repair-*'",
+            )
+        });
         let again = published(2, &moved, 0, 7);
         let rebuilt = again["head"]["sha"].as_str().unwrap();
         assert!(exists(&format!(

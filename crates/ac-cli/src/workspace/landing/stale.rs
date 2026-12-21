@@ -82,17 +82,34 @@ pub(super) fn unlisted(report: &str, base: &str) -> Value {
 
 pub(super) fn yielded(
     gh: &super::github::GitHub,
-    report: &str,
-    base: &str,
-    head: &str,
+    pending: &Path,
+    work: &super::Work,
+    number: u64,
+    pr: &Value,
     observed: Value,
 ) -> super::Result<Value> {
-    if !super::manual::settled(gh, head)? {
-        return Ok(json!({"flight":true,"hold_reason":format!(
-            "Queue report {report} waits for the Verify run of {head} on {base} to finish before yielding")}));
+    let head = observed["head"].as_str().ok_or("Missing bound head")?;
+    let wait = |what: &str| {
+        Ok(json!({"flight":true,"hold_reason":format!(
+            "Queue report {} waits for the {what} of {head} to finish before yielding", work.report)}))
+    };
+    if !super::manual::settled(gh, number, head)? {
+        return wait("Verify run");
     }
-    Ok(json!({"terminal_hold":true,"observed_publication":observed,
-        "hold_reason":format!("Queue report {report} yielded. Main moved past {base}")}))
+    let git = pending.parent().ok_or("Missing hold directory")?;
+    let base = pr["base"]["sha"].as_str().ok_or("Missing PR base")?;
+    if let Err(error) = super::absence::collect(gh, git, work, number, head, base) {
+        if super::manual::review_pending(&*error) {
+            return wait("external review");
+        }
+        return Err(error);
+    }
+    let reason = format!(
+        "Queue report {} yielded. Main moved past {}",
+        work.report,
+        observed["base"].as_str().unwrap_or_default()
+    );
+    Ok(json!({"terminal_hold":true,"observed_publication":observed,"hold_reason":reason}))
 }
 
 /// Whether a report other than `report` awaits main's choice on the current base. Without a

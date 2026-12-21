@@ -36,10 +36,16 @@ The arrival review of the queued report found a permanent stall.
 A confirmed publication rebuilt its integration on the bound base after main had moved, and the PR's moved base then failed every pass without giving up the lane.
 The restart check now pushes a new main and moves the PR base while the first report's Verify runs.
 It previously held with "Integration no longer matches this report and base".
-Now the first report keeps the lane until that run finishes, since a run of the old integration still costs CI even though it can never be merged.
+Now the first report keeps the lane while that run is in progress, while only another PR's completed run at the same head exists, and while its external review is incomplete.
+A run of the old integration can never be merged, but it still costs CI and its review may still be in progress.
 The independent report then publishes on the new main and reaches Verify and repair, and the first report is integrated again with a new binding on the new main.
 The check counts three pushes and no merge request or hold.
-A publisher yields when local Git shows main descends from its bound base, the exact PR is still open and its latest Verify run has completed.
-Before any push or PR creation on the old base it stops without an effect.
+Replaying it without the run wait, or without the run's PR attribution, let the first report yield early and failed the check.
+
+A publisher yields when local Git shows main descends from its bound base, the exact PR is still open, and its own latest Verify run and external review have completed.
+It first saves confirmation of that PR, so a later empty listing keeps the lane.
+Main's verdict on the superseded integration is not awaited.
+When main is known to have moved, the publisher stops before any push or PR creation on the old base.
 An unknown creation outcome or an unreadable run keeps the lane.
-A confirmed PR missing from the listing keeps the lane and names the report for reconciliation, and a main that does not descend from the bound base, before or during publication, waits for reconciliation.
+A confirmed PR missing from the listing, a bound PR that is no longer open, and a main that does not descend from the bound base keep the lane and name the report for reconciliation.
+The process check starts from a confirmed binding; the unconfirmed path is covered by reading only.

@@ -206,8 +206,18 @@ fn publish(
         Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
-    if moved && pr["state"] == "open" {
-        return super::stale::yielded(gh, &work.report, &base, &head, observed);
+    if moved {
+        if pr["state"] != "open" {
+            return Err(format!(
+                "Bound PR #{number} on {base} is not open after main moved. Reconcile it"
+            )
+            .into());
+        }
+        if !confirmed {
+            let db = storage::database(&root.join("journal.sqlite3"))?;
+            super::checks::confirm(&db, work, &base, &head)?;
+        }
+        return super::stale::yielded(gh, &pending, work, number, &pr, observed);
     }
     if !confirmed && pr["state"] == "open" && pr["base"]["sha"] == base {
         super::checks::confirm(
