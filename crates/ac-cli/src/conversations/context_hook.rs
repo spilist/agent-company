@@ -1,11 +1,10 @@
-mod output;
+pub(super) mod output;
 mod recent;
 pub(super) use recent::read_recent;
 
 use super::Result;
 use ac_agents::{Agent, Hook, Moment};
 use output::format_output;
-pub(super) use output::shows_stale_notice;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{

@@ -274,9 +274,8 @@ pub(super) fn launch(provider: &str, pending: bool) {
     };
     let stale_news = || {
         stale_asked.set(true);
-        // Silent events observe staleness without claiming or clearing a notice.
         hook.as_ref()
-            .is_none_or(|h| super::context_hook::shows_stale_notice(h.moment))
+            .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment))
             && first_notice(provider, session, "stale", STALE_NOTICE, true)
     };
     if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
