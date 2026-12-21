@@ -73,26 +73,8 @@ impl Overlord {
         self.0.lock().unwrap().peers = peers;
     }
     fn answer(&self, mut stream: std::net::TcpStream) {
-        let (mut request, mut chunk) = (Vec::new(), [0u8; 4096]);
-        let complete = |request: &[u8]| {
-            let text = String::from_utf8_lossy(request).to_ascii_lowercase();
-            let head = text.find("\r\n\r\n")? + 4;
-            let length = text.split("content-length: ").nth(1);
-            let length = length.map_or(0, |rest| rest.lines().next().unwrap().parse().unwrap());
-            (request.len() >= head + length).then(|| (text[..head].to_owned(), head))
-        };
-        let (head, body) = loop {
-            let read = match stream.read(&mut chunk) {
-                Ok(read) => read,
-                Err(_) => return,
-            };
-            if read == 0 {
-                return;
-            }
-            request.extend_from_slice(&chunk[..read]);
-            if let Some(found) = complete(&request) {
-                break found;
-            }
+        let Some((head, request)) = whole_request(&mut stream) else {
+            return;
         };
         if head.starts_with("post /api/keys ") {
             self.0.lock().unwrap().waiting += 1;
@@ -123,7 +105,7 @@ impl Overlord {
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":stand.peers}))
         } else if head.starts_with("post /api/terminal-create ") {
-            let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
+            let sent: Value = serde_json::from_slice(&request).unwrap();
             let asked_again = stand.lost.as_ref() == Some(&sent);
             let failure = match sent["target"].as_str().unwrap() {
                 "bad" => Some(409),
@@ -153,7 +135,7 @@ impl Overlord {
         } else {
             assert!(head.starts_with("post /api/keys "), "{head}");
             let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");
-            let sent: Value = serde_json::from_slice(&request[body..]).unwrap();
+            let sent: Value = serde_json::from_slice(&request).unwrap();
             let (status, error) = if !stand.draft.is_empty() && sent["expect_idle"] == true {
                 (
                     409,
@@ -220,6 +202,27 @@ pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Valu
         pane[key] = value.clone();
     }
     pane
+}
+/// Reads one HTTP request to the end of its declared body and returns its lowercase head and its body.
+/// A stub that answers after its first read can close with the body unread, which resets the
+/// caller's connection; the product reports that as a refused request.
+pub(super) fn whole_request(stream: &mut impl Read) -> Option<(String, Vec<u8>)> {
+    let (mut request, mut chunk) = (Vec::new(), [0u8; 4096]);
+    loop {
+        let read = stream.read(&mut chunk).ok().filter(|&read| read > 0)?;
+        request.extend_from_slice(&chunk[..read]);
+        let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+        let Some(end) = text.find("\r\n\r\n").map(|end| end + 4) else {
+            continue;
+        };
+        let length = text[..end]
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok())
+            .unwrap_or(0);
+        if request.len() >= end + length {
+            return Some((text[..end].to_owned(), request[end..end + length].to_vec()));
+        }
+    }
 }
 pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     // The wait itself is on an observed event; this cap is only a watchdog for CI load.
