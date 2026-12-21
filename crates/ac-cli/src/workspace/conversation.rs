@@ -407,6 +407,7 @@ pub fn execute(
                 super::promises::link_outcome(
                     db,
                     &request.key,
+                    &request.actor,
                     thread,
                     source,
                     "work",

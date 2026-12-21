@@ -195,7 +195,7 @@ A queued message is still waiting. Track it until the receiver acknowledges the 
 Keep one publisher per destination and hold conflicting actions until acknowledgement. Record the method and verified result in ac.
 
 When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID and deadline in the same request.
-Use `in_reply_to` on a reply or work request to record how that message was handled, and `outcome: "declined"` with a nonblank `reason` on a reply when it will not be done.
+Use `in_reply_to` and the exact `reply_digest` on a reply to record how that text version was handled (a stale digest links only that read version and leaves the current text owed), and `outcome: "declined"` with a nonblank `reason` on that reply when it will not be done.
 [Workspace usage](../../../web/Workspace.md#promises-and-outcomes) gives the command.
 
 ## Codex receiver

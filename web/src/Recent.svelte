@@ -1,6 +1,6 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, currentOutcomes, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadReplies, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -35,19 +35,17 @@
   const logs = $derived((data.terminal?.sessions ?? []).filter(r => r.log === 'changed' || r.log === 'unverified'));
   const groups = $derived.by(() => {
     const threads = new Map(data.threads.map(t => [t.id, t]));
-    const relayReplies = new Set<string>();
     const relays = data.comments.flatMap(message => {
       const thread = threads.get(message.thread);
       if (!thread || !message.relay) return [];
       const owner = data.owed_replies?.find(r => r.comment === message.id)?.session;
       const outcomes = messageOutcomes(data, message.id);
-      for (const outcome of outcomes) if (outcome.kind === 'answered') relayReplies.add(outcome.reference);
       const digest = message.amended?.digest ?? message.source.snapshot;
       const current = outcomes.filter(o => o.digest === digest);
       const answer = current.findLast(o => o.kind === 'answered');
       const reply = answer && data.comments.find(c => c.thread === thread.id && c.id === answer.reference);
       const at = message.amended?.at ?? message.recorded_at;
-      return [{ thread, message, relay: message.relay, owner, reply, at, summary: outcomeSummary({ message_outcomes: current }, message.id) }];
+      return [{ thread, message, relay: message.relay, owner, reply, at, summary: outcomeSummary(data, message.id) }];
     }).sort((a, b) => b.at.localeCompare(a.at) || b.message.sequence - a.message.sequence);
     const byThread = new Map<string, Comment[]>();
     for (const comment of data.comments) {
@@ -58,9 +56,9 @@
     }
     const items = [...byThread.entries()].flatMap(([id, said]) => {
       const thread = threads.get(id)!;
-      const comments = data.comments.filter(c => c.thread === id && !isLandingRecord(c) && !(thread.opened_by_commander && isControllerNotice(c)));
+      const history = data.comments.filter(c => c.thread === id);
+      const comments = history.filter(c => !isLandingRecord(c) && !(thread.opened_by_commander && isControllerNotice(c)));
       const latest = comments.at(-1);
-      const reply = comments.filter(c => c.actor !== data.actor && !c.relay && !relayReplies.has(c.id)).at(-1);
       const first = comments.find(c => c.actor !== 'controller' && !isLandingRecord(c));
       const opened = thread.opened_by_commander ?? first?.actor === data.actor;
       return [{
@@ -69,7 +67,7 @@
         said: said.toReversed(),
         opened,
         latest,
-        reply,
+        previews: threadReplies(data, history).previews,
         latestAt: latest?.recorded_at ?? said.at(-1)?.recorded_at ?? '',
         finished: thread.done === true && !thread.status.needs_me && thread.commander_share !== true,
       }];
@@ -85,9 +83,13 @@
 
 {#snippet said(item: (typeof groups.opened)[number], compact = false)}
   {#each compact ? item.said.slice(0, 1) : item.said as message (message.id)}
-    <div class="said" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>
-      <p>{firstLine(message.body, compact ? 100 : 180)}</p>
-      <span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>
+    {@const outcomes = currentOutcomes(data, message.id)}
+    {@const reply = item.previews.get(message.id)}
+    <div class="said" data-outcome={outcomes.map(o => o.kind).join(' ') || 'none'}>
+      <p>{firstLine(message.body, compact ? 100 : 180)}
+        {#if !compact && item.opened && reply}<span class="response"><strong>{actorName(data, reply.actor)}</strong> · {firstLine(reply.body, 120)}</span>{/if}
+      </p>
+      <span class="outcome-badge" data-outcome={outcomes.map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>
     </div>
   {/each}
 {/snippet}
@@ -101,7 +103,6 @@
       </span>
       {#if !compact}
         {#if item.thread.status.label && item.thread.status.label !== 'Conversation'}<span class="standing" data-standing={item.thread.status.state}>{item.thread.status.label}</span>{/if}
-        {#if item.opened && item.reply}<span class="response"><strong>{actorName(data, item.reply.actor)}</strong> · {firstLine(item.reply.body, 120)}</span>{/if}
         {#if kind === 'reply'}<span class="parent">{threadTitle(data, item.thread)}</span>{/if}
         {@render said(item)}
       {:else}

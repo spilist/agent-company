@@ -465,6 +465,30 @@ pub fn reply_owed(requested: bool, message_order: u64, reply_order: u64, resolut
     (requested && (reply_order < message_order)) && (resolution_order < message_order)
 }
 
+/// A reply or resolution names both the message and the exact text it read.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn reply_matches(current_comment: &str, current_digest: &str, answered_comment: &str, answered_digest: &str) -> bool {
+    (*current_comment == *answered_comment) && (*current_digest == *answered_digest)
+}
+
+/// A digest is a known version only when it is one of the message's stored text digests.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn known_version(versions: &[String], digest: &str) -> bool {
+    versions.iter().any(|candidate| *candidate == *digest)
+}
+
+/// A plain comment can settle only the sole pending commander target that is unambiguous
+/// from the conversation itself: the only commander text ever posted, or a pre-upgrade comment
+/// without write-time receiver metadata answering an unamended target. A session acknowledgement
+/// is not an input: it cannot prove which version an independently composed reply answered.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn plain_reply_settles(pending: u64, single_unamended: bool, legacy_unamended: bool) -> bool {
+    (pending == 1) && (single_unamended || legacy_unamended)
+}
+
 /// A partition is fenced by the exact source, the preceding proposal and attachment scope.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -884,6 +908,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "fresh" => fresh(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_request" => peer_request(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "reply_owed" => reply_owed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "reply_matches" => reply_matches(&<String>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2]), &<String>::read(&args[3])).show(),
+        "known_version" => known_version(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1])).show(),
+        "plain_reply_settles" => plain_reply_settles(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "partition_basis" => partition_basis(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "partition_span" => partition_span(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "partition_complete" => partition_complete(Case::read(&args[0]), Case::read(&args[1])).show(),

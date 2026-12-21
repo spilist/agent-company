@@ -120,19 +120,34 @@ fn latest_text(
     Ok(row.unwrap_or((original.0.clone(), original.1.clone())))
 }
 
-fn outcome_id(db: &Connection, thread: &str, source: &str) -> Result<Option<String>> {
-    // Compare request order, since declines have no digest and may share a
-    // clock tick with an amendment. Replies and their resolutions are distinct.
+fn outcome_id(
+    db: &Connection,
+    thread: &str,
+    source: &str,
+    current_digest: &str,
+) -> Result<Option<String>> {
     let mut stmt = db.prepare(
-        "SELECT o.id,o.kind,r.sequence>COALESCE((SELECT MAX(edit.sequence)
-            FROM workspace_amendments a JOIN workspace_requests edit ON edit.key=a.id
-            WHERE a.comment=?2),0)
+        "SELECT o.id,o.kind,r.sequence,
+                COALESCE(json_extract(r.request,'$.command.reply_digest'),
+                         json_extract(r.request,'$.command.digest'),
+                         (SELECT p.source_digest FROM workspace_promises p WHERE p.id=o.id)),
+                COALESCE((SELECT MAX(edit.sequence)
+                    FROM workspace_amendments a JOIN workspace_requests edit ON edit.key=a.id
+                    WHERE a.comment=?2),0)
          FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
          WHERE o.thread=?1 AND o.source=?2 ORDER BY o.id",
     )?;
     let mut rows = stmt.query(params![thread, source])?;
     while let Some(row) = rows.next()? {
-        if delivery::generated::invalidates(&row.get::<_, String>(1)?, row.get(2)?) {
+        let digest: Option<String> = row.get(3)?;
+        let latest_edit: i64 = row.get(4)?;
+        let current = match digest {
+            Some(answered) => {
+                super::generated::reply_matches(source, current_digest, source, &answered)
+            }
+            None => latest_edit == 0,
+        };
+        if delivery::generated::invalidates(&row.get::<_, String>(1)?, current) {
             return Ok(Some(row.get(0)?));
         }
     }
@@ -242,7 +257,7 @@ pub fn project(
                 );
                 let (body, digest) = latest_text(db, id, (original_body, original_digest))?;
                 let later = last_sequence.is_some_and(|last| sequence < last);
-                let outcome = outcome_id(db, &thread.id, id)?;
+                let outcome = outcome_id(db, &thread.id, id, &digest)?;
                 let superseded = outcome.is_some();
                 let standing =
                     super::delivery::generated::standing(ordered, covered, superseded, later);

@@ -107,10 +107,10 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     w.apply("promise-match", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will see the task accepted.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"task","outcome_reference":task,"outcome_phase":"accepted"}));
     // A second promise bound elsewhere must not close with the first.
     w.apply("promise-other", "worker-a", json!({"operation":"promise","thread":main,"source":"intent","body":"I will wait for a comment.","deadline":"2099-12-20T00:00:00Z","outcome_kind":"comment","outcome_reference":"absent-comment"}));
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     let view = w.show();
     let bound = bound_promise(&view, "promise-match");
     assert_eq!(bound["checkable"], true);
@@ -286,10 +286,17 @@ fn owed_reply_follows_the_conversation_owner_and_requires_reason_to_resolve() {
         json!({"operation":"comment","thread":main,"body":"Please answer this."}),
     );
     assert!(debt(w.show()));
+    let owed = w.show()["owed_replies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["thread"] == main)
+        .unwrap()
+        .clone();
     w.apply(
         "owner-reply",
         "worker-a",
-        json!({"operation":"comment","thread":main,"body":"Here is the answer."}),
+        json!({"operation":"comment","thread":main,"body":"Here is the answer.","in_reply_to":"another-human","reply_digest":owed["digest"]}),
     );
     assert!(!debt(w.show()));
 }
@@ -318,7 +325,7 @@ fn resolve_is_fenced_against_new_posts_and_corrections_restore_debt() {
     w.apply(
         "answer-second",
         "worker-a",
-        json!({"operation":"comment","thread":main,"body":"Answer."}),
+        json!({"operation":"comment","thread":main,"body":"Answer.","in_reply_to":"later-commander","reply_digest":second["digest"]}),
     );
     assert!(owed(w.show()).is_none());
     w.apply("correct-second", "commander", json!({"operation":"amend","thread":main,"comment":"later-commander","body":"A revised request."}));

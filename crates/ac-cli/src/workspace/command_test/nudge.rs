@@ -53,7 +53,7 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
         sent["text"]
             .as_str()
             .unwrap()
-            .contains(&format!("ac workspace reply '{thread}'"))
+            .contains(&format!("ac workspace reply --to '{thread}'"))
     );
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "same debt is throttled");

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { nextPoll } from './workspace-fixture.ts';
+import { Fixture, nextPoll } from './workspace-fixture.ts';
 import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
 const [name, width, height, touch] = sizes[2];
@@ -210,6 +210,67 @@ test.describe(name, () => {
       await page.reload();
       await expect(own.locator('.prose').first()).toHaveText('Alpha plan, corrected');
       await expect(own.getByText('Edited', { exact: true })).toBeVisible();
+
+      await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Answer to the original text.', in_reply_to: original.id, reply_digest: original.source.snapshot });
+      await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Legacy answer without a digest.', in_reply_to: original.id });
+      await f.apply('fixture-codex', { operation: 'promise', thread: original.thread, source: original.id, body: 'Promise without a read version.', deadline: '2099-01-01T00:00:00Z' });
+      expect((await f.state()).owed_replies?.some(o => o.comment === original.id && o.body === now.body)).toBe(true);
+      await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Untargeted legacy answer.' });
+      await page.reload();
+      const stale = pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).filter({ hasText: 'Answer to the original text.' });
+      await expect(stale.getByText('Earlier text', { exact: true })).toBeVisible();
+      const legacy = pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).filter({ hasText: 'Legacy answer without a digest.' });
+      await expect(legacy.getByText('Earlier text', { exact: true })).toBeVisible();
+      const untargeted = pane(page).getByRole('article', { name: 'Message from fixture-codex', exact: true }).filter({ hasText: 'Untargeted legacy answer.' });
+      await expect(untargeted.getByText('Earlier text', { exact: true })).toBeVisible();
+      await expect(own.locator('.outcome-badge')).toHaveAttribute('data-outcome', 'none');
+      await expect(own.locator('.outcome-badge')).toHaveText('No outcome yet');
+      const earlierOutcomes = own.locator('[data-outcome-detail="answered"]');
+      await expect(earlierOutcomes).toHaveCount(3);
+      for (const outcome of await earlierOutcomes.all()) {
+        await expect(outcome).toHaveAttribute('data-current', 'false');
+        await expect(outcome).toContainText('Earlier text');
+      }
+      await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      const recent = page.getByRole('region', { name: 'Recent conversations' });
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).toContainText('No outcome yet');
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Answer to the original text.');
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Legacy answer without a digest.');
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Untargeted legacy answer.');
+      await expect(recent.locator(`[data-recent="${original.thread}"]`)).toContainText('Alpha plan, corrected');
+      const thread = original.thread;
+      const card = recent.locator(`[data-recent="${thread}"]`);
+      await f.apply('commander', { operation: 'comment', thread, body: 'Separate follow-up' });
+      const follow = (await f.state()).comments.find(c => c.body === 'Separate follow-up')!;
+      await nextPoll(page);
+      await expect(card).toContainText(follow.body);
+      await expect(card.locator('.response')).toHaveCount(0);
+      await page.reload();
+      await expect(untargeted.getByText('Earlier text', { exact: true })).toBeVisible();
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answer to corrected A', in_reply_to: now.id, reply_digest: now.amended!.digest });
+      await page.reload();
+      await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      await expect(card).toContainText(follow.body);
+      const followRow = card.locator('.said').filter({ hasText: follow.body });
+      await expect(followRow.locator('.response')).toHaveCount(0);
+      await expect(card.locator('.said').filter({ hasText: now.body }).locator('.response')).toContainText('Answer to corrected A');
+      expect((await f.state()).owed_replies?.some(o => o.comment === follow.id)).toBe(true);
+      const note = await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Peer observation' });
+      await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: follow.id, kind: 'answered', reference: note.key });
+      await nextPoll(page);
+      await expect(pane(page).locator('[data-current=false]').filter({ hasText: 'Peer observation' })).toContainText('Not the assigned responder');
+      expect((await f.state()).owed_replies?.some(o => o.comment === follow.id)).toBe(true);
+      await expect(followRow).toContainText('No outcome yet');
+      await expect(followRow.locator('.response')).toHaveCount(0);
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answer to B', in_reply_to: follow.id, reply_digest: follow.source.snapshot });
+      await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Unrelated peer note' });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.reload();
+      await expect(untargeted.getByText('Earlier text', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+      await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      await expect(followRow.locator('.response')).toContainText('Answer to B');
+      await shot(page, info, 'p390-source-replies');
     } finally { await f.close(); }
   });
 });
@@ -359,4 +420,27 @@ test('touch edits use Overlord keyboard, commit Korean composition and discard c
     await expect(kept(page)).toContainText('하');
     expect((await f.state()).drafts!.at(-1)!.command.body).toBe('하');
   } finally { await context.close(); await f.close(); }
+});
+
+test('an exact peer answer stays current without answering the commander', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const thread = await f.say(page, 'Commander request');
+    await f.enroll();
+    const peer = await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Peer request', request_reply: true });
+    await f.apply('fixture-claude', { operation: 'amend', thread, comment: peer.key, body: 'Edited peer request' });
+    const edited = (await f.state()).comments.find(c => c.id === peer.key)!;
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Verified.', in_reply_to: edited.id, reply_digest: edited.amended!.digest });
+    await page.reload();
+    const verified = pane(page).getByRole('article').filter({ hasText: 'Verified.' });
+    await expect(verified).toBeVisible();
+    await expect(verified).not.toContainText('Earlier text');
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const card = page.locator(`[data-recent="${thread}"]`);
+    await expect(card).toContainText('Commander request');
+    await expect(card).not.toContainText('Verified.');
+  } finally { await f.close(); }
 });

@@ -1,6 +1,7 @@
 import Lean
 import Translate
 import Workspace.Answers
+import Workspace.Versions
 import Workspace.Reviews
 import Workspace.Requests
 import Workspace.Seat
@@ -472,6 +473,9 @@ rust_module rules where
   emit_fn fresh
   emit_fn peerRequest
   emit_fn replyOwed
+  emit_fn replyMatches
+  emit_fn knownVersion
+  emit_fn plainReplySettles
   emit_fn partitionBasis
   emit_fn partitionSpan
   emit_fn partitionComplete

@@ -186,3 +186,27 @@ pub(super) fn owned_endpoint<'a>(root: &Path, text: &'a str) -> Option<&'a str> 
     let expected = credentials::path(root, Some(id)).ok()?;
     (address.ip().is_loopback() && expected.as_os_str() == key).then_some(endpoint)
 }
+
+pub(super) fn command(args: &[&str], thread: &str, body: &str) -> serde_json::Value {
+    match args {
+        ["reply", "--promise", _, source, deadline, _] => {
+            serde_json::json!({"operation":"promise","thread":thread,"source":source,"deadline":deadline,"body":body})
+        }
+        ["reply", "--request", _, _] => {
+            serde_json::json!({"operation":"comment", "thread":thread, "body":body, "request_reply":true})
+        }
+        ["reply", "--to", _, source, digest, _] => {
+            serde_json::json!({"operation":"comment", "thread":thread, "body":body, "in_reply_to":source, "reply_digest":digest})
+        }
+        ["reply", "--decline", _, source, digest, reason, _] => {
+            serde_json::json!({"operation":"comment", "thread":thread, "body":body, "in_reply_to":source, "reply_digest":digest, "outcome":"declined", "reason":reason})
+        }
+        ["reply", _, _] => {
+            serde_json::json!({"operation":"comment", "thread":thread, "body":body})
+        }
+        ["resolve", _, source, digest, _] => {
+            serde_json::json!({"operation":"resolve_reply", "thread":thread, "source":source, "digest":digest, "reason":body})
+        }
+        _ => unreachable!(),
+    }
+}
