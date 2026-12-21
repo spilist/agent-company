@@ -80,14 +80,12 @@ fn nomination_rechecks_the_report_gate_commit_retry_and_lane() {
     assert_eq!(select(&mut db, &repo, &verified).report, fix.report);
 }
 
-/// Git calls in a repository whose config includes a FIFO block until it is released.
 struct Stall {
     root: std::path::PathBuf,
     offset: u64,
 }
 
 impl Stall {
-    /// Runs `test` again in a child that traces Git; returns the stall only in that child.
     fn child(test: &str) -> Option<Self> {
         if let Some(root) = std::env::var_os("AC_TEST_GIT_STALL") {
             return Some(Self {
@@ -122,7 +120,6 @@ impl Stall {
         fs::write(config, text).unwrap();
     }
 
-    /// Lets the blocked call finish and every later call proceed.
     fn release(root: &Path) {
         let fifo = root.join("fifo");
         let writer = fs::OpenOptions::new().write(true).open(&fifo).unwrap();
@@ -131,7 +128,6 @@ impl Stall {
         drop(writer);
     }
 
-    /// Git subcommands started since `arm`.
     fn calls(root: &Path, offset: u64) -> Vec<String> {
         let trace = fs::read(root.join("trace")).unwrap_or_default();
         String::from_utf8_lossy(&trace[offset as usize..])
