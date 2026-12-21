@@ -8,7 +8,10 @@ use super::{
 };
 use crate::{storage, workspace::Result};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 const TYPING: &str = "ac types only into a pane it opened in that same call, a pane whose provider session equals a registered session's on the one machine holding it, and the exit keys of a worker it started. Nothing here is typed by this reading. Do not call Overlord's keys or terminal-create by hand.";
 
@@ -197,6 +200,7 @@ fn read_all(listed: &[(String, String)], read: fn(String, String) -> HostRead) -
                     base: url.clone(),
                     panes: None,
                     problem: "the read of this machine failed inside the workspace".into(),
+                    mismatched: false,
                 })
             })
             .collect()
@@ -206,14 +210,19 @@ fn read_all(listed: &[(String, String)], read: fn(String, String) -> HostRead) -
 pub(in crate::workspace) fn activity(
     root: &Path,
     listed: &[(String, String)],
-) -> Result<BTreeMap<String, Value>> {
+) -> Result<(BTreeMap<String, Value>, BTreeSet<String>)> {
     let hosts = read_all(listed, |base, name| {
-        let panes = overlord::activity(&base, &name).ok();
+        let (panes, mismatched) = match overlord::activity(&base, &name) {
+            Ok(Some(panes)) => (Some(panes), false),
+            Ok(None) => (None, true),
+            Err(_) => (None, false),
+        };
         HostRead {
             base,
             name,
             panes,
             problem: String::new(),
+            mismatched,
         }
     });
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
@@ -262,7 +271,12 @@ pub(in crate::workspace) fn activity(
         }
         output.insert(host.name.clone(), serde_json::to_value(counts)?);
     }
-    Ok(output)
+    let mismatched = hosts
+        .iter()
+        .filter(|host| host.mismatched)
+        .map(|host| host.name.clone())
+        .collect();
+    Ok((output, mismatched))
 }
 
 #[derive(Default, serde::Serialize)]

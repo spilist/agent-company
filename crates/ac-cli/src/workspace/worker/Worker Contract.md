@@ -555,7 +555,7 @@ An individual [metrics](../delivery/overlord.rs#metrics) failure leaves that hos
 The same request reads [agent activity](../delivery/overlord.rs#activity) from `/api/sessions?watcher=1` in parallel with metrics, under independent timeouts.
 The reader decodes the host name and each pane’s agent kind, matching key, state, approximation flag and pending question count.
 It reads the registered provider keys in one query and returns only [counts of agent panes](../delivery/store/hosts/reach.rs#activity).
-A failed session reading or a reply naming another host leaves that host’s `activity` null.
+A failed session reading leaves that host’s `activity` null; a reply naming another host leaves both its `activity` and [metrics](../server/resources.rs#snapshot) null while other hosts keep their independent readings.
 An unreadable registry leaves all activity unknown.
 An answered host with no agent panes has five zero counts.
 

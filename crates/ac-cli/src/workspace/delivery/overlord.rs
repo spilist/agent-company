@@ -77,7 +77,7 @@ pub fn sessions(base: &str) -> Result<Vec<Pane>> {
     Ok(read::<Sessions>(base, "sessions?watcher=1")?.sessions)
 }
 
-pub fn activity(base: &str, name: &str) -> Result<Vec<Pane>> {
+pub fn activity(base: &str, name: &str) -> Result<Option<Vec<Pane>>> {
     #[derive(Deserialize)]
     struct Reading {
         host: String,
@@ -93,22 +93,24 @@ pub fn activity(base: &str, name: &str) -> Result<Vec<Pane>> {
     }
     let reading: Reading = read(base, "sessions?watcher=1")?;
     if reading.host != name {
-        return Err("The sessions response names another host".into());
+        return Ok(None);
     }
-    Ok(reading
-        .sessions
-        .into_iter()
-        .map(|p| Pane {
-            session_id: p.session_id,
-            agent: p.agent.unwrap_or_default(),
-            state_approx: p.state_approx != Some(false)
-                || p.pending_questions.is_none()
-                || p.state.is_none(),
-            state: p.state.unwrap_or_default(),
-            pending_questions: p.pending_questions.unwrap_or_default(),
-            ..Pane::default()
-        })
-        .collect())
+    Ok(Some(
+        reading
+            .sessions
+            .into_iter()
+            .map(|p| Pane {
+                session_id: p.session_id,
+                agent: p.agent.unwrap_or_default(),
+                state_approx: p.state_approx != Some(false)
+                    || p.pending_questions.is_none()
+                    || p.state.is_none(),
+                state: p.state.unwrap_or_default(),
+                pending_questions: p.pending_questions.unwrap_or_default(),
+                ..Pane::default()
+            })
+            .collect(),
+    ))
 }
 
 pub fn screen(base: &str, pane: &str) -> Result<String> {

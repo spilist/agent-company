@@ -81,6 +81,7 @@ pub(super) async fn snapshot(
             (readings, activity.join().ok().flatten())
         });
         let read_at = std::time::UNIX_EPOCH.elapsed()?.as_millis() as u64;
+        let (activity, mismatched) = activity.unwrap_or_default();
         let counts = machines::peer_counts(&app.root).ok();
         let hosts: Vec<_> = readings.into_iter().enumerate().map(|(i, (host, raw))| {
             let local = i == 0;
@@ -91,8 +92,10 @@ pub(super) async fn snapshot(
                     json!({"reserved":reserved,"registered":registered})
                 })
             };
-            let metrics = raw.and_then(|v| metrics(v, read_at));
-            let activity = activity.as_ref().and_then(|a| a.get(&host));
+            let metrics = if mismatched.contains(&host) { None } else {
+                raw.and_then(|v| metrics(v, read_at))
+            };
+            let activity = activity.get(&host);
             json!({"host":host,"local":local,"metrics":metrics,"slots":slots,"peer_starts":peer_starts,"activity":activity})
         }).collect();
         Ok(json!({"read_at_ms":read_at,"hosts":hosts}))

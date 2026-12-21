@@ -77,6 +77,7 @@ fn independent_host_histories_and_controller_counts_recover_without_exposing_ide
         })
         .collect();
     remote.state.lock().unwrap().metrics = Some(measurements(samples));
+    sessions(&remote, "peer-host", vec![]);
     let path = w.directory.path().join("controller-slots");
     fs::create_dir_all(&path).unwrap();
     let file = path.join("state.json");
@@ -301,13 +302,19 @@ fn duplicate_panes_and_a_replaced_host_never_reuse_the_previous_attribution() {
     sessions(&old, "peer", vec![a.clone(), a.clone()]);
     assert_eq!(readings(&w)[1]["activity"], counts(0, 0, 0, 2, 0));
     next.state.lock().unwrap().metrics = Some(measurements(Vec::new()));
+    let mut local_metrics = measurements(Vec::new());
+    local_metrics["mem_total"] = json!(16384);
+    local.state.lock().unwrap().metrics = Some(local_metrics);
     sessions(&next, "different", vec![a.clone()]);
     local.state.lock().unwrap().peers = vec![json!({"name":"peer","url":next.address})];
     let hosts = readings(&w);
+    assert_eq!(hosts[0]["metrics"]["mem_total"], 16384);
+    assert_eq!(hosts[1]["activity"], Value::Null);
+    assert_eq!(hosts[1]["metrics"], Value::Null);
+    next.state.lock().unwrap().sessions = Some(json!({"host":"peer","sessions":null}));
+    let hosts = readings(&w);
     assert_eq!(hosts[1]["activity"], Value::Null);
     assert_eq!(hosts[1]["metrics"]["mem_total"], 8192);
-    next.state.lock().unwrap().sessions = Some(json!({"host":"peer","sessions":null}));
-    assert_eq!(readings(&w)[1]["activity"], Value::Null);
     sessions(&next, "peer", vec![a]);
     assert_eq!(readings(&w)[1]["activity"], counts(1, 0, 0, 0, 0));
     local.state.lock().unwrap().peers.clear();

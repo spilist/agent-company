@@ -15,6 +15,7 @@ pub(super) struct HostRead {
     pub(super) base: String,
     pub(super) panes: Option<Vec<overlord::Pane>>,
     pub(super) problem: String,
+    pub(super) mismatched: bool,
 }
 
 impl HostRead {
@@ -50,12 +51,14 @@ pub(super) fn read_host(base: String, name: String) -> HostRead {
             base,
             panes: Some(panes),
             problem: String::new(),
+            mismatched: false,
         },
         Err(error) => HostRead {
             name,
             base,
             panes: None,
             problem: error.to_string(),
+            mismatched: false,
         },
     }
 }
