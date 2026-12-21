@@ -222,6 +222,7 @@ In a conversation routed to the bound main, another registered session may set `
 [Reply obligations](owed.rs) retain each such request separately from the latest commander message. Each row in `owed_replies` names the sender as `actor` and the receiver as `session`.
 Main answers a peer with a comment carrying `in_reply_to` and `reply_digest`, or records a reason with `resolve_reply`. Both require the exact pending version. An amendment opens the corrected version again.
 Messages and source digests are immutable and ordered.
+Linked work, ordinary replies and explicit outcomes capture the current commander message digest in the transaction receipt so [edited requests](<../../../../docs/design/reviews/Edited Request Outcomes.md>) can distinguish earlier answers.
 `amend` gives a message a new text and is allowed only to the identity that wrote the message, so the commander's words are changed by the commander alone.
 The stored message keeps its original body, source and digest, and each amendment is its own preserved record with its own digest; `show` gives the latest text as `body` and the original, the amendment's id, time and digest under `amended`.
 A conversation's coverage digest reads each message's latest text, so an amendment is new input: an earlier interpretation or proposal basis stops being current, while the number of messages and each message's place stay.

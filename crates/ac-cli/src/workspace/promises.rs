@@ -100,13 +100,8 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             if !valid {
                 return Err("Deadline must be UTC in YYYY-MM-DDTHH:MM:SSZ format".into());
             }
-            let source_digest: String = db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE id=?1", [source], |r| r.get(0))?;
             operations::append_comment(db, request, thread, body, at)?;
-            db.execute(
-                "INSERT INTO workspace_promises(id,source,source_digest,deadline,outcome_kind,outcome_reference,outcome_phase) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![request.key, source, source_digest, deadline, outcome_kind, outcome_reference, outcome_phase],
-            )?;
-            link_outcome(
+            let source_digest = link_outcome(
                 db,
                 &request.key,
                 thread,
@@ -114,6 +109,10 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 "answered",
                 &request.key,
                 None,
+            )?;
+            db.execute(
+                "INSERT INTO workspace_promises(id,source,source_digest,deadline,outcome_kind,outcome_reference,outcome_phase) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![request.key, source, source_digest, deadline, outcome_kind, outcome_reference, outcome_phase],
             )?;
             Ok(json!({"thread":thread,"comment":request.key,"promise":request.key}))
         }
@@ -202,7 +201,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             reference,
             reason,
         } => {
-            link_outcome(
+            let digest = link_outcome(
                 db,
                 &request.key,
                 thread,
@@ -211,7 +210,9 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 reference,
                 reason.as_deref(),
             )?;
-            Ok(json!({"thread":thread,"source":source,"kind":kind,"reference":reference}))
+            Ok(
+                json!({"thread":thread,"source":source,"kind":kind,"reference":reference,"source_digest":digest}),
+            )
         }
         _ => Err("A promise operation is required".into()),
     }
@@ -301,7 +302,7 @@ pub struct MessageOutcome {
 pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcome>> {
     let mut stmt = db.prepare(
         "SELECT o.thread,o.source,o.kind,o.reference,o.reason,
-         COALESCE(json_extract(r.request,'$.command.reply_digest'),json_extract(r.request,'$.command.digest'),
+         COALESCE(json_extract(r.receipt,'$.result.source_digest'),json_extract(r.request,'$.command.reply_digest'),json_extract(r.request,'$.command.digest'),
                   (SELECT p.source_digest FROM workspace_promises p WHERE p.id=o.id))
          FROM workspace_message_outcomes o LEFT JOIN workspace_requests r ON r.key=o.id
          ORDER BY o.rowid",
@@ -332,9 +333,13 @@ pub fn link_outcome(
     kind: &str,
     reference: &str,
     reason: Option<&str>,
-) -> Result<()> {
-    let source_valid: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2 AND actor='commander')",params![source,thread],|r|r.get(0))?;
-    if !promise_generated::promise_allowed(source_valid, true, true)
+) -> Result<String> {
+    let digest: Option<String> = db.query_row(
+        "SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest)
+         FROM workspace_comments c WHERE c.id=?1 AND c.thread=?2 AND c.actor='commander'",
+        params![source, thread], |r| r.get(0),
+    ).optional()?;
+    if !promise_generated::promise_allowed(digest.is_some(), true, true)
         || !promise_generated::outcome_kind(kind)
     {
         return Err(
@@ -357,7 +362,7 @@ pub fn link_outcome(
         return Err("Outcome must reference an existing agent response or task created in this conversation".into());
     }
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,?4,?5,?6)",params![id,thread,source,kind,reference,reason])?;
-    Ok(())
+    digest.ok_or_else(|| "Missing outcome source".into())
 }
 
 /// Bound outcomes are checked on writes. The schedule owns unbound deadlines.
@@ -455,13 +460,14 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             .map(|(report, commit)| operations::Anchor::Report(report, commit.as_deref())),
         at,
     )?;
+    let mut result = json!({"thread":thread,"comment":request.key});
     if let Some(digest) = reply_digest {
         let source = in_reply_to
             .as_deref()
             .ok_or("A peer reply needs the request comment")?;
         super::owed::answer(db, request, thread, source, digest)?;
     } else if let Some(source) = in_reply_to {
-        link_outcome(
+        result["source_digest"] = json!(link_outcome(
             db,
             &request.key,
             thread,
@@ -469,9 +475,9 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             outcome.as_deref().unwrap_or("answered"),
             &request.key,
             reason.as_deref(),
-        )?;
+        )?);
     }
-    Ok(json!({"thread":thread,"comment":request.key}))
+    Ok(result)
 }
 
 #[cfg(test)]

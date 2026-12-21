@@ -228,20 +228,49 @@ fn explicit_outcome_digest_is_current_only_for_the_amended_text() {
         "commander",
         json!({"operation":"amend","thread":main,"comment":"intent","body":"Edited text"}),
     );
-    let view = w.show();
-    let digest = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "intent")
-        .unwrap()["amended"]["digest"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute("UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest',?1) WHERE key='reply'", [&digest]).unwrap();
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+    let answer = json!({"operation":"comment","thread":main,"body":"Answer to edit.","in_reply_to":"intent"});
+    let receipt = w.apply("edited-answer", "worker-a", answer.clone());
     assert_eq!(thread_view(&w, &main)["finished"], json!(true));
-    db.execute("UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest','old-digest') WHERE key='reply'", []).unwrap();
+    w.apply(
+        "edit-again",
+        "commander",
+        json!({"operation":"amend","thread":main,"comment":"intent","body":"Another edit"}),
+    );
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+    assert_eq!(w.apply("edited-answer", "worker-a", answer), receipt);
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+    say(
+        &w,
+        "response",
+        "worker-a",
+        &main,
+        "Answer to the second edit.",
+    );
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+    w.apply("link", "worker-a", json!({"operation":"message_outcome","thread":main,"source":"intent","kind":"answered","reference":"response"}));
+    assert_eq!(thread_view(&w, &main)["finished"], json!(true));
+}
+
+#[test]
+fn accepted_work_settles_only_the_edit_it_was_linked_to() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let goal = mission(&w, &main);
+    w.apply(
+        "amend",
+        "commander",
+        json!({"operation":"amend","thread":main,"comment":"intent","body":"Edited request"}),
+    );
+    let task = work(&w, "linked", &main, &goal, Some("intent"));
+    assert_eq!(thread_view(&w, &main)["finished"], json!(false));
+    accept(&w, &task, "linked");
+    assert_eq!(thread_view(&w, &main)["finished"], json!(true));
+    w.apply(
+        "edit-again",
+        "commander",
+        json!({"operation":"amend","thread":main,"comment":"intent","body":"Another edit"}),
+    );
     assert_eq!(thread_view(&w, &main)["finished"], json!(false));
 }
 
@@ -300,27 +329,11 @@ fn an_open_promise_survives_amendment_and_keeps_a_current_answer_unfinished() {
         "commander",
         json!({"operation":"amend","thread":main,"comment":"intent","body":"Edited request"}),
     );
-    let view = w.show();
-    let digest = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "intent")
-        .unwrap()["amended"]["digest"]
-        .as_str()
-        .unwrap()
-        .to_owned();
     w.apply(
         "answer",
         "worker-a",
         json!({"operation":"comment","thread":main,"body":"Answer to the edited request.","in_reply_to":"intent"}),
     );
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute(
-        "UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest',?1) WHERE key='answer'",
-        [&digest],
-    )
-    .unwrap();
     assert_eq!(thread_view(&w, &main)["finished"], json!(false));
     assert_eq!(thread_view(&w, &main)["done"], json!(false));
     w.apply(

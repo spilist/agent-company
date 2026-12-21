@@ -54,12 +54,12 @@ impl<'a> Completion<'a> {
         }
     }
 
-    fn handled(&self, thread: &str, outcome: &Outcome, comments: &[Comment]) -> bool {
+    fn handled(&self, outcome: &Outcome, comments: &[&Comment]) -> bool {
         let present = !self.open.contains(outcome.reference.as_str())
             && match outcome.kind.as_str() {
-                "answered" | "declined" => comments.iter().any(|c| {
-                    c.thread == thread && c.id == outcome.reference && c.actor != "commander"
-                }),
+                "answered" | "declined" => comments
+                    .iter()
+                    .any(|c| c.id == outcome.reference && c.actor != "commander"),
                 "resolved" => !outcome.reference.trim().is_empty(),
                 "work" => self.phases.contains_key(outcome.reference.as_str()),
                 _ => false,
@@ -78,10 +78,9 @@ impl<'a> Completion<'a> {
 
     fn settled(
         &self,
-        thread: &str,
         comment: &Comment,
         task: Option<&Task>,
-        comments: &[Comment],
+        comments: &[&Comment],
         questions: &[QuestionView],
     ) -> bool {
         if self.open_sources.contains(comment.id.as_str()) {
@@ -94,7 +93,7 @@ impl<'a> Completion<'a> {
                 .into_iter()
                 .flatten()
                 .filter(|row| applies(comment, row))
-                .all(|row| self.handled(thread, row, comments));
+                .all(|row| self.handled(row, comments));
         }
         if is_question_body(comment, questions) {
             if comment.actor == "commander" {
@@ -121,24 +120,23 @@ impl<'a> Completion<'a> {
             .flatten()
             .filter(|row| applies(comment, row))
             .peekable();
-        (opening || current.peek().is_some())
-            && current.all(|row| self.handled(thread, row, comments))
+        (opening || current.peek().is_some()) && current.all(|row| self.handled(row, comments))
     }
 
     pub(crate) fn finished(
         &self,
-        thread: &str,
         task: Option<&Task>,
-        comments: &[Comment],
+        comments: &[&Comment],
         questions: &[QuestionView],
     ) -> bool {
         let requests: Vec<&Comment> = comments
             .iter()
-            .filter(|c| c.thread == thread && c.actor == "commander" && !c.landing_review)
+            .copied()
+            .filter(|c| c.actor == "commander" && !c.landing_review)
             .collect();
         let settled = requests
             .iter()
-            .all(|comment| self.settled(thread, comment, task, comments, questions));
+            .all(|comment| self.settled(comment, task, comments, questions));
         match task {
             Some(task) => super::generated::finished(task.state.phase) && settled,
             None => !requests.is_empty() && settled,

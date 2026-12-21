@@ -57,7 +57,7 @@ impl Seen {
         finished: bool,
         share: bool,
         task: Option<&Task>,
-        comments: &[Comment],
+        comments: &[&Comment],
     ) -> Option<bool> {
         if !commander {
             return None;
@@ -78,8 +78,7 @@ impl Seen {
                         _ => None,
                     });
                     let ordinary = comments.iter().filter(|c| {
-                        c.thread == thread
-                            && !c.landing_review
+                        !c.landing_review
                             && !matches!(
                                 c.source_kind.as_str(),
                                 "report_notice" | "wait_notice" | "landing_review"

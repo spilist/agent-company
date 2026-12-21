@@ -271,6 +271,10 @@ pub fn threads(
         .collect();
     let commander = sources.actor == Some("commander");
     let seen = fold::Seen::load(db, commander)?;
+    let mut by_thread = HashMap::<_, Vec<_>>::new();
+    for comment in sources.comments {
+        by_thread.entry(&comment.thread).or_default().push(comment);
+    }
     threads
         .into_iter()
         .map(|thread| {
@@ -317,13 +321,10 @@ pub fn threads(
                     .any(|p| p.thread == thread.id),
             };
             let status = generated::status(&facts);
-            let spoken = sources
-                .comments
-                .iter()
-                .any(|c| c.thread == thread.id && c.actor == "commander");
-            let first_ordinary = sources.comments.iter().find(|c| {
-                c.thread == thread.id
-                    && c.actor != "controller"
+            let comments = by_thread.get(&thread.id).map_or(&[][..], Vec::as_slice);
+            let spoken = comments.iter().any(|c| c.actor == "commander");
+            let first_ordinary = comments.iter().find(|c| {
+                c.actor != "controller"
                     && !c.landing_review
                     && !matches!(
                         c.source_kind.as_str(),
@@ -331,10 +332,9 @@ pub fn threads(
                     )
             });
             let opened_by_commander = first_ordinary.is_some_and(|c| c.actor == "commander");
-            let finished =
-                sources
-                    .completion
-                    .finished(&thread.id, task, sources.comments, sources.questions);
+            let finished = sources
+                .completion
+                .finished(task, comments, sources.questions);
             let commander_share = sources.questions.iter().any(|q| {
                 q.question.thread == thread.id
                     && q.question.respondent == "commander"
@@ -353,7 +353,7 @@ pub fn threads(
                 finished,
                 share,
                 task,
-                sources.comments,
+                comments,
             );
             Ok(ThreadView {
                 status: Status {
