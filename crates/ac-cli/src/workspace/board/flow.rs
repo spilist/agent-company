@@ -55,7 +55,7 @@ fn reason(
     w: &GoalWork,
     report: Option<&Report>,
     waiting_why: Option<&str>,
-    exhausted: Option<&str>,
+    blockers: Option<&str>,
 ) -> String {
     if let Some(hold) = &w.start {
         return format!("{} · {}", hold.by, short(&hold.grounds));
@@ -63,7 +63,7 @@ fn reason(
     if w.phase == Phase::Waiting {
         return short(waiting_why.unwrap_or(&w.standing));
     }
-    if let Some(reason) = exhausted {
+    if let Some(reason) = blockers {
         return short(reason);
     }
     if let Some(fault) = handoff_fault(w, report) {
@@ -218,9 +218,9 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
                 who.into()
             }
         };
-        let exhausted =
+        let blockers =
             (w.phase == Phase::Ready && held.is_none() && !w.undecided && w.start.is_none())
-                .then(|| view.seat.exhausted.get(w.task.as_str()).map(String::as_str))
+                .then(|| view.seat.blockers.get(w.task.as_str()).map(String::as_str))
                 .flatten();
         let owner = if w.undecided {
             "decision pending".into()
@@ -230,7 +230,7 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
                 .into()
         } else if w.phase == Phase::Ready {
             held.map_or(
-                if exhausted.is_some() {
+                if blockers.is_some() {
                     "unassigned"
                 } else {
                     "unassigned · see auto check"
@@ -255,7 +255,7 @@ pub(in crate::workspace) fn project(view: &View) -> Flow {
             short(&w.title),
             owner,
             held.map_or_else(
-                || reason(w, report, waiting_why, exhausted),
+                || reason(w, report, waiting_why, blockers),
                 |h| short(&h.grounds)
             ),
             age(if w.queued || w.standing.starts_with("Queue blocked ·") {

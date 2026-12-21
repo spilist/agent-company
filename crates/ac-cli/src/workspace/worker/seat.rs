@@ -1,6 +1,6 @@
 use super::{
     Result, client, generated, resume,
-    seat_backoff::{seat_backoff_set, seat_cooldown},
+    seat_backoff::{delay, seat_backoff_set},
     seat_idle, seat_settings,
     seat_skip::apply_skip,
     start,
@@ -401,15 +401,14 @@ fn tick(
         let Some(task) = task else { continue };
         let generation = task["state"]["generation"].as_u64().unwrap_or(1);
         let basis = super::seat_policy::attempt_basis(task).to_owned();
-        let wait = resume::pending_deadline(store, task_id, &basis, TRIGGER)
-            .map_err(|error| fail(store, "check backoff", error))?
-            .map(|until| ("backoff", until, String::new()))
-            .or_else(|| seat_cooldown(store, task_id, &basis).map(|(t, c)| ("cooldown", t, c)));
-        if let Some((reason, deadline, cause)) = wait {
-            reasons.push(format!(
-                "{reason} until {}{cause}",
-                resume::until_text(deadline)
-            ));
+        let wait = resume::attempts_db(store)
+            .and_then(|db| {
+                let pending = resume::pending_in(&db, task_id, &basis, TRIGGER)?;
+                Ok(delay(&db, task_id, &basis, pending))
+            })
+            .map_err(|error| fail(store, "check backoff", error))?;
+        if let Some(reason) = wait {
+            reasons.push(reason);
             continue;
         }
         let reserved = match resume::reserve(
@@ -451,7 +450,7 @@ fn tick(
                     seat_backoff_set(store, task_id, &basis, &error.to_string());
                 }
                 problems.push(format!("{task_id}: {error}"));
-                set_reason(store, &format!("start_failed: {error}"));
+                set_reason(store, &format!("start_failed: {task_id}: {error}"));
                 break;
             }
         }

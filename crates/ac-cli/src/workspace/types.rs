@@ -379,7 +379,7 @@ pub struct SeatStatus {
     pub version: u64,
     pub reason: Option<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub exhausted: std::collections::BTreeMap<String, String>,
+    pub blockers: std::collections::BTreeMap<String, String>,
 }
 
 /// The open-goal WIP limit and how many goals are now open.

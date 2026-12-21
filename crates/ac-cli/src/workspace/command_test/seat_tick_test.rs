@@ -210,8 +210,10 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     let view = w.show();
     let reason = view["seat"]["reason"].as_str().unwrap();
     assert!(
-        reason.starts_with(&format!("backoff until {backoff} (at "))
-            || reason.starts_with(&format!("cooldown until {cooldown} after: No ")),
+        reason.starts_with(&format!("backoff until {backoff} UTC · {TASK} (at "))
+            || reason.starts_with(&format!(
+                "cooldown until {cooldown} UTC · {TASK} after: No "
+            )),
         "waiting names its deadline and the failure behind it: {reason}"
     );
     assert!(
@@ -384,39 +386,62 @@ fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
             "the check names both tasks: {reason}"
         );
     }
-    let flow = view["home"]["flow"].clone();
-    let lines: Vec<String> = ["alerts", "tasks"]
-        .iter()
-        .flat_map(|key| flow[key].as_array().unwrap().iter())
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect();
-    for (id, title) in [(&a, "Restart limit A"), (&b, "Restart limit B")] {
-        let line = lines
-            .iter()
-            .find(|line| line.contains(&format!(" · {title} · ")))
-            .unwrap_or_else(|| panic!("one flow line for {title}: {flow}"));
+    let check = |task: &str, title: &str, delay: &str| {
+        let view = w.show();
+        let flow = &view["home"]["flow"];
+        let matches = |line: &str| {
+            line.contains(&format!(" · {title} · "))
+                && line.contains(task)
+                && line.contains(delay)
+                && !line.contains("see auto check")
+        };
         assert!(
-            line.contains(&format!("restart limit reached · {id}")),
-            "{line}"
+            ["alerts", "tasks"]
+                .iter()
+                .flat_map(|k| flow[k].as_array().unwrap())
+                .any(|line| matches(line.as_str().unwrap())),
+            "{flow}"
         );
-        assert!(!line.contains("see auto check"), "{line}");
-    }
-    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "look"])
-        .arg(&w.endpoint)
-        .arg(w.credential("commander"))
-        .output()
+        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "look"])
+            .arg(&w.endpoint)
+            .arg(w.credential("commander"))
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.lines().any(matches), "{text}");
+    };
+    check(&a, "Restart limit A", "restart limit reached · ");
+    check(&b, "Restart limit B", "restart limit reached · ");
+    let tx = db.unchecked_transaction().unwrap();
+    tx.execute_batch("DELETE FROM attempts;").unwrap();
+    for (id, deadline) in [(&a, 4102444800_i64), (&b, 4102444860)] {
+        tx.execute(
+            "INSERT OR REPLACE INTO seat_state VALUES('backoff:' || ?1,?2)",
+            rusqlite::params![
+                id,
+                json!({"basis":"","deadline":deadline,"cause":"x".repeat(180)}).to_string()
+            ],
+        )
         .unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
-    for (id, title) in [(&a, "Restart limit A"), (&b, "Restart limit B")] {
-        let expected = format!("restart limit reached · {id}");
-        assert!(
-            text.lines()
-                .any(|line| line.contains(&format!(" · {title} · ")) && line.contains(&expected)),
-            "{title} reason missing in look:\n{text}"
-        );
     }
+    tx.commit().unwrap();
+    check(&a, "Restart limit A", "cooldown until 2100-01-01 00:00:00");
+    check(&b, "Restart limit B", "cooldown until 2100-01-01 00:01:00");
+    until("both cooldowns labeled in tick", || {
+        let view = w.show();
+        let reason = view["seat"]["reason"].as_str()?;
+        (reason.contains(&a) && reason.contains(&b) && reason.contains("cooldown")).then_some(())
+    });
+    db.execute(
+        "INSERT INTO retry_after VALUES(?1,'','seat',4102444920,1)",
+        [&a],
+    )
+    .unwrap();
+    check(&a, "Restart limit A", "backoff until 2100-01-01 00:02:00");
+    db.execute("UPDATE retry_after SET report='older'", [])
+        .unwrap();
+    check(&a, "Restart limit A", "cooldown until 2100-01-01 00:00:00");
     assert!(!stand.requested_window(), "no window for blocked tasks");
     w.stop();
 }

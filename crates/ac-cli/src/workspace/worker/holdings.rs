@@ -43,12 +43,22 @@ pub(super) fn locked(store: &Path) -> Result<Holdings> {
     Holdings::read(store, slot_holders(&slots::list()?)?)
 }
 
-/// What a board's validator reads of the slots: the record, whose generations only grow, and each
-/// held slot's worker record, which names its task and start time.
 fn attempts_db(store: &Path) -> Option<rusqlite::Connection> {
     let db = super::seat::read_db(store)?;
     let _ = db.busy_timeout(std::time::Duration::from_secs(5));
     Some(db)
+}
+
+fn ledger_tag(db: &rusqlite::Connection, now: i64) -> String {
+    let rows = |sql: &str| db.query_row(sql, [now], |r| r.get::<_, String>(0)).ok();
+    let attempts = db.query_row("SELECT json_group_array(json_array(task,report,trigger,last,count) ORDER BY task) FROM attempts", [], |r| r.get::<_, String>(0)).ok();
+    let retries = rows(
+        "SELECT json_group_array(json_array(task,report,deadline) ORDER BY task) FROM retry_after WHERE trigger='seat' AND deadline>?1",
+    );
+    let cooldowns = rows(
+        "SELECT json_group_array(json_array(key,value) ORDER BY key) FROM seat_state WHERE key GLOB 'backoff:*' AND json_valid(value) AND json_extract(value,'$.deadline')>?1",
+    );
+    crate::storage::digest(&serde_json::to_vec(&(attempts, retries, cooldowns)).unwrap_or_default())
 }
 
 pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) {
@@ -65,29 +75,28 @@ pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) 
                 .collect()
         },
     );
-    let attempts = attempts_db(root).map_or_else(String::new, |db| {
-        db.prepare("SELECT task,report,trigger,last,count FROM attempts ORDER BY task")
-            .and_then(|mut statement| {
-                statement
-                    .query_map([], |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, String>(2)?,
-                            row.get::<_, String>(3)?,
-                            row.get::<_, i64>(4)?,
-                        ))
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()
-            })
-            .ok()
-            .map(|rows| digest(serde_json::to_vec(&rows).unwrap_or_default()))
-            .unwrap_or_default()
+    let ledger = attempts_db(root).map_or_else(String::new, |db| {
+        ledger_tag(&db, time::OffsetDateTime::now_utc().unix_timestamp())
     });
-    (slots::stamp().map(digest), records, attempts)
+    (slots::stamp().map(digest), records, ledger)
 }
 
-pub(crate) fn exhausted(
+#[test]
+fn ledger_tag_expires_waits_without_a_write() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE seat_state(key,value);
+        CREATE TABLE retry_after(task,report,trigger,deadline);
+        INSERT INTO retry_after VALUES('a','','seat',10);
+        INSERT INTO seat_state VALUES('backoff:b',json_object('deadline',11));",
+    )
+    .unwrap();
+    assert_ne!(ledger_tag(&db, 9), ledger_tag(&db, 10));
+    assert_ne!(ledger_tag(&db, 10), ledger_tag(&db, 11));
+    assert_eq!(ledger_tag(&db, 11), ledger_tag(&db, 12));
+}
+
+pub(crate) fn blockers(
     store: &Path,
     journal: &Journal,
 ) -> std::collections::BTreeMap<String, String> {
@@ -100,6 +109,12 @@ pub(crate) fn exhausted(
         .filter(|task| task.state.phase == Phase::Ready)
         .filter_map(|task| {
             let basis = super::seat_policy::attempt_basis_task(task);
+            let pending = resume::pending_in(&db, &task.id, basis, super::seat::TRIGGER)
+                .ok()
+                .flatten();
+            if let Some(reason) = super::seat_backoff::delay(&db, &task.id, basis, pending) {
+                return Some((task.id.clone(), reason));
+            }
             matches!(
                 super::resume::next_attempt(&db, &task.id, basis, super::seat::TRIGGER),
                 Ok(None)
