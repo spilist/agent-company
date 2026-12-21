@@ -224,7 +224,8 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
 }
 
 fn summary(line: &str) -> Option<String> {
-    let (step, code) = line.split_once('\t')?;
+    let (step, rest) = line.split_once('\t')?;
+    let (code, kind) = rest.split_once('\t').unwrap_or((rest, ""));
     match step {
         "resolve npm"
         | "git archive"
@@ -238,10 +239,21 @@ fn summary(line: &str) -> Option<String> {
         | "workspace upgrade" => (),
         _ => return None,
     }
+    let kind = match kind {
+        "missing" => ", a file or directory was missing",
+        "denied" => ", permission was denied",
+        "space" => ", the disk was full",
+        "memory" => ", memory ran out",
+        "network" => ", the network failed",
+        _ => "",
+    };
     if code == "unknown" {
-        return Some(format!("{step} (exit status unavailable)"));
+        return Some(format!("{step} (exit status unavailable{kind})"));
     }
-    Some(format!("{step} (exit status {})", code.parse::<u8>().ok()?))
+    Some(format!(
+        "{step} (exit status {}{kind})",
+        code.parse::<u8>().ok()?
+    ))
 }
 
 fn cause(store: &Path, invocation: &str) -> String {

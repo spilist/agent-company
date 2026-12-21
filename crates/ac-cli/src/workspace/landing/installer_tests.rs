@@ -361,3 +361,37 @@ fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
     assert!(!result.contains("SYNTHETIC"));
     assert!(!cause(dir, &"b".repeat(32)).contains("npm"));
 }
+
+#[test]
+fn failure_kind_separates_the_same_exit_status_without_raw_text() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let runtime = dir.join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    let id = "a".repeat(32);
+    let path = runtime.join(format!("landing-install-summary-{id}"));
+    let causes = [
+        "missing", "denied", "space", "memory", "network", "other", "",
+    ]
+    .map(|kind| {
+        fs::write(&path, format!("workspace upgrade\t1\t{kind}\n")).unwrap();
+        cause(dir, &id)
+    });
+    assert!(
+        causes[0].contains("workspace upgrade (exit status 1, a file or directory was missing)")
+    );
+    assert!(causes[1].contains("(exit status 1, permission was denied)"));
+    assert_eq!(
+        causes[..6]
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        6
+    );
+    assert_eq!(causes[5], causes[6]);
+    assert!(causes[5].contains("workspace upgrade (exit status 1)."));
+    fs::write(&path, "workspace upgrade\t1\t/srv/alice token=SYNTHETIC\n").unwrap();
+    let result = cause(dir, &id);
+    assert!(!result.contains("alice") && !result.contains("SYNTHETIC"));
+    assert!(result.contains("workspace upgrade (exit status 1)."));
+}

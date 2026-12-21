@@ -159,23 +159,29 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
             install.env_remove("AC_UPGRADE_REVISION");
         }
         let id = "a".repeat(32);
-        if outcome == "dependency" {
+        if matches!(outcome, "dependency" | "release") {
             install.env("INVOCATION_ID", &id);
         } else {
             install.env_remove("INVOCATION_ID");
         }
         let result = install.env("OUTCOME", outcome).output().unwrap();
-        if outcome == "dependency" {
+        if let Some(summary) = match outcome {
+            "dependency" => Some("npm ci --ignore-scripts\t1\tother\n"),
+            "release" => Some("cargo build\t1\tmissing\n"),
+            _ => None,
+        } {
             let runtime = w.store.join("runtime");
             assert_eq!(
                 fs::read_to_string(runtime.join(format!("landing-install-summary-{id}"))).unwrap(),
-                "npm ci --ignore-scripts\t1\n"
+                summary
             );
             assert!(
                 fs::read_to_string(runtime.join(format!("landing-install-diagnostic-{id}")))
                     .unwrap()
                     .contains("SYNTHETIC")
             );
+            fs::remove_file(runtime.join(format!("landing-install-summary-{id}"))).unwrap();
+            fs::remove_file(runtime.join(format!("landing-install-diagnostic-{id}"))).unwrap();
         }
         assert!(!result.status.success());
         assert!(!String::from_utf8_lossy(&result.stdout).contains("Installed "));

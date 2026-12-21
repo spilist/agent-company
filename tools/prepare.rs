@@ -90,6 +90,32 @@ fn run(program: &str, args: &[&str]) -> Result {
     crate::run(crate::command(program).args(args))
 }
 
+fn closed_failure_kind(detail: &str) -> &'static str {
+    let text = detail.to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| text.contains(n));
+    if has(&["no such file or directory", "os error 2)", "enoent"]) {
+        "missing"
+    } else if has(&["permission denied", "os error 13)", "eacces"]) {
+        "denied"
+    } else if has(&["no space left", "os error 28)", "enospc"]) {
+        "space"
+    } else if has(&["cannot allocate memory", "out of memory", "os error 12)"]) {
+        "memory"
+    } else if has(&[
+        "econnreset",
+        "etimedout",
+        "enotfound",
+        "econnrefused",
+        "could not resolve host",
+        "network",
+        "timed out",
+    ]) {
+        "network"
+    } else {
+        "other"
+    }
+}
+
 fn diagnostic(store: &Path, step: &str, code: Option<i32>, detail: &str) {
     use std::sync::Mutex;
     static LOCK: Mutex<()> = Mutex::new(());
@@ -107,7 +133,7 @@ fn diagnostic(store: &Path, step: &str, code: Option<i32>, detail: &str) {
             .open(summary)
         {
             let status = code.map_or_else(|| "unknown".into(), |n| n.to_string());
-            let _ = writeln!(file, "{step}\t{status}");
+            let _ = writeln!(file, "{step}\t{status}\t{}", closed_failure_kind(detail));
             let _ = file.sync_all();
         }
         let path = store

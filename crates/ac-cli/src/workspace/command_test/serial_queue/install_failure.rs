@@ -55,7 +55,7 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     });
     let pending = w.store.join("runtime/upgrade-pending");
     assert!(pending.exists());
-    for id in ["a".repeat(32), "c".repeat(32)] {
+    for (id, kind) in [("a".repeat(32), "missing"), ("c".repeat(32), "denied")] {
         fs::write(
             w.store
                 .join(format!("runtime/landing-install-diagnostic-{id}")),
@@ -65,7 +65,7 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
         fs::write(
             w.store
                 .join(format!("runtime/landing-install-summary-{id}")),
-            "npm ci --ignore-scripts\t1\n",
+            format!("npm ci --ignore-scripts\t1\t{kind}\n"),
         )
         .unwrap();
     }
@@ -73,14 +73,18 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     fs::write(root.join("unit-status.fixture"), "unit-replay-unit-status").unwrap();
     wait(root, "first rerun", || restarts(root) >= 1);
     wait(root, "first rerun logged", || {
-        log().contains("npm ci --ignore-scripts (exit status 1)") && log().contains("Rerun 1/2")
+        log().contains("npm ci --ignore-scripts (exit status 1, a file or directory was missing)")
+            && log().contains("Rerun 1/2")
     });
     wait(root, "failure notice", || {
         notices(w, task, "failed").len() == 1
     });
     let first = notices(w, task, "failed").remove(0);
     assert!(
-        first.contains(merged) && first.contains("npm ci --ignore-scripts (exit status 1)"),
+        first.contains(merged)
+            && first.contains(
+                "npm ci --ignore-scripts (exit status 1, a file or directory was missing)"
+            ),
         "{first}"
     );
     unit(root, 'b');
@@ -92,6 +96,7 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     assert!(log().contains("failed after 2 reruns"));
     let held = notices(w, task, "held").remove(0);
     assert!(held.contains("the reserved checkout"));
+    assert!(held.contains("(exit status 1, permission was denied)"));
     for (body, id) in [(first, "a"), (held, "c")] {
         assert!(body.contains(&format!(
             "journalctl --user _SYSTEMD_INVOCATION_ID={}",
