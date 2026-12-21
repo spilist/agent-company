@@ -142,7 +142,10 @@ pub(crate) fn apply_with_gh(
                     |row| row.get(0),
                 )
                 .unwrap_or(false);
-            if exists || super::conversation::question_reuse(&db, request)? {
+            if exists
+                || super::conversation::question_reuse(&db, request)?
+                || operations::decision_authority(&db, request)?.is_none()
+            {
                 None
             } else {
                 Some(super::issue_watch::capture_for_question_with(&db, url, gh))

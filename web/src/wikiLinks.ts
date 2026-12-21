@@ -38,13 +38,13 @@ export function mentions(data: Listing, root: string, text: string, explicit = f
 
 export function subjects(data: Listing, root: string, question: Question) {
   const about = question.about;
+  if (about?.kind === 'issue') return [{ title: about.id, href: about.id }];
   const links = mentions(data, root, question.body + '\n' + (question.grounds ?? ''), !!about).filter(p => p.href);
   if (links.length || !about) return links.filter((p, i) => links.findIndex(l => l.href === p.href) === i);
   if (about.kind === 'thread') {
     const link = conversation(data, root, about.id);
     return link ? [link] : [];
   }
-  if (about.kind === 'issue') return [{ title: about.id, href: about.id }];
   const page = publication(data, about.id);
   return page ? [{ title: page.title, href: wikiAddress(root, page.id) }] : [];
 }

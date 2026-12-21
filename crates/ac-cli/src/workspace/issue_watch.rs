@@ -227,6 +227,8 @@ fn process(
                     "unregistered_repository"
                 } else if message.contains("pull request") {
                     "not_an_issue"
+                } else if message.contains("has no") || message.contains("invalid") {
+                    "malformed_issue"
                 } else {
                     "issue_unavailable"
                 };
