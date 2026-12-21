@@ -76,8 +76,14 @@ pub(super) fn settle(session: &str, stop: bool, kind: &str, details: &[String]) 
     let entry = |channel: &str, detail: &str| format!("{channel} {kind} {}", one_line(detail));
     let keeps = |line: &&str| {
         let mut words = line.splitn(3, ' ');
-        let (line_kind, detail) = (words.nth(1), words.next().unwrap_or(""));
-        line_kind != Some(kind) || details.iter().any(|d| one_line(d) == detail)
+        let (line_channel, line_kind, detail) =
+            (words.next(), words.next(), words.next().unwrap_or(""));
+        if details.is_empty() {
+            return line_kind != Some(kind);
+        }
+        line_channel != Some(channel)
+            || line_kind != Some(kind)
+            || details.iter().any(|d| one_line(d) == detail)
     };
     let mut lines: Vec<&str> = old.lines().filter(keeps).collect();
     let fresh: Vec<String> = details

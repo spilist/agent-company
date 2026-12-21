@@ -263,22 +263,33 @@ fn stop_and_tool_outage_notices_are_separate_and_continuation_is_quiet() {
     let call = |event: &str, more: Value| said(hook_in(&w, event, more, &partial));
     let stop = || call("Stop", json!({"stop_hook_active":false}));
     let tool = || call("PreToolUse", json!({"tool_name":"Read"}));
+    let missing = partial.join("missing");
     let first_stop = stop();
     assert!(
         told(&first_stop).is_some_and(|m| m.contains("Reply check skipped")),
         "{first_stop}"
     );
+    std::fs::write(&missing, "invalid").unwrap();
     let first_tool = tool();
     assert!(
-        told(&first_tool).is_some_and(|m| m.contains("Reply check skipped")),
+        told(&first_tool).is_some_and(|m| m.contains("HTTP 401")),
         "a Stop outage must not silence the tool channel: {first_tool}"
     );
     assert!(told(&tool()).is_none(), "same tool outage is quiet");
-    assert!(told(&stop()).is_none(), "same Stop outage is quiet");
+    std::fs::remove_file(&missing).unwrap();
+    assert!(
+        told(&stop()).is_none(),
+        "a changed tool outage must not erase the Stop channel's saved outage"
+    );
     assert_eq!(
         call("Stop", json!({"stop_hook_active":true})),
         "",
         "a Stop continuation carries no repeated fault notice"
+    );
+    let after_continuation = tool();
+    assert!(
+        told(&after_continuation).is_some_and(|m| m.contains("Reply check skipped")),
+        "a continuation must not consume the tool channel's first notice: {after_continuation}"
     );
 }
 
