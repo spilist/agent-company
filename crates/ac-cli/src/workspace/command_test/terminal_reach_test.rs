@@ -44,12 +44,12 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
 /// Polls the board until a full answer that `want` accepts is followed by 304, and returns that
 /// answer with its tag. A read waits at most 250 ms for a queued import and delivery is eventual
 /// (Recent Terminal Polls), so a slow import lands on a later poll; the cap is only a watchdog.
-/// Every caller waits for input that a positive hook already confirmed, so a full answer that does
-/// not show it yet must not count zero newer input: that would be the false zero the tail reader
-/// exists to prevent.
+/// `counted` must hold for every full answer on the way, so a transient false pending count
+/// cannot be replaced by a later correct one.
 fn settled(
     w: &Workspace,
     mut tag: Option<String>,
+    counted: impl Fn(&Value) -> bool,
     want: impl Fn(&Value) -> bool,
 ) -> (String, Value) {
     let end = Instant::now() + Duration::from_secs(30);
@@ -58,10 +58,7 @@ fn settled(
         let (status, next, body) = state(w, tag.as_deref());
         match status {
             200 => {
-                assert!(
-                    want(&body) || body["terminal"]["captured_later"] != 0,
-                    "unshown input counted as zero: {body}"
-                );
+                assert!(counted(&body), "wrong pending count: {body}");
                 (tag, last) = (next, Some(body));
             }
             304 if last.as_ref().is_some_and(&want) => return (tag.unwrap(), last.unwrap()),
@@ -74,6 +71,19 @@ fn settled(
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// Pending input confirmed by a positive hook counts as zero exactly when it is shown.
+fn exact(shown: impl Fn(&Value) -> bool) -> impl Fn(&Value) -> bool {
+    move |body| shown(body) == (body["terminal"]["captured_later"] == 0)
+}
+
+fn pending(body: &Value) -> bool {
+    body["terminal"]["captured_later"] != 0
+}
+
+fn one(body: &Value) -> bool {
+    body["terminal"]["captured_later"] == 1
 }
 
 /// Reads `show` until `want` accepts its terminal view, for the same eventual delivery as [`settled`].
@@ -352,9 +362,12 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     assert_eq!(unchanged.modified().unwrap(), stamp.modified().unwrap());
 
     std::thread::sleep(Duration::from_secs(11));
-    let (_, retried) = settled(&w, Some(etag), |body| {
-        events(&body["terminal"]) == ["a-1", "a-2"]
-    });
+    let (_, retried) = settled(
+        &w,
+        Some(etag),
+        exact(|body: &Value| events(&body["terminal"]) == ["a-1", "a-2"]),
+        |body| events(&body["terminal"]) == ["a-1", "a-2"],
+    );
     let retried = retried["terminal"].clone();
     assert_eq!(retried["captured_later"], 0, "{retried}");
     assert_eq!(
@@ -395,7 +408,8 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
             .collect()
     };
     let journal = w.hold_revision();
-    let (etag, first) = settled(&w, None, |body| events(body) == ["a-1", "a-2"]);
+    let shown = |body: &Value| events(body) == ["a-1", "a-2"];
+    let (etag, first) = settled(&w, None, exact(shown), shown);
     assert_eq!(first["terminal"]["captured_later"], 0, "{first}");
 
     log(
@@ -415,7 +429,8 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
     assert_eq!(state(&w, Some(&mid)).0, 304);
 
     std::thread::sleep(Duration::from_secs(11));
-    let (_, retried) = settled(&w, Some(mid), |body| events(body) == ["a-1", "a-2", "a-3"]);
+    let shown = |body: &Value| events(body) == ["a-1", "a-2", "a-3"];
+    let (_, retried) = settled(&w, Some(mid), exact(shown), shown);
     assert_eq!(retried["terminal"]["captured_later"], 0, "{retried}");
     drop(journal);
 }
