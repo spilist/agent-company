@@ -73,7 +73,7 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
         .collect::<Vec<_>>();
     names.sort();
     names.dedup();
-    let changed_names = names
+    let mut changed_names = names
         .iter()
         .filter(|name| before.get(*name) != after.get(*name))
         .cloned()
@@ -209,9 +209,16 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
             .into());
         }
     }
+    changed_names.retain(|name| before.contains_key(name));
     output_binding::validate_assembly_changes(&before, &after, &changed_names)?;
     output_binding::validate_data_fragments(&before, &after, &changed_names)?;
-    names.retain(|name| !name.starts_with("generated-output::"));
+    let legacy = !before.keys().any(|key| {
+        key.starts_with("generated-output::") && !key.starts_with("generated-output::consumers::")
+    }) && after.keys().any(|key| key.ends_with("::assembled"));
+    names.retain(|name| {
+        !name.starts_with("generated-output::")
+            && (!legacy || before.contains_key(name) || !new_instrumentation(name))
+    });
     let mut table = String::from("| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n");
     let mut changed = 0;
     for name in names {
@@ -441,4 +448,23 @@ pub(super) fn assembly_fragment(suite: &str, specific: &str) -> bool {
     ) && !specific.starts_with("consumer_")
         && specific != "tla"
         && !specific.starts_with("tla_")
+}
+
+fn new_instrumentation(name: &str) -> bool {
+    matches!(
+        name.split_once("::"),
+        Some((
+            "provider"
+                | "workspace-manual"
+                | "delivery-manual"
+                | "docs-manual"
+                | "board-source"
+                | "repository-source"
+                | "compose-source",
+            _
+        )) | Some((
+            "duty",
+            "duty_key" | "key_allowed" | "reserved_prefix" | "key_prefix" | "hidden_ranges"
+        ))
+    )
 }

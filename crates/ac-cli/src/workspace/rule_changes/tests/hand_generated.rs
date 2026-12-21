@@ -24,6 +24,7 @@ fn hand_generated_rule_helpers_are_compared_not_treated_as_empty() {
         before.replace("97 ≤ n && n ≤ 122", "96 ≤ n && n ≤ 122"),
     )
     .unwrap();
+    regenerate(&repo, "journalspec");
     assert!(
         Command::new("git")
             .args([
@@ -56,6 +57,7 @@ fn hand_generated_rule_helpers_are_compared_not_treated_as_empty() {
         before.replace("(0x00AD, 0x00AD),", "(0x0042, 0x0042), (0x00AD, 0x00AD),"),
     )
     .unwrap();
+    regenerate(&repo, "dutyspec");
     assert!(
         Command::new("git")
             .args([
@@ -91,6 +93,7 @@ fn hand_generated_rule_helpers_are_compared_not_treated_as_empty() {
         ),
     )
     .unwrap();
+    regenerate(&repo, "docspec");
     assert!(
         Command::new("git")
             .args([
@@ -126,6 +129,7 @@ fn hand_generated_rule_helpers_are_compared_not_treated_as_empty() {
         ),
     )
     .unwrap();
+    regenerate(&repo, "issuespec");
     assert!(
         Command::new("git")
             .args([
@@ -150,5 +154,20 @@ fn hand_generated_rule_helpers_are_compared_not_treated_as_empty() {
     assert!(
         error.contains("changed outside its sampled rule data"),
         "{error}"
+    );
+}
+
+fn regenerate(repo: &Path, executable: &str) {
+    let spec = SPECS
+        .iter()
+        .find(|spec| spec.executable == executable)
+        .unwrap();
+    assert!(
+        Command::new(sampling::lake())
+            .args(["-d", spec.root, "exe", executable, "generate"])
+            .current_dir(repo)
+            .status()
+            .unwrap()
+            .success()
     );
 }

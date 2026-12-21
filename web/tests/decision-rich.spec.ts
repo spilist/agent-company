@@ -18,12 +18,13 @@ function changedRuleRepository() {
     .replace('judges false true true false = true', 'judges false true true false = false');
   if (after === before) throw new Error('The shared judge-seat rule fixture no longer matches this checkout');
   writeFileSync(seat, after);
+  execFileSync('lake', ['-d', 'crates/ac-cli/src/journal/spec', 'exe', 'journalspec', 'generate'], { cwd: repo });
   const caller = join(repo, 'crates/ac-cli/src/workspace/lifecycle.rs');
   const callerBefore = readFileSync(caller, 'utf8');
   const callerAfter = callerBefore.replace('reporter == Some(actor),\n        )\n    }\n}', 'reporter == Some(actor),\n        ) && true\n    }\n}');
   if (callerAfter === callerBefore) throw new Error('The shared judge-seat caller fixture no longer matches this checkout');
   writeFileSync(caller, callerAfter);
-  git(['add', 'crates/ac-cli/src/journal/spec/Workspace/Seat.lean', 'crates/ac-cli/src/workspace/lifecycle.rs']);
+  git(['add', 'crates/ac-cli/src/journal/spec/Workspace/Seat.lean', 'crates/ac-cli/src/workspace/generated.rs', 'crates/ac-cli/src/workspace/lifecycle.rs']);
   git(['-c', 'user.name=Rule check', '-c', 'user.email=rule-check', 'commit', '--quiet', '-m', 'Change the judge seat']);
   return { repo, head: git(['rev-parse', 'HEAD']), cleanup: () => rmSync(repo, { recursive: true, force: true }) };
 }

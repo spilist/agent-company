@@ -181,7 +181,8 @@ fn uses_reexport(
     names: &BTreeSet<String>,
 ) -> bool {
     let consumer = module_path(consumer_path).unwrap_or_default();
-    if imports_from_module(code, &consumer, module, names) {
+    let aliases = super::alias_binding::module_aliases(code, &consumer);
+    if imports_from_module(code, &consumer, module, names, &aliases) {
         return true;
     }
     let relative = consumer
@@ -189,7 +190,6 @@ fn uses_reexport(
         .map(|tail| tail.len())
         .unwrap_or(0);
     for name in names {
-        let aliases = super::alias_binding::module_aliases(code, &consumer);
         let module_path = module
             .iter()
             .chain([name])
@@ -252,9 +252,9 @@ fn imports_from_module(
     consumer: &[String],
     module: &[String],
     names: &BTreeSet<String>,
+    aliases: &BTreeMap<String, Vec<String>>,
 ) -> bool {
     let uses = Regex::new(r"(?s)\buse\s+([^;]+);").expect("the Rust use pattern is valid");
-    let aliases = super::alias_binding::module_aliases(code, consumer);
     uses.captures_iter(code).any(|capture| {
         let Some(clause) = capture.get(1).map(|clause| clause.as_str()) else {
             return false;

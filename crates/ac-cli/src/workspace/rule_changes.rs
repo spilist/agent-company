@@ -102,7 +102,6 @@ pub(super) fn for_options_in(
         &inputs.base,
         &inputs.commit,
         specs,
-        inputs.generated,
         &inputs.consumers,
     )?))
 }
@@ -113,7 +112,6 @@ struct Inputs {
     commit: String,
     specs: Option<Vec<Spec>>,
     consumers: Vec<presence::Consumer>,
-    generated: bool,
 }
 
 impl Inputs {
@@ -149,10 +147,14 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         .filter(|path| !path.is_empty())
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    let generated = changed.iter().any(|path| generated_path(path));
+    let workspace_output = "crates/ac-cli/src/workspace/generated.rs";
+    let full_suite = changed
+        .iter()
+        .any(|path| generated_path(path) && path != workspace_output);
     let consumers = consumers::changed(&repo, base.trim(), commit, &changed)?;
     let mut selected = specs(&changed)?;
-    if !consumers.is_empty() && !generated {
+    if !full_suite && (!consumers.is_empty() || changed.iter().any(|path| path == workspace_output))
+    {
         let selected = selected.get_or_insert_with(Vec::new);
         if !selected.iter().any(|spec| spec.executable == "journalspec") {
             selected.push(
@@ -163,7 +165,7 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
             );
         }
     }
-    let specs = if generated {
+    let specs = if full_suite {
         Some(SPECS.to_vec())
     } else {
         selected
@@ -174,7 +176,6 @@ fn inputs(options: &[String], cwd: &Path) -> super::Result<Option<Inputs>> {
         commit: commit.to_owned(),
         specs,
         consumers,
-        generated,
     }))
 }
 
@@ -242,15 +243,12 @@ fn compare(
     base: &str,
     commit: &str,
     specs: &[Spec],
-    generated: bool,
     consumers: &[presence::Consumer],
 ) -> super::Result<Option<String>> {
     let before = worktree(repo, base.trim())?;
     let after = worktree(repo, commit)?;
-    if generated {
-        for spec in specs {
-            check_generated(&after.path, spec)?;
-        }
+    for spec in specs {
+        check_generated(&after.path, spec)?;
     }
     let before = samples(&before.path, specs, consumers, presence::Side::Base)?;
     let after = samples(&after.path, specs, consumers, presence::Side::Commit)?;

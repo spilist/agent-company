@@ -93,12 +93,14 @@ pub(super) fn validate_data_fragments(
         }
     }
     if let Some(fragment) = generated_result(after, "generated-output::duty::manual_hidden") {
-        let old = generated_result(before, "generated-output::duty::manual_hidden").ok_or(
-            "Generated output generated-output::duty::manual_hidden has an unsampled pattern",
-        )?;
-        let (old_template, _) = duty_fragment(old)?;
         let (new_template, mut actual) = duty_fragment(fragment)?;
-        if old_template != new_template {
+        let key = "generated-output::duty::manual_hidden";
+        if before.contains_key(key)
+            && generated_result(before, key)
+                .map(duty_fragment)
+                .transpose()?
+                .is_none_or(|(old, _)| old != new_template)
+        {
             return Err(
                 "Generated output generated-output::duty::manual_hidden has an unsampled pattern"
                     .into(),

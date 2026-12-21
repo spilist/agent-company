@@ -364,7 +364,7 @@ fn an_install_with_no_rule_change_is_checked_not_absent() {
 
 #[ignore = "requires the host Lean toolchain"]
 #[test]
-fn a_real_judge_seat_change_becomes_two_korean_rows() {
+fn a_judge_seat_change_without_regeneration_is_refused() {
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path().join("repo");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -417,12 +417,42 @@ fn a_real_judge_seat_change_becomes_two_korean_rows() {
         .unwrap();
     assert!(commit.success());
     let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
-    let table = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let fixture =
-        fs::read_to_string(source.join("web/tests/fixtures/judge-rule-changes.txt")).unwrap();
-    assert_eq!(table, fixture);
-    assert_eq!(table.lines().count(), 4);
+    let error = for_options_in(&[format!("Install {}", head.trim()), "Hold".into()], &repo)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("does not match journalspec"), "{error}");
+}
+
+#[test]
+fn legacy_sampler_upgrade_reports_only_the_changed_seat() {
+    let old = json!([[
+        "workspace::judges",
+        [
+            [false, true, true, false, true],
+            [false, true, true, true, false]
+        ]
+    ]]);
+    let mut new = json!([
+        [
+            "workspace::judges",
+            [
+                [false, true, true, false, false],
+                [false, true, true, true, true]
+            ]
+        ],
+        ["provider::category", [["x", true]]],
+        ["generated-output::workspace::assembled", [["new"]]],
+        ["generated-output::workspace::artifact", [["new"]]]
+    ]);
+    assert_eq!(
+        render_changes(&old, &new).unwrap().unwrap(),
+        include_str!("../../../../../web/tests/fixtures/judge-rule-changes.txt")
+    );
+    new[3][1][0][0] = json!("stale");
+    assert!(
+        render_changes(&old, &new)
+            .unwrap_err()
+            .to_string()
+            .contains("does not match")
+    );
 }
