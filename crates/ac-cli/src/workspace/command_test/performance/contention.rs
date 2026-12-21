@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn shared_slowdown_does_not_open_state_build_work() {
     let (w, _, origin, series) = prepare("contention");
-    install_confirmation(&w, 850, 850, 850, &origin);
+    install_confirmation(&w, &[Duration::from_millis(850); 5], 850, 850, &origin);
     let row = latest(&series);
     assert_eq!(row["build"]["confirmation"]["reproduced"], false, "{row}");
     assert!(row["state"]["active"].is_null(), "{row}");
@@ -14,7 +14,7 @@ fn shared_slowdown_does_not_open_state_build_work() {
 fn missing_previous_release_is_unconfirmed_not_an_installation_failure() {
     let (w, _, origin, series) = prepare("unconfirmed");
     fs::remove_file(w.store.join("runtime/current")).unwrap();
-    install(&w, 850, &origin);
+    install(&w, 5, &origin);
     let row = latest(&series);
     assert!(row["build"].get("confirmation").is_none(), "{row}");
     assert!(row["state"]["active"].is_null(), "{row}");
@@ -24,7 +24,7 @@ fn missing_previous_release_is_unconfirmed_not_an_installation_failure() {
 #[test]
 fn recovery_without_manage_authority_says_so_instead_of_closing_silently() {
     let (mut w, _, origin, series) = prepare("denied");
-    install(&w, 850, &origin);
+    install(&w, 5, &origin);
     let slow = latest(&series);
     let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
     fs::remove_file(&series).unwrap();
@@ -75,7 +75,7 @@ fn recovery_without_manage_authority_says_so_instead_of_closing_silently() {
 #[test]
 fn a_normal_single_read_must_not_cancel_work_while_pairs_reproduce_it() {
     let (mut w, _, origin, series) = prepare("different-signals");
-    install(&w, 850, &origin);
+    install(&w, 5, &origin);
     let opening = latest(&series);
     assert!(opening["state"]["active"].is_object());
     let task = format!("ws-state-build-{}", opening["id"].as_str().unwrap());
@@ -87,7 +87,7 @@ fn a_normal_single_read_must_not_cancel_work_while_pairs_reproduce_it() {
     w.start();
     drain();
     w.stop();
-    install_confirmation(&w, 0, 850, 0, &origin);
+    install_confirmation(&w, &[], 850, 0, &origin);
     let row = latest(&series);
     let single = row["ms"].as_f64().unwrap() / 550.;
     let paired = row["build"]["confirmation"]["fastest_ratio"]
@@ -128,7 +128,7 @@ fn a_normal_single_read_must_not_cancel_work_while_pairs_reproduce_it() {
 #[test]
 fn newer_bad_sample_rejects_an_old_recovery_cancellation() {
     let (mut w, _, origin, series) = prepare("superseded-recovery");
-    install(&w, 850, &origin);
+    install(&w, 5, &origin);
     let opening = latest(&series);
     let task = format!("ws-state-build-{}", opening["id"].as_str().unwrap());
     w.start();
@@ -145,7 +145,7 @@ fn newer_bad_sample_rejects_an_old_recovery_cancellation() {
         .find(|e| e["recovered"] == true)
         .unwrap();
     let close_key = format!("perf-close-{}", event["id"].as_str().unwrap());
-    install(&w, 850, &origin);
+    install(&w, 5, &origin);
     let after = latest(&series);
     assert!(after["state"]["active"].is_object());
     assert!(

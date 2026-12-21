@@ -77,7 +77,7 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
         "the latest text is not held"
     );
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
-    stand.answers(Some((409, "input box is not empty")));
+    stand.answers(Some((409, super::refusal::INPUT_NOT_CLEAR)));
     sql(&w, EXPIRE);
     stand.post(409, 0);
     stand.answers(None);
@@ -176,7 +176,7 @@ fn a_refused_first_text_amended_in_flight_leaves_again_as_a_first_text() {
     key.args(["workspace", "key"]).arg(&w.store).arg("worker-a");
     assert!(key.output().unwrap().status.success());
     stand.holds(true);
-    stand.answers(Some((409, "input box is not empty")));
+    stand.answers(Some((409, super::refusal::INPUT_NOT_CLEAR)));
     stand.set(vec![own()]);
     stand.asked();
     w.apply(
@@ -204,7 +204,7 @@ fn a_refused_attempt_never_takes_back_the_text_its_receiver_acknowledged_by_hand
     let original = w.show()["comments"][0]["source"]["snapshot"].clone();
     w.apply("fix", "commander", amend(&thread, "request", "Fixed"));
     stand.holds(true);
-    stand.answers(Some((409, "input box is not empty")));
+    stand.answers(Some((409, super::refusal::INPUT_NOT_CLEAR)));
     stand.set(vec![own()]);
     stand.asked();
     let latest = w.show()["comments"][0]["amended"]["digest"].clone();

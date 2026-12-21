@@ -13,6 +13,8 @@ fn valid_origins(root: &Path, ids: &[&str]) {
     }
 }
 
+mod median;
+
 #[test]
 fn transient_validation_failure_does_not_pause_pending_work() {
     let dir = tempfile::tempdir().unwrap();
@@ -157,6 +159,7 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
         local_ms: None,
         ci: None,
         build: None,
+        first_ms: None,
         rev: "same".into(),
         at: now_secs(),
         ms: 850.,

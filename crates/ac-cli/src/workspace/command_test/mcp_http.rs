@@ -1,4 +1,6 @@
 use super::*;
+#[path = "mcp_relay.rs"]
+mod relay;
 #[path = "mcp_http_wire.rs"]
 mod wire;
 use std::{
@@ -479,3 +481,7 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
 
 #[path = "mcp_check.rs"]
 mod check;
+#[path = "mcp_switch.rs"]
+mod switch;
+#[path = "mcp_switch_support.rs"]
+mod switch_support;

@@ -110,7 +110,7 @@ fn every_codex_start_path_binds_and_reenters_its_effective_settings() {
         );
         assert_eq!(
             binding["path"],
-            json!(format!("{}:/usr/bin:/bin", root.join("bin").display())),
+            json!(starter_path(&root)),
             "{}: {binding}",
             row.label
         );

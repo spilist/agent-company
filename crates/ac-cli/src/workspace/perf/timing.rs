@@ -1,4 +1,3 @@
-//! Private diagnostics for the single full snapshot timed by the installer.
 use super::{super::store, Result, confirmation};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -166,7 +165,19 @@ fn run_queue_ns() -> Option<u64> {
     None
 }
 
-pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
+pub(super) fn measure(root: &Path) -> Result<(f64, (f64, Build))> {
+    median(|| snapshot(root))
+}
+
+fn median<T>(mut read: impl FnMut() -> Result<(f64, T)>) -> Result<(f64, (f64, T))> {
+    let mut samples = [read()?, read()?, read()?, read()?, read()?];
+    let first = samples[0].0;
+    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let [_, _, middle, _, _] = samples;
+    Ok((middle.0, (first, middle.1)))
+}
+
+fn snapshot(root: &Path) -> Result<(f64, Build)> {
     let mut wall_us = BTreeMap::new();
     let mut thread_cpu_us = BTreeMap::new();
     let queued = run_queue_ns();
@@ -193,6 +204,7 @@ pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
             viewer: None,
             task: None,
             kind: store::SnapshotKind::Full,
+            detail: true,
         },
         &mut measured,
     )?;
@@ -217,7 +229,7 @@ pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
 }
 
 #[cfg(test)]
-mod tests {
+mod diagnosis_tests {
     use super::*;
 
     fn build(scale: impl Fn(Phase) -> u64, queue: u64) -> Build {
@@ -270,3 +282,6 @@ mod tests {
         assert!(diagnosis.contains("specific phase Wiki"), "{diagnosis}");
     }
 }
+
+#[cfg(test)]
+mod tests;

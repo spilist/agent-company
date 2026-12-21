@@ -20,19 +20,14 @@ impl State {
             self.retire(&id);
         }
         while let Some(retry) = self.retries.first().cloned() {
-            self.supersede_recovery(root, retry.current.ms, retry.observation)?;
-            let valid = match retry.origin.as_deref() {
-                Some(origin) => valid_origin(&db, origin)?,
-                None => false,
-            };
-            if retry.origin.is_some() && !valid {
-                eprintln!(
-                    "Invalid AC_PERF_ORIGIN: {}",
-                    retry.origin.as_deref().unwrap()
-                );
+            self.supersede_recovery(root, &retry.current, retry.observation)?;
+            let origin = retry.origin.as_deref();
+            let valid = origin.map_or(Ok(false), |o| valid_origin(&db, o))?;
+            if let Some(origin) = origin.filter(|_| !valid) {
+                eprintln!("Invalid AC_PERF_ORIGIN: {origin}");
             }
             self.record_inner(
-                if valid { retry.origin.as_deref() } else { None },
+                if valid { origin } else { None },
                 retry.previous.as_deref(),
                 &retry.current,
                 retry.installed,

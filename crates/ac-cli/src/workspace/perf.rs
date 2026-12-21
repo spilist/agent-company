@@ -71,9 +71,24 @@ struct Row {
     // phase maps on every board and ETag read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     build: Option<Box<RawValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_ms: Option<f64>,
     rev: String,
     at: i64,
     ms: f64,
+}
+
+impl Row {
+    fn incident_ms(&self, median: bool, first_read: bool) -> Option<f64> {
+        if median {
+            return self.first_ms.map(|_| self.ms);
+        }
+        Some(if first_read {
+            self.first_ms.unwrap_or(self.ms)
+        } else {
+            self.ms
+        })
+    }
 }
 
 fn optional<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
@@ -211,29 +226,18 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
     Ok(())
 }
 
-/// Append one measured line, pruning to the bound while holding the lock.
-/// Never fails the install: callers print the error and keep going.
 #[cfg(test)]
-fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
-    append_with_validation(
-        store,
-        revision,
-        ms,
-        origin,
-        false,
-        false,
-        Some(timing::Build::fixture(true)),
-    )
-}
+use tests::{append, append_with_validation};
 
-fn append_with_validation(
+/// Append one measured line, pruning to the bound while holding the lock.
+fn append_sample(
     store: &Path,
     revision: &str,
     ms: f64,
     origin: Option<&str>,
     invalid: bool,
     transient: bool,
-    build: Option<timing::Build>,
+    build: Option<(f64, timing::Build)>,
 ) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
@@ -259,10 +263,21 @@ fn append_with_validation(
         .unwrap_or_default();
     let observation = build
         .as_ref()
-        .and_then(|build| build.confirmation.as_ref())
+        .and_then(|(_, build)| build.confirmation.as_ref())
         .and_then(|confirmation| confirmation.observation());
+    let mut current = Row {
+        id,
+        state: None,
+        first_ms: build.as_ref().map(|b| b.0),
+        build: build.and_then(|(_, b)| to_raw_value(&b).ok()),
+        local_ms,
+        ci,
+        rev: revision.to_string(),
+        at: now,
+        ms,
+    };
     let mut transient = transient;
-    if let Err(error) = state.supersede_recovery(store, ms, observation) {
+    if let Err(error) = state.supersede_recovery(store, &current, observation) {
         eprintln!("Could not check pending performance recovery: {error}");
         state.suspend();
         transient = true;
@@ -271,22 +286,12 @@ fn append_with_validation(
         eprintln!("Could not retry performance origin validation: {error}");
         transient = true;
     }
-    if let Err(error) = state.supersede_recovery(store, ms, observation) {
+    if let Err(error) = state.supersede_recovery(store, &current, observation) {
         eprintln!("Could not check replayed performance recovery: {error}");
         state.suspend();
         transient = true;
     }
     rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
-    let mut current = Row {
-        id,
-        state: None,
-        build: build.and_then(|b| to_raw_value(&b).ok()),
-        local_ms,
-        ci,
-        rev: revision.to_string(),
-        at: now,
-        ms,
-    };
     state.record(
         origin,
         rows.last(),
@@ -319,7 +324,8 @@ pub(crate) fn measure_and_append(
             return;
         }
     };
-    build.confirmation = confirmation::measure(store, previous, &store.join("runtime/current/ac"));
+    build.1.confirmation =
+        confirmation::measure(store, previous, &store.join("runtime/current/ac"));
     let (origin, invalid, transient) = match origin {
         Some(id) => match incident::validate_origin(store, id) {
             Ok(true) => (Some(id), false, false),
@@ -336,8 +342,7 @@ pub(crate) fn measure_and_append(
         },
         None => (None, false, false),
     };
-    if let Err(error) =
-        append_with_validation(store, revision, ms, origin, invalid, transient, Some(build))
+    if let Err(error) = append_sample(store, revision, ms, origin, invalid, transient, Some(build))
     {
         eprintln!("perf append skipped: {error}");
     }
@@ -376,6 +381,7 @@ pub(crate) fn status(store: &Path) -> Perf {
     for row in &mut history {
         row.state = None;
         row.build = None;
+        row.first_ms = None;
         row.id.clear();
     }
     let mut result = Perf {
@@ -451,7 +457,7 @@ pub(crate) fn status(store: &Path) -> Perf {
         ),
         Some(r) if slow(ratio) && confirmed == Some(true) => (
             Level::Attention,
-            format!("state-build: regression {pair} = {r:.1}x (quiet store, show once)"),
+            format!("state-build: regression {pair} = {r:.1}x"),
         ),
         Some(r) if slow(ratio) => (
             Level::Unknown,

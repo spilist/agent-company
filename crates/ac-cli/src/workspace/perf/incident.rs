@@ -28,6 +28,10 @@ pub(crate) fn automatic(task: &str) -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Baseline {
+    #[serde(default)]
+    median: bool,
+    #[serde(default)]
+    opened_by_median: bool,
     origin: Option<String>,
     id: String,
     rev: String,
@@ -216,6 +220,8 @@ impl State {
                 })
             }),
             SampleBasis::Previous => previous.map(|p| Baseline {
+                median: p.first_ms.is_some(),
+                opened_by_median: false,
                 origin: origin.map(str::to_owned),
                 id: current.id.clone(),
                 rev: p.rev.clone(),
@@ -227,8 +233,12 @@ impl State {
                     .and_then(|build| serde_json::from_str(build.get()).ok()),
             }),
         };
-        let Some(base) = baseline else { return };
-        let ratio = ratio(current.ms, base.ms);
+        let Some(mut base) = baseline else { return };
+        let first_read = self.active.as_ref().is_some_and(|a| !a.opened_by_median);
+        let Some(ms) = current.incident_ms(base.median, first_read) else {
+            return;
+        };
+        let ratio = ratio(ms, base.ms);
         let current_build = current
             .build
             .as_deref()
@@ -281,6 +291,7 @@ impl State {
             SampleAction::Skip => return,
             SampleAction::OpenWork => {
                 self.deferred = None;
+                base.opened_by_median = current.first_ms.is_some();
                 self.active = Some(base.clone());
             }
             SampleAction::Recover => self.active = None,
@@ -290,7 +301,7 @@ impl State {
             id: current.id.clone(),
             rev: current.rev.clone(),
             at: current.at,
-            ms: current.ms,
+            ms,
             baseline: base,
             recovered: matches!(action, SampleAction::Recover),
             diagnosis,
@@ -408,12 +419,7 @@ impl Event {
                 "title":"Investigate installed state-build regression",
                 "requirements":format!("1. Counterexample: installed state-build remains above 1.5x its baseline.\nVerify the cause and recovery on the installed store before acceptance. {evidence}")})
         } else {
-            let label = if self.recovered {
-                "Recovery measurement. Verify current performance before acceptance."
-            } else {
-                "Regression persists."
-            };
-            json!({"operation":"comment","thread":task,"body":format!("{label} {evidence}")})
+            json!({"operation":"comment","thread":task,"body":format!("Regression persists. {evidence}")})
         };
         client::session_call(
             endpoint,

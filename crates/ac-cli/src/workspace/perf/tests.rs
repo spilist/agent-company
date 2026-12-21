@@ -1,5 +1,37 @@
 use super::*;
 
+pub(super) fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
+    append_with_validation(
+        store,
+        revision,
+        ms,
+        origin,
+        false,
+        false,
+        Some(timing::Build::fixture(true)),
+    )
+}
+
+pub(super) fn append_with_validation(
+    store: &Path,
+    revision: &str,
+    ms: f64,
+    origin: Option<&str>,
+    invalid: bool,
+    transient: bool,
+    build: Option<timing::Build>,
+) -> Result<()> {
+    append_sample(
+        store,
+        revision,
+        ms,
+        origin,
+        invalid,
+        transient,
+        build.map(|b| (ms, b)),
+    )
+}
+
 #[test]
 fn first_sample_is_unknown_and_regression_is_attention() {
     let dir = tempfile::tempdir().unwrap();

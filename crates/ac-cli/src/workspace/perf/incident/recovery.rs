@@ -4,13 +4,17 @@ impl State {
     pub(in crate::workspace::perf) fn supersede_recovery(
         &mut self,
         root: &Path,
-        ms: f64,
+        current: &Row,
         observation: Option<bool>,
     ) -> Result<()> {
         let Some(event) = self.pending.iter().find(|event| event.recovered).cloned() else {
             return Ok(());
         };
-        if !slow(ratio(ms, event.baseline.ms)) && observation == Some(false) {
+        let base = &event.baseline;
+        if let Some(ms) = current.incident_ms(base.median, !base.opened_by_median)
+            && ratio(ms, base.ms).is_some_and(|r| r <= REGRESSION)
+            && observation == Some(false)
+        {
             return Ok(());
         }
         let db = storage::read_database(&root.join("journal.sqlite3"))?;
