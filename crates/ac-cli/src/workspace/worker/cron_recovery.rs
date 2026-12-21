@@ -194,8 +194,6 @@ enum Busy {
     Unrelated,
 }
 
-/// A process that began before the wake that claimed the slot, or in an earlier boot, is not
-/// the wake's work: it is reported and never signalled, but it does not stop later wakes.
 fn busy(
     observe: &dyn Observe,
     tree: &Path,
