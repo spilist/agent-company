@@ -70,25 +70,23 @@ fn evidence_limits(hooks: &HookData, matched: &[Option<i64>]) -> Vec<(i64, i64)>
     let mut limits = vec![(i64::MAX, i64::MAX); hooks.rows.len()];
     let mut first = vec![None; hooks.source_pairs.len()];
     let mut last = vec![i64::MAX; hooks.source_pairs.len()];
-    let located = |index: usize| {
-        let row = &hooks.rows[index];
-        Some((row.source?, row.at?, matched[index]))
-    };
-    for index in 0..hooks.rows.len() {
-        if let Some((source, at, event)) = located(index) {
-            let floor = first[source].get_or_insert(at);
-            limits[index].0 = *floor;
-            if let Some(event) = event {
-                *floor = (*floor).max(at.min(event));
-            }
+    for ((row, event), limit) in hooks.rows.iter().zip(matched).zip(&mut limits) {
+        let (Some(source), Some(at)) = (row.source, row.at) else {
+            continue;
+        };
+        let floor = first[source].get_or_insert(at);
+        limit.0 = *floor;
+        if let Some(event) = event {
+            *floor = (*floor).max(at.min(*event));
         }
     }
-    for index in (0..hooks.rows.len()).rev() {
-        if let Some((source, at, event)) = located(index) {
-            limits[index].1 = last[source];
-            if let Some(event) = event {
-                last[source] = last[source].min(at.max(event));
-            }
+    for ((row, event), limit) in hooks.rows.iter().zip(matched).zip(&mut limits).rev() {
+        let (Some(source), Some(at)) = (row.source, row.at) else {
+            continue;
+        };
+        limit.1 = last[source];
+        if let Some(event) = event {
+            last[source] = last[source].min(at.max(*event));
         }
     }
     limits
@@ -185,7 +183,10 @@ pub(super) fn reconcile(
             Some((entry.sender, second))
         })
         .collect();
-    let matched: Vec<_> = senders.iter().map(|s| s.map(|(_, second)| second)).collect();
+    let matched: Vec<_> = senders
+        .iter()
+        .map(|s| s.map(|(_, second)| second))
+        .collect();
     let limits = evidence_limits(hooks, &matched);
     let open: Vec<usize> = (0..hooks.rows.len())
         .filter(|&index| matches[index].is_none())

@@ -262,16 +262,7 @@ fn publish(
         Err(error) => {
             let mut facts = json!({"review_detail":label,
                 "hold_reason":format!("Queue {label} held. {error}")});
-            if let Some(ci) = manual::ci_facts(&*error)
-                && let Some(rows) = ci.as_object()
-            {
-                for (key, value) in rows {
-                    facts[key] = value.clone();
-                }
-            }
-            if manual::review_pending(&*error) {
-                facts["flight"] = json!(true);
-            }
+            note_ci(&mut facts, &*error);
             facts
         }
         Ok(progress) if progress["ci"] == "pending" => progress,
@@ -393,6 +384,19 @@ fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) ->
     Ok(())
 }
 
+fn note_ci(facts: &mut Value, error: &(dyn std::error::Error + 'static)) {
+    if let Some(ci) = manual::ci_facts(error)
+        && let Some(rows) = ci.as_object()
+    {
+        for (key, value) in rows {
+            facts[key] = value.clone();
+        }
+    }
+    if manual::review_pending(error) {
+        facts["flight"] = json!(true);
+    }
+}
+
 pub(super) fn advance(
     root: &Path,
     actor: &str,
@@ -417,16 +421,7 @@ pub(super) fn advance(
             } else {
                 json!({})
             };
-            if let Some(ci) = manual::ci_facts(&*error)
-                && let Some(rows) = ci.as_object()
-            {
-                for (key, value) in rows {
-                    facts[key] = value.clone();
-                }
-            }
-            if manual::review_pending(&*error) {
-                facts["flight"] = json!(true);
-            }
+            note_ci(&mut facts, &*error);
             facts["hold_reason"] = json!(format!("Queue report {} held. {error}", work.report));
             facts
         }
