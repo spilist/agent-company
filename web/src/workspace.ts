@@ -122,6 +122,10 @@ export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainRe
 export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null }
 export interface Workspace {
   amendment_cursors?: Record<string, string>;
+  /** Kept by the page, never sent: a refresh was merged since the whole board was read, so a message the refresh does not show may be missing. */
+  refreshed?: boolean;
+  /** Kept by the page, never sent: conversations known to be held only in part since the whole board was read. */
+  partial?: string[];
   comment_cursors?: Record<string, string>;
   screen_pending?: boolean;
   scope?: string;
@@ -250,6 +254,18 @@ const mergeTask = (before: Record<string, unknown>, next: Record<string, unknown
   }
   return out;
 };
+/** A closed conversation comes as a few shortened messages. Its coverage digest also changes for a message or an edit that was left out; a notice outside the coverage is seen only as a new preview. Reading the open conversation to its end makes it whole again. */
+function heldInPart(current: Workspace, next: Workspace & { screen?: true }): string[] {
+  const partial = new Set(current.partial), before = new Map(current.threads.map(t => [t.id, t.coverage?.digest]));
+  const held = new Map(current.comments.map(c => [c.id, commentDigest(c as unknown as Record<string, unknown>)])), read = new Set<string>();
+  for (const comment of (next.comments ?? []) as (Comment & { preview?: boolean })[]) {
+    if (comment.preview !== true) read.add(comment.thread);
+    else if (held.get(comment.id) !== commentDigest(comment as unknown as Record<string, unknown>)) partial.add(comment.thread);
+  }
+  for (const thread of next.threads ?? []) if (before.get(thread.id) !== thread.coverage?.digest) partial.add(thread.id);
+  if (next.screen_pending !== true) for (const thread of read) partial.delete(thread);
+  return [...partial];
+}
 export function mergeScreen(current: Workspace, next: Workspace & { screen?: true }): Workspace {
   const update: Record<string, unknown> = { ...next };
   delete update.screen;
@@ -262,6 +278,8 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   if (next.amendment_cursors) merged.amendment_cursors = maxCursors(current.amendment_cursors, next.amendment_cursors);
   if (next.comment_cursors) merged.comment_cursors = maxCursors(current.comment_cursors, next.comment_cursors);
   merged.screen_pending = next.screen_pending === true;
+  merged.refreshed = true;
+  merged.partial = heldInPart(current, next);
   if (Array.isArray(update.comments)) {
     merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));
