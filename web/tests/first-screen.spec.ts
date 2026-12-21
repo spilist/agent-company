@@ -829,7 +829,7 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     const before = reads.length;
     await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('Old matter 7');
     await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Old matter 7', { timeout: 60000 });
-    expect(reads.slice(before).filter(r => r.view === 'board' && !r.scope).length).toBe(1);
+    expect(reads.slice(before).filter(r => r.view === 'board' && !r.refresh).length).toBe(1);
     expect(reads.filter(r => r.scope).every(r => r.scope === key && r.refresh === '1')).toBe(true);
   } finally { await phone.close(); await f.close(); }
 });
