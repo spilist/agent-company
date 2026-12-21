@@ -156,8 +156,6 @@ pub(super) fn stage(
     Err("Preparing arrival review".into())
 }
 
-/// What a report without the publication lane needs now: its arrival review, or the repair that
-/// review calls for. A merge conflict otherwise waits for the lane to discover it.
 pub(super) fn off_lane(
     db: &Connection,
     root: &Path,

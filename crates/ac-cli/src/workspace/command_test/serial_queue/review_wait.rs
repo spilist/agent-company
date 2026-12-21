@@ -51,7 +51,6 @@ fn deliver(
     commit
 }
 
-/// Deliver a blocked, a conflicting and a clean report while another report owns the queue.
 fn reviewed_off_lane(w: &mut Workspace) {
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -387,7 +386,6 @@ fn exercise(mode: &str) {
         serde_json::from_slice::<Value>(&fs::read(sent).unwrap()).unwrap()["sha"],
         head
     );
-    // The merge and its fence now own the queue, and other reports are still reviewed.
     reviewed_off_lane(&mut w);
     assert!(exists(
         "SELECT 1 FROM landing_install_fence WHERE report='ws-first-report'"

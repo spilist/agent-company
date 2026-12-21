@@ -358,7 +358,6 @@ fn tick(
             }
         })?;
         pass.reasons.extend(holds);
-        // A lane or fence owner ends selection early. The turn limits publication, not review.
         for (_, work) in waiting.iter().filter(|(_, work)| {
             arrival
                 && !visited.contains(&work.report)
@@ -366,8 +365,6 @@ fn tick(
                     .iter()
                     .any(|(_, owner)| owner.report == work.report)
         }) {
-            // Review only what selection could publish next, so a free lane keeps its order.
-            // Asking without the database handle sends no installation notice.
             let next = arrival_authority(&tx, &actor, work).and_then(|()| {
                 let check = checks::snapshot(&tx, work)?;
                 let rank = pass.priority(None, root, &actor, work, &check)?;
