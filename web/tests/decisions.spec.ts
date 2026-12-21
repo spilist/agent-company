@@ -454,13 +454,20 @@ test('a long decision list keeps the goals one open away from the phone first re
         let release: () => void = () => {};
         const held = new Promise<void>(resolve => { release = resolve; });
         const before = reads.length;
+        let boardHeld!: () => void;
+        const boardIntercepted = new Promise<void>(resolve => { boardHeld = resolve; });
         await page.route('**/api/state', async route => {
-          if (route.request().headers()['ac-view'] === 'board') await held;
+          if (route.request().headers()['ac-view'] === 'board') {
+            boardHeld();
+            await held;
+          }
           await route.continue();
         });
+        const boardRequest = page.waitForRequest(r => r.url().endsWith('/api/state') && r.headers()['ac-view'] === 'board');
         await oldDriver.click();
         await expect(page.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
-        expect(reads.slice(before)).toEqual(['board']);
+        await Promise.all([boardRequest, boardIntercepted]);
+        await expect.poll(() => reads.slice(before)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
         await page.goto('about:blank');

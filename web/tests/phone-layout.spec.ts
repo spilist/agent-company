@@ -782,7 +782,7 @@ test.describe('phone notice lifetimes', () => {
       await page.evaluate(() => {
         const seen: boolean[] = [];
         (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen = seen;
-        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"]'));
+        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"], [data-notice="workspace-stale"]'));
         new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
         record();
       });
@@ -790,8 +790,10 @@ test.describe('phone notice lifetimes', () => {
       await page.route('**/api/state', route => route.abort('failed'), { times: 1 });
       await advance();
       expect(await seen()).toBe(false);
+      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
       await advance();
       await expect(banner).toHaveCount(0);
+      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
       expect(await seen()).toBe(false);
       await page.route('**/api/state', route => route.abort('failed'));
       await advance();
