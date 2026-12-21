@@ -1,4 +1,4 @@
-A later observation can carry an earlier pane turn.
+A later [member progress](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#member-progress>) observation can carry an earlier pane turn.
 The [sample order rule](../../../crates/ac-cli/src/journal/spec/Worker/Observation.lean) compares local sample times and trusts the supplied change flag.
 The [worker observer](../../../crates/ac-cli/src/workspace/worker/progress.rs) used to count any different turn and replace the stored timestamp.
 This gave an older turn credit twice, on arrival and when the original turn reappeared.
