@@ -160,8 +160,6 @@ pub(super) fn tick(
             json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "held": recovery.held, "route_return": early}),
         );
     };
-    // The member unit does not share the controller's landing environment.
-    // Take the mode from the same authenticated response that supplies ready work.
     let handoff = if board["ac_queue_enabled"] == true
         && super::super::landing::serial::queue_checkout(repository)
     {

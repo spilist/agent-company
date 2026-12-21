@@ -26,7 +26,6 @@ pub(in crate::workspace) fn enabled() -> bool {
         && env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
 }
 
-/// The handoff ref must be reachable by the same queue that owns PR creation.
 pub(in crate::workspace) fn queue_checkout(checkout: &Path) -> bool {
     github_publish::verify_remote(Path::new("git"), checkout, REPO).is_ok()
 }
