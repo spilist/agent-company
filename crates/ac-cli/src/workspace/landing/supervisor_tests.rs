@@ -63,6 +63,14 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
         )
         .unwrap();
     assert_eq!(comments, 3);
+    let spent: i64 = db
+        .query_row(
+            "SELECT count(*) FROM workspace_comments WHERE thread='ws-open-task' AND id LIKE 'landing-limit-%' AND body LIKE '%다시 실패했습니다%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(spent, 1, "the capped second gate failure says so");
 }
 
 #[test]
