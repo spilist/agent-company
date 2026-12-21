@@ -397,6 +397,38 @@ fn a_note_saved_before_receivers_were_recorded_keeps_answering_the_sole_unamende
 }
 
 #[test]
+fn a_legacy_note_counts_only_for_who_owned_the_conversation_when_it_was_written() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
+    w.apply("foreign-note", "worker-b", json!({"operation":"comment","thread":thread,"body":"A progress note before ownership."}));
+    let drop_receiver = |id: &str| {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        db.execute("UPDATE workspace_comments SET source=json_remove(source,'$.record.receiver') WHERE id=?1", [id]).unwrap();
+    };
+    drop_receiver("foreign-note");
+    assert!(owed(&w.show(), "follow").is_some(), "a pre-upgrade note by the future owner answers nothing yet");
+    let generation = || w.show()["threads"][0]["generation"].clone();
+    w.apply("delegate", "worker-a", json!({"operation":"assign","thread":thread,"generation":generation(),"session":"worker-b","reason":"Own the request."}));
+    assert!(owed(&w.show(), "follow").is_some(), "assignment does not turn an earlier legacy note into an answer");
+    w.apply("return", "worker-a", json!({"operation":"return_thread","thread":thread,"generation":generation(),"session":"worker-b"}));
+    assert!(owed(&w.show(), "follow").is_some(), "returning to main does not restore an invalid legacy settlement");
+
+    let w2 = Workspace::new();
+    let t2 = start(&w2);
+    w2.apply("follow-2", "commander", json!({"operation":"comment","thread":t2,"body":"A follow-up answered by the owner."}));
+    w2.apply("owner-answer", "worker-a", json!({"operation":"comment","thread":t2,"body":"The owner's pre-upgrade answer."}));
+    let db = rusqlite::Connection::open(w2.store.join("journal.sqlite3")).unwrap();
+    db.execute("UPDATE workspace_comments SET source=json_remove(source,'$.record.receiver') WHERE id='owner-answer'", []).unwrap();
+    assert!(owed(&w2.show(), "follow-2").is_none(), "the owner's legacy answer settles while it owns the thread");
+    let generation2 = || w2.show()["threads"][0]["generation"].clone();
+    w2.apply("delegate-2", "worker-a", json!({"operation":"assign","thread":t2,"generation":generation2(),"session":"worker-b","reason":"Own the request."}));
+    assert!(owed(&w2.show(), "follow-2").is_none(), "a later assignment does not undo the owner's legacy answer");
+    w2.apply("return-2", "worker-a", json!({"operation":"return_thread","thread":t2,"generation":generation2(),"session":"worker-b"}));
+    assert!(owed(&w2.show(), "follow-2").is_none());
+}
+
+#[test]
 fn an_explicit_outcome_link_closes_the_unamended_request_it_names() {
     let w = Workspace::new();
     let thread = start(&w);

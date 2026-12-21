@@ -76,14 +76,45 @@ fn commander_settlements(
     only: Option<&str>,
 ) -> Result<HashMap<String, (u64, u64)>> {
     let mut events = db.prepare(&format!(
-        "WITH scope AS (SELECT id FROM workspace_threads WHERE ?1 IS NULL OR session=?1)
+        "WITH scope AS (SELECT id FROM workspace_threads WHERE ?1 IS NULL OR session=?1),
+         route_events AS (
+             SELECT 'ws-' || key || '-task' AS thread, sequence,
+                    json_extract(request,'$.command.session') IS NULL AS main_route,
+                    json_extract(request,'$.command.session') AS session
+             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='open'
+             UNION ALL
+             SELECT 'ws-' || key || '-thread', sequence,
+                    json_extract(request,'$.command.session') IS NULL,
+                    json_extract(request,'$.command.session')
+             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='discuss'
+             UNION ALL
+             SELECT json_extract(receipt,'$.result.object'), sequence,
+                    json_extract(request,'$.command.session') IS NULL,
+                    json_extract(request,'$.command.session')
+             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='work'
+             UNION ALL
+             SELECT json_extract(request,'$.command.thread'), sequence, 0,
+                    json_extract(request,'$.command.session')
+             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='assign'
+             UNION ALL
+             SELECT json_extract(request,'$.command.thread'), sequence, 1, NULL
+             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='return_thread'
+             UNION ALL
+             SELECT json_extract(request,'$.command.task'), sequence, 0,
+                    json_extract(request,'$.actor')
+             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='take'
+         )
          SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post'
                      WHEN json_type(c.source,'$.record.receiver') IS NULL THEN 'legacy' ELSE 'plain' END,
                 c.id,c.digest,c.actor
          FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
          WHERE c.thread IN (SELECT thread FROM workspace_comments WHERE actor='commander' AND thread IN scope)
          AND (c.actor='commander' OR (
-            COALESCE(json_extract(c.source,'$.record.receiver'),responder(c.route_role IS 'main',c.main_author,c.actor IS c.receiver))
+            COALESCE(json_extract(c.source,'$.record.receiver'),
+              (SELECT CASE WHEN re.main_route=1 THEN c.main_author ELSE c.actor IS re.session END
+               FROM route_events re WHERE re.thread=c.thread AND re.sequence<=r.sequence
+               ORDER BY re.sequence DESC LIMIT 1),
+              responder(c.route_role IS 'main',c.main_author,c.actor IS c.receiver))
             AND json_extract(r.request,'$.command.reply_digest') IS NULL
             AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o WHERE o.id=c.id AND o.reference=c.id)
             AND json_extract(r.request,'$.command.request_reply') IS NOT 1
@@ -101,7 +132,12 @@ fn commander_settlements(
          JOIN workspace_threads t ON t.id=o.thread
          WHERE o.thread IN scope AND ((o.kind IN ('answered','declined') AND EXISTS(
              SELECT 1 FROM delivery_posts d WHERE d.id=o.reference AND d.thread=o.thread
-               AND COALESCE(json_extract(d.source,'$.record.receiver'),responder(t.route_role IS 'main',d.main_author,d.actor IS t.session))))
+               AND COALESCE(json_extract(d.source,'$.record.receiver'),
+                 (SELECT CASE WHEN re.main_route=1 THEN d.main_author ELSE d.actor IS re.session END
+                  FROM route_events re WHERE re.thread=d.thread
+                    AND re.sequence<=(SELECT sequence FROM workspace_requests WHERE key=d.id)
+                  ORDER BY re.sequence DESC LIMIT 1),
+                 responder(t.route_role IS 'main',d.main_author,d.actor IS t.session))))
             OR (o.kind='resolved' AND length(trim(o.reason))>0))
          ORDER BY 1,2",
         message = threads::MESSAGE
