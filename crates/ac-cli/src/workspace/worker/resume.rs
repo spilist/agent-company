@@ -210,8 +210,6 @@ pub(crate) fn reserve(
     Ok(Some(format!("{prefix}{number}")))
 }
 
-/// A repair request outlives the main that recorded it: the queue stops asking once one exists,
-/// so the restart reads the same record instead of the current main's name.
 fn repair_request(db: &rusqlite::Connection, task: &str, report: &str) -> Result<bool> {
     use super::super::landing::common;
     Ok(common::trigger(db, task, report)? && common::requested(db, task, report)?)

@@ -467,8 +467,6 @@ pub(super) fn previous(db: &Connection, work: &Work) -> Result<bool> {
     requested(db, &work.task, &work.report)
 }
 
-/// The one reading of a repair request: suppressing another request and restarting its worker
-/// both ask here, so a request that silences later ones can always resume.
 pub(in crate::workspace) fn requested(db: &Connection, task: &str, report: &str) -> Result<bool> {
     Ok(db
         .prepare(
