@@ -80,6 +80,12 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
                 return;
             }
+            if root.join("idle-driver").exists()
+                || (root.join("idle-driver-after").exists() && out.ends_with("after"))
+            {
+                // Exits zero before it starts capture: no measurements and no completion marker.
+                return;
+            }
             if root.join("complete-without-measurements").exists() {
                 fs::write(env::var_os("AC_LOOK_COMPLETE").unwrap(), "complete").unwrap();
                 eprintln!("fixture completed without measurements");

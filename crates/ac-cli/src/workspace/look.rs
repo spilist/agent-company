@@ -403,7 +403,8 @@ pub(super) fn serve_and_capture_evidence(
                 return Err(message.into());
             }
         }
-        validating = true;
+        // A driver that exits zero before it starts capture left nothing to judge: that is the environment, not the product.
+        validating = complete.is_file() || measurements.is_file();
         if !measurements.is_file() {
             return Err(format!(
                 "{} exited without measurements. Update that checkout to a revision with the capture script, and run the Node version its package.json names",

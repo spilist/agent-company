@@ -94,6 +94,14 @@ fn invalid_candidate_is_preserved_after_unusable_baseline() {
     probe("baseline-empty-candidate-invalid");
 }
 #[test]
+fn driver_that_never_starts_is_unavailable_on_both_sides() {
+    probe("idle-driver");
+}
+#[test]
+fn candidate_driver_that_never_starts_is_unavailable() {
+    probe("idle-driver-after");
+}
+#[test]
 fn two_fresh_captures_can_still_merge() {
     probe("good");
 }
@@ -166,6 +174,9 @@ fn probe(case: &str) {
             fs::write(root.join(case), "").unwrap();
         }
     }
+    if case.starts_with("idle-driver") {
+        fs::write(root.join(case), "").unwrap();
+    }
     if case == "environment" {
         fs::write(root.join("pause-driver"), "").unwrap();
     }
@@ -235,14 +246,17 @@ fn probe(case: &str) {
             result["reason"]
         );
         assert!(
-            case == "environment" || case == "baseline-empty",
+            matches!(
+                case,
+                "environment" | "baseline-empty" | "idle-driver" | "idle-driver-after"
+            ),
             "known candidate defect cannot be classified as capture downtime"
         );
         let reason = result["reason"].as_str().unwrap();
-        assert!(if case == "environment" {
-            reason.contains("@playwright/test")
-        } else {
-            reason.contains("Baseline capture unavailable")
+        assert!(match case {
+            "environment" => reason.contains("@playwright/test"),
+            "baseline-empty" => reason.contains("Baseline capture unavailable"),
+            _ => reason.contains("exited without measurements"),
         });
     } else {
         assert_eq!(result["outcome"], "no visible change");
