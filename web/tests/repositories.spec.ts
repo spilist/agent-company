@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { products } from '../src/products.ts';
 import { Fixture } from './workspace-fixture.ts';
@@ -689,24 +689,48 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
     const architecture = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
       title: 'Architecture', markdown: 'How it fits together.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
     await f.apply('fixture-codex', { operation: 'publish', thread, proposal: architecture.key, digest: architecture.result.digest });
+    const missing = f.origin + '/agent-company/?read=file&repo=ac&path=docs/Missing.md';
     const said = await f.apply('fixture-codex', { operation: 'comment', thread,
-      body: `See docs/Development.md, docs/Missing.md and the Reading guide. Development stays a word, as does ${thread}. ` +
+      body: `See docs/Development.md, docs/Architecture.md, ${missing} and the Reading guide. Development stays a word, as does ${thread}. ` +
         'Then docs/Roadmap.md를 읽고 (https://github.com/spilist/agent-company/blob/main/docs/Landing.md). https://example.com/docs/Other.md and https://example.com/Architecture stay text.' });
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     const message = pane.locator('.message').filter({ hasText: 'See docs/' });
     await expect(message.getByRole('link', { name: 'Reading guide', exact: true })).toBeVisible();
-    return { thread, wiki: wiki.key as string, comment: said.result.comment as string, pane, message };
+    return { thread, wiki: wiki.key as string, comment: said.result.comment as string, pane, message, missing };
   }
+
+  test('company conversations link only unique listed paths and repository addresses', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Second checkout' });
+      const shared = 'docs/design/qualification/Review Bound.md';
+      const other = join(f.directory, 'overlord');
+      await mkdir(join(other, 'docs/design/qualification'), { recursive: true });
+      await writeFile(join(other, shared), 'Other review rules.');
+      await writeFile(join(other, 'docs/Development.md'), 'Other development notes.');
+      expect(await readFile(resolve('..', shared), 'utf8')).not.toBe('Other review rules.');
+      await f.connect(page);
+      const address = f.origin + '/agent-company/?read=file&repo=overlord&path=' + encodeURIComponent(shared);
+      const thread = await f.say(page, `See ${shared}, docs/Development.md, docs/Panes.md and ${address}`);
+      const message = page.locator('.message').filter({ hasText: shared });
+      await expect(message.getByRole('link')).toHaveText(['docs/Panes.md', address]);
+      await message.getByRole('link', { name: address }).click();
+      await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Other review rules.');
+      await page.goto(`${f.origin}/agent-company/?read=thread&id=${thread}`);
+      await expect(page.locator('.reader [data-entry] .prose').filter({ hasText: shared }).getByRole('link')).toHaveText(['docs/Panes.md', address]);
+    } finally { await f.close(); }
+  });
 
   test('open, copy, follow and return while the board is held', async ({ page, context }) => {
     const f = new Fixture();
     const board = Promise.withResolvers<void>();
     try {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-      const { wiki, comment, message } = await conversation(f, page);
+      const { wiki, comment, message, missing } = await conversation(f, page);
       // Only explicit references are new links: document titles and record IDs stay words.
       // A Korean particle or closing punctuation ends the reference; another site's address stays text.
-      await expect(message.getByRole('link')).toHaveText(['docs/Development.md', 'docs/Missing.md', 'Reading guide', 'docs/Roadmap.md',
+      await expect(message.getByRole('link')).toHaveText(['docs/Development.md', missing, 'Reading guide', 'docs/Roadmap.md',
         'https://github.com/spilist/agent-company/blob/main/docs/Landing.md']);
       const doc = message.getByRole('link', { name: 'docs/Development.md', exact: true });
       const origin = await page.evaluate(() => performance.timeOrigin);
@@ -745,10 +769,10 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       await page.goBack();
 
       // A file that is not there says so in the reader.
-      await message.getByRole('link', { name: 'docs/Missing.md', exact: true }).click();
+      await message.getByRole('link', { name: missing, exact: true }).click();
       await expect(page.getByRole('alert').filter({ hasText: 'Unable to read files' })).toBeVisible();
       await page.goBack();
-      await expect(message.getByRole('link', { name: 'docs/Missing.md', exact: true })).toBeFocused();
+      await expect(message.getByRole('link', { name: missing, exact: true })).toBeFocused();
 
       // Everything above happened while every board request was held and without loading the page.
       // Polling may ask meanwhile; none of those requests was answered, so no body waited for one.
@@ -821,7 +845,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       const reported = await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie: take.result.key, summary: 'Reported against docs/Development.md.',
         evidence: [{ reference: 'docs/Development.md:1', observation: 'Read the notes.' }] });
       const reply = (await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Reply: docs/Development.md', report: reported.result.key })).result.comment as string;
-      await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Read docs/Development.md and docs/Panes.md here.' });
+      await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Read docs/Development.md and docs/Panes.md here. Also docs/guides/Setup.md.' });
       const proposal = await f.apply('fixture-codex', { operation: 'propose', thread: work, basis: (await f.thread(work)).basis,
         title: 'Terminal guide', markdown: 'Open the pane.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
       const wiki = await f.apply('fixture-codex', { operation: 'publish', thread: work, proposal: proposal.key, digest: proposal.result.digest });
@@ -831,6 +855,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
       const file = page.getByRole('article', { name: 'Repository document' });
       const said = pane.locator('.message').filter({ hasText: 'Read docs/Development.md and' });
+      await expect(said.getByRole('link', { name: 'docs/guides/Setup.md' })).toHaveAttribute('href', /repo=overlord&path=docs%2Fguides%2FSetup.md/);
       await said.getByRole('link', { name: 'docs/Development.md', exact: true }).click();
       await expect(file).toContainText('Checkout · overlord / docs/Development.md');
       await expect(file).toContainText(other);

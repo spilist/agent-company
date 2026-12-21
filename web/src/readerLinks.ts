@@ -77,12 +77,17 @@ export function readerLinks(data: Workspace | null, root: string) {
     const link = titles.get(name);
     if (inferPage(false, !!link)) return link!;
   }
-  function resolve(value: string, base?: File): Link | undefined {
-    const link = destination(value, base);
+  function documentLink(path: string, base?: File) {
+    if (base) return file(base.repo, path);
+    const link = named(path);
+    return link && files.get(link.href);
+  }
+  function resolve(value: string, base?: File, explicit = false): Link | undefined {
+    const link = destination(value, base, explicit);
     const fragment = decoded(value.split('#')[1] ?? '');
     return link && fragment ? { ...link, href: link.href + '&section=' + encodeURIComponent(fragment) } : link;
   }
-  function destination(value: string, base?: File): Link | undefined {
+  function destination(value: string, base: File | undefined, explicit: boolean): Link | undefined {
     if (!value) return;
     const literal = record(value);
     if (literal) return literal;
@@ -110,6 +115,7 @@ export function readerLinks(data: Workspace | null, root: string) {
     if (/^(?:[a-z]+:|\/\/|#)/i.test(value)) return;
     const path = decoded(value.split(/[?#]/)[0]);
     if (!documentPath.test(path)) return record(path) ?? named(path);
+    if (explicit && !base) return documentLink(path.replace(/^\.\//, ''));
     if (!base && titles.has(path)) return named(path);
     if (exact.has(path)) return exact.get(path);
     const repo = base?.repo ?? home;
@@ -132,9 +138,9 @@ export function readerLinks(data: Workspace | null, root: string) {
     let start = 0;
     for (const match of text.matchAll(explicit ? explicitPattern : pattern)) {
       const title = /^https?:/.test(match[0]) ? match[0].replace(/[)\]}.,;:!?]+$/, '') : match[0];
-      const link = base && title.startsWith('docs/') ? file(base.repo, title)
+      const link = title.startsWith('docs/') ? documentLink(title, base)
         : record(title) ?? (titles.has(title) ? named(title) : resolve(title, base));
-      if (!link) continue;
+      if (!link && !explicit) continue;
       if (start < match.index) result.push({ title: text.slice(start, match.index) });
       result.push({ title, link });
       start = match.index + title.length;
@@ -143,7 +149,7 @@ export function readerLinks(data: Workspace | null, root: string) {
     return result;
   }
   function prose(text: string, repo?: string | null): { title: string; link?: Link }[] {
-    return parts(text, repo ? { repo, path: '' } : undefined, true).flatMap(part => part.link || !data ? [part]
+    return parts(text, repo ? { repo, path: '' } : undefined, true).flatMap(part => 'link' in part || !data ? [part]
       : part.title.split(/(https?:\/\/[^\s<>"']+|(?<![\p{L}\p{N}_/])\/[^\s<>"']+)/u).flatMap((piece, i) => i % 2 || !piece ? [{ title: piece }]
         : mentions(data, root, piece).map(({ title, href }) => href ? { title, link: { href, title } } : { title })).filter(p => p.title));
   }
@@ -166,7 +172,7 @@ export function readerLinks(data: Workspace | null, root: string) {
       targets.add(link.href.split(/&(?:source|section)=/)[0]);
     }
     for (const a of template.content.querySelectorAll('a')) {
-      const link = resolve(a.getAttribute('href') ?? a.dataset.reference ?? '', base);
+      const link = resolve(a.getAttribute('href') ?? a.dataset.reference ?? '', base, explicit);
       if (link && !a.closest('pre')) connect(a, link);
     }
     const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
@@ -179,6 +185,7 @@ export function readerLinks(data: Workspace | null, root: string) {
       const value = text.trim();
       const path = /^((?:\.\.?\/|(?![A-Z]\/)[\w-]+\/)[\p{L}\p{N} _./()-]+?\.(?:md|markdown|ya?ml))(?::\d+(?:[-–]\d+)?)?$/u.exec(value)?.[1];
       const name = path?.replace(/^\.\//, '') ?? value;
+      if (explicit && !base && path) return [{ title: text, link: documentLink(name, base) }];
       const literal = record(name);
       switch (codeReference(!!base, !!path, !!literal || titles.has(name))) {
         case 'path': {

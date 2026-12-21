@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { productOfThread } from './products.ts';
   import { conversation } from './wikiLinks.ts';
   import { actorName, isLandingRecord, type Workspace } from './workspace.ts';
   import LandingRecord from './LandingRecord.svelte';
@@ -9,6 +10,7 @@
   const question = $derived(data.questions.find(q => q.id === id));
   const decision = $derived(url.searchParams.get('read') === 'decision');
   const thread = $derived(decision ? question?.thread : id);
+  const repo = $derived(thread && productOfThread(data, thread));
   const source = $derived(thread && conversation(data, root, thread, decision ? question?.id : undefined));
   const messages = $derived(data.comments.filter(c => c.thread === thread));
   const answer = $derived(data.comments.find(c => c.id === question?.answer));
@@ -31,7 +33,7 @@
       <section data-entry={message.id}>
         <strong>{actorName(data, message.actor)}</strong>
         <time class="muted" datetime={message.recorded_at}>{new Date(message.recorded_at).toLocaleString('en')}</time>
-        <p class="prose">{#each links.parts(message.body) as part}{#if part.link}<a data-reader href={part.link.href}>{part.title}</a>{:else}{part.title}{/if}{/each}</p>
+        <p class="prose">{#each links.parts(message.body, repo ? { repo, path: '' } : undefined) as part}{#if part.link}<a data-reader href={part.link.href}>{part.title}</a>{:else}{part.title}{/if}{/each}</p>
         {#if data.questions.some(q => q.id === message.id)}
           <a data-reader href={readDecision(root, message.id)}>Read decision</a>
         {/if}
