@@ -38,11 +38,14 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
         let amended = amendments::read(row)?;
         comments.push(Comment {
             relay: if source.record["relay"] == true {
-                crate::workspace::mcp::relay(
-                    thread,
-                    row.get_ref("id")?.as_str()?,
-                    row.get_ref("original")?.as_str()?,
-                )
+                let (key, body) = match &amended {
+                    Some(edit) => (edit.id.as_str(), edit.body.as_str()),
+                    None => (
+                        row.get_ref("id")?.as_str()?,
+                        row.get_ref("original")?.as_str()?,
+                    ),
+                };
+                crate::workspace::mcp::relay(thread, key, body)
             } else {
                 None
             },

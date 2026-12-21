@@ -497,7 +497,7 @@ Without `AC_COMMANDER_LOGIN`, the browser capability remains required in additio
 ## Remote conversation entry
 
 The [HTTP entry](<../crates/ac-cli/src/workspace/Workspace Contract.md#connected-conversation-over-http>) lets a hosted client read the board and one conversation, and in `write` mode leave statements there.
-To send original messages to main for a reply, configure the [dedicated statement relay](<../crates/ac-cli/src/workspace/Workspace Contract.md#dedicated-statement-relay>) and check the unverified messages in Recent.
+To send original messages to main for a reply, configure the [dedicated statement relay](<../crates/ac-cli/src/workspace/Workspace Contract.md#dedicated-statement-relay>) and check the unverified messages in Recent. Send an edit with the same event ID, a new revision ID and the source-provided `previous_revision`. If the source does not identify the previous version, report the edit as unconfirmed.
 Opening it beyond this machine is the commander's decision, as are the path, the mode and the session.
 
 The token is the boundary only for a client that has no other way in.

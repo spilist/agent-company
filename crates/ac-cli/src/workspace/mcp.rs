@@ -60,7 +60,7 @@ const TOOLS: &[Tool] = &[
 
 const RELAY: Tool = Tool {
     name: "record_statement",
-    description: "Request a reply to one unverified original user message from the configured conversation. Supply role=user, provider-qualified conversation, stable original event, revision and exact text. Never forward bot replies, quotations or guesses. Missing IDs, failed calls and unsent messages are unconfirmed.",
+    description: "Request a reply to one unverified original user message from the configured conversation. Supply role=user, provider-qualified conversation, stable original event, opaque revision and exact text. For an edit also supply previous_revision from the source. Never infer order from labels or arrival time. Never forward bot replies, quotations or guesses. Missing IDs, failed calls and unsent messages are unconfirmed.",
     fields: &["conversation", "event", "revision", "text", "role"],
 };
 
@@ -75,21 +75,92 @@ fn request_key(thread: &str, tool: &str, identity: Value) -> Result<String> {
     Ok(format!("mcp-{digest}"))
 }
 
+fn metadata(header: &str) -> Option<Value> {
+    let (label, json) = header.split_once('\n')?;
+    if label != LABEL {
+        return None;
+    }
+    serde_json::from_str(json).ok()
+}
+
 pub(super) fn relay(thread: &str, key: &str, body: &str) -> Option<Value> {
-    let (label, payload) = body.split_once('\n')?;
-    let (metadata, text) = payload.split_once("\n\n")?;
-    let mut args: Value = serde_json::from_str(metadata).ok()?;
+    let (header, text) = body.split_once("\n\n")?;
+    let mut args = metadata(header)?;
     args.as_object_mut()?.insert("text".into(), json!(text));
-    (label == LABEL
-        && RELAY.valid(&args)
+    (RELAY.valid(&args)
         && args["role"] == "user"
         && request_key(thread, RELAY.name, statement_id(&args)).ok()? == key)
         .then_some(args)
 }
 
+fn same_event(a: &Value, b: &Value) -> bool {
+    a["conversation"] == b["conversation"] && a["event"] == b["event"]
+}
+
+pub(super) fn check_first(
+    db: &rusqlite::Connection,
+    thread: &str,
+    key: &str,
+    body: &str,
+) -> Result<()> {
+    let Some(incoming) = relay(thread, key, body) else {
+        return Ok(());
+    };
+    if incoming.get("previous_revision").is_some() {
+        return Err("An edit must amend its original relay".into());
+    }
+    let mut statement = db.prepare(
+        "SELECT substr(body,1,instr(body,char(10)||char(10))-1) FROM workspace_comments
+         WHERE id GLOB 'mcp-*' AND json_extract(source,'$.record.relay')=1",
+    )?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let prior = metadata(row.get_ref(0)?.as_str()?).ok_or("Unreadable relay identity")?;
+        if same_event(&prior, &incoming) {
+            return Err("Another revision needs the current previous_revision".into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn check_edit(
+    db: &rusqlite::Connection,
+    thread: &str,
+    comment: &str,
+    key: &str,
+    body: &str,
+) -> Result<bool> {
+    use rusqlite::OptionalExtension;
+    let original: Option<String> = db.query_row(
+        "SELECT body FROM workspace_comments WHERE id=?1 AND thread=?2 AND json_extract(source,'$.record.relay')=1",
+        [comment,thread], |row| row.get(0),
+    ).optional()?;
+    let Some(original) = original else {
+        return Ok(false);
+    };
+    let prior = match super::amendments::latest(db, comment)? {
+        Some(edit) => relay(thread, &edit.id, &edit.body),
+        None => relay(thread, comment, &original),
+    }
+    .ok_or("Unreadable current revision")?;
+    let next = relay(thread, key, body).ok_or("A relay edit needs a valid source and revision")?;
+    if !same_event(&prior, &next) || next["previous_revision"] != prior["revision"] {
+        return Err("This edit does not follow the current revision of this relay".into());
+    }
+    Ok(true)
+}
+
 impl Tool {
     fn valid(&self, args: &Value) -> bool {
-        args.as_object().map(Map::len) == Some(self.fields.len())
+        let previous = args.get("previous_revision");
+        if let Some(value) = previous
+            && (!self.fields.contains(&"role")
+                || value.as_str().is_none_or(|s| s.trim().is_empty())
+                || value == &args["revision"])
+        {
+            return false;
+        }
+        args.as_object().map(Map::len) == Some(self.fields.len() + usize::from(previous.is_some()))
             && self
                 .fields
                 .iter()
@@ -112,6 +183,10 @@ impl Tool {
             .collect();
         if self.fields.contains(&"role") {
             properties.insert("role".into(), json!({"type":"string","const":"user"}));
+            properties.insert(
+                "previous_revision".into(),
+                json!({"type":"string","minLength":1}),
+            );
         }
         json!({"name":self.name,"description":format!("{}{board}", self.description),
             "inputSchema":{"type":"object","properties":properties,"required":self.fields,"additionalProperties":false},
@@ -171,6 +246,11 @@ impl Bridge<'_> {
                         "reply_requests": !self.read && self.conversation.is_some(),
                         "coverage": "Unconfirmed for unsent messages, missing original IDs or failed calls. Source and identity are unverified."
                     });
+                    if self.conversation.is_some() {
+                        status["statements"]["edits"] = json!(
+                            "Revisions are opaque. A correction needs previous_revision from the source. Unknown order is unconfirmed."
+                        );
+                    }
                 }
                 return Ok(status);
             }
@@ -179,11 +259,16 @@ impl Bridge<'_> {
                     return Ok(json!(related("comments").collect::<Vec<_>>()));
                 };
                 let mut records = Vec::new();
-                for c in related("comments").filter(|c| c["relay"]["conversation"] == id) {
+                for c in related("comments")
+                    .filter(|c| c["relay"]["conversation"] == id && c["actor"] == state["actor"])
+                {
+                    let digest = c["amended"]
+                        .get("digest")
+                        .unwrap_or(&c["source"]["snapshot"]);
                     let mut record = c.clone();
                     record["outcomes"] = Value::Array(
                         related("message_outcomes")
-                            .filter(|o| o["source"] == c["id"])
+                            .filter(|o| o["source"] == c["id"] && o["digest"] == *digest)
                             .map(|o| {
                                 let mut outcome = o.clone();
                                 if o["kind"] == "answered" {
@@ -222,11 +307,25 @@ impl Bridge<'_> {
         let key = request_key(self.thread, tool.name, identity)?;
         let mut command = json!({"operation":"comment", "thread":self.thread});
         if dedicated.is_some() {
-            let metadata = json!({"conversation":args["conversation"], "event":args["event"],
+            let mut metadata = json!({"conversation":args["conversation"], "event":args["event"],
                 "revision":args["revision"], "role":args["role"]});
+            let mut originals = related("comments").filter(|row| same_event(&row["relay"], args));
+            let existing = originals.next();
+            if originals.next().is_some() {
+                return Err("Ambiguous relay identity".into());
+            }
+            if let Some(previous) = args.get("previous_revision") {
+                let original = existing
+                    .filter(|c| c["actor"] == state["actor"])
+                    .ok_or("Unknown relay")?;
+                metadata["previous_revision"] = previous.clone();
+                command["operation"] = json!("amend");
+                command["comment"] = original["id"].clone();
+            } else {
+                command["request_reply"] = json!(true);
+            }
             let text = args["text"].as_str().ok_or("Missing user text")?;
             command["body"] = json!(format!("{label}\n{metadata}\n\n{text}"));
-            command["request_reply"] = json!(true);
         } else {
             command["body"] = json!(format!("{label}\n{args}"));
         }
@@ -289,7 +388,7 @@ impl Phase {
                 let (failed, text) = match bridge.call(&msg["params"]) {
                     Ok(value) => (false, value.to_string()),
                     Err(_) if bridge.conversation.is_some() && msg["params"]["name"] == RELAY.name =>
-                        (true, "Unconfirmed statement. Check the configured conversation, role=user, original event, revision, text and existing evidence. Retry only the identical message.".into()),
+                        (true, "Unconfirmed statement. Check the conversation, actor, role=user, event, revision and exact text. A distinct edit needs previous_revision matching the current source version. If order is unknown, check evidence. Retry only identical input.".into()),
                     Err(e) => (true, e.to_string()),
                 };
                 json!({"isError":failed,"content":[{"type":"text","text":text}]})

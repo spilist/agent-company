@@ -17,10 +17,13 @@
       const owner = data.owed_replies?.find(r => r.comment === message.id)?.session;
       const outcomes = messageOutcomes(data, message.id);
       for (const outcome of outcomes) if (outcome.kind === 'answered') relayReplies.add(outcome.reference);
-      const answer = outcomes.findLast(o => o.kind === 'answered');
+      const digest = message.amended?.digest ?? message.source.snapshot;
+      const current = outcomes.filter(o => o.digest === digest);
+      const answer = current.findLast(o => o.kind === 'answered');
       const reply = answer && data.comments.find(c => c.thread === thread.id && c.id === answer.reference);
-      return [{ thread, message, relay: message.relay, owner, reply }];
-    }).reverse();
+      const at = message.amended?.at ?? message.recorded_at;
+      return [{ thread, message, relay: message.relay, owner, reply, at, summary: outcomeSummary({ message_outcomes: current }, message.id) }];
+    }).sort((a, b) => b.at.localeCompare(a.at) || b.message.sequence - a.message.sequence);
     const byThread = new Map<string, Comment[]>();
     for (const comment of data.comments) {
       if (comment.actor !== data.actor || isLandingRecord(comment)) continue;
@@ -89,12 +92,12 @@
     <section aria-label="Unverified relays">
       <h3>Unverified relays</h3>
       <p class="muted">Only received messages appear here. Sender identity and missing messages are unconfirmed.</p>
-      {#each groups.relays as { thread, message, relay, owner, reply } (message.id)}
+      {#each groups.relays as { thread, message, relay, owner, reply, at, summary } (message.id)}
         <article class="recent" data-relay={message.id}>
           <a class="body" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>
-            <span class="title"><b>{relay.conversation} · {relay.event} · v{relay.revision}</b><time datetime={message.recorded_at}>{when.format(new Date(message.recorded_at))}</time></span>
+            <span class="title"><b>{relay.conversation} · {relay.event} · v{relay.revision}</b><time datetime={at}>{message.amended ? 'Edited · ' : ''}{when.format(new Date(at))}</time></span>
             <span class="quote">{relay.text}</span>
-            <span class="standing">{actorName(data, message.actor)} · {owner ? `Reply due from ${actorName(data, owner)}` : outcomeSummary(data, message.id)}</span>
+            <span class="standing">{actorName(data, message.actor)} · {owner ? `Reply due from ${actorName(data, owner)}` : summary}</span>
             {#if reply && !owner}<span class="response"><strong>{actorName(data, reply.actor)}</strong> · {firstLine(reply.body)}</span>{/if}
           </a>
         </article>

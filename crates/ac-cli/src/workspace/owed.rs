@@ -17,6 +17,16 @@ pub struct OwedReply {
 }
 
 pub fn check_request(db: &Connection, request: &Request, session: bool) -> Result<()> {
+    if let Command::Amend {
+        thread,
+        comment,
+        body,
+    } = &request.command
+        && comment.starts_with("mcp-")
+        && super::mcp::check_edit(db, thread, comment, &request.key, body)?
+    {
+        return check_peer(db, request, session, thread);
+    }
     let Command::Comment {
         thread,
         body,
@@ -46,13 +56,26 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
         return Err("A peer request or reply must stand alone".into());
     }
     if asking {
-        let routed: bool = db.query_row(
-            "SELECT route_role IS 'main' AND session IS NOT NULL FROM workspace_threads WHERE id=?1",
-            [thread], |row| row.get(0))?;
-        let main = super::lifecycle::main_session(db)?;
-        if !generated::peer_request(session, routed, main.as_ref() == Some(&request.actor)) {
-            return Err("Only another registered session may request a reply on a conversation routed to main".into());
+        check_peer(db, request, session, thread)?;
+        if request.key.starts_with("mcp-") {
+            super::mcp::check_first(db, thread, &request.key, body)?;
         }
+    }
+    Ok(())
+}
+
+fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -> Result<()> {
+    let routed: bool = db.query_row(
+        "SELECT route_role IS 'main' AND session IS NOT NULL FROM workspace_threads WHERE id=?1",
+        [thread],
+        |row| row.get(0),
+    )?;
+    let main = super::lifecycle::main_session(db)?;
+    if !generated::peer_request(session, routed, main.as_ref() == Some(&request.actor)) {
+        return Err(
+            "Only another registered session may request a reply on a conversation routed to main"
+                .into(),
+        );
     }
     Ok(())
 }

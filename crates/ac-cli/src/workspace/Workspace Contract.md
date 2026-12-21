@@ -157,6 +157,12 @@ The [bridge](mcp.rs#Bridge::call) checks the declared fields only.
 Anyone holding the token can misstate them.
 The label stays unverified and supplies no identity or approval.
 
+A provider conversation and event identify one relayed message. A revision is an opaque identifier.
+Send the first version without `previous_revision`. For an edit, supply the source's exact predecessor in `previous_revision`.
+The bridge cannot infer order from a timestamp, a number in a label or the order of calls.
+If the source cannot supply the link, leave the edit unconfirmed.
+A missing original, competing edit or mismatched predecessor creates no new request for a reply.
+Identical calls, including retries of an older version, replay their original receipts.
 The same request key spans both modes.
 Replaying a legacy quote in dedicated mode gives a conflict without adding a message or retroactively requesting a reply.
 Treat a missing receipt, connection error or tool error as unconfirmed and check the original thread before retrying identical input.
@@ -165,7 +171,10 @@ The bridge has no feed of unsent messages and cannot establish completeness.
 
 [Peer requests](owed.rs#check_request) reach main through the existing reply hook and idle reminder.
 Main answers with `ac workspace reply --to THREAD COMMENT DIGEST TEXT` from `owed_replies`.
-Dedicated `evidence` returns only the selected conversation's relayed requests with their outcomes and linked replies.
+A correction uses the existing author's amendment on the original comment. The writer checks its predecessor in the transaction after receipt replay.
+The hook and idle reminder carry one outstanding request per event with the latest digest. Acknowledging the earlier text or answering that digest cannot clear the new request.
+Dedicated `evidence` is scoped to the relaying session, thread and configured conversation. Recent and evidence associate replies and resolutions with the current text. Earlier versions and outcomes stay in the workspace record.
+The [process tests](command_test/mcp_relay.rs) exercise conflicting first versions, replay, corrections after receipt, competing edits, main handoff and reminders.
 Other tools retain their thread and board scope.
 The [browser test](../../../../web/tests/conversation-fold.spec.ts) follows a request from loopback HTTP through the hook, Recent and the linked reply, alongside a correction and an independent identical message.
 

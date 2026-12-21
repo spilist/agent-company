@@ -1,4 +1,6 @@
 use super::*;
+#[path = "mcp_relay.rs"]
+mod relay;
 #[path = "mcp_http_wire.rs"]
 mod wire;
 use std::{
@@ -60,9 +62,11 @@ fn entry(
 }
 
 fn serve(w: &Workspace, token: &Path, thread: &str, mode: &str) -> Entry {
-    let mut child = entry(w, "127.0.0.1:0", token, "worker-b", thread, mode)
-        .spawn()
-        .unwrap();
+    listening(entry(w, "127.0.0.1:0", token, "worker-b", thread, mode))
+}
+
+fn listening(mut command: Command) -> Entry {
+    let mut child = command.spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
