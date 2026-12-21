@@ -58,7 +58,8 @@ fn task_comment(key: String, main: &str, work: &Work, body: String) -> Request {
     }
 }
 
-pub(super) fn comment(
+fn comment_key(
+    prefix: &str,
     db: &Connection,
     root: &Path,
     main: &str,
@@ -66,8 +67,18 @@ pub(super) fn comment(
     body: String,
 ) -> Result<()> {
     let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
-    let request = task_comment(format!("repair-{}", &digest[..32]), main, work, body);
+    let request = task_comment(format!("{prefix}-{}", &digest[..32]), main, work, body);
     submit(db, root, &request)
+}
+
+pub(super) fn comment(
+    db: &Connection,
+    root: &Path,
+    main: &str,
+    work: &Work,
+    body: String,
+) -> Result<()> {
+    comment_key("repair", db, root, main, work, body)
 }
 
 /// Record the independent review result on the task conversation exactly once per
@@ -161,6 +172,77 @@ pub(super) fn gate_retry(
     comment(db, root, main, work, body)?;
     db.execute(
         "INSERT INTO landing_gate_retry(task,commit_oid,attempts) VALUES(?1,?2,1)
+         ON CONFLICT(task,commit_oid) DO UPDATE SET attempts=attempts+1",
+        params![work.task, work.commit],
+    )?;
+    Ok(true)
+}
+
+fn needs_environment_repair(reason: &str) -> bool {
+    reason.contains("environment")
+        || reason.contains("descriptor")
+        || reason.contains("tree pin")
+        || reason.contains("predates")
+}
+
+pub(super) fn receipt_repair_message(
+    db: &Connection,
+    root: &Path,
+    main: &str,
+    task: &str,
+    report: &str,
+    commit: &str,
+    reason: &str,
+) -> Result<String> {
+    if !needs_environment_repair(reason) {
+        return Ok(format!("Report {report} not queued. {reason}"));
+    }
+    let work = Work {
+        task: task.into(),
+        report: report.into(),
+        commit: commit.into(),
+    };
+    let text = format!(
+        "보고 {report}의 검증 영수증이 보고의 예상 환경과 맞지 않습니다. 현재 환경에서 같은 커밋 {commit}을 `cargo xtask verify`로 다시 검증하고 새 보고로 남겨 주세요. ({reason})"
+    );
+    if receipt_retry(db, root, main, &work, text)? {
+        Ok(format!(
+            "Report {report} verification receipt repair requested for commit {commit}"
+        ))
+    } else {
+        Ok(format!("Report {report} not queued. {reason}"))
+    }
+}
+
+pub(super) fn receipt_retry(
+    db: &Connection,
+    root: &Path,
+    main: &str,
+    work: &Work,
+    body: String,
+) -> Result<bool> {
+    let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
+    let key = format!("receipt-repair-{}", &digest[..32]);
+    let existing: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+        [&key],
+        |r| r.get(0),
+    )?;
+    if existing {
+        return Ok(false);
+    }
+    let attempts: i64 = db.query_row(
+        "SELECT coalesce((SELECT attempts FROM landing_receipt_retry WHERE task=?1 AND commit_oid=?2),0)",
+        params![work.task, work.commit],
+        |r| r.get(0),
+    )?;
+    let attempts = u64::try_from(attempts.max(0))?;
+    if !crate::workspace::worker::generated::gate_retry_allowed(attempts) {
+        return Ok(false);
+    }
+    comment_key("receipt-repair", db, root, main, work, body)?;
+    db.execute(
+        "INSERT INTO landing_receipt_retry(task,commit_oid,attempts) VALUES(?1,?2,1)
          ON CONFLICT(task,commit_oid) DO UPDATE SET attempts=attempts+1",
         params![work.task, work.commit],
     )?;

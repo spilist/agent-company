@@ -432,7 +432,7 @@ pub fn run() -> Result {
     let start = Instant::now();
     let before = tree
         .as_ref()
-        .and_then(|_| super::reuse::fingerprint_for(slot, super::reuse::full_scope()));
+        .and_then(|_| super::reuse::before(slot, super::reuse::full_scope()));
     #[cfg(target_os = "macos")]
     super::reuse::verify_macos()?;
     #[cfg(not(target_os = "macos"))]

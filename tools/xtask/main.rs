@@ -15,6 +15,8 @@ mod platform;
 mod prepare;
 mod reuse;
 mod verify;
+#[path = "../../crates/ac-cli/src/workspace/verify_environment.rs"]
+mod verify_environment;
 mod verify_run;
 mod web;
 
@@ -379,11 +381,11 @@ fn verify_local() -> Result {
 
 fn main() -> Result {
     let argv: Vec<_> = env::args().collect();
-    if Path::new(&argv[0])
-        .file_name()
-        .is_some_and(|n| n == "pre-commit")
-    {
+    if hook::invoked(&argv) {
         return hook::guard();
+    }
+    if reuse::fixture(&argv) {
+        return Ok(());
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     phase::report(|| dispatch(&args))

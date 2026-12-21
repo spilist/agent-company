@@ -307,6 +307,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 None => Some(crate::journal::Gate {
                     status: crate::journal::GateStatus::NotRun,
                     observation: "gate result not supplied; execution unknown".into(),
+                    environment: None,
                 }),
             };
             let result = run(

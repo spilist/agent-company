@@ -9,7 +9,10 @@ mod helpers;
 #[path = "serial_queue/retired.rs"]
 mod retired;
 use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
-
+#[path = "serial_queue/receipt_admission.rs"]
+mod receipt_admission;
+#[path = "serial_queue/receipt_scope.rs"]
+mod receipt_scope;
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     exercise_queue(false);
@@ -47,6 +50,9 @@ fn exercise_queue(close_first: bool) {
         git(&["add", file]);
         git(&["commit", "-qm", name]);
         let commit = git(&["rev-parse", "HEAD"]);
+        if name != "manual" {
+            receipt_admission::mark_verified(&repo, &commit);
+        }
         let task = if name == "manual" {
             "ws-request-task".to_owned()
         } else {
@@ -74,7 +80,7 @@ fn exercise_queue(close_first: bool) {
             "worker-a",
             json!({"operation":"report","task":task,"expected":w.basis_for(&task),
             "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":if name=="first" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"Verified locally"}},
+            "gate":{"status":"pass","observation":if name=="first" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"Verified locally"},"environment":receipt_admission::fixture_environment()},
             "evidence":[{"reference":marker,"observation":mode}]}),
         );
     }

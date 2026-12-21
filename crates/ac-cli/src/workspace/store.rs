@@ -102,12 +102,8 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
-    if let Command::Report {
-        task,
-        commit: Some(commit),
-        ..
-    } = &request.command
-    {
+    let mut receipt_lookup = None;
+    if let Command::Report { task, commit, .. } = &request.command {
         let existing: Option<i64> = db
             .query_row(
                 "SELECT 1 FROM workspace_requests WHERE key=?1",
@@ -118,7 +114,11 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
             .ok()
             .flatten();
         if existing.is_none() {
-            super::report_commit::validate(root, &db, &request.actor, task, Some(commit))?;
+            if let Some(commit) = commit {
+                super::report_commit::validate(root, &db, &request.actor, task, Some(commit))?;
+            }
+            receipt_lookup =
+                super::landing::admission::store_lookup(&request.key, &request.command)?;
         }
     }
     let tx = journal::store::begin(&mut db)?;
@@ -139,6 +139,9 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let authority = operations::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
     let result = operations::execute(&tx, root, request, &at)?;
+    if let Some(lookup) = &receipt_lookup {
+        super::landing::admission::record_lookup(&tx, lookup, &at)?;
+    }
     operations::insert_report_or_wait_notice(&tx, request, &at);
     super::push::outbox::finish(&tx, root, push_before, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});

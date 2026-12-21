@@ -13,6 +13,21 @@ use std::{
 
 static JOBS: Mutex<Vec<(PathBuf, Option<Instant>)>> = Mutex::new(Vec::new());
 
+pub(super) fn arrival_block_reason(main: &Result<String>, block: &Value) -> Option<String> {
+    match (main, block["base"].as_str()) {
+        (Ok(main), Some(base)) if main == base => None,
+        (Ok(_), Some(_)) => Some("main moved".to_owned()),
+        (Ok(_), None) => Some("Block lacks its base".to_owned()),
+        (Err(error), _) => Some(error.to_string()),
+    }
+}
+
+pub(super) struct ArrivalCheck<'a> {
+    pub actor: &'a str,
+    pub checkout: &'a Path,
+    pub main: Result<String>,
+}
+
 pub(super) fn required(root: &Path) -> Result<bool> {
     let marker = root.join("arrival-required");
     if marker.try_exists()? {
