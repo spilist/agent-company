@@ -1,7 +1,7 @@
 use super::*;
 use crate::{delivery::until, success, upgrade_test::fixture_link};
-#[path = "performance/journal_open.rs"]
-mod journal_open;
+#[path = "performance/delay.rs"]
+mod delay;
 use std::{
     fs,
     path::Path,
@@ -10,7 +10,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
+fn install(w: &Workspace, delayed_reads: usize, origin: &str) -> String {
     static NEXT_BUILD: AtomicU64 = AtomicU64::new(1);
     let build = NEXT_BUILD.fetch_add(1, Ordering::Relaxed);
     let root = w.directory.path();
@@ -21,15 +21,12 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
     )
     .unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    if delay_ms > 0 {
-        // WAL readers can pass an exclusive transaction. Hold the file lock instead.
-        db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")
-            .unwrap();
-    } else {
-        // The mock controller never opens the journal after stop() kills a writer.
-        // Let SQLite recover before the installer measures through a read-only connection.
-        db.query_row("PRAGMA schema_version", [], |row| row.get::<_, i64>(0))
-            .unwrap();
+    db.query_row("PRAGMA schema_version", [], |row| row.get::<_, i64>(0))
+        .unwrap();
+    let marker = w.store.join("runtime/upgrade-pending");
+    if delayed_reads > 0 {
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        delay::prepare(&marker);
     }
     let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("AC_SYSTEMCTL", root.join("systemctl"))
@@ -45,28 +42,13 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut early_exit = false;
-    if delay_ms > 0 {
-        let journal = w.store.join("journal.sqlite3");
-        early_exit = until("installed state read", || {
-            if process.try_wait().unwrap().is_some() {
-                return Some(true);
-            }
-            if !w.store.join("evidence/perf-pending.json").exists() {
-                return None;
-            }
-            journal_open::open(process.id(), &journal).then_some(false)
-        });
-        if !early_exit {
-            std::thread::sleep(Duration::from_millis(delay_ms));
-        }
-        // Exclusive locking mode retains the lock across rollback.
-        drop(db);
+    if delayed_reads > 0 {
+        delay::snapshots(&marker, &mut process, delayed_reads);
     }
     let out = process.wait_with_output().unwrap();
     assert!(
-        !early_exit && out.status.success() && !w.store.join("evidence/perf-pending.json").exists(),
-        "upgrade {} (early_exit={early_exit}): {}",
+        out.status.success() && !w.store.join("evidence/perf-pending.json").exists(),
+        "upgrade {}: {}",
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );
@@ -85,13 +67,13 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
 
 fn check_installation(key: &str, legacy: bool) {
     let (mut w, mission, origin, series) = prepare(key);
-    install(&w, 850, &origin);
+    install(&w, 5, &origin);
 
     let mut slow = latest(&series);
     let wall = &slow["build"]["wall_us"];
     let cpu = &slow["build"]["thread_cpu_us"];
-    let used = cpu["open"].as_u64().unwrap();
-    assert!(wall["open"].as_u64().unwrap() > used + 825_000, "{slow}");
+    let used = cpu["inputs"].as_u64().unwrap();
+    assert!(wall["inputs"].as_u64().unwrap() > used + 825_000, "{slow}");
     // A missing boundary silently rolls its time into the next interval.
     let phases = [
         "open",
@@ -221,7 +203,7 @@ fn check_installation(key: &str, legacy: bool) {
         assert_eq!(event["recovered"], recovered, "{row}");
         row["id"].as_str().unwrap().to_owned()
     };
-    let repeated = followup(850, 1, false);
+    let repeated = followup(5, 1, false);
     let recovery = followup(0, 2, true);
     let root = w.directory.path();
     fs::write(root.join("agents.json"), "[]").unwrap();
@@ -363,7 +345,7 @@ fn installed_regression_saved_retry_and_overflow_resume() {
 fn check_saved_validation_retry(mode: u8) {
     let (mut w, _, origin, series) = prepare("origin");
     let previous = latest(&series);
-    install(&w, 850, &origin);
+    install(&w, 5, &origin);
     let mut sample = latest(&series);
     let id = sample["id"].as_str().unwrap().to_owned();
     let mut current = sample.clone();
@@ -431,7 +413,7 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
         (row["id"], row["rev"]) = (json!(recovery), json!("installed"));
         fs::write(&series, format!("{row}\n")).unwrap();
     }
-    let error = install(&w, 850, "missing-task");
+    let error = install(&w, 5, "missing-task");
     assert!(error.contains("Invalid AC_PERF_ORIGIN"), "{error}");
     let invalid = latest(&series);
     assert!(invalid["ms"].as_f64().unwrap() > 825.0);
@@ -462,7 +444,7 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
     } else {
         format!("\"{origin}\"")
     };
-    install(&w, 850, &quoted);
+    install(&w, 5, &quoted);
     let corrected = latest(&series);
     assert_ne!(invalid["rev"], corrected["rev"]);
     let expected = format!("ws-state-build-{}", corrected["id"].as_str().unwrap());

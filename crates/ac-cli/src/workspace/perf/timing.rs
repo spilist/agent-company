@@ -1,4 +1,3 @@
-//! Private diagnostics for the single full snapshot timed by the installer.
 use super::{super::store, Result};
 use serde::Serialize;
 use std::{
@@ -61,6 +60,17 @@ fn run_queue_ns() -> Option<u64> {
 }
 
 pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
+    median(|| snapshot(root))
+}
+
+fn median<T>(mut read: impl FnMut() -> Result<(f64, T)>) -> Result<(f64, T)> {
+    let mut samples = [read()?, read()?, read()?, read()?, read()?];
+    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let [_, _, middle, _, _] = samples;
+    Ok(middle)
+}
+
+fn snapshot(root: &Path) -> Result<(f64, Build)> {
     let mut wall_us = BTreeMap::new();
     let mut thread_cpu_us = BTreeMap::new();
     let queued = run_queue_ns();
@@ -109,3 +119,6 @@ pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
         },
     ))
 }
+
+#[cfg(test)]
+mod tests;

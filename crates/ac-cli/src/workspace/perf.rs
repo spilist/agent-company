@@ -406,7 +406,7 @@ pub(crate) fn status(store: &Path) -> Perf {
     let (level, summary) = match ratio {
         Some(r) if slow(ratio) => (
             Level::Attention,
-            format!("state-build: regression {pair} = {r:.1}x (quiet store, show once)"),
+            format!("state-build: regression {pair} = {r:.1}x"),
         ),
         Some(r) => (Level::Ok, format!("state-build: {pair} = {r:.1}x")),
         None => (

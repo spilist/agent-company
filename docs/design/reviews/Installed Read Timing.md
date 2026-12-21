@@ -6,7 +6,7 @@ An earlier total alone cannot explain its cause.
 
 1. The board compares consecutive measurements, while an open incident keeps its original baseline in [the incident recorder](../../../crates/ac-cli/src/workspace/perf/incident.rs), lines 235–281.
    A later fast read can establish recovery against that baseline without explaining the first delay.
-2. The [installer](../../../crates/ac-cli/src/workspace/upgrade.rs), lines 262–298, waits for services and then measures one full local snapshot.
+2. The [installer](../../../crates/ac-cli/src/workspace/upgrade.rs), lines 262–298, waits for services and then measures five full local snapshots.
    A concurrent network error or the CPU total of the entire build and installation does not identify time spent inside this read.
 3. The [recorder](../../../crates/ac-cli/src/workspace/perf.rs), lines 218–258 and 284–309, validates the origin, looks up build timings and locks the series before setting `at`.
    Subtracting `ms` from that second-resolution append timestamp can select the wrong interval.
@@ -14,7 +14,7 @@ An earlier total alone cannot explain its cause.
    Both work on a sibling hardware thread and a deliberately held journal lock increased the same elapsed measurement in controlled runs.
    Repeating the read after the fact cannot distinguish them for the original sample.
 
-Given a successful read, the [timer](../../../crates/ac-cli/src/workspace/perf/timing.rs), lines 62–100, starts before opening the database and stops when the view returns.
+Given a successful read, the [timer](../../../crates/ac-cli/src/workspace/perf/timing.rs), lines 62–112, starts before opening the database and stops when the view returns.
 The [snapshot](../../../crates/ac-cli/src/workspace/store/snapshot.rs) marks the end of each interval on the same thread.
 Ordinary reads supply an empty callback.
 The timer never serializes the view or includes the cost of dropping it.
@@ -72,3 +72,22 @@ At the installer level, service startup and origin validation stay outside the s
 Inside the read, the timer reuses the original per-recipient delivery queries in the same transaction.
 The board’s moving ratio and [incident recovery](<Performance Origin Recovery.md>) serve different decisions.
 Neither establishes historical attribution.
+
+## Confirmation before opening work
+
+A single 4567 ms read following 2867 ms crossed the 1.5× threshold and opened work despite repeat readings clustering around 2800 ms.
+The [producer](../../../crates/ac-cli/src/workspace/perf.rs) handed one wall time to both consumers, and each correctly classified the supplied ratio.
+No step checked that the slowdown persisted.
+The incident and board still share one row per install.
+The producer now spends four additional full reads per install to tolerate two outliers on either side of the comparison.
+Three slow reads can still trigger, and cache warming can hide a cold start.
+Old rows remain as recorded.
+
+The handwritten median pairs real clock readings with private diagnostics before the generated incident decision.
+The model cannot observe scheduling or attribute clock intervals.
+The [timing tests](../../../crates/ac-cli/src/workspace/perf/timing/tests.rs) replay rounded historical first readings in order, including both attempts at the same revision.
+Each replay adds four simulated readings, one repeat of the first value and three around the observed repeat median.
+Historical rows alone cannot establish the result of reads never taken.
+The lock check exercises one snapshot separately because one delayed open should disappear from an install median.
+The [installation fixture](../../../crates/ac-cli/src/workspace/command_test/performance/delay.rs) holds the upgrade marker read in the inputs phase for 850 ms twice or throughout the install.
+Only the sustained delay should open work, and a later fast install should record recovery against the original baseline.

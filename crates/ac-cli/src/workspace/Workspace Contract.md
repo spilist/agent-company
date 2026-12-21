@@ -29,7 +29,10 @@ The controller holds it for its lifetime; `workspace admin-apply` and `journal a
 Both controller startup and administrative mutation refuse while another writer holds the lock.
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
-`ac workspace upgrade` times one full workspace snapshot after the units come back and appends `{rev, at, ms, build?, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock with a stable lock file).
+`ac workspace upgrade` times five consecutive full workspace snapshots after the units come back and appends `{rev, at, ms, build?, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock with a stable lock file).
+The installer retains the median elapsed time with the diagnostics of that same read.
+A failed read leaves the attempt pending.
+Two isolated delays cannot dominate the median, although sustained contention can still raise it.
 Elapsed `ms` covers the same read as `show()` through the return of the view, before dropping it, checking the origin or recording the append time `at`.
 The optional private `build` records the approximate start in Unix milliseconds and counts of conversation threads, comments and proposals.
 Each [phase](<../../../../docs/design/reviews/Installed Read Timing.md>) has elapsed and installer thread CPU times in microseconds.
