@@ -393,7 +393,29 @@ fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
     assert!(!covers("newer", "s-new", false));
     slots::line(&tree, &["switch", "-q", "-c", "h-newer"]).unwrap();
     assert!(covers("newer", "s-new", false));
-    slots::line(&tree, &["switch", "-q", "--detach"]).unwrap();
+    let git = |args: &[&str]| {
+        let user = ["-c", "user.name=T", "-c", "user.email=fixture"];
+        slots::line(&tree, &[&user[..], args].concat())
+    };
+    git(&["commit", "-q", "--allow-empty", "-m", "work"]).unwrap();
+    git(&[
+        "rebase",
+        "-q",
+        "--force-rebase",
+        "--exec",
+        "false",
+        "HEAD~1",
+    ])
+    .unwrap_err();
+    assert_eq!(git(&["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(), "HEAD");
+    assert!(covers("newer", "s-new", false));
+    let paused = tree.join(".git/rebase-merge/head-name");
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let paused = fs::File::options().write(true).open(paused).unwrap();
+    paused.set_modified(earlier).unwrap();
+    assert!(!covers("newer", "s-new", false));
+    git(&["rebase", "--abort"]).unwrap();
+    git(&["switch", "-q", "--detach"]).unwrap();
     write("cron-wake.tasks", "-\n-taken\n");
     assert_eq!(covered(), [true, true, false, false]);
     fs::remove_dir_all(tree.join(".git")).unwrap();

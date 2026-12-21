@@ -30,7 +30,7 @@ A process that was running before the slot's owner started is not the turn's and
 An untracked `.worker` folder does not keep a release from succeeding, as the [slot contract](<../../crates/ac-cli/src/slots/Slot Contract.md>) already drops it.
 Once the turn's process group is proven empty, a process it left behind still holds the slot but covers no sortie.
 While the group may be alive, the slot covers the task it was handed and every task `ac workspace apply` recorded from inside the turn before sending it (`AC_CRON_TASKS`).
-It also covers the task whose handoff branch is checked out in its tree.
+It also covers the task whose handoff branch is checked out in its tree, or is being rebased there by a rebase begun after the turn's launch.
 Until the turn has been seen recording, the slot also covers a sortie that did not exist when it was launched, but only until 20 minutes after that sortie's take, so a turn that lost the variable or runs an older `ac` has time to reach its handoff branch and a silent member does not hold back a task cut off elsewhere.
 On one machine the first checkout after a first take came after about 16 seconds in the median and 898 seconds at most (2026-12-22).
 A take time that cannot be read counts as recent, and a tree whose branch cannot be read covers everything.
@@ -41,7 +41,7 @@ A CLI whose failed turn reported a usage limit in its own events is skipped unti
 Delete `cron-limit-CLI` in STATE to try it sooner, for example after buying credits or changing accounts.
 
 Remaining limits: one wake hands over one stopped task, so several orphans take several wakes, and a turn that writes to the workspace without `ac workspace apply` after its first recorded write is not seen.
-A turn that never recorded its take and is on no handoff branch 20 minutes later, because it works without one or on a detached `HEAD`, can be overtaken.
+A turn that never recorded its take and is on no handoff branch 20 minutes later, because it works without one or on a detached `HEAD` outside a rebase, can be overtaken.
 A slot whose processes cannot be read stays `unknown` and covers everything, even when its turn's group is already gone.
 
 ## Smaller alternative

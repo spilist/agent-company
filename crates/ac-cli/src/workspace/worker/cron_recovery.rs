@@ -34,6 +34,26 @@ pub(super) fn tasks_file(tree: &Path) -> Result<std::path::PathBuf> {
     Ok(marker(tree)?.with_extension("tasks"))
 }
 
+fn branch(tree: &Path) -> Result<String> {
+    let head = slots::line(tree, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if head != "HEAD" {
+        return Ok(head);
+    }
+    let git = slots::line(tree, &["rev-parse", "--absolute-git-dir"])?;
+    let launched = fs::metadata(marker(tree)?)?.modified()?;
+    for state in ["rebase-merge", "rebase-apply"] {
+        let path = Path::new(&git).join(state).join("head-name");
+        match fs::read_to_string(&path) {
+            Ok(name) if fs::metadata(&path)?.modified()? >= launched => {
+                return Ok(name.trim().trim_start_matches("refs/heads/").to_owned());
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => (),
+        }
+    }
+    Ok(head)
+}
+
 pub(super) fn note(request: &Value) -> Result<()> {
     use std::io::Write;
     let Some(path) = std::env::var_os(TASKS_ENV) else {
@@ -80,7 +100,7 @@ impl Cover {
         let Some(before) = record["before"].as_array() else {
             return cover;
         };
-        let Ok(branch) = slots::line(tree, &["rev-parse", "--abbrev-ref", "HEAD"]) else {
+        let Ok(branch) = branch(tree) else {
             return cover;
         };
         cover.branch = branch;
