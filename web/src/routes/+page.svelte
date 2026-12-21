@@ -212,7 +212,7 @@
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted || epoch !== refreshEpoch) return;
-      if (!speculative) { const network = cause instanceof TypeError && !answered;
+      if (!speculative || rejected) { const network = cause instanceof TypeError && !answered;
         if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
         if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
         connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false; }

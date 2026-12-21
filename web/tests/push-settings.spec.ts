@@ -711,6 +711,37 @@ test.describe('push notification open', () => {
     } finally { await f.close(); }
   });
 
+  test('a rejected key seen by a speculative prepare blocks sending while identity recovery is held', async ({ page }) => {
+    await pauseClock(page);
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Rejected prepare target', session: 'fixture-codex' })).result.thread as string;
+      const path = await pushPath(f, thread);
+      await f.openAuthenticated(page, path);
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      await expect(pane).toContainText('Rejected prepare target');
+      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      const posts: string[] = [];
+      page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') posts.push(request.headers().authorization ?? ''); });
+      const identity = Promise.withResolvers<void>();
+      let asked = 0;
+      await page.route('**/api/identity', async route => { asked++; await identity.promise; await route.fulfill({ status: 404, json: { error: 'No commander identity accompanies this request.' } }); });
+      await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
+      await expect.poll(() => asked).toBe(1);
+      const form = pane.locator('form[aria-label="Message composer"]');
+      await expect(form.getByRole('button', { name: 'Attach an image', exact: true })).toBeDisabled();
+      await pane.getByRole('textbox', { name: 'Message', exact: true }).fill('Typed while identity is held');
+      await expect(form.getByRole('button', { name: /^Send/ })).toBeDisabled();
+      expect(posts, 'a command was posted while the key was rejected').toEqual([]);
+      identity.resolve();
+      await expect(page.getByLabel(/access key/i).first()).toBeVisible();
+      expect(posts).toEqual([]);
+      await page.unroute('**/api/state'); await page.unroute('**/api/identity');
+    } finally { await f.close(); }
+  });
+
   test('a completed prepare still lets a later click load a newer decision', async ({ page, context }) => {
     const f = new Fixture();
     try {
