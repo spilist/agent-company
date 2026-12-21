@@ -21,13 +21,15 @@ pub(super) fn check(checkout: &Path, actor: &str, task: &str, commit: &str) -> R
 /// The branch a worker pushes its handoff to: one per session and task, so members sharing a
 /// session name, who always hold different tasks, never share one. Session names and task IDs
 /// never contain `@`, so the readable form is unambiguous. A pair whose readable form Git would
-/// refuse or whose name would be too long for a file falls back to a digest of the pair.
+/// refuse, whose name would be too long for a file, or that has an uppercase letter (so two
+/// names differing only in case never alias as files on a case-insensitive checkout) falls back
+/// to a digest of the pair.
 pub(crate) fn handoff_branch(actor: &str, task: &str) -> String {
     let name = format!("{actor}@{task}");
     let safe = name.len() <= 200
         && name
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._-@".contains(&c))
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"._-@".contains(&c))
         && !name.contains("..")
         && !name.starts_with('.')
         && !name.ends_with('.')

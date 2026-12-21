@@ -99,6 +99,9 @@ fn every_admitted_session_and_task_pair_names_a_distinct_branch_git_accepts() {
         ("cron-host", "fix..retry"),
         ("cron-host", "fix.lock"),
         ("cron-host", "trailing."),
+        ("cron-host", "ws-Fix-task"),
+        ("cron-host", "ws-fix-task"),
+        ("Cron-Host", "ws-fix-task"),
         (".hidden", "task"),
         ("s".repeat(128).leak(), long.as_str()),
         ("s".repeat(128).leak(), "u".repeat(128).leak()),
@@ -112,7 +115,10 @@ fn every_admitted_session_and_task_pair_names_a_distinct_branch_git_accepts() {
             .unwrap();
         assert!(status.status.success(), "{actor} {task}: {branch}");
         assert!(branch.rsplit('/').next().unwrap().len() <= 200, "{branch}");
-        assert!(seen.insert(branch.clone()), "{branch} is shared");
+        assert!(
+            seen.insert(branch.to_ascii_lowercase()),
+            "{branch} is shared, ignoring case"
+        );
     }
     assert_eq!(
         handoff_branch("cron-host", "ws-main-0b96-cron-branch-1"),

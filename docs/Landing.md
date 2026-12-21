@@ -88,7 +88,7 @@ Workers still use a local [handoff branch](#worker-publication), a public identi
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
 A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. Pull requests, merge and external review remain with the queue.
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
-The supervisor owns the push, PR and external review.
+The supervisor owns the integration push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
 Include exactly one additional evidence row in the report.
 
@@ -307,7 +307,7 @@ Main alone merges and installs.
 Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
 Use the checks in `.agents/skills/member/SKILL.md`, a clean handoff branch and a PR description in `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
 Use the executable from the worker prompt as `AC` and the `handoff` your take receipt names as `HANDOFF`.
-The handoff branch is `worker/NAME@TASK` for session name NAME and task ID TASK, or a digest form when Git cannot name that pair.
+The handoff branch is `worker/NAME@TASK` for session name NAME and task ID TASK, or a digest form when that pair has an uppercase letter or Git cannot name it.
 Members sharing a session name, such as cron members of one machine, always hold different tasks, so each pushes its own branch.
 A report commit must equal the handoff branch tip; the session-wide `worker/NAME` counts only while the task's handoff branch does not exist.
 Never move a branch another member pushed.
@@ -380,7 +380,8 @@ Use a fresh worker name and include the recovery instructions on the task thread
 
 Manual start uses the current checkout head.
 The replacement worker reads the prior report and begins with `git switch -C "$HANDOFF" "$CHECKPOINT"` using that full commit, fetching the old PR branch first if needed.
-The handoff branch belongs to the task's current holder, so the replacement may reset it and push it with `--force-with-lease`; when another worktree still has it checked out, work detached and push `HEAD` to it.
+The checkpoint is that branch's reported tip, so the replacement's commits push to it fast-forward.
+When Git refuses because another worktree still has the branch checked out, that worktree's slot is not released; report a `wait` naming it rather than moving the branch.
 For a conflict or changed base, fetch main and merge it into this new branch.
 Resolve conflicts, run `cargo xtask generate` if needed and repeat verification and publication.
 When only review was missing and the exact commit is unchanged, recover the review on the original PR and report its evidence.
