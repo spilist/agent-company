@@ -174,7 +174,7 @@ Each goal's default card shows its latest accepted result and working/ready-for-
 Accepted does not mean installed: the installed build and whether its measured start confirms it sit in the closed Build details beside the goals of the home repository, and nothing claims that a task's commit is in it.
 A closed goal with undecided work keeps its card, marked closed and awaiting a decision, until its questions settle; the count beside Goals names such goals apart from the open ones.
 Squares beyond two rows stay folded, undecided ones first, until Conditions opens the condition lines, which wrap to their full text.
-`ac workspace look` leads with the same `home` facts, prints promise ids/threads/deadlines without promise body text so the MCP status board still holds no message text, and prints the state-build level as a drill to `.perf` without the installed hash. The remaining waiting, worker, pane, gate and machine summaries stay as drills; the first screen and look share the same viewer's `.waiting` list from `ac workspace show`, and a row the pulse of a goal on the same screen draws (`pulsed`) is left out of Waiting, whose count says how many more are under their goals.
+`ac workspace look` leads with the same `home` facts, prints promise ids/threads/deadlines without promise body text so the MCP status board still holds no message text, prints the `next` unmet goal condition route and the `uncovered` goal condition a member with `create` on the goal opens, when they exist, and prints the state-build level as a drill to `.perf` without the installed hash. The remaining waiting, worker, pane, gate and machine summaries stay as drills; the first screen and look share the same viewer's `.waiting` list from `ac workspace show`, and a row the pulse of a goal on the same screen draws (`pulsed`) is left out of Waiting, whose count says how many more are under their goals.
 A report names its judge and a conditional wait names the session assigned to its conversation.
 A product counts queued reports separately from people. A recorded installation hold takes precedence over both. The goal and the waiting list retain the judge and show the hold, and the product counts it once under On hold.
 For queued reports the goal pulse on the phone and full board names the final judge as the row's holder and shows the publication queue state without the raw check step; a held report names its judge and says it awaits judgment instead of waiting for a worker.
@@ -204,7 +204,8 @@ Answers without that evidence remain under **All** with their respondent. Histor
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
 On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the replacement note takes its own row.
 At 650px and narrower the words Repository, Goal and Board are left to screen readers; a shortened name stays whole in its link text and title, and a repository's also in its address.
-Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
+Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID`, `--about thread:THREAD_ID` or `--about issue:https://github.com/OWNER/REPO/issues/NUMBER` to name the subject.
+A linked ordinary GitHub issue question watches the issue while it is current: new or edited comments are recorded once as `controller` issue-comment observations in the question conversation, for its owner and for main when main asked in another conversation, and stop on answer, withdrawal, replacement, staleness, finished work or a closed issue.
 Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
 An explicit subject takes precedence. Otherwise a distinct page title in the question or grounds supplies the link.
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
@@ -518,6 +519,7 @@ Without `AC_COMMANDER_LOGIN`, the browser capability remains required in additio
 ## Remote conversation entry
 
 The [HTTP entry](<../crates/ac-cli/src/workspace/Workspace Contract.md#connected-conversation-over-http>) lets a hosted client read the board and one conversation, and in `write` mode leave statements there.
+To send original messages to main for a reply, configure the [dedicated statement relay](<../crates/ac-cli/src/workspace/Workspace Contract.md#dedicated-statement-relay>) and check the unverified messages in Recent. Send an edit with the same event ID, a new revision ID and the source-provided `previous_revision`. If the source does not identify the previous version, report the edit as unconfirmed.
 Opening it beyond this machine is the commander's decision, as are the path, the mode and the session.
 
 The token is the boundary only for a client that has no other way in.

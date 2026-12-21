@@ -99,15 +99,24 @@ pub(crate) fn bounded_for(
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, true, None, None)
+    bounded_mode(command, input, duration, true, OUTPUT_LIMIT, None, None)
 }
 pub(crate) fn bounded_nested(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, false, None, None)
+    bounded_nested_limit(command, input, duration, OUTPUT_LIMIT)
 }
+pub(crate) fn bounded_nested_limit(
+    command: Command,
+    input: &[u8],
+    duration: std::time::Duration,
+    limit: usize,
+) -> Result<Vec<u8>> {
+    bounded_mode(command, input, duration, false, limit, None, None)
+}
+pub(crate) const OUTPUT_LIMIT: usize = 65536;
 
 pub(crate) fn bounded_diagnostic_for(
     command: Command,
@@ -116,7 +125,15 @@ pub(crate) fn bounded_diagnostic_for(
 ) -> Result<Vec<u8>> {
     let stderr = BoundedTail::default();
     let stdout = BoundedTail::default();
-    match bounded_mode(command, input, duration, true, Some(&stderr), Some(&stdout)) {
+    match bounded_mode(
+        command,
+        input,
+        duration,
+        true,
+        OUTPUT_LIMIT,
+        Some(&stderr),
+        Some(&stdout),
+    ) {
         Ok(output) => Ok(output),
         Err(error) => {
             let stderr = stderr.text();
@@ -149,7 +166,15 @@ fn key_text_for(ac: &Path, copy: &Path, duration: std::time::Duration) -> Result
 
 fn key_output(command: Command, duration: std::time::Duration) -> Result<String> {
     let stderr = BoundedTail::default();
-    match bounded_mode(command, &[], duration, true, Some(&stderr), None) {
+    match bounded_mode(
+        command,
+        &[],
+        duration,
+        true,
+        OUTPUT_LIMIT,
+        Some(&stderr),
+        None,
+    ) {
         Ok(output) => Ok(String::from_utf8_lossy(&output).trim().to_string()),
         Err(error) if stderr.text().is_empty() => Err(error),
         Err(error) => Err(format!("{error}; stderr: {}", stderr.text()).into()),
@@ -323,6 +348,7 @@ pub(crate) fn bounded_mode(
     input: &[u8],
     duration: std::time::Duration,
     group: bool,
+    limit: usize,
     stderr: Option<&BoundedTail>,
     stdout_note: Option<&BoundedTail>,
 ) -> Result<Vec<u8>> {
@@ -386,7 +412,7 @@ pub(crate) fn bounded_mode(
                 return Err(error.into());
             }
         }
-        if bytes.len() > 65536 {
+        if bytes.len() > limit {
             remember(stdout_note, &bytes);
             kill();
             let _ = child.wait();
@@ -399,7 +425,7 @@ pub(crate) fn bounded_mode(
                     Ok(0) => break,
                     Ok(n) => {
                         bytes.extend_from_slice(&buf[..n]);
-                        if bytes.len() > 65536 {
+                        if bytes.len() > limit {
                             remember(stdout_note, &bytes);
                             return Err("landing provider output exceeds limit".into());
                         }

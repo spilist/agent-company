@@ -7,7 +7,7 @@ pub(super) mod checks;
 mod evidence;
 pub mod external;
 pub mod generated;
-mod github;
+pub(crate) mod github;
 pub mod github_provider;
 mod github_publish;
 pub mod installer;
@@ -28,8 +28,8 @@ mod tests;
 #[cfg(not(target_os = "linux"))]
 pub(crate) use bounded::stop_child_now;
 pub(crate) use bounded::{
-    BoundedTail, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, key_text,
-    stop_child, stop_owned_group,
+    BoundedTail, bounded, bounded_diagnostic_for, bounded_for, bounded_nested,
+    bounded_nested_limit, key_text, stop_child, stop_owned_group,
 };
 
 use super::Result;

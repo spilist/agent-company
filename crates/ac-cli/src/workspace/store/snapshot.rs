@@ -198,7 +198,17 @@ fn project(
     let promises = promises::project(tx, &threads)?;
     measured(Phase::Board);
     let mut history = match kind {
-        SnapshotKind::First => None,
+        SnapshotKind::First => {
+            if comments.iter().any(|c| {
+                c.id.starts_with("mcp-") && c.body.starts_with(crate::workspace::mcp::GOAL_LABEL)
+            }) {
+                let mut history = history::look(tx, session)?;
+                history.owed_replies.retain(|r| r.goal_proposal.is_some());
+                Some(history)
+            } else {
+                None
+            }
+        }
         SnapshotKind::Look => Some(history::look(tx, session)?),
         SnapshotKind::Full => {
             let sources = task_view::history_sources(&interpretations, task);
@@ -273,6 +283,8 @@ fn project(
             (&threads, &frames),
         )?;
     }
+    let uncovered =
+        worker::next::uncovered(tx, &journal, &goals, (&every, all_asked), &mains, viewer)?;
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
@@ -306,6 +318,16 @@ fn project(
         )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
+    let uncovered = uncovered.filter(|open| journal.missions.iter().any(|m| m.id == open.mission));
+    let next = worker::next::project(
+        tx,
+        &journal,
+        &goals,
+        (&every, all_asked),
+        &perf,
+        &reviewers,
+        uncovered.as_ref(),
+    )?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
@@ -375,6 +397,8 @@ fn project(
         decisions,
         interpretations,
         goals,
+        next,
+        uncovered,
         boards,
         links,
         repositories,
