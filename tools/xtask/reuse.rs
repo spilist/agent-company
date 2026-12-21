@@ -327,9 +327,9 @@ pub(super) fn cases() -> Result {
     observed.browser = Some("browser".into());
     let macos = "macOS verification scope: fixture";
     let docs = "documentation-only scope: fixture";
+    observed.browser = None;
     let mac_fingerprint =
         fingerprint_for(false, macos, &observed).ok_or("macOS fingerprint missing")?;
-    observed.browser = None;
     assert!(fingerprint_for(false, macos, &observed).is_some());
     assert!(fingerprint_for(false, "full verification", &observed).is_none());
     observed.playwright_raw = "missing".into();
