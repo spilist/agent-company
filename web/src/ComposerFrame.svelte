@@ -27,31 +27,15 @@
 <style>
   .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
   .composer.inactive { display: none; }
-  :global(.board-stack) > .composer { padding: 0; border: 0; }
-  :global(.board-stack) > .composer:not(.board-keyboard) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-l);
-    padding: var(--g1);
-    gap: var(--g1);
-  }
-  :global(.board-stack) > .composer:not(.board-keyboard):focus-within { border-color: var(--fg); }
-  :global(.board-stack) > .composer:not(.board-keyboard) > :global(:not(.text, .row, .main-field)) { grid-column: 1 / -1; }
-  :global(.board-stack) > .composer:not(.board-keyboard) :global(.text) { padding-inline: var(--g2) 0; border: 0; background: transparent; }
   :global(:is(.board-stack, .pane)) > .composer .row { gap: var(--g0); align-items: end; }
-  :global(.board-stack) > .composer:not(.board-keyboard) :global(.tip) { bottom: auto; top: calc(100% + 6px); }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button) { padding: 0; min-height: var(--tap); }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button:not(.send)) { background: transparent; }
-  :global(.board-stack) > .composer :global(.attach) { margin-right: 0; }
   @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { :global(:is(.board-stack, .pane)) > .composer .row > :global(button:not(.send):hover) { background: var(--surface-hi); } }
   :global(:is(.board-stack, .pane)) > .composer :global(.send) { box-shadow: none; border-radius: 50%; background: var(--fg); color: var(--bg); }
   :global(:is(.board-stack, .pane)) > .composer :global(.send.labeled) { border-radius: var(--r-l); padding: 0 var(--g3); font-size: var(--fs-ui); font-weight: 700; white-space: nowrap; }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button.labeled:not(.send)) { padding: 0 var(--g2); font-size: var(--fs-ui); white-space: nowrap; }
   :global(:is(.board-stack, .pane)) > .composer :global(.send:disabled) { background: var(--surface); color: var(--dim); opacity: 1; }
   :global(:is(.board-stack, .pane)) > .composer :global(.send:disabled svg) { opacity: var(--off); }
-  :global(.board-stack) > .composer:not(.board-keyboard):has(:global(.text:focus-visible)) { outline: 2px solid var(--fg); }
-  :global(.board-stack) > .composer:not(.board-keyboard) :global(.text:focus-visible) { outline: 0; }
   .composer > :global(.main-field > .field-head) { position: absolute; width: var(--width-visually-hidden); height: var(--space-hairline); padding: 0; margin: calc(-1 * var(--space-hairline)); overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .row :global(svg) { vertical-align: middle; }
   .row { display: flex; gap: var(--g2); align-items: stretch; justify-content: flex-end; }

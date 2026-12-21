@@ -216,3 +216,64 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await context.close(); await f.close(); }
   });
 }
+
+for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
+  test(`the top-level request shares the bottom-fixed frame with Message and the decision answer at ${width}px`, async ({ browser }) => {
+    test.setTimeout(90000);
+    const f = new Fixture();
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    const page = await context.newPage();
+    const shape = (form: Locator) => form.evaluate(el => {
+      const text = el.querySelector('textarea')!, row = el.querySelector('.row')!;
+      const r = el.getBoundingClientRect(), t = text.getBoundingClientRect(), w = row.getBoundingClientRect(), cs = getComputedStyle(el);
+      const inset = (box: DOMRect) => [Math.round(box.left - r.left), Math.round(r.right - box.right)];
+      return {
+        display: cs.display, columns: cs.gridTemplateColumns.split(' ').filter(Boolean).length,
+        padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(Number), gap: [cs.rowGap, cs.columnGap].map(Number),
+        stacked: w.top >= t.bottom - 1, textFill: inset(t), rowFill: inset(w),
+      };
+    });
+    const bottom = (form: Locator, container: Locator) => Promise.all([form.boundingBox(), container.boundingBox()]).then(([a, b]) => Math.abs((a!.y + a!.height) - (b!.y + b!.height)));
+    const ask = async (thread: string, body: string, options: string[]) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options, respondent: 'commander', affects: [], supersedes: null })).key as string;
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' })).result.thread as string;
+      await f.enroll();
+      for (let n = 1; n <= 8; n++) {
+        const own = (await f.apply('fixture-codex', { operation: 'discuss', target: { kind: 'main' }, body: `Board thread ${n}`, session: 'fixture-codex' })).result.thread as string;
+        await ask(own, `Decision ${n}: keep this board long enough to scroll at this size.`, ['Keep', 'Drop']);
+      }
+      const decision = await ask(thread, 'Review the whole page?', ['Review now', 'Later']);
+      await f.openAuthenticated(page, '/agent-company/');
+      await f.whole(page);
+      const request = page.getByRole('form', { name: 'New request composer', exact: true });
+      const stage = page.locator('.stage');
+      await expect(request).toBeVisible();
+      const requestShape = await shape(request);
+      expect(requestShape.stacked, 'the top-level request puts its controls below the input').toBe(true);
+      expect(await bottom(request, stage), 'the top-level request ends at the bottom of the visible board').toBeLessThanOrEqual(1);
+      const before = (await request.boundingBox())!;
+      await stage.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect.poll(() => stage.evaluate(el => el.scrollTop), 'the long board scrolls').toBeGreaterThan(0);
+      const after = (await request.boundingBox())!;
+      expect(Math.abs(after.y - before.y), 'the top-level request stays at the bottom while the board scrolls').toBeLessThanOrEqual(0.5);
+      expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(0.5);
+
+      await page.locator(`[data-decision="${decision}"]`).getByRole('link', { name: 'Open decision', exact: true }).click();
+      const answering = pane(page).getByRole('form', { name: 'Decision answer composer', exact: true });
+      await expect(answering).toBeVisible();
+      if (width >= 1200) {
+        const paneLeft = (await pane(page).boundingBox())!.x, boardRight = (await request.boundingBox())!.x + (await request.boundingBox())!.width;
+        expect(boardRight, 'the pinned board request stays inside the board column beside the pane').toBeLessThanOrEqual(paneLeft + 1);
+      }
+      expect(await shape(answering), 'the decision answer has the same frame shape as the top-level request').toEqual(requestShape);
+      await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
+      const writing = pane(page).getByRole('form', { name: 'Message composer', exact: true });
+      await expect(writing).toBeVisible();
+      expect(await shape(writing), 'Message has the same frame shape as the top-level request').toEqual(requestShape);
+      expect(await bottom(writing, pane(page)), 'Message ends at the bottom of its pane').toBeLessThanOrEqual(1);
+      expect((await writing.boundingBox())!.y + (await writing.boundingBox())!.height).toBeLessThanOrEqual(height);
+    } finally { await context.close(); await f.close(); }
+  });
+}

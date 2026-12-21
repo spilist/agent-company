@@ -52,9 +52,9 @@ async function checkStack(page: Page, atlas = false) {
       }
       if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
     }
-    // The request controls share the input's line inside one field instead of a separate row of scattered buttons.
+    // The request uses the shared frame: its controls follow the input in the same column as the conversation and decision composers.
     const text = root.querySelector('.composer:not(.board-keyboard) .text'), row = root.querySelector('.composer:not(.board-keyboard) .row');
-    if (text && row && row.getBoundingClientRect().top >= text.getBoundingClientRect().bottom) errors.push('request controls below the input');
+    if (text && row && row.getBoundingClientRect().top < text.getBoundingClientRect().bottom - 1) errors.push('request controls do not follow the input');
     return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
   });
   if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);
@@ -465,8 +465,10 @@ test('desktop Home restores the first screen and collapsing the sidebar keeps de
     await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 360 });
     await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();
+    await expect.poll(() => page.locator('.stage').evaluate(el => el.scrollTop), 'the board scrolls behind its request').toBeGreaterThan(0);
+    await expect(page.getByLabel('New request', { exact: true }), 'the request stays pinned at the bottom while the board scrolls').toBeInViewport({ ratio: 1 });
     await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect.poll(() => page.locator('.stage').evaluate(el => el.scrollTop)).toBe(0);
     await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
     // Links then Home: the first screen comes back in one tap.
     await toolbar.getByRole('button', { name: 'Links', exact: true }).click();
