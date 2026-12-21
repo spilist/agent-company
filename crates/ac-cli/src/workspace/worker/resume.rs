@@ -33,7 +33,7 @@ pub(crate) fn prefix(task: &str) -> String {
     format!("{AUTOMATIC}{}-", &storage::digest(task.as_bytes())[..16])
 }
 
-pub(super) fn serialize_launches(store: &Path) -> Result<fs::File> {
+pub(crate) fn serialize_launches(store: &Path) -> Result<fs::File> {
     let lock = fs::File::create(store.join("worker-launch.lock"))?;
     lock.lock()?;
     Ok(lock)

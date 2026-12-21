@@ -422,5 +422,46 @@ fn a_rotated_main_does_not_restate_a_spent_bound() {
     assert_eq!(bodies, ["first"]);
 }
 
+#[test]
+fn the_final_holder_read_holds_the_launch_lock_and_spares_a_fresh_restart() {
+    let mut f = Fixture::new("main");
+    f.request_repair(10801);
+    let reaches = observe(&f.db, None, NEVER, &|_| None).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let fresh = vec![(
+        format!("{}7", resume::prefix(TASK)),
+        Some(TASK.to_owned()),
+        Some(now),
+    )];
+    let root = f.root.clone();
+    let checked = std::cell::Cell::new(false);
+    let read = |_: &mut Vec<String>| {
+        let probe = std::fs::File::create(root.join("worker-launch.lock")).unwrap();
+        assert!(
+            probe.try_lock().is_err(),
+            "handoff must hold the worker launch lock while reading final holders"
+        );
+        checked.set(true);
+        Some(fresh.clone())
+    };
+    let reasons =
+        settle_under_launch_lock(&f.root, &mut f.db, "main", None, &reaches, &read).unwrap();
+    assert!(reasons.is_empty(), "{reasons:?}");
+    assert!(checked.get(), "the final holder read ran");
+    assert_eq!(
+        f.phase(),
+        "reported",
+        "a fresh automatic restart seen under the launch lock is not displaced"
+    );
+    let probe = std::fs::File::create(f.root.join("worker-launch.lock")).unwrap();
+    assert!(
+        probe.try_lock().is_ok(),
+        "the handoff releases the launch lock after the decision"
+    );
+}
+
 #[path = "handoff_ref_tests.rs"]
 mod refs;

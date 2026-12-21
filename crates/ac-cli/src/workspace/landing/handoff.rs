@@ -423,28 +423,33 @@ pub(super) fn pass(
             early.as_deref(),
             &crate::workspace::repositories::checkout,
         )?;
-        let mut held = Vec::new();
-        let holders = read(&mut held);
-        let tx = journal::store::begin(&mut db)?;
-        if lifecycle::main_session(&tx)?.as_deref() != Some(main) {
-            return Ok(Vec::new());
-        }
-        held.extend(run(
-            &tx,
-            root,
-            main,
-            scope.as_deref(),
-            holders.as_deref(),
-            &reaches,
-        )?);
-        tx.commit()?;
-        Ok(held)
+        settle_under_launch_lock(root, &mut db, main, scope.as_deref(), &reaches, &read)
     })();
     match outcome {
         Ok(held) => reasons.extend(held),
         Err(error) => reasons.push(format!("Repair handoff held. {error}")),
     }
     reasons
+}
+
+fn settle_under_launch_lock(
+    root: &Path,
+    db: &mut Connection,
+    main: &str,
+    scope: Option<&str>,
+    reaches: &Reaches,
+    read: &dyn Fn(&mut Vec<String>) -> Option<Vec<resume::HeldSince>>,
+) -> Result<Vec<String>> {
+    let _launch = resume::serialize_launches(root)?;
+    let mut held = Vec::new();
+    let holders = read(&mut held);
+    let tx = journal::store::begin(db)?;
+    if lifecycle::main_session(&tx)?.as_deref() != Some(main) {
+        return Ok(Vec::new());
+    }
+    held.extend(run(&tx, root, main, scope, holders.as_deref(), reaches)?);
+    tx.commit()?;
+    Ok(held)
 }
 
 pub(super) fn run(
