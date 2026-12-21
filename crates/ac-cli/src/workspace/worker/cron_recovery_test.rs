@@ -59,7 +59,7 @@ fn subprocess_helper() {
         let both = ["a".to_owned(), "b".to_owned()];
         let covering = |ready: &[String]| {
             let mut found = recover().unwrap();
-            found.cover(ready);
+            found.count_pending_charging_each_taken_task_to_the_oldest_wake(ready);
             found
         };
         let recovered = covering(&both);
@@ -281,17 +281,17 @@ fn a_task_taken_clears_only_the_wake_that_listed_it_first() {
         starting,
     };
     let mut two = recovery(vec![(2, ids(&["a", "b"])), (1, ids(&["a", "b"]))]);
-    two.cover(&ids(&["a", "b"]));
+    two.count_pending_charging_each_taken_task_to_the_oldest_wake(&ids(&["a", "b"]));
     assert_eq!(two.pending, 2);
-    two.cover(&ids(&["b"]));
+    two.count_pending_charging_each_taken_task_to_the_oldest_wake(&ids(&["b"]));
     assert_eq!(
         two.pending, 1,
         "one take clears one wake, the other still waits for b"
     );
-    two.cover(&[]);
+    two.count_pending_charging_each_taken_task_to_the_oldest_wake(&[]);
     assert_eq!(two.pending, 0);
     let mut apart = recovery(vec![(1, ids(&["a"])), (2, ids(&["b"]))]);
-    apart.cover(&ids(&["b"]));
+    apart.count_pending_charging_each_taken_task_to_the_oldest_wake(&ids(&["b"]));
     assert_eq!(
         apart.pending, 1,
         "a take of a leaves the wake for b waiting"

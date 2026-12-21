@@ -143,7 +143,7 @@ pub(super) fn tick(
     let mut recovery = super::cron_recovery::recover()?;
     let board = client::json_call(endpoint, key, "state", None)?;
     let tasks = ready(&board);
-    recovery.cover(&tasks);
+    recovery.count_pending_charging_each_taken_task_to_the_oldest_wake(&tasks);
     let early = super::cron_work::give_back(endpoint, key, &board);
     let early = match early {
         Ok((_, refused)) => refused,

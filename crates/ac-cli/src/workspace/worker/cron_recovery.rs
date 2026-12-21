@@ -248,11 +248,10 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
-    /// Counts the young wakes still waiting for a task they were woken for.
-    /// A listed task that left the ready list is charged to the oldest wake
-    /// listing it, and only that wake stops waiting; the others keep waiting
-    /// for what remains ready.
-    pub(super) fn cover(&mut self, ready: &[String]) {
+    pub(super) fn count_pending_charging_each_taken_task_to_the_oldest_wake(
+        &mut self,
+        ready: &[String],
+    ) {
         self.starting.sort();
         let mut taken: Vec<&String> = Vec::new();
         let mut pending = 0;
