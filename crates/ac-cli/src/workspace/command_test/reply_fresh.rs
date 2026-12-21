@@ -306,3 +306,26 @@ fn a_legacy_link_can_identify_an_unamended_follow_up_but_not_a_corrected_version
     w.apply("promise-a", "worker-a", json!({"operation":"promise","thread":thread,"source":"intent","body":"Verify this.","deadline":"2099-01-01T00:00:00Z"}));
     assert_eq!(w.show()["owed_replies"], json!([a]), "a server snapshot cannot supply the version the author read");
 }
+
+#[test]
+fn a_note_counts_only_for_the_session_responsible_when_it_was_written() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected request."}));
+    let corrected = owed(&w.show(), "intent").unwrap();
+    let digest = corrected["digest"].clone();
+    w.apply("read-b", "worker-b", json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":digest}));
+    w.apply("note-b", "worker-b", json!({"operation":"comment","thread":thread,"body":"A note before owning the conversation."}));
+    assert_eq!(owed(&w.show(), "intent").unwrap()["session"], "worker-a");
+    let generation = || w.show()["threads"][0]["generation"].clone();
+    let assign = |session: &str| json!({"operation":"assign","thread":thread,"generation":generation(),"session":session,"reason":"Own the request."});
+    w.apply("delegate", "worker-a", assign("worker-b"));
+    let moved = owed(&w.show(), "intent").expect("a note written before ownership answers nothing");
+    assert_eq!((&moved["session"], &moved["digest"]), (&json!("worker-b"), &digest));
+    w.apply("return", "worker-a", json!({"operation":"return_thread","thread":thread,"generation":generation(),"session":"worker-b"}));
+    assert_eq!(owed(&w.show(), "intent").unwrap()["session"], "worker-a");
+    success(reply(&w, "worker-a", "exact", &thread, "intent", digest.as_str().unwrap(), "Answered while responsible."));
+    assert!(owed(&w.show(), "intent").is_none());
+    w.apply("delegate-again", "worker-a", assign("worker-b"));
+    assert!(owed(&w.show(), "intent").is_none(), "an answer by the responsible session survives a later assignment");
+}

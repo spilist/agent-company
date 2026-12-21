@@ -232,6 +232,7 @@ A legacy reply or promise recorded with its own target but no author-supplied di
 A plain comment can settle only the sole pending commander message when that comment was recorded, in workspace request order.
 It requires either a single unamended commander message in the conversation or the author's prior hand acknowledgement of that exact version.
 When two messages are pending, even reading both leaves both open until a reply or resolution identifies its target.
+A comment counts as a reply only when its author was the conversation's receiver when it was written; the comment's record keeps that fact as `receiver`, and a comment recorded before that field falls back to the current route.
 A later answer or correction cannot assign an earlier comment to a different target.
 The Lean rules `replyMatches`, `knownVersion` and `plainReplySettles` decide these version and compatibility predicates.
 [Outcome projections](../workspace/promises.rs) expose the preserved reply digest.
