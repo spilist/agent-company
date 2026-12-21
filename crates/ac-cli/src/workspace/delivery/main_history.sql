@@ -41,7 +41,8 @@ SELECT c.*, t.session AS receiver, t.route_role, t.generation AS route_generatio
            SELECT 1 FROM main_binds b JOIN workspace_requests r ON r.key=c.id
            WHERE b.session=c.actor AND b.sequence<r.sequence AND r.sequence<b.until
        )) AS main_author,
-       COALESCE(m.sequence,0) AS latest, COALESCE(m.digest,c.digest) AS latest_digest
+       COALESCE(m.sequence,0) AS latest, COALESCE(m.digest,c.digest) AS latest_digest,
+       COALESCE(m.body,c.body) AS latest_body, m.recorded_at AS latest_at
 FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
 LEFT JOIN workspace_amendments m ON m.sequence=(
     SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id

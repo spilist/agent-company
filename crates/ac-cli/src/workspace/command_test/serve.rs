@@ -6,6 +6,25 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+
+pub(crate) fn server_tools(root: &std::path::Path) -> std::path::PathBuf {
+    let tools = root.join("server-tools");
+    if !tools.exists() {
+        std::fs::create_dir(&tools).unwrap();
+        for name in [
+            "sh", "git", "env", "cut", "sleep", "rm", "cat", "head", "mkdir", "mv", "date",
+        ] {
+            let source = ["/usr/bin", "/bin"]
+                .map(|dir| std::path::Path::new(dir).join(name))
+                .into_iter()
+                .find(|path| path.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(source, tools.join(name)).unwrap();
+        }
+    }
+    tools
+}
+
 impl Workspace {
     // Keep background writes out of comparisons between otherwise identical reads.
     pub(super) fn hold_revision(&self) -> rusqlite::Connection {
@@ -38,47 +57,46 @@ impl Workspace {
     pub(super) fn start(&mut self) {
         std::fs::create_dir_all(&self.store).unwrap();
         std::fs::write(self.store.join("report-commit-fixture"), "").unwrap();
-        let assets = self.directory.path().join("assets");
+        let root = self.directory.path();
+        let assets = root.join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
         let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
+        server.env_clear();
+        let mut fixture_bin = None;
         server.env("AC_COMMANDER_LOGIN", super::identity::login("commander"));
         // A board reads the controller's slot record; a fixture never reads the machine's
         // own, nor the slots a peer fixture keeps under `slots`. Seat fixtures set their own.
-        server.env("AC_SLOTS", self.directory.path().join("controller-slots"));
-        if !self.directory.path().join("root-proxy").exists() {
+        server.env("AC_SLOTS", root.join("controller-slots"));
+        if !root.join("root-proxy").exists() {
             use std::os::unix::fs::MetadataExt;
-            let uid = std::fs::metadata(self.directory.path()).unwrap().uid();
+            let uid = std::fs::metadata(root).unwrap().uid();
             server.env("AC_IDENTITY_PROXY_UID", uid.to_string());
         }
-        let overlord = std::fs::read_to_string(self.directory.path().join("overlord"));
+        let overlord = std::fs::read_to_string(root.join("overlord"));
         server.env("AC_OVERLORD", overlord.unwrap_or_default());
         server.env("AC_OVERLORD_PAGE", "https://overlord.test");
-        let hosted = self.directory.path().join("repositories.json");
+        let hosted = root.join("repositories.json");
         if !hosted.exists() {
             let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let home = home.canonicalize().unwrap();
             std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
         }
         server.env("AC_REPOSITORIES", &hosted);
-        if let Ok(state) = std::fs::read_to_string(self.directory.path().join("state-home")) {
+        if let Ok(state) = std::fs::read_to_string(root.join("state-home")) {
             server.env("XDG_STATE_HOME", state.trim());
         }
-        server.env(
-            "AC_WORKER_LOADAVG_FILE",
-            self.directory.path().join("loadavg"),
-        );
-        if self.directory.path().join("resume-enabled").exists() {
+        server.env("AC_WORKER_LOADAVG_FILE", root.join("loadavg"));
+        if root.join("resume-enabled").exists() {
             server.env("AC_WORKER_RESUME_KEY", self.credential("z-main"));
             server.env("AC_WORKER_RESUME_TARGET", "%1");
-            server.env("AC_SLOTS", self.directory.path().join("slots"));
+            server.env("AC_SLOTS", root.join("slots"));
             server.env("AC_SLOT_COUNT", "5");
         }
-        if self.directory.path().join("seat-enabled").exists() {
-            let missing = std::fs::read_to_string(self.directory.path().join("seat-missing"))
-                .unwrap_or_default();
+        if root.join("seat-enabled").exists() {
+            let missing = std::fs::read_to_string(root.join("seat-missing")).unwrap_or_default();
             if missing != "key" {
-                let key = self.directory.path().join("seat.key");
+                let key = root.join("seat.key");
                 server.env(
                     "AC_SEAT_KEY",
                     if key.exists() {
@@ -88,7 +106,7 @@ impl Workspace {
                     },
                 );
             }
-            if self.directory.path().join("seat-target-bad").exists() {
+            if root.join("seat-target-bad").exists() {
                 server.env("AC_SEAT_TARGET", "bad");
             } else {
                 server.env(
@@ -96,35 +114,28 @@ impl Workspace {
                     if missing == "target" { "" } else { "%1" },
                 );
             }
-            server.env("AC_SLOTS", self.directory.path().join("slots"));
+            server.env("AC_SLOTS", root.join("slots"));
             server.env("AC_SLOT_COUNT", "5");
         }
-        if let Ok(seconds) = std::fs::read_to_string(self.directory.path().join("stats-refresh")) {
+        if let Ok(seconds) = std::fs::read_to_string(root.join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
         }
-        if let Ok(v) = std::fs::read_to_string(self.directory.path().join("silence-fast")) {
+        if let Ok(v) = std::fs::read_to_string(root.join("silence-fast")) {
             server.env("AC_WORKER_SILENCE_TICK_SECONDS", "1");
             server.env("AC_WORKER_SILENCE_SECONDS", v.trim());
         }
-        if self.directory.path().join("login-fast").exists() {
+        if root.join("login-fast").exists() {
             server.env("AC_LOGIN_TICK_SECONDS", "1");
         }
-        if self.directory.path().join("repair-provider").exists() {
-            server.env(
-                "AC_LANDING_PROVIDER",
-                self.directory.path().join("repair-provider"),
-            );
+        if root.join("repair-provider").exists() {
+            server.env("AC_LANDING_PROVIDER", root.join("repair-provider"));
             server.env("AC_LANDING_KEY", self.credential("z-main"));
         }
-        if self.directory.path().join("landing-enabled").exists() {
-            server.env(
-                "AC_LANDING_PROVIDER",
-                self.directory.path().join("landing-provider"),
-            );
+        if root.join("landing-enabled").exists() {
+            server.env("AC_LANDING_PROVIDER", root.join("landing-provider"));
             server.env("AC_LANDING_KEY", self.credential("worker-b"));
         }
-        if self.directory.path().join("builtin-landing").exists() {
-            let root = self.directory.path();
+        if root.join("builtin-landing").exists() {
             server.env("AC_LANDING_PROVIDER", "builtin:github");
             server.env("AC_LANDING_KEY", self.credential("worker-b"));
             server.env("AC_LANDING_GITHUB_REPO", "owner/repo");
@@ -152,42 +163,20 @@ impl Workspace {
             if root.join("builtin-delayed").exists() {
                 server.env("AC_LANDING_PROVIDER_SECONDS", "1");
             }
-            server.env(
-                "PATH",
-                format!(
-                    "{}:{}",
-                    root.join("builtin-bin").display(),
-                    std::env::var("PATH").unwrap_or_default()
-                ),
-            );
+            fixture_bin = Some(root.join("builtin-bin"));
             if root.join("builtin-resume").exists() {
                 server.env("AC_WORKER_RESUME_KEY", self.credential("worker-b"));
                 server.env("AC_WORKER_RESUME_TARGET", "%1");
             }
         }
-        if self.directory.path().join("managed-landing").exists() {
-            server.env(
-                "AC_SETTINGS",
-                self.directory.path().join("nondefault-settings.env"),
-            );
+        if root.join("managed-landing").exists() {
+            server.env("AC_SETTINGS", root.join("nondefault-settings.env"));
             server.env("AC_LANDING_MANAGED_INSTALL", "1");
-            server.env(
-                "AC_LANDING_SYSTEMD_RUN",
-                self.directory.path().join("fake-systemd-run"),
-            );
-            server.env(
-                "AC_LANDING_SYSTEMCTL",
-                self.directory.path().join("unit-status"),
-            );
+            server.env("AC_LANDING_SYSTEMD_RUN", root.join("fake-systemd-run"));
+            server.env("AC_LANDING_SYSTEMCTL", root.join("unit-status"));
             server.env("AC_STORE", &self.store);
-            let path = format!(
-                "{}:{}",
-                self.directory.path().join("bin").display(),
-                std::env::var("PATH").unwrap_or_default()
-            );
-            server.env("PATH", path);
+            fixture_bin = Some(root.join("bin"));
         }
-        let root = self.directory.path();
         // Any fixture with a daemon can now survey worker configuration at startup.
         server.env("HOME", root);
         if let Ok(base) = std::fs::read_to_string(root.join("tailscale-api")) {
@@ -199,10 +188,7 @@ impl Workspace {
             server.env_remove("AC_WORKER_AGENTS");
             server.env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom");
             server.env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
-            server.env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", root.join("bin").display()),
-            );
+            fixture_bin = Some(root.join("bin"));
         } else if root.join("agents.json").exists() {
             use std::os::unix::fs::PermissionsExt;
             let bin = root.join(if root.join("builtin-landing").exists() {
@@ -216,15 +202,23 @@ impl Workspace {
                 std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755))
                     .unwrap();
             }
-            server.env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+            fixture_bin = Some(bin);
         }
         if root.join("codex-profile").exists() {
             server.env("AC_WORKER_PROFILE_CODEX", "og");
             server.env("SHELL", "/bin/sh");
-            server.env("PATH", "/usr/bin:/bin");
+            fixture_bin = None;
         }
-        server.env("XDG_RUNTIME_DIR", self.directory.path().join("run"));
-        let log = self.directory.path().join("server.stderr");
+        let path = fixture_bin.into_iter().chain([server_tools(root)]);
+        server.env("PATH", std::env::join_paths(path).unwrap());
+        server.env("XDG_RUNTIME_DIR", root.join("run"));
+        let search = server
+            .get_envs()
+            .find(|(key, _)| *key == "PATH")
+            .and_then(|(_, value)| value)
+            .unwrap();
+        assert!(std::env::split_paths(search).all(|dir| dir.starts_with(root)));
+        let log = root.join("server.stderr");
         let mut child = server
             .args(["workspace", "serve"])
             .arg(&self.store)
