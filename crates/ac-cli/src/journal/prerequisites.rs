@@ -61,6 +61,25 @@ pub fn released(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> b
     })
 }
 
+pub fn message_continues(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> bool {
+    current_wait(task).is_some_and(|w| w.after.is_empty()) && unheld(task, lookup)
+}
+
+pub fn message_continues_now(db: &rusqlite::Connection, task: &Task) -> Result<bool> {
+    let mut states = std::collections::HashMap::new();
+    for p in holds(task).flat_map(|w| &w.after) {
+        let found: Vec<Task> =
+            super::store::query(db, "SELECT document FROM tasks WHERE id=?1", [&p.task])?;
+        states.insert(
+            p.task.as_str(),
+            found.first().map(|t| (t.state.phase, t.state.revision)),
+        );
+    }
+    Ok(message_continues(task, |id| {
+        states.get(id).copied().flatten()
+    }))
+}
+
 pub fn record(
     waiter: &Task,
     named: &[String],
@@ -157,7 +176,6 @@ fn next(text: impl Into<String>, by: By) -> Option<Next> {
 pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> Option<Next> {
     let wait = current_wait(task)?;
     let uncertain = wait.outcome == Outcome::Uncertain;
-    // An uncertain wait over an earlier open hold still waits for that hold first.
     if uncertain && unheld(task, &lookup) {
         return next("Uncertain wait · main decides", By::Main);
     }
@@ -362,7 +380,6 @@ mod tests {
             (n.text.as_str(), n.by),
             ("B revised since the wait · main decides", By::Main)
         );
-        // An uncertain re-wait over an open hold names that hold's mover before main's decision.
         let mut unsure = a.clone();
         unsure.reports[1].outcome = Outcome::Uncertain;
         let open = |id: &str| match id {

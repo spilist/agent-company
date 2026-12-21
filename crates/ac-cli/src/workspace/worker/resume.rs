@@ -230,43 +230,6 @@ fn newer(
     Ok(db.query_row("SELECT c.id FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND (c.actor='commander' OR c.actor=?2) AND r.sequence>?3 AND (?4 IS NULL OR c.id=?4) ORDER BY r.sequence DESC LIMIT 1", params![task, main, sequence, required], |r| r.get(0)).optional()?)
 }
 
-/// A message may restart a waiting task only when its latest wait is prose and every earlier wait
-/// of its sortie that names prerequisites in `after` is accepted at its recorded revision: such a
-/// hold is released by acceptance alone, and the restart's revision would otherwise clear it.
-pub(crate) fn message_restartable(
-    task: &crate::journal::types::Task,
-    lookup: impl Fn(&str) -> Option<(crate::journal::generated::Phase, u64)>,
-) -> bool {
-    use crate::journal::prerequisites;
-    prerequisites::current_wait(task).is_some_and(|w| w.after.is_empty())
-        && prerequisites::unheld(task, lookup)
-}
-
-/// `message_restartable` against the committed journal, for the restart assignment's guard.
-/// `valid_trigger` stays provenance only, so displaced-restart cleanup still proves its trigger
-/// after the task left the waiting phase.
-/// Bound: a hold's prerequisite revised between launch and assignment refuses the assignment
-/// while the task stays waiting, the same as an owner's re-wait in that window. Displaced cleanup
-/// (`generated::idle`) covers only idle phases, so such a keyless attempt keeps its slot until main
-/// acts on the supervisor's refusal; extending cleanup to a still-waiting task is a model change.
-pub(crate) fn restartable_now(
-    db: &rusqlite::Connection,
-    task: &crate::journal::types::Task,
-) -> Result<bool> {
-    let mut states = std::collections::HashMap::new();
-    for p in crate::journal::prerequisites::holds(task).flat_map(|w| &w.after) {
-        let found: Vec<crate::journal::types::Task> =
-            crate::journal::store::query(db, "SELECT document FROM tasks WHERE id=?1", [&p.task])?;
-        states.insert(
-            p.task.as_str(),
-            found.first().map(|t| (t.state.phase, t.state.revision)),
-        );
-    }
-    Ok(message_restartable(task, |id| {
-        states.get(id).copied().flatten()
-    }))
-}
-
 pub(crate) fn valid_trigger(
     db: &rusqlite::Connection,
     task: &str,
@@ -370,7 +333,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 ))
             };
             let waiting = serde_json::from_value::<crate::journal::types::Task>(task.clone())
-                .is_ok_and(|t| message_restartable(&t, current));
+                .is_ok_and(|t| crate::journal::prerequisites::message_continues(&t, current));
             let repair = task["state"]["phase"] == "reported";
             let commit = task["reports"]
                 .as_array()

@@ -321,32 +321,7 @@ pub fn pulse(
         .iter()
         .map(|(id, t)| (*id, t.session.clone()))
         .collect();
-    // Who answers each undecided task's pending question, as its pending answer card names.
-    let deciders: HashMap<String, String> = goals
-        .iter()
-        .flat_map(|g| &g.work)
-        .filter(|w| w.undecided)
-        .filter_map(|w| {
-            asked
-                .iter()
-                .find(|q| {
-                    threads.iter().any(|t| {
-                        t.id == q.question.thread
-                            && generated::undecided(
-                                &w.task,
-                                &super::object(&t.target),
-                                &q.question
-                                    .affects
-                                    .iter()
-                                    .filter_map(super::object)
-                                    .collect::<Vec<_>>(),
-                                q.state,
-                            )
-                    })
-                })
-                .map(|q| (w.task.clone(), q.question.respondent.clone()))
-        })
-        .collect();
+    let deciders = super::resumer::deciders(goals, asked, threads);
     super::resumer::resolve(goals, &sessions, reviewers, &deciders, live);
     for goal in goals {
         let mut turns: Vec<PulseTurn> = Vec::new();
@@ -425,8 +400,6 @@ pub fn pulse(
             work.why = (next == generated::Next::Resume)
                 .then(|| record.and_then(|task| task.reports.last()?.resume_when.clone()))
                 .flatten();
-            // A prose wait shows its own reason only once every earlier hold of the sortie is
-            // accepted; until then the open hold's step is the reason.
             let prose = record.is_some_and(|task| {
                 crate::journal::prerequisites::current_wait(task)
                     .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)

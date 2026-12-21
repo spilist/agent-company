@@ -24,8 +24,6 @@ pub(super) fn released<'a>(task: &'a Task, tasks: &[Task]) -> Option<&'a Report>
     prerequisites::current_wait(task).filter(|_| prerequisites::released(task, current))
 }
 
-/// When the wait was released: the later of the current wait and the last assessment of every
-/// prerequisite any hold of the sortie names, so an earlier hold accepted last dates the release.
 pub(super) fn since<'a>(task: &'a Task, wait: &'a Report, tasks: &'a [Task]) -> &'a str {
     prerequisites::holds(task)
         .flat_map(|w| &w.after)
@@ -176,7 +174,6 @@ mod tests {
 
     #[test]
     fn an_earlier_hold_accepted_last_dates_the_release() {
-        // A waits for B at 01:00, then again for C at 02:00. C is accepted at 03:00, B last at 05:00.
         let mut a = task("a", Phase::Waiting);
         a.reports.push(wait("a-wait1", "b", "2026-12-21T01:00:00Z"));
         a.reports.push(wait("a-wait2", "c", "2026-12-21T02:00:00Z"));
@@ -189,7 +186,6 @@ mod tests {
         ];
         let current = super::released(&a, &tasks).expect("every hold is accepted");
         assert_eq!(current.id, "a-wait2");
-        // Released only when B was accepted, so the pickup notice is not already overdue at 05:00.
         assert_eq!(super::since(&a, current, &tasks), "2026-12-21T05:00:00Z");
     }
 }

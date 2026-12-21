@@ -79,8 +79,6 @@ pub(super) fn released(board: &Value) -> std::collections::HashSet<String> {
         .collect()
 }
 
-/// Whether a main or commander message may continue this waiting task: the same rule as the
-/// message restart, so an earlier hold of the sortie still open keeps the owner from being woken.
 fn message_continuable(board: &Value, task: &Value) -> bool {
     use crate::journal::{generated::Phase, types::Task};
     let tasks = board["journal"]["tasks"].as_array();
@@ -92,7 +90,7 @@ fn message_continuable(board: &Value, task: &Value) -> bool {
         ))
     };
     serde_json::from_value::<Task>(task.clone())
-        .is_ok_and(|task| super::resume::message_restartable(&task, current))
+        .is_ok_and(|task| crate::journal::prerequisites::message_continues(&task, current))
 }
 
 pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
@@ -211,8 +209,6 @@ mod tests {
         b["journal"]["tasks"][1]["reports"] =
             json!([wait("ws-wait", json!([{"task":"r","revision":1}]))]);
         assert!(stopped(&b).is_empty());
-        // A prose wait over an earlier hold on r: main's unread message does not wake the owner
-        // while r is open or revised, and does once r is accepted at the recorded revision.
         b["journal"]["tasks"][1]["latest_report"] = json!("ws-plain");
         b["journal"]["tasks"][1]["reports"] = json!([
             wait("ws-wait", json!([{"task":"r","revision":1}])),
