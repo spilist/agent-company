@@ -86,7 +86,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         tx.execute("INSERT INTO workspace_nudges(thread,session,fingerprint,attempt,sent_at) VALUES (?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(thread) DO UPDATE SET session=excluded.session,fingerprint=excluded.fingerprint,attempt=excluded.attempt,sent_at=excluded.sent_at", params![thread, main, fingerprint, id])?;
     }
     tx.commit()?;
-    if let Some(refusal) =
+    if let Some((_, refusal)) =
         overlord::deliver_pane(base, matching[0], &session.provider_session, &id, &text)?
     {
         db.execute(

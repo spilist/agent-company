@@ -1,5 +1,5 @@
 use super::{
-    generated::{self, Receiver},
+    generated::{self, Receiver, Refusal},
     hook,
     overlord::{self, Pane as OPane},
     render,
@@ -10,14 +10,17 @@ use crate::{
     journal, storage,
     workspace::{Result, generated as ws_generated, images, store, threads, types::Thread},
 };
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{fs, path::Path, time::Duration};
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
 const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_at) FROM workspace_amendments m WHERE m.comment=c.id ORDER BY m.sequence DESC LIMIT 1)";
+mod pending;
 mod prior;
 mod selection;
+pub(super) use pending::Waiting;
+pub(super) use pending::pending_for;
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
 pub(super) use selection::{marker_rows, pending};
@@ -28,106 +31,6 @@ use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
 pub(in crate::workspace) mod main_history;
 mod observation;
 mod undo;
-struct Waiting {
-    hold: u64,
-    oldest: String,
-    direct: bool,
-}
-
-impl Waiting {
-    fn read(db: &Connection, thread: &str, session: &str) -> Result<Self> {
-        let oldest: Option<String> = db.query_row(
-            &format!("SELECT MIN(recorded_at) {UNREAD}"),
-            params![thread, session],
-            |r| r.get(0),
-        )?;
-        let direct = db
-            .prepare(&format!("SELECT DISTINCT {ENGINE} {UNREAD}"))?
-            .query_map(params![thread, session], |r| r.get::<_, String>(0))?
-            .any(|engine| engine.is_ok_and(|engine| !generated::automated(&engine)));
-        Ok(Self {
-            hold: threads::held(db, thread)?,
-            oldest: oldest.unwrap_or_default(),
-            direct,
-        })
-    }
-    fn due(&self, db: &Connection, at: &str) -> Result<bool> {
-        if self.hold == 0 || self.direct {
-            return Ok(true);
-        }
-        let age: Option<i64> = db.query_row(
-            "SELECT CAST((julianday(?1)-julianday(?2))*86400 AS INTEGER)",
-            params![at, self.oldest],
-            |r| r.get(0),
-        )?;
-        Ok(age.is_none_or(|age| {
-            generated::due(self.hold, u64::try_from(age.max(0)).unwrap_or(0), false)
-        }))
-    }
-    fn due_at(&self, db: &Connection) -> Result<Option<String>> {
-        if self.direct || self.hold == 0 {
-            return Ok(None);
-        }
-        Ok(db.query_row(
-            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ',?1,?2)",
-            params![self.oldest, format!("+{} seconds", self.hold)],
-            |r| r.get(0),
-        )?)
-    }
-}
-
-fn pending_for<C>(
-    db: &Connection,
-    session: Option<&str>,
-    every: &[Thread<C>],
-    markers_only: bool,
-    deadline: impl Fn(&str, &str) -> Result<Option<String>>,
-) -> Result<Vec<Pending>> {
-    rules(db)?;
-    prior::refresh(db)?;
-    crate::workspace::landing::notice::refresh(db, every)?;
-    crate::workspace::landing::notice::refresh_assessments(db, every)?;
-    crate::workspace::schedule::premortem::refresh(db, every)?;
-    let mut pending = vec![];
-    let main = super::super::lifecycle::main_session(db)?;
-    let suffix = if markers_only {
-        "AND c.actor='commander'"
-    } else {
-        ""
-    };
-    let mut unread = db.prepare(&format!(
-        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD} {suffix}"
-    ))?;
-    for thread in every {
-        let mut recipients = Vec::new();
-        if let Some(assigned) = thread.session.as_deref() {
-            recipients.push(assigned);
-        }
-        if let Some(main) = main.as_deref()
-            && !recipients.contains(&main)
-        {
-            recipients.push(main);
-        }
-        for session in recipients
-            .into_iter()
-            .filter(|recipient| session.is_none_or(|s| s == *recipient))
-        {
-            let (count, ids): (i64, String) =
-                unread.query_row(params![thread.id, session], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            if count > 0 {
-                pending.push(Pending {
-                    commander: serde_json::from_str(&ids)?,
-                    due_at: deadline(&thread.id, session)?,
-                    thread: thread.id.clone(),
-                    session: session.to_owned(),
-                    count: usize::try_from(count)?,
-                });
-            }
-        }
-    }
-    Ok(pending)
-}
-
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
         .prepare("SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_deliveries WHERE seen_at IS NULL AND session=?1 UNION ALL SELECT CAST((julianday('now')-julianday(sent_at))*86400 AS INTEGER) FROM workspace_nudges WHERE session=?1")?
@@ -136,7 +39,12 @@ pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
         .collect::<Result<_>>()
 }
 
-pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Projection> {
+pub fn project(
+    db: &Connection,
+    session: Option<&str>,
+    every: &[Thread],
+    detail: bool,
+) -> Result<Projection> {
     let attempts = db
         .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries WHERE ?1 IS NULL OR session=?1 ORDER BY rowid")?
         .query_map([session], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
@@ -158,9 +66,14 @@ pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every, false, |thread, id| {
+    let pending = pending_for(db, session, every, false, detail, |thread, id| {
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
+    for seen in &mut receivers {
+        let refusal = refusing_now(db, seen)?;
+        seen.action = generated::receiver_action_for(seen.receiver, refusal);
+        seen.blocked = generated::receiver_blocked(seen.receiver, refusal);
+    }
     let prior_main = db
         .prepare(
             "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
@@ -184,6 +97,30 @@ pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
         pending,
         prior_main,
     })
+}
+
+fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
+    let mut found = db.prepare(&format!(
+        "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
+    ))?;
+    for message in &seen.refused {
+        let thread: Option<String> = db
+            .query_row(
+                "SELECT thread FROM workspace_comments WHERE id=?1",
+                [&message.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(thread) = thread
+            && found.exists(params![thread, seen.session, message.id, message.digest])?
+        {
+            return Ok(seen
+                .refusal
+                .filter(|cause| *cause != Refusal::Absent)
+                .unwrap_or(Refusal::Other));
+        }
+    }
+    Ok(Refusal::Absent)
 }
 
 pub(super) fn identity() -> Result<String> {
@@ -310,7 +247,6 @@ pub(super) fn claim(
 }
 /// The number of the text `session` is recorded as holding of a message, if any.
 pub fn held(db: &Connection, session: &str, comment: &str) -> Result<Option<u64>> {
-    use rusqlite::OptionalExtension;
     let held: Option<i64> = db
         .query_row(
             "SELECT amendment FROM workspace_acknowledgements WHERE session=?1 AND comment=?2",
@@ -441,7 +377,7 @@ fn serve(
         };
         (known, detail, target)
     };
-    let mut refused = vec![];
+    let (mut refused, mut refusal) = (vec![], None);
     if let Some((host, pane)) = target
         && let Some((id, text)) = claim(
             db,
@@ -457,10 +393,15 @@ fn serve(
     {
         match overlord::deliver_pane(&host.base, pane, &session.provider_session, &id, &text) {
             Ok(None) => {}
-            Ok(Some(refusal)) => match undo::undo(db, &session.id, &id) {
+            Ok(Some((cause, reason))) => match undo::undo(db, &session.id, &id) {
                 Ok(delivery) => {
                     refused = delivery.messages;
-                    detail = refusal;
+                    refusal = Some(cause);
+                    detail = if host.name == hosts[0].name {
+                        reason
+                    } else {
+                        format!("{}: {reason}", host.name)
+                    };
                 }
                 Err(error) => {
                     eprintln!("ac: refused delivery {id} was not taken back: {error:#}");
@@ -488,7 +429,7 @@ fn serve(
         &session.id,
         known,
         said.collect::<Vec<_>>().join(" · "),
-        refused,
+        (refused, refusal),
         target.as_ref().map(|(h, p)| (h.base.as_str(), p.label())),
     )
 }
@@ -496,5 +437,7 @@ fn serve(
 #[cfg(test)]
 pub(in crate::workspace) use selection::{receipt_fact_selected_ids, selected_ids};
 
+#[cfg(test)]
+mod refusal_tests;
 #[cfg(test)]
 mod tests;
