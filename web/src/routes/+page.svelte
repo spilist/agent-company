@@ -173,7 +173,7 @@
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = true; clearAccess(); }
-      const wait = firstOnly || scoping ? await stillBuilding(response) : null; if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
+      const wait = (firstOnly || scoping) && response.status === 503 ? await stillBuilding(response) : null; if (wait !== null && (controller.signal.aborted || token !== sent || epoch !== refreshEpoch)) return;
       building = wait !== null; if (wait !== null) { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); return; }
       const unchanged = response.status === 304 && (firstOnly ? first : scoping ? scope === scoping && data : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
