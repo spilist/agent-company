@@ -232,3 +232,54 @@ fn assigned(returned: bool) {
         "retry"
     );
 }
+
+#[test]
+fn a_matching_failure_after_nomination_joins_the_parked_fix_and_reopens_on_its_installation() {
+    let repo = Repo::new();
+    let db = open(&repo);
+    let path = repo.root.path();
+    let site = repo.site(OUTPUT).unwrap();
+    let a = failed(&db, &repo, "a", &site, 1, true);
+    let b = failed(&db, &repo, "b", &site, 2, false);
+    let old = deliver(&db, "waiter", &repo.other);
+    let fix = deliver(&db, "fix", &repo.fix);
+    let choices = [old.clone(), fix.clone()];
+    assert_eq!(next(&repo, &db, &choices).report, fix.report);
+    checks::yield_lane(&db, &fix).unwrap();
+    let c = failed(&db, &repo, "c", &site, 3, false);
+    let other = repo.site(&OUTPUT.replace("unknown", "other")).unwrap();
+    let unrelated = failed(&db, &repo, "unrelated", &other, 4, true);
+    assert!(common::trigger(&db, &c.task, &c.report).unwrap());
+    drop(db);
+    let db = open(&repo);
+    for _ in 0..2 {
+        assert_eq!(next(&repo, &db, &choices).report, old.report);
+    }
+    assert!(!common::trigger(&db, &c.task, &c.report).unwrap());
+    let requested: i64 = db
+        .query_row(
+            "SELECT count(*) FROM workspace_comments WHERE id=?1",
+            [repair_key(&c.task, &c.report)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(requested, 0);
+    assert!(common::trigger(&db, &unrelated.task, &unrelated.report).unwrap());
+    let done = json!({"action":"done","reported":repo.fix,"base":repo.base,"installed":repo.fix});
+    db.execute(
+        "INSERT INTO landing_install_fence VALUES(?1,?2,?3)",
+        params![fix.task, fix.report, repo.fix],
+    )
+    .unwrap();
+    common::installed(
+        &db,
+        &common::confirm(&db, path, &fix, &done).unwrap(),
+        &fix,
+        &done,
+    )
+    .unwrap();
+    for work in [&a, &b, &c] {
+        assert_eq!(status(&db, work), "active", "{}", work.report);
+    }
+    assert_eq!(status(&db, &unrelated), "retry");
+}
