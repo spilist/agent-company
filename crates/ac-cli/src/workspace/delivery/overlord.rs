@@ -94,7 +94,6 @@ pub fn activity(base: &str, name: &str) -> Result<Option<Vec<Pane>>> {
         state_approx: Option<bool>,
         pending_questions: Option<u64>,
     }
-    // Check identity even when the pane list cannot be decoded.
     let raw: Box<serde_json::value::RawValue> = read(base, "sessions?watcher=1")?;
     if serde_json::from_str::<Identity>(raw.get())?.host != name {
         return Ok(None);
