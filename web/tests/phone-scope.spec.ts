@@ -99,3 +99,35 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     expect(reads.filter(r => r.scope).every(r => r.scope === key && r.refresh === '1')).toBe(true);
   } finally { await phone.close(); await f.close(); }
 });
+
+test('Home on a phone drops a board read still on its way', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start();
+    const setup = await phone.newPage();
+    await f.connect(setup);
+    await goal(f, setup);
+    await setup.close();
+    const page = await phone.newPage();
+    let release: () => void = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let scoped = 0;
+    await page.route('**/api/state', async route => { if (route.request().headers()['ac-scope']) { scoped++; await held; } await route.continue().catch(() => {}); });
+    await page.goto(`${f.origin}/agent-company/`);
+    await page.getByLabel('Access key', { exact: true }).fill(f.token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    const firstView = page.getByRole('status').filter({ hasText: 'Open goals and conversations' });
+    await expect(firstView).toBeVisible();
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: /First use works$/ }).first().tap();
+    await expect.poll(() => scoped).toBe(1);
+    await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).tap();
+    release();
+    await page.waitForTimeout(1500);
+    await expect(firstView).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'First use works', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+  } finally { await phone.close(); await f.close(); }
+});
