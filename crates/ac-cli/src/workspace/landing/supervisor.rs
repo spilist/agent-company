@@ -268,6 +268,16 @@ fn tick(
             params![task, report],
             |r| r.get(0),
         )?;
+        if serial && tx.table_exists(None, "landing_checks")? {
+            let prior = Work {
+                task: task.clone(),
+                report: report.clone(),
+                commit: String::new(),
+            };
+            if checks::unresolved(&checks::snapshot(&tx, &prior)?) {
+                return Err("Reconcile stale publication before starting the ac queue".into());
+            }
+        }
         if fenced || (!serial && root.join("landing-install.json").exists()) {
             tx.commit()?;
             return Err(

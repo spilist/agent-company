@@ -20,76 +20,28 @@ fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
     exercise_queue(true);
 }
 
+#[path = "serial_queue/review_wait.rs"]
+mod review_wait;
+use review_wait::setup;
+
 fn exercise_queue(close_first: bool) {
-    let mut w = workspace();
-    let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    arrival::setup(&root, &repo);
-    let git = |args: &[&str]| run(&repo, args);
-    let mut base = git(&["rev-parse", "main"]);
-    let mut reports = Vec::new();
-    w.apply(
-        "six-goals",
-        "commander",
-        json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
-    );
-    for name in [
+    let (mut w, reports) = setup(&[
         "manual",
         "decision-a",
         "decision-b",
         "first",
         "second",
         "third",
-    ] {
-        git(&["switch", "-qc", name, "main"]);
-        let file = if name == "second" { "web/second" } else { name };
-        fs::write(repo.join(file), name).unwrap();
-        git(&["add", file]);
-        git(&["commit", "-qm", name]);
-        let commit = git(&["rev-parse", "HEAD"]);
-        let task = if name == "manual" {
-            "ws-request-task".to_owned()
-        } else {
-            w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}));
-            reports.push(commit.clone());
-            format!("ws-{name}-task")
-        };
-        w.apply(
-            &format!("{name}-take"),
-            "worker-a",
-            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
-        );
-        let marker = if name == "manual" {
-            "fixture"
-        } else {
-            "ac:queue"
-        };
-        let mode = if name.starts_with("decision") {
-            "decision"
-        } else {
-            "routine"
-        };
-        w.apply(
-            &format!("{name}-report"),
-            "worker-a",
-            json!({"operation":"report","task":task,"expected":w.basis_for(&task),
-            "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":if name=="first" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"Verified locally"}},
-            "evidence":[{"reference":marker,"observation":mode}]}),
-        );
-    }
-    git(&["switch", "-q", "main"]);
+    ]);
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    let git = |args: &[&str]| run(&repo, args);
+    let mut base = git(&["rev-parse", "main"]);
     let save = |file: &str, data: Value| {
         let tmp = root.join("staging");
         fs::write(&tmp, data.to_string()).unwrap();
         fs::rename(tmp, root.join(file)).unwrap();
     };
-    save("repositories.json", json!({"ac":repo}));
-    for file in ["serial-queue", "builtin-landing"] {
-        fs::write(root.join(file), "").unwrap();
-    }
-    w.stop();
-    w.start();
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let revision = w.store.join("runtime/current/revision");
     let hold = repo.join(".git/ac-landing-pending");
@@ -194,6 +146,10 @@ fn exercise_queue(close_first: bool) {
         let name = ["decision-a", "decision-b", "first", "second", "third"][position];
         let task: &str = &format!("ws-{name}-task");
         let current: &str = &format!("ws-{name}-report");
+        if matches!(turn, 1 | 2) {
+            w.apply(&format!("undetermined-{turn}"),"worker-b",json!({"operation":"comment","landing_review":true,"thread":task,"report":current,
+                "body":json!({"review":{"reference":"pending","observation":"Awaiting exact discussion"},"verdict":"unknown"}).to_string()}));
+        }
         if turn == 2 {
             // An earlier review names another head: the receipt waits until the new one arrives.
             save(

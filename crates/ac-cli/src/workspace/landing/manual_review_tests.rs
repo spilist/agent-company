@@ -401,3 +401,56 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
     );
     assert!(!dir.join("sent").exists());
 }
+
+#[test]
+fn completed_review_wait_requires_stable_receipt_and_completed_verify() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let work = crate::workspace::landing::Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: TRIAL.into(),
+    };
+    let candidate = Integration {
+        final_check: false,
+        work: &work,
+        head: HEAD,
+        base: BASE,
+        tree: TREE,
+    };
+    let mut view = workspace();
+    view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
+    view["comments"] = json!([]);
+    let run = || {
+        submit(
+            &gh,
+            &dir.join("hold"),
+            "task",
+            7,
+            false,
+            Source::Queue(&candidate),
+            || Ok(view.clone()),
+        )
+    };
+    assert_eq!(run().unwrap()["review_wait"], true);
+    assert!(!dir.join("sent").exists());
+    store(
+        dir,
+        "next-comments",
+        json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("Changed after first read.")}]),
+    );
+    assert_ne!(run().unwrap()["review_wait"], true);
+    assert!(!dir.join("sent").exists());
+    fake(dir);
+    let mut ci: Value = serde_json::from_slice(&fs::read(dir.join("ci")).unwrap()).unwrap();
+    ci["workflow_runs"][0]["status"] = json!("in_progress");
+    ci["workflow_runs"][0]["conclusion"] = Value::Null;
+    store(dir, "ci", ci);
+    assert_ne!(run().unwrap()["review_wait"], true);
+    assert!(!dir.join("sent").exists());
+}

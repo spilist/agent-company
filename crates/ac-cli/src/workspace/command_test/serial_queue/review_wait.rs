@@ -1,0 +1,209 @@
+use super::*;
+pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
+    let mut w = workspace();
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    arrival::setup(&root, &repo);
+    let git = |args: &[&str]| run(&repo, args);
+    let mut reports = Vec::new();
+    w.apply(
+        "six-goals",
+        "commander",
+        json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
+    );
+    for &name in names {
+        git(&["switch", "-qc", name, "main"]);
+        let file = if name == "second" { "web/second" } else { name };
+        fs::write(repo.join(file), name).unwrap();
+        git(&["add", file]);
+        git(&["commit", "-qm", name]);
+        let commit = git(&["rev-parse", "HEAD"]);
+        let task = if name == "manual" {
+            "ws-request-task".to_owned()
+        } else {
+            w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}));
+            reports.push(commit.clone());
+            format!("ws-{name}-task")
+        };
+        w.apply(
+            &format!("{name}-take"),
+            "worker-a",
+            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+        );
+        let marker = if name == "manual" {
+            "fixture"
+        } else {
+            "ac:queue"
+        };
+        let mode = if name.starts_with("decision") {
+            "decision"
+        } else {
+            "routine"
+        };
+        w.apply(
+            &format!("{name}-report"),
+            "worker-a",
+            json!({"operation":"report","task":task,"expected":w.basis_for(&task),
+            "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
+            "gate":{"status":"pass","observation":if name=="first" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"Verified locally"}},
+            "evidence":[{"reference":marker,"observation":mode}]}),
+        );
+    }
+    git(&["switch", "-q", "main"]);
+    let save = |file: &str, data: Value| {
+        let tmp = root.join("staging");
+        fs::write(&tmp, data.to_string()).unwrap();
+        fs::rename(tmp, root.join(file)).unwrap();
+    };
+    save("repositories.json", json!({"ac":repo}));
+    for file in ["serial-queue", "builtin-landing"] {
+        fs::write(root.join(file), "").unwrap();
+    }
+    w.stop();
+    w.start();
+    (w, reports)
+}
+
+#[test]
+fn review_wait_survives_restart_and_sends_next_report_to_repair() {
+    let (mut w, reports) = setup(&["manual", "first", "third"]);
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    let git = |args: &[&str]| run(&repo, args);
+    let base = git(&["rev-parse", "main"]);
+    let save = |name: &str, v: Value| {
+        fs::write(root.join("tmp"), v.to_string()).unwrap();
+        fs::rename(root.join("tmp"), root.join(name)).unwrap();
+    };
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let exists = |sql: &str| db.prepare(sql).unwrap().exists([]).unwrap();
+    let posts = || {
+        serde_json::Deserializer::from_slice(&fs::read(root.join("created")).unwrap_or_default())
+            .into_iter::<Value>()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    let sent = root.join("sent");
+    let hold = repo.join(".git/ac-landing-pending");
+    let publication = |i: usize| {
+        wait(&root, "published", || posts().len() > i);
+        assert_eq!(posts().len(), i + 1);
+        let branch = posts()[i]["head"].as_str().unwrap().to_string();
+        let head = git(&["rev-parse", &format!("origin/{branch}")]);
+        assert_eq!(
+            git(&["show", "-s", "--format=%P", &head]),
+            format!("{} {}", base, reports[i])
+        );
+        let owner = json!({"full_name":"spilist/agent-company"});
+        json!({"number":7+i,"node_id":format!("pr-{i}"),"state":"open","mergeable":true,"draft":false,
+            "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":base,"repo":owner},
+            "changed_files":1,"user":{"login":"worker"}})
+    };
+    let expose = |pr: &Value, file: &str, changed: bool| {
+        let head = pr["head"]["sha"].as_str().unwrap();
+        save("pr", pr.clone());
+        save("files", json!([{"filename":file,"status":"added"}]));
+        let mut comments = json!([{"id":12,"user":{"login":"spilist"},
+            "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
+        if changed {
+            comments
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":13,"user":{"login":"worker"},"body":"New evidence"}));
+        }
+        save("comments", comments);
+        helpers::running(save, head, pr, "in_progress");
+        save(pr["head"]["ref"].as_str().unwrap(), pr.clone());
+    };
+    let verify = |pr: &Value| {
+        let head = pr["head"]["sha"].as_str().unwrap();
+        let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
+        let merged = git(&["commit-tree", &tree, "-p", &base, "-p", head, "-m", "merge"]);
+        save(
+            "jobs",
+            json!({"total_count":2,"jobs":[{"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
+            "steps":[{"name":format!("Record tree for PR #{} base {base} merge {merged}",pr["number"]),"status":"completed","conclusion":"success"},
+            {"name":format!("Verified tree {tree}"),"status":"completed","conclusion":"success"}]},
+            {"name":"docs","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"}]}),
+        );
+        let verified = || {
+            save(
+                "ci",
+                json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
+            "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
+            )
+        };
+        verified();
+    };
+    helpers::green(save, &base);
+    let first = publication(0);
+    let head = first["head"]["sha"].as_str().unwrap();
+    w.stop();
+    expose(&first, "first", false);
+    w.start();
+    wait(&root, "first CI", || helpers::pending(&root, head) > 0);
+    assert_eq!(posts().len(), 1);
+    verify(&first);
+    let prior = helpers::review(&w, "ws-first-task", head, None);
+    let third = publication(1);
+    assert!(exists(
+        "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.review_wait')=1 AND json_extract(snapshot,'$.publishing') IS NULL"
+    ));
+    assert!(!sent.exists() && !hold.exists());
+    w.stop();
+    expose(&third, "third", false);
+    w.start();
+    let other = third["head"]["sha"].as_str().unwrap();
+    wait(&root, "second CI after restart", || {
+        helpers::pending(&root, other) > 0
+    });
+    verify(&third);
+    let review = helpers::review(&w, "ws-third-task", other, None);
+    w.apply("repair-third","worker-b",json!({"operation":"comment","landing_review":true,"thread":"ws-third-task","report":"ws-third-report",
+        "body":json!({"review":review,"verdict":"blocker"}).to_string()}));
+    wait(&root, "second repair", || {
+        exists("SELECT 1 FROM landing_progress WHERE report='ws-third-report' AND status='retry'")
+            && exists(
+                "SELECT 1 FROM workspace_comments WHERE thread='ws-third-task' AND id GLOB 'repair-*'",
+            )
+    });
+    w.stop();
+    expose(&first, "first", true);
+    verify(&first);
+    fs::remove_file(root.join(first["head"]["ref"].as_str().unwrap())).unwrap();
+    fs::write(root.join("missing-pr"), "").unwrap();
+    w.start();
+    helpers::judge(&w, "ws-first-task", "ws-first-report", "old", &prior);
+    fs::write(root.join("fail-read"), "pulls?").unwrap();
+    wait(&root, "fresh lookup", || root.join("read-failed").exists());
+    fs::remove_file(root.join("read-failed")).unwrap();
+    wait(&root, "missing lookup result", || {
+        fs::read_to_string(root.join("missing-pr"))
+            .unwrap()
+            .lines()
+            .any(|b| first["head"]["ref"] == b)
+    });
+    assert!(!sent.exists() && !hold.exists());
+    assert_eq!(posts().len(), 2);
+    save(first["head"]["ref"].as_str().unwrap(), first.clone());
+    let fresh = helpers::review(&w, "ws-first-task", head, Some(&prior));
+    assert!(!sent.exists() && !hold.exists());
+    helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
+    wait(&root, "authorized merge", || sent.exists());
+    assert!(hold.exists());
+    assert!(exists(
+        "SELECT 1 FROM landing_install_fence WHERE report='ws-first-report'"
+    ));
+    assert_eq!(posts().len(), 2);
+    assert_eq!(
+        fs::read_to_string(root.join("builtin-bin/pushes"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(sent).unwrap()).unwrap()["sha"],
+        head
+    );
+}
