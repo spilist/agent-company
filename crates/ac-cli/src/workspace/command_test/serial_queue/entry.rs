@@ -102,6 +102,18 @@ fn candidate_driver_that_never_starts_is_unavailable() {
     probe("idle-driver-after");
 }
 #[test]
+fn candidate_server_exit_holds_after_baseline_capture() {
+    probe("candidate-exit");
+}
+#[test]
+fn baseline_server_exit_allows_decision() {
+    probe("baseline-exit");
+}
+#[test]
+fn candidate_server_launch_error_allows_decision() {
+    probe("launch-error");
+}
+#[test]
 fn two_fresh_captures_can_still_merge() {
     probe("good");
 }
@@ -204,7 +216,15 @@ fn probe(case: &str) {
     if invalid.exists() {
         let reason: Value = serde_json::from_slice(&fs::read(&invalid).unwrap()).unwrap();
         assert!(!sent.exists() && !hold.exists() && !saved.exists());
-        if case == "baseline-empty-rule" {
+        if case == "candidate-exit" {
+            assert!(root.join("baseline-driver").exists());
+            let reason = reason["reason"].as_str().unwrap();
+            assert!(
+                reason.contains("server") && reason.contains("candidate defect"),
+                "{reason}"
+            );
+            assert!(screen::diagnostic(&repo, reason).contains("exit status: 23"));
+        } else if case == "baseline-empty-rule" {
             assert!(
                 reason["reason"]
                     .as_str()
@@ -225,7 +245,8 @@ fn probe(case: &str) {
         );
         assert!(matches!(
             case,
-            "noop"
+            "candidate-exit"
+                | "noop"
                 | "missing"
                 | "malformed"
                 | "baseline-empty-rule"
@@ -248,14 +269,20 @@ fn probe(case: &str) {
         assert!(
             matches!(
                 case,
-                "environment" | "baseline-empty" | "idle-driver" | "idle-driver-after"
+                "baseline-exit"
+                    | "launch-error"
+                    | "environment"
+                    | "baseline-empty"
+                    | "idle-driver"
+                    | "idle-driver-after"
             ),
             "known candidate defect cannot be classified as capture downtime"
         );
         let reason = result["reason"].as_str().unwrap();
         assert!(match case {
             "environment" => super::screen::diagnostic(&repo, reason).contains("@playwright/test"),
-            "baseline-empty" => reason.contains("Baseline capture unavailable"),
+            "launch-error" => reason.contains("server") && result["retained"] == "before",
+            "baseline-exit" | "baseline-empty" => reason.contains("Baseline capture unavailable"),
             _ => super::screen::diagnostic(&repo, reason).contains("exited without measurements"),
         });
     } else {

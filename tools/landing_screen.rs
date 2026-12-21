@@ -26,7 +26,18 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 exit(1);
             }
             fs::create_dir_all("target/debug").unwrap();
-            fs::copy(root.join("screen-ac"), "target/debug/ac").unwrap();
+            let binary = "target/debug/ac";
+            let candidate = Path::new("web/second").is_file();
+            let mode = fs::read_to_string(root.join("output-mode")).unwrap_or_default();
+            let source = match (candidate, mode.as_str()) {
+                (true, "candidate-exit") | (false, "baseline-exit") => env::current_exe().unwrap(),
+                _ => root.join("screen-ac"),
+            };
+            fs::copy(source, binary).unwrap();
+            if candidate && mode == "launch-error" {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(binary, fs::Permissions::from_mode(0o600)).unwrap();
+            }
         }
         ("npm", ["ci", "--ignore-scripts"]) => (),
         ("npm", ["run", "workspace"]) => {
@@ -119,6 +130,9 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             };
             for file in fs::read_dir(source).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
+            }
+            if out.ends_with("before") && root.join("output-mode").exists() {
+                fs::write(root.join("baseline-driver"), "").unwrap();
             }
             if root.join("malformed-after").exists() && out.ends_with("after") {
                 fs::write(out.join("level0-1280x800.png"), "not a PNG").unwrap();

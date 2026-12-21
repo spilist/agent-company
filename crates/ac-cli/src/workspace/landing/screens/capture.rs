@@ -340,6 +340,21 @@ fn compare(
                     }),
                 )
                 .map_err(|error| match error {
+                    look::CaptureFailure::ServerExit(error) if side == "after" => {
+                        CaptureFailure::invalid(failure(
+                            repo,
+                            "Screen server exited before readiness (candidate defect)",
+                            error,
+                        ))
+                    }
+                    look::CaptureFailure::ServerExit(error)
+                    | look::CaptureFailure::ServerUnavailable(error) => {
+                        CaptureFailure::Unavailable(failure(
+                            repo,
+                            "Screen server unavailable",
+                            error,
+                        ))
+                    }
                     look::CaptureFailure::Unavailable(error) => {
                         CaptureFailure::Unavailable(failure(
                             repo,

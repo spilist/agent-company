@@ -5,3 +5,17 @@ A successful candidate build without `web/dist/workspace/index.html` was recorde
 The comparison reused one clone: staging copied the base output, leaving it behind for the candidate, and all build/staging errors were classified as unavailable. Thus a no-op candidate could inherit the base page and appear unchanged; absent output could be mistaken for an unavailable measurement tool. The missing invariant was that the candidate must supply its own readable page before comparison can succeed or become unavailable evidence. Moving the base output into its staged directory removes that stale source; checking candidate output before staging identifies missing, invalid UTF-8 and missing page-head output as product failures. Other filesystem and build-tool failures remain unavailable.
 
 The producer is the completed web build; the consumer is the queue's invalid evidence record and installation fence. The focused queue tests assert no merge or installation fence for missing, stale and malformed candidate pages, and that an independent report advances. Browser unavailability still reaches ordinary approval with its reason; fresh pages still produce twelve pairs and a routine merge request. These fixtures do not prove every possible malformed HTML or runtime rendering failure; existing candidate screen rules continue to check rendered output. The base side is intentionally permitted to be unavailable. The same shared-clone boundary is covered for both sides; other build and capture failures use the existing environmental classification. No broader sibling defect is established. Independent review remains with the queue; earlier task direction capped additional worker review rounds.
+
+## Server startup
+
+A photographed baseline followed by a candidate server exit with status 23 reached ordinary approval with a browser environment error in the pre-fix queue probe.
+Readiness depended only on output, so the capture path lost the child status and treated every failure before browser validation as missing evidence.
+The earlier build and browser probes never exited between launch and readiness.
+
+[wait_listening](../../../crates/ac-cli/src/workspace/look/server.rs#wait_listening) checks for a confirmed exit before cleanup can cause one.
+The launcher reports its own failures separately.
+A live process that closes its output gives no proof of exit.
+The candidate exit probe checks the private status, invalid record, absent merge and installation fence, and publication of an independent report.
+The baseline exit and denied launch probes preserve ordinary approval.
+These checks cover startup through readiness only.
+The queue owns further independent review under the existing limit on worker review rounds.

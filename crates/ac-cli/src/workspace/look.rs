@@ -3,18 +3,19 @@ pub(crate) mod rules;
 use super::Result;
 use std::{
     fmt, fs,
-    io::Read,
     net::TcpListener,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug)]
 pub(super) enum CaptureFailure {
     Unavailable(String),
     Invalid(String),
+    ServerExit(String),
+    ServerUnavailable(String),
 }
 
 impl CaptureFailure {
@@ -30,7 +31,10 @@ impl CaptureFailure {
 impl fmt::Display for CaptureFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unavailable(error) | Self::Invalid(error) => f.write_str(error),
+            Self::Unavailable(error)
+            | Self::Invalid(error)
+            | Self::ServerExit(error)
+            | Self::ServerUnavailable(error) => f.write_str(error),
         }
     }
 }
@@ -131,55 +135,6 @@ fn scratch() -> Result<PathBuf> {
 fn free_port() -> Result<u16> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     Ok(listener.local_addr()?.port())
-}
-
-fn scan_listening<R: Read>(mut reader: R, ready: impl FnOnce()) -> bool {
-    const MAX_LINE: usize = 4096;
-    const READY: &[u8] = b"Workspace listening on ";
-    let mut line = Vec::with_capacity(128);
-    let mut overlong = false;
-    let mut buffer = [0; 4096];
-    loop {
-        let count = match reader.read(&mut buffer) {
-            Ok(0) | Err(_) => return false,
-            Ok(count) => count,
-        };
-        for byte in &buffer[..count] {
-            if *byte == b'\n' {
-                if !overlong && line.starts_with(READY) {
-                    ready();
-                    let _ = std::io::copy(&mut reader, &mut std::io::sink());
-                    return true;
-                }
-                line.clear();
-                overlong = false;
-            } else if !overlong && line.len() < MAX_LINE {
-                line.push(*byte);
-            } else {
-                line.clear();
-                overlong = true;
-            }
-        }
-    }
-}
-
-fn wait_listening(stdout: std::process::ChildStdout) -> Result<()> {
-    let (send, recv) = std::sync::mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        scan_listening(stdout, || {
-            let _ = send.send(());
-        });
-    });
-    let deadline = Instant::now() + Duration::from_secs(15);
-    match recv.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-        Ok(()) => Ok(()),
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            Err("The disposable server closed its output before readiness".into())
-        }
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            Err("The disposable server did not start listening within 15 seconds".into())
-        }
-    }
 }
 
 fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
@@ -351,19 +306,23 @@ pub(super) fn serve_and_capture_evidence(
         command.env("AC_REPOSITORIES", file);
     }
     command.process_group(0);
-    let mut child = command.spawn().map_err(CaptureFailure::unavailable)?;
-    let stdout = child.stdout.take().expect("stdout is piped above");
+    let mut child = command
+        .spawn()
+        .map_err(|e| CaptureFailure::ServerUnavailable(e.to_string()))?;
     server_error.drain(child.stderr.take().expect("stderr is piped above"));
+    if let Err(mut error) = server::wait_listening(&mut child) {
+        stop_child(&mut child);
+        let note = server_error.text();
+        if !note.is_empty()
+            && let CaptureFailure::ServerExit(detail) | CaptureFailure::ServerUnavailable(detail) =
+                &mut error
+        {
+            detail.push_str(&format!("; server stderr: {note}"));
+        }
+        return Err(error);
+    }
     let mut validating = false;
     let outcome = (|| -> Result<()> {
-        if let Err(error) = wait_listening(stdout) {
-            let note = server_error.text();
-            return Err(if note.is_empty() {
-                error
-            } else {
-                format!("{error}; server stderr: {note}").into()
-            });
-        }
         let token = key_text(ac, &copy)?;
         let web = web_dir(fixture.map(|f| f.checkout))?;
         fs::create_dir_all(out)?;
@@ -430,38 +389,5 @@ pub(super) fn serve_and_capture_evidence(
     }
 }
 
-#[cfg(test)]
-mod tests;
-#[cfg(target_os = "linux")]
-pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
-    use rustix::process::{
-        Pid, Signal, getppid, parent_process_death_signal, set_parent_process_death_signal,
-    };
-    use std::os::unix::process::CommandExt;
-    let expected = parent.parse::<i32>()?;
-    set_parent_process_death_signal(Some(Signal::KILL))?;
-    if parent_process_death_signal()? != Some(Signal::KILL)
-        || getppid().map(Pid::as_raw_pid) != Some(expected)
-    {
-        return Err("Cannot confirm the capture owner".into());
-    }
-    Err(Command::new(ac)
-        .args(["workspace", "serve"])
-        .args(args)
-        .exec()
-        .into())
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn serve(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
-    let mut server = Command::new(ac)
-        .args(["workspace", "serve"])
-        .args(args)
-        .stdin(Stdio::null())
-        .process_group(0)
-        .spawn()?;
-    let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-    super::landing::stop_child_now(&mut server);
-    read?;
-    Ok(())
-}
+mod server;
+pub(super) use server::serve;

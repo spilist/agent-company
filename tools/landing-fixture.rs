@@ -255,6 +255,10 @@ fn main() {
         }
     }
     match name {
+        "ac" if args.starts_with(&["workspace", "serve"]) => {
+            eprintln!("cannot open store");
+            exit(23);
+        }
         "arrival" => landing_cases::arrival(&args),
         program @ ("cargo" | "npm" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
@@ -302,6 +306,17 @@ fn main() {
                     .spawn()
                     .unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            ["close-wait"] => {
+                use std::os::unix::process::CommandExt;
+                print!("partial");
+                io::stdout().flush().unwrap();
+                panic!(
+                    "{}",
+                    std::process::Command::new("cat")
+                        .stdout(std::process::Stdio::null())
+                        .exec()
+                );
             }
             ["close"] => {
                 use std::os::unix::process::CommandExt;
