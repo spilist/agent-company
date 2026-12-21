@@ -137,19 +137,30 @@ impl Group {
     }
 }
 
-fn groups(db: &Connection, visible: &BTreeMap<&str, &Work>, busy: bool) -> Result<Vec<Group>> {
+type Joins = Vec<(String, Work)>;
+
+fn groups(
+    db: &Connection,
+    visible: &BTreeMap<&str, &Work>,
+    busy: bool,
+) -> Result<(Vec<Group>, Joins)> {
     let rows = live(db)?;
     if rows.is_empty() {
-        return Ok(vec![]);
+        return Ok((vec![], vec![]));
     }
     let assigned = assignments(db)?;
-    let mut result = vec![];
+    let (mut result, mut joins) = (vec![], vec![]);
     for (site, retries) in rows {
-        if retries.iter().any(|row| {
-            row.remedy
-                .as_deref()
-                .is_some_and(|r| visible.contains_key(r))
-        }) {
+        if let Some(remedy) = retries
+            .iter()
+            .find_map(|row| row.remedy.as_deref().filter(|r| visible.contains_key(r)))
+        {
+            joins.extend(
+                retries
+                    .iter()
+                    .filter(|row| row.remedy.is_none())
+                    .map(|row| (remedy.to_owned(), row.failure.work.clone())),
+            );
             continue;
         }
         let mut runs = BTreeSet::new();
@@ -174,7 +185,16 @@ fn groups(db: &Connection, visible: &BTreeMap<&str, &Work>, busy: bool) -> Resul
             held,
         });
     }
-    Ok(result)
+    Ok((result, joins))
+}
+
+fn join(db: &Connection, remedy: &str, target: &Work) -> Result<()> {
+    db.execute(
+        "UPDATE landing_progress SET remedy=?1
+        WHERE task=?2 AND report=?3 AND status='retry' AND remedy IS NULL",
+        params![remedy, target.task, target.report],
+    )?;
+    Ok(())
 }
 
 #[derive(Default)]
@@ -192,7 +212,7 @@ impl Nominations {
             .iter()
             .map(|(_, w)| (w.report.as_str(), w))
             .collect();
-        let mut groups = groups(&tx, &visible, false)?;
+        let (mut groups, _) = groups(&tx, &visible, false)?;
         groups.retain(|g| !g.donors.is_empty() && (g.donors.len() >= 2 || g.returning.is_some()));
         if groups.is_empty() {
             return Ok(found);
@@ -252,7 +272,11 @@ impl Offers {
         let busy = busy(db)?;
         let mut attempted =
             db.prepare("SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2")?;
-        for group in groups(db, &visible, busy)? {
+        let (groups, joins) = groups(db, &visible, busy)?;
+        for (remedy, target) in &joins {
+            join(db, remedy, target)?;
+        }
+        for group in groups {
             let mut nominated = false;
             if !busy
                 && let Some(work) = nominations.0.get(&group.site)
@@ -318,12 +342,7 @@ impl Offers {
 
     pub(super) fn claim(&self, db: &Connection, work: &Work) -> Result<()> {
         for row in self.0.get(&work.report).into_iter().flatten() {
-            let target = &row.failure.work;
-            db.execute(
-                "UPDATE landing_progress SET remedy=?1
-                WHERE task=?2 AND report=?3 AND status='retry' AND remedy IS NULL",
-                params![work.report, target.task, target.report],
-            )?;
+            join(db, &work.report, &row.failure.work)?;
         }
         Ok(())
     }
