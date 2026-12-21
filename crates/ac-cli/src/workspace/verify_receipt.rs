@@ -135,7 +135,7 @@ fn common_dir(checkout: &Path) -> Result<PathBuf, String> {
     .ok_or_else(|| "shared Git directory is unavailable".into())
 }
 
-pub(crate) fn marker(checkout: &Path, tree: &str) -> Marker {
+pub(crate) fn marker(checkout: &Path, tree: &str, digest: &str) -> Marker {
     if !is_oid(tree) {
         return Marker::Invalid("report tree is not a Git tree object ID".into());
     }
@@ -143,7 +143,10 @@ pub(crate) fn marker(checkout: &Path, tree: &str) -> Marker {
         Ok(common) => common,
         Err(error) => return Marker::Invalid(error),
     };
-    let path = common.join("ac-verify").join("receipts").join(tree);
+    let path = common
+        .join("ac-verify")
+        .join("receipts")
+        .join(format!("{tree}-{digest}"));
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => return Marker::Absent,
@@ -174,13 +177,13 @@ fn parse(text: &str) -> Marker {
     Marker::Found(receipt)
 }
 
-fn carried(checkout: &Path, tree: &str) -> Marker {
+fn carried(checkout: &Path, tree: &str, digest: &str) -> Marker {
     if !is_oid(tree) {
         return Marker::Invalid("report tree is not a Git tree object ID".into());
     }
     static ASKED: std::sync::Mutex<Vec<(String, std::time::Instant)>> =
         std::sync::Mutex::new(Vec::new());
-    let key = format!("{}:{tree}", checkout.display());
+    let key = format!("{}:{tree}-{digest}", checkout.display());
     if !cfg!(test)
         && let Ok(mut asked) = ASKED.lock()
     {
@@ -189,7 +192,7 @@ fn carried(checkout: &Path, tree: &str) -> Marker {
             return Marker::Absent;
         }
     }
-    let local = format!("refs/ac-verify-carried/{tree}");
+    let local = format!("refs/ac-verify-carried/{tree}-{digest}");
     let mut fetch = Command::new("git");
     fetch
         .current_dir(checkout)
@@ -199,7 +202,7 @@ fn carried(checkout: &Path, tree: &str) -> Marker {
             "--no-tags",
             "--quiet",
             "origin",
-            &format!("+refs/ac-verify/{tree}:{local}"),
+            &format!("+refs/ac-verify/{tree}-{digest}:{local}"),
         ]);
     if super::landing::bounded_for(fetch, &[], Duration::from_secs(5)).is_err() {
         if !cfg!(test)
@@ -279,48 +282,80 @@ pub(crate) fn admission(
         Ok(tree) => tree,
         Err(error) => return Admission::rejected(None, error),
     };
-    let found = match marker(checkout, &tree) {
-        Marker::Absent => carried(checkout, &tree),
-        other => other,
+    let platform = if expected.os == "macos" {
+        Scope::Macos
+    } else {
+        Scope::Full
     };
-    match found {
-        Marker::Found(receipt) => match receipt.matches(&tree) {
-            Ok(()) => {
-                let mut matched = None;
-                for scope in [Scope::Full, Scope::Macos, Scope::Docs] {
-                    if receipt.matches_environment(scope, &expected) {
-                        matched = Some(scope);
-                        break;
-                    }
+    let mut errors = Vec::new();
+    for lookup in [marker, carried] {
+        for scope in [platform, Scope::Docs] {
+            let digest = expected.scope_digest(scope);
+            let mut receipt = match lookup(checkout, &tree, &digest) {
+                Marker::Absent => continue,
+                Marker::Invalid(error) => {
+                    errors.push(error);
+                    continue;
                 }
-                let Some(scope) = matched else {
-                    return Admission::rejected(
-                        Some(tree),
-                        "verification receipt environment does not match the report's expected environment or uses an outdated format; rerun `cargo xtask verify` in the current environment and submit a new report".into(),
+                Marker::Found(receipt) => receipt,
+            };
+            let valid = receipt.matches(&tree).and_then(|()| {
+                if !receipt.matches_environment(scope, &expected) {
+                    return Err(
+                        "verification receipt does not match the report's expected environment"
+                            .into(),
                     );
-                };
-                let pins = match pins_for_tree(checkout, &tree, scope) {
-                    Ok(pins) => pins,
-                    Err(error) => return Admission::rejected(Some(tree), error),
-                };
-                if let Err(error) = expected.validate_pins(scope, &pins) {
-                    return Admission::rejected(Some(tree), error);
                 }
-                let mut accepted = receipt;
-                accepted.scope = scope.token().to_owned();
-                Admission::accepted(tree, accepted)
+                expected.validate_pins(scope, &pins_for_tree(checkout, &tree, scope)?)
+            });
+            if let Err(error) = valid {
+                errors.push(error);
+                continue;
             }
-            Err(error) => Admission::rejected(Some(tree), error),
-        },
-        Marker::Absent => Admission::rejected(
-            Some(tree.clone()),
-            format!(
-                "no verification marker for tree {} here or at origin refs/ac-verify/{tree}; verify that commit with `cargo xtask verify` in any clone, push `refs/ac-verify/{tree}` to origin and the queue reads it on its next pass",
-                short(&tree)
-            ),
-        ),
-        Marker::Invalid(error) => Admission::rejected(Some(tree), error),
+            receipt.scope = scope.token().to_owned();
+            return Admission::accepted(tree, receipt);
+        }
     }
+    let prefix = format!("{tree}-");
+    let other = common_dir(checkout)
+        .ok()
+        .and_then(|dir| fs::read_dir(dir.join("ac-verify/receipts")).ok())
+        .is_some_and(|mut entries| {
+            entries.any(|entry| {
+                entry.is_ok_and(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+            })
+        });
+    if errors.is_empty() && other {
+        errors.push("no receipt matches the report's expected environment".into());
+    }
+    let reason = if errors.is_empty() {
+        format!("no verification marker for tree {}", short(&tree))
+    } else {
+        errors.join(", ")
+    };
+    Admission::rejected(
+        Some(tree.clone()),
+        format!(
+            "{reason}. Run `cargo xtask verify` and push the printed refs/ac-verify/{tree}-<scoped-digest> to origin"
+        ),
+    )
+}
+
+pub(crate) fn public_blob(name: &str, bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let Marker::Found(receipt) = parse(text) else {
+        return false;
+    };
+    let Receipt {
+        tree,
+        fingerprint,
+        millis,
+        ..
+    } = receipt;
+    name == format!("refs/ac-verify/{tree}-{fingerprint}")
+        && text == format!("{tree}\n{fingerprint}\n{millis}\n")
 }
 
 #[cfg(test)]

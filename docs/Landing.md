@@ -84,20 +84,21 @@ For friction first seen after reporting, the author or main adds the same kind o
 ## Automatic queue handoff
 
 Use only with an explicit queue prompt for a public ac change.
-Workers still use a local `worker/NAME` branch, a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
+Workers still use a local [handoff branch](#worker-publication), a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
-A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its `worker/<session>` handoff ref and its tree's `refs/ac-verify/<tree>` receipt ref (a second `git push` with a `+` refspec, made only when `cargo xtask verify` stored it) so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those refs. Pull requests, merge and external review remain with the queue.
-A queue report also needs a verification receipt for its commit tree: the shared Git receipt under `ac-verify/receipts/<tree>` written alongside the reuse marker by a passing `cargo xtask verify` for that tree and observed environment.
+A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes its handoff branch and its verification receipt so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. Pull requests, merge and external review remain with the queue.
+A queue report also needs a verification receipt for its commit tree: the shared Git receipt under `ac-verify/receipts/<tree>-<scoped-digest>` written alongside the reuse marker by a passing `cargo xtask verify` for that tree and observed environment.
 The receipt records three lines: the tree, a 64-hex scoped environment digest (SHA-256 of the scope token and the canonical scope-masked environment descriptor), and elapsed milliseconds. The canonical environment descriptor covers OS, architecture, normalized tool versions including awiki/cargo-shear/cargo-deny/elan/TLC/Nose, a verification-relevant environment digest, and on Linux the path-free Chromium headless-shell content key; the local reuse marker keeps the full descriptor. The report gate carries the expected descriptor; `ac workspace apply` computes it from the reported checkout (same tool PATH precedence as xtask), refuses a mismatched file-supplied value, and refuses to run outside that checkout. Admission requires the receipt tree to match the report commit tree, derives the scope whose masked descriptor digest equals the receipt (refusing arbitrary or outdated digests), and validates the report's expected descriptor against the report tree's `rust-toolchain.toml`, `.node-version`, `lean-toolchain`, `web/package.json` and `tools/xtask/pins.rs` pins for the checks that scope runs; docs and macOS scopes ignore unrun npm/Playwright/lake/chromium inputs. The queue reads the receipt in the primary checkout, checks the exact report and commit pair, and stores the outcome; Board and supervisor re-read the stored expected descriptor.
 Any scoped `cargo xtask verify` run that records this receipt (including the macOS and documentation scopes) is admissible; merged-tree CI still owns the full gate. Old or arbitrary digests fail closed with a reason naming re-verification, and a pass-gate report blocked by an environment mismatch gets one bounded repair comment asking for verification in the current environment and a new report.
 A missing, unreadable, malformed or other-tree receipt leaves the report outside the queue, and its Board row shows `Queue blocked · <reason>` on the Home blocked list.
 The receipt is a process record rather than a signature, and anyone who can write the shared checkout or push to `origin` can forge one for a tree they name, so the queue trusts those writers.
-`cargo xtask verify` also stores it as the blob `refs/ac-verify/<tree>`; a worker in another clone pushes that ref with its handoff, and when the shared checkout has no receipt the queue fetches that one ref from `origin`, requires a blob of at most 512 bytes whose tree equals the report commit tree and whose canonical environment matches the report's expected descriptor, and never copies it into the checkout's own receipts.
-Without either source the report stays outside the queue with the reason naming the ref, and the queue re-checks every pass, so verifying that commit in any clone and pushing the ref admits the same report without a new report.
-A report from a worker that predates this ref is repaired the same way: run `cargo xtask verify` for its commit in any clone and push the ref; nothing is copied from a remote file by hand.
+`cargo xtask verify` also stores it as the blob `refs/ac-verify/<tree>-<scoped-digest>`; a worker in another clone pushes that ref with its handoff, and when no valid local receipt matches, the queue probes the expected scoped refs separately from `origin`, requires a blob of at most 512 bytes whose tree equals the report commit tree and whose canonical environment matches the report's expected descriptor, and never copies it into the checkout's own receipts.
+Use the exact ref printed by verification as REF and run `git push origin "+$REF:$REF"`. The flat name coexists with older tree-only refs, which no longer qualify.
+Without either source the report stays outside the queue with the reason naming the ref, and the queue re-checks every pass, so verifying that commit in a clone with the matching environment and pushing the ref admits the same report without a new report.
+For a report without an expected environment, run verification on the integrated tooling and submit a fresh report with the current CLI.
 The receipt is written only for a clean committed tree, so verify the committed head (or commit and verify again).
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
-The supervisor owns the push, PR and external review.
+The supervisor owns the integration push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
 Include exactly one additional evidence row in the report.
 
@@ -314,8 +315,12 @@ Leave already published history intact and tell main privately about any inciden
 For repository changes, every ac worker CLI has permission for its own branch, PR and review replies unless the task explicitly restricts publication.
 Main alone merges and installs.
 Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
-Use the checks in `.agents/skills/member/SKILL.md`, a clean new branch named `worker/NAME` and a PR description in `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
-Use the executable and worker session name from the worker prompt as `AC` and `NAME`.
+Use the checks in `.agents/skills/member/SKILL.md`, a clean handoff branch and a PR description in `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
+Use the executable from the worker prompt as `AC` and the `handoff` your take receipt names as `HANDOFF`.
+The handoff branch is `worker/NAME@TASK` for session name NAME and task ID TASK, or a digest form when that pair has an uppercase letter or Git cannot name it.
+Members sharing a session name, such as cron members of one machine, always hold different tasks, so each pushes its own branch.
+A report commit must equal the handoff branch tip; the session-wide `worker/NAME` counts only while the task's handoff branch does not exist.
+Never move a branch another member pushed.
 If the installed CLI predates `worker review`, run `cargo build --locked` and use `target/debug/ac` for the review check.
 Check that origin has one fetch and push URL for this repository.
 Run from the worker checkout in Bash.
@@ -324,7 +329,7 @@ Run from the worker checkout in Bash.
 set -euo pipefail
 repo=spilist/agent-company
 branch=$(git branch --show-current)
-test "$branch" = "worker/$NAME"
+test "$branch" = "$HANDOFF"
 test -z "$(git status --porcelain)"
 head=$(git rev-parse HEAD)
 cargo run --quiet --locked -- docs public "$head"
@@ -384,7 +389,9 @@ Check the task is ready.
 Use a fresh worker name and include the recovery instructions on the task thread before starting it.
 
 Manual start uses the current checkout head.
-The replacement worker reads the prior report and begins with `git switch -c "worker/$NAME" "$CHECKPOINT"` using that full commit, fetching the old PR branch first if needed.
+The replacement worker reads the prior report and begins with `git switch -C "$HANDOFF" "$CHECKPOINT"` using that full commit, fetching the old PR branch first if needed.
+The checkpoint is that branch's reported tip, so the replacement's commits push to it fast-forward.
+When Git refuses because another worktree still has the branch checked out, that worktree's slot is not released; report a `wait` naming it rather than moving the branch.
 For a conflict or changed base, fetch main and merge it into this new branch.
 Resolve conflicts, run `cargo xtask generate` if needed and repeat verification and publication.
 When only review was missing and the exact commit is unchanged, recover the review on the original PR and report its evidence.

@@ -106,7 +106,14 @@ pub(super) fn mark_verified(repo: &Path, commit: &str) {
     let tree = run(repo, &["rev-parse", &format!("{commit}^{{tree}}")]);
     let dir = repo.join(".git/ac-verify/receipts");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join(&tree), fixture_receipt_text(&tree)).unwrap();
+    fs::write(
+        dir.join(format!(
+            "{tree}-{}",
+            fixture_digest(&fixture_environment(), fixture_scope())
+        )),
+        fixture_receipt_text(&tree),
+    )
+    .unwrap();
 }
 
 pub(super) fn base_repo(root: &Path) -> std::path::PathBuf {
@@ -247,7 +254,10 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
                 fs::remove_file(file).unwrap();
                 blob
             };
-            let name = format!("refs/ac-verify/{tree}");
+            let name = format!(
+                "refs/ac-verify/{tree}-{}",
+                fixture_digest(&fixture_environment(), fixture_scope())
+            );
             git(&["update-ref", &name, &blob]);
             git(&["push", "-q", "origin", &format!("{name}:{name}")]);
             git(&["update-ref", "-d", &name]);
@@ -384,7 +394,10 @@ fn a_paused_supervisor_lookup_lets_an_unrelated_journal_write_commit() {
         fs::write(&file, text).unwrap();
         let blob = git(&["hash-object", "-w", "carried-receipt"]);
         fs::remove_file(file).unwrap();
-        let name = format!("refs/ac-verify/{tree}");
+        let name = format!(
+            "refs/ac-verify/{tree}-{}",
+            fixture_digest(&fixture_environment(), fixture_scope())
+        );
         git(&["update-ref", &name, &blob]);
         git(&["push", "-q", "origin", &format!("{name}:{name}")]);
         git(&["update-ref", "-d", &name]);

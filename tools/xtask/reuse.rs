@@ -150,15 +150,9 @@ fn read_marker(dir: &Path, tree: &str) -> Option<Marker> {
     lines.next().is_none().then_some(marker)
 }
 
-fn read_receipt(dir: &Path, tree: &str) -> Option<(String, String, String)> {
-    let text = fs::read_to_string(dir.join(tree)).ok()?;
-    let mut lines = text.lines();
-    let receipt = (
-        lines.next()?.to_owned(),
-        lines.next()?.to_owned(),
-        lines.next()?.to_owned(),
-    );
-    lines.next().is_none().then_some(receipt)
+fn receipt_key(tree: &str, text: &str) -> Result<String> {
+    let digest = text.lines().nth(1).ok_or("missing receipt digest")?;
+    Ok(format!("{tree}-{digest}"))
 }
 
 fn receipt_text(tree: &str, environment: &str, scope: &str, millis: u128) -> Result<String> {
@@ -171,17 +165,17 @@ fn receipt_text(tree: &str, environment: &str, scope: &str, millis: u128) -> Res
 }
 
 fn matching_receipt(dir: &Path, tree: &str, marker: &Marker) -> bool {
-    marker.millis.parse::<i64>().is_ok_and(|millis| millis > 0)
-        && receipt_text(tree, &marker.environment, &marker.scope, 0).is_ok()
-        && read_receipt(dir, tree).is_some_and(|(saved_tree, digest, millis)| {
-            saved_tree == marker.tree
-                && millis == marker.millis
-                && receipt_text(tree, &marker.environment, &marker.scope, 0).is_ok_and(|text| {
-                    text.lines()
-                        .nth(1)
-                        .is_some_and(|expected| expected == digest)
-                })
-        })
+    let Ok(millis) = marker.millis.parse::<i64>() else {
+        return false;
+    };
+    if millis <= 0 || tree != marker.tree {
+        return false;
+    }
+    let Ok(text) = receipt_text(tree, &marker.environment, &marker.scope, millis as u128) else {
+        return false;
+    };
+    receipt_key(tree, &text)
+        .is_ok_and(|key| fs::read_to_string(dir.join(key)).is_ok_and(|saved| saved == text))
 }
 
 pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> Result<bool> {
@@ -279,11 +273,13 @@ fn carry_in(repo: &Path, tree: &str, text: &str) -> Result {
         return Err("git hash-object failed".into());
     }
     let blob = String::from_utf8(out.stdout)?;
-    output(command("git").current_dir(repo).args([
-        "update-ref",
-        &format!("refs/ac-verify/{tree}"),
-        blob.trim(),
-    ]))?;
+    let name = format!("refs/ac-verify/{}", receipt_key(tree, text)?);
+    output(
+        command("git")
+            .current_dir(repo)
+            .args(["update-ref", &name, blob.trim()]),
+    )?;
+    eprintln!("Verification receipt ref: {name}");
     Ok(())
 }
 
@@ -296,11 +292,8 @@ fn record_in(
     scope: &str,
     environment: &str,
 ) -> Result<()> {
-    write_marker(
-        receipts,
-        tree,
-        &receipt_text(tree, environment, scope, millis)?,
-    )?;
+    let text = receipt_text(tree, environment, scope, millis)?;
+    write_marker(receipts, &receipt_key(tree, &text)?, &text)?;
     write_marker(
         dir,
         &tree[..2],
@@ -355,13 +348,15 @@ pub(super) fn cases() -> Result {
     fs::remove_file(&receipts)?;
     fs::create_dir(&receipts)?;
     assert!(!matching_receipt(&receipts, &tree, &saved));
-    fs::write(receipts.join(&tree), "corrupt")?;
-    assert!(!matching_receipt(&receipts, &tree, &saved));
     let digest = receipt_text(&tree, env, "full verification", 123)?;
-    fs::write(receipts.join(&tree), digest.replace("123", "124"))?;
+    let address = receipt_key(&tree, &digest)?;
+    fs::write(receipts.join(&address), "corrupt")?;
+    assert!(!matching_receipt(&receipts, &tree, &saved));
+
+    fs::write(receipts.join(&address), digest.replace("123", "124"))?;
     assert!(!matching_receipt(&receipts, &tree, &saved));
     fs::write(
-        receipts.join(&tree),
+        receipts.join(&address),
         receipt_text(
             &tree,
             &env.replace("linux", "macos"),
@@ -380,7 +375,7 @@ pub(super) fn cases() -> Result {
         env,
     )?;
     assert!(matching_receipt(&receipts, &tree, &saved));
-    assert_eq!(fs::read_to_string(receipts.join(&tree))?, digest);
+    assert_eq!(fs::read_to_string(receipts.join(&address))?, digest);
     assert_eq!(
         fs::read_to_string(&marker)?,
         format!("{tree}\nfp1\n123\nfull verification\n{env}\n")
@@ -454,10 +449,15 @@ fn carry_case() -> Result {
     let at = |args: &[&str]| output(command("git").current_dir(repo.path()).args(args));
     at(&["init", "-q"])?;
     let tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
-    let text = "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n123\nfull\nenv\n";
+    let digest = "a".repeat(64);
+    let text = &format!("{tree}\n{digest}\n123\n");
     carry_in(repo.path(), tree, text)?;
     assert_eq!(
-        at(&["cat-file", "blob", &format!("refs/ac-verify/{tree}")])?,
+        at(&[
+            "cat-file",
+            "blob",
+            &format!("refs/ac-verify/{tree}-{digest}")
+        ])?,
         text.trim_end()
     );
     Ok(())

@@ -80,7 +80,8 @@ fn receipt_text(tree: &str, fields: &EnvironmentFields, scope: &str, millis: u64
 fn write_receipt(repo: &Path, tree: &str, text: &str) {
     let dir = repo.join(".git/ac-verify/receipts");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join(tree), text).unwrap();
+    let digest = text.lines().nth(1).unwrap();
+    fs::write(dir.join(format!("{tree}-{digest}")), text).unwrap();
 }
 
 #[test]
@@ -90,24 +91,29 @@ fn marker_must_match_tree_and_environment_descriptor() {
     let fields = fields();
     let repo = dir.path();
     assert_eq!(tree_for(repo, &commit).unwrap(), tree);
-    assert!(matches!(marker(repo, &tree), Marker::Absent));
+    assert!(matches!(
+        marker(repo, &tree, &fields.scope_digest(Scope::Full)),
+        Marker::Absent
+    ));
     write_receipt(repo, &tree, &receipt_text(&tree, &fields, "full", 123));
-    let Marker::Found(found) = marker(repo, &tree) else {
+    let Marker::Found(found) = marker(repo, &tree, &fields.scope_digest(Scope::Full)) else {
         panic!("marker should be found");
     };
     assert_eq!(found.millis, 123);
     assert!(found.matches(&tree).is_ok());
     assert!(found.matches(&other).is_err());
-    write_receipt(repo, &tree, &format!("{tree}\n{}\n123\n", "a".repeat(64)));
+    let full = repo
+        .join(".git/ac-verify/receipts")
+        .join(format!("{tree}-{}", fields.scope_digest(Scope::Full)));
+    fs::write(&full, format!("{tree}\n{}\n123\n", "a".repeat(64))).unwrap();
     let arbitrary = admission(repo, Some(&commit), Some(&fields.canonical()));
     assert!(arbitrary.receipt.is_none());
     assert!(arbitrary.reason.unwrap().contains("expected environment"));
-    write_receipt(
-        repo,
-        &tree,
-        &format!("{tree}\n{}\n123\nextra\n", "a".repeat(64)),
-    );
-    assert!(matches!(marker(repo, &tree), Marker::Invalid(_)));
+    fs::write(&full, format!("{tree}\n{}\n123\nextra\n", "a".repeat(64))).unwrap();
+    assert!(matches!(
+        marker(repo, &tree, &fields.scope_digest(Scope::Full)),
+        Marker::Invalid(_)
+    ));
     write_receipt(repo, &tree, &receipt_text(&other, &fields, "full", 123));
     let wrong = admission(repo, Some(&commit), Some(&fields.canonical()));
     assert!(wrong.receipt.is_none());
@@ -150,7 +156,7 @@ fn marker_must_match_tree_and_environment_descriptor() {
             .receipt
             .is_some()
     );
-    fs::remove_file(repo.join(".git/ac-verify/receipts").join(&tree)).unwrap();
+    fs::remove_dir_all(repo.join(".git/ac-verify/receipts")).unwrap();
     let absent = admission(repo, Some(&commit), Some(&fields.canonical()));
     assert!(
         absent
@@ -222,7 +228,12 @@ fn publish(worker: &Path, tree: &str, text: &str) {
         })
         .unwrap();
     let blob = String::from_utf8(blob.stdout).unwrap().trim().to_owned();
-    let name = format!("refs/ac-verify/{tree}");
+    let digest = text
+        .lines()
+        .nth(1)
+        .map(str::to_string)
+        .unwrap_or_else(|| fields().scope_digest(Scope::Full));
+    let name = format!("refs/ac-verify/{tree}-{digest}");
     git(worker, &["update-ref", &name, &blob]);
     git(
         worker,
@@ -339,4 +350,78 @@ fn docs_scope_does_not_require_unrun_lean_or_playwright_pins_in_the_tree() {
     write_receipt(repo, &tree, &receipt_text(&tree, &fields, "docs", 123));
     let accepted = admission(repo, Some(&commit), Some(&fields.canonical()));
     assert!(accepted.receipt.is_some(), "{:?}", accepted.reason);
+}
+
+#[test]
+fn linux_and_macos_receipts_coexist_in_either_push_order() {
+    let (hq, commit, tree) = fixture();
+    let origin = tempfile::tempdir().unwrap();
+    let bare = origin.path().join("origin.git");
+    git(
+        hq.path(),
+        &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
+    );
+    git(
+        hq.path(),
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    let worker = origin.path().join("worker");
+    git(
+        origin.path(),
+        &[
+            "clone",
+            "-q",
+            bare.to_str().unwrap(),
+            worker.to_str().unwrap(),
+        ],
+    );
+    let linux = fields();
+    let mut mac = linux.clone();
+    mac.os = "macos".into();
+    mac.arch = "aarch64".into();
+    mac.chromium = "missing".into();
+    for reverse in [false, true] {
+        let mut cases = [(&linux, "full", 11), (&mac, "macos", 22)];
+        if reverse {
+            cases.reverse();
+        }
+        for (env, scope, ms) in cases {
+            publish(&worker, &tree, &receipt_text(&tree, env, scope, ms));
+        }
+        for (env, _, ms) in cases {
+            let result = admission(hq.path(), Some(&commit), Some(&env.canonical()));
+            assert_eq!(
+                result.receipt.map(|r| r.millis),
+                Some(ms),
+                "{:?}",
+                result.reason
+            );
+        }
+    }
+    write_receipt(hq.path(), &tree, &receipt_text(&tree, &linux, "full", 33));
+    let read = |env: &EnvironmentFields| {
+        admission(hq.path(), Some(&commit), Some(&env.canonical()))
+            .receipt
+            .map(|r| r.millis)
+    };
+    let name = format!("refs/ac-verify/{tree}-{}", mac.scope_digest(Scope::Macos));
+    let body = receipt_text(&tree, &mac, "macos", 22);
+    assert!(public_blob(&name, body.as_bytes()));
+    assert!(!public_blob(&name, format!("{body}extra").as_bytes()));
+    assert!(!public_blob(
+        &name,
+        receipt_text(&tree, &linux, "full", 11).as_bytes()
+    ));
+    assert_eq!(read(&mac), Some(22));
+    fs::write(
+        hq.path()
+            .join(".git/ac-verify/receipts")
+            .join(name.rsplit('/').next().unwrap()),
+        "corrupt",
+    )
+    .unwrap();
+    assert_eq!(read(&mac), Some(22));
+    write_receipt(hq.path(), &tree, &receipt_text(&tree, &mac, "macos", 44));
+    assert_eq!(read(&linux), Some(33));
+    assert_eq!(read(&mac), Some(44));
 }

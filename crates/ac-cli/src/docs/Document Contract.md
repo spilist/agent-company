@@ -60,7 +60,7 @@ Source-link existence and document structure are checked by awiki under the [doc
 
 [Worker publication](../../../../docs/Landing.md#worker-publication), the pre-push hook and the built-in GitHub provider for this repository use the [same check](public/mod.rs) on full commit IDs.
 Git supplies every commit reachable from those IDs outside local `origin/main`, including side branches and earlier drafts.
-The hook skips deletions and refuses objects other than commits.
+The hook skips deletions. Only `refs/ac-verify/<tree>-<scoped-digest>` accepts a blob, limited to 512 bytes and the canonical three-line receipt matching both identifiers. Every other destination requires a commit.
 The checkout must have complete history and an up-to-date tracking ref.
 `ac docs sources` runs the check against the event or local Git base and also scans tracked and nonignored worktree files.
 The hook runs the checkout through Cargo and can be bypassed locally.

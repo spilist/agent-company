@@ -314,7 +314,10 @@ mod tests {
         let fields = crate::workspace::verify_environment::EnvironmentFields::parse(expected)
             .expect("valid fixture environment");
         fs::write(
-            receipts.join(tree),
+            receipts.join(format!(
+                "{tree}-{}",
+                fields.scope_digest(crate::workspace::verify_environment::Scope::Full)
+            )),
             format!(
                 "{tree}\n{}\n123\n",
                 fields.scope_digest(crate::workspace::verify_environment::Scope::Full)

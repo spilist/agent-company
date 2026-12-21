@@ -1,5 +1,6 @@
 use super::receipt_admission::{
-    base_repo, fixture_environment, mark_verified, open_task, report_request,
+    base_repo, fixture_digest, fixture_environment, fixture_scope, mark_verified, open_task,
+    report_request,
 };
 use super::*;
 use std::fs;
@@ -89,7 +90,10 @@ fn an_arbitrary_hex_receipt_format_is_refused_and_not_queued() {
     let dir = repo.join(".git/ac-verify/receipts");
     fs::create_dir_all(&dir).unwrap();
     fs::write(
-        dir.join(&tree),
+        dir.join(format!(
+            "{tree}-{}",
+            fixture_digest(&fixture_environment(), fixture_scope())
+        )),
         format!("{tree}\n{}\n123\n", "a".repeat(64)),
     )
     .unwrap();

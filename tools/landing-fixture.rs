@@ -27,6 +27,13 @@ fn record_request(dir: &Path, name: &str) -> ! {
     fs::rename(pending, path).unwrap();
     exit(1);
 }
+fn record_argc_then_nul_terminated_argv(args: &[&str]) {
+    let mut log = append(Path::new(&env::var_os("ARGV_LOG").unwrap()));
+    write!(log, "{}\0", args.len()).unwrap();
+    for arg in args {
+        write!(log, "{arg}\0").unwrap();
+    }
+}
 fn github(dir: &Path, args: &[&str]) {
     let [
         "api",
@@ -258,6 +265,7 @@ fn main() {
             "github" => github_cases::run(&kind, dir, &args),
             "case" => landing_cases::run(&kind, dir),
             "unit" => unit_cases::run(&kind, dir, &args),
+            "argv" => record_argc_then_nul_terminated_argv(&args),
             _ => panic!("unknown fixture {kind}"),
         };
     }

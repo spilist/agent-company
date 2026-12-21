@@ -291,10 +291,27 @@ pub(super) fn hook() -> Result<bool> {
     for line in io::stdin().lines() {
         let line = line?;
         let fields: Vec<_> = line.split_whitespace().collect();
-        let [_, tip, _, _] = fields.as_slice() else {
+        let [_, tip, destination, _] = fields.as_slice() else {
             return Err("bad push record".into());
         };
-        if !tip.bytes().all(|b| b == b'0') && !push(Path::new("."), tip)? {
+        if tip.bytes().all(|b| b == b'0') {
+            continue;
+        }
+        if destination.starts_with("refs/ac-verify/") {
+            let check = Check::new(Path::new("."))?;
+            if check.git(&["cat-file", "-t", tip])? != b"blob\n"
+                || std::str::from_utf8(&check.git(&["cat-file", "-s", tip])?)?
+                    .trim()
+                    .parse::<usize>()?
+                    > 512
+                || !crate::workspace::verify_receipt::public_blob(
+                    destination,
+                    &check.git(&["cat-file", "blob", tip])?,
+                )
+            {
+                return Err("invalid verification receipt ref or blob".into());
+            }
+        } else if !push(Path::new("."), tip)? {
             return Ok(false);
         }
     }
