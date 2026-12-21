@@ -1,4 +1,4 @@
-use super::landing::{bounded, bounded_for, bounded_nested};
+use super::super::landing::{bounded, bounded_for, bounded_nested};
 use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::{collections::BTreeSet, process::Command, time::Duration};
 
@@ -62,7 +62,7 @@ impl Children {
     }
 }
 
-type Runner = fn(Command, &[u8], Duration) -> super::Result<Vec<u8>>;
+type Runner = fn(Command, &[u8], Duration) -> super::super::Result<Vec<u8>>;
 
 #[test]
 fn every_landing_runner_has_a_raw_output_case() {

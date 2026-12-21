@@ -312,7 +312,7 @@ fn a_failed_slot_git_call_shares_no_stderr_path_or_arguments() {
     let dir = tempfile::Builder::new().prefix(TOKEN).tempdir().unwrap();
     let logs = dir.path().join("logs");
     let absent = dir.path().join("absent");
-    let error = crate::slots::git_logged(&logs, &absent, &["rev-parse", "--verify", "HEAD"])
+    let error = crate::slots::git::git_logged(&logs, &absent, &["rev-parse", "--verify", "HEAD"])
         .unwrap_err()
         .to_string();
     assert!(!error.contains(TOKEN), "{error}");

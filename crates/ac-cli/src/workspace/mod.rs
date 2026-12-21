@@ -37,8 +37,6 @@ mod readings;
 mod reply_config;
 mod report_commit;
 mod repository_rules;
-#[cfg(test)]
-mod runner_output_tests;
 mod work_index;
 pub(crate) use repository_rules::return_rules;
 mod repositories;
