@@ -41,7 +41,6 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
     if queued && !declared.is_empty() {
         return Err(refusal("both ac:queue and ac:outside-queue"));
     }
-    // A workspace delivery has no commit: nothing to queue or verify unless a row asks for it.
     let unpassed = match (gate, commit) {
         (_, None) => Some("no commit"),
         (None, _) => Some("gate not supplied"),
