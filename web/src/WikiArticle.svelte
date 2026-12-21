@@ -39,14 +39,22 @@
   // until it arrives, or after it failed, Copy Markdown reads it on demand.
   const wikiKey = $derived(full && !isFile && page?.observation === 'matching' && page.html != null ? page.id + '\n' + page.digest : '');
   let wikiText = $state.raw<{ key: string; text: string }>();
-  const wikiCopy = $derived(wikiText && wikiText.key === wikiKey ? wikiText.text : () => wikiSource(root.replace(/\/$/, '') + '/api', token ?? '', id));
+  // A tap before the prefetch answers waits for that same read; after a failure it reads again.
+  let prefetch: { key: string; read: Promise<string> } | undefined;
+  const wikiCopy = $derived.by(() => {
+    if (wikiText && wikiText.key === wikiKey) return wikiText.text;
+    const key = wikiKey;
+    return (signal: AbortSignal) => prefetch?.key === key ? prefetch.read.catch(() => wikiSource(root.replace(/\/$/, '') + '/api', token ?? '', id, signal))
+      : wikiSource(root.replace(/\/$/, '') + '/api', token ?? '', id, signal);
+  });
   $effect(() => {
     const key = wikiKey;
     if (!key || !token) return;
     const controller = new AbortController();
-    void wikiSource(root.replace(/\/$/, '') + '/api', token, key.split('\n')[0], controller.signal)
-      .then(text => { if (!controller.signal.aborted) wikiText = { key, text }; }, () => {});
-    return () => controller.abort();
+    const read = wikiSource(root.replace(/\/$/, '') + '/api', token, key.split('\n')[0], controller.signal);
+    prefetch = { key, read };
+    void read.then(text => { if (!controller.signal.aborted) wikiText = { key, text }; }, () => {});
+    return () => { controller.abort(); if (prefetch?.read === read) prefetch = undefined; };
   });
   let source = $state(false);
   let headings = $state.raw<HTMLElement[]>([]);

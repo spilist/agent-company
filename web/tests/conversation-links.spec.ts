@@ -140,8 +140,13 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       const initial = await f.state();
       const thread = initial.comments[0].thread;
       const mission = initial.goals[0].mission;
-      const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, repository: 'overlord', title: 'Open the terminal', requirements: 'Select the right pane.', consumer: 'fixture-claude', session: null })).result.object;
+      const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, repository: 'overlord', title: 'Open the terminal', requirements: 'Select the right pane.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object;
       const work = (await f.state()).threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id;
+      // Its report is also shown in the goal's own conversation, which belongs to ac.
+      const expected = async () => (await f.state()).threads.find(t => t.id === work)!.basis.task!.expected;
+      const take = await f.apply('fixture-codex', { operation: 'take', task, expected: await expected() });
+      await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie: take.result.key, summary: 'Reported against docs/Development.md.',
+        evidence: [{ reference: 'docs/Development.md:1', observation: 'Read the notes.' }] });
       await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Read docs/Development.md and docs/Panes.md here.' });
       const proposal = await f.apply('fixture-codex', { operation: 'propose', thread: work, basis: (await f.thread(work)).basis,
         title: 'Terminal guide', markdown: 'Open the pane.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
@@ -151,13 +156,33 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${work}`);
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
       const file = page.getByRole('article', { name: 'Repository document' });
-      await pane.getByRole('link', { name: 'docs/Development.md', exact: true }).click();
+      const said = pane.locator('.message').filter({ hasText: 'Read docs/Development.md and' });
+      await said.getByRole('link', { name: 'docs/Development.md', exact: true }).click();
       await expect(file).toContainText('Checkout · overlord / docs/Development.md');
       await expect(file).toContainText(other);
       await page.goBack();
       await pane.getByRole('link', { name: 'docs/Panes.md', exact: true }).click();
       await expect(file).toContainText('Checkout · overlord / docs/Panes.md');
       await page.goBack();
+
+      // From the goal's conversation, the overlord report's summary and evidence still open overlord's file.
+      await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${thread}`);
+      const card = pane.getByRole('article', { name: /^Report: / });
+      // The summary and the evidence both name it.
+      const named = card.getByRole('link', { name: 'docs/Development.md', exact: true });
+      await expect(named).toHaveCount(2);
+      for (const index of [0, 1]) {
+        await named.nth(index).click();
+        await expect(file).toContainText('Checkout · overlord / docs/Development.md');
+        await page.goBack();
+      }
+      // The goal's recent wiki work opens in place too.
+      await page.goto(`${f.origin}/agent-company/ac/mission:${mission}`);
+      const origin = await page.evaluate(() => performance.timeOrigin);
+      await page.locator('.products').getByRole('link', { name: 'Terminal guide', exact: true }).click();
+      await expect(page.getByRole('article', { name: 'Published conclusion' })).toContainText('Open the pane.');
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
+      await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${work}`);
 
       // The first read of the verified source fails; Copy Markdown reads it again on demand.
       let reads = 0;
@@ -170,6 +195,22 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
       const published = (await f.state()).wiki.publications.find(p => p.id === wiki.key)!;
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await readFile(join(f.store, published.path), 'utf8'));
+      await page.goBack();
+
+      // A wiki copy still reading when the reader leaves never replaces what was copied afterwards.
+      await page.unroute('**/api/wiki/*');
+      const late = Promise.withResolvers<void>();
+      await page.route('**/api/wiki/*', async route => { await late.promise; await route.continue().catch(() => {}); });
+      await pane.getByRole('link', { name: 'Terminal guide', exact: true }).click();
+      await article.getByRole('button', { name: 'Copy Markdown' }).click();
+      await page.goBack();
+      await pane.getByRole('link', { name: 'docs/Panes.md', exact: true }).click();
+      await file.getByRole('button', { name: 'Copy Markdown' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+      const panes = await page.evaluate(() => navigator.clipboard.readText());
+      late.resolve();
+      await page.waitForTimeout(500);
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(panes);
     } finally { await f.close(); }
   });
 });

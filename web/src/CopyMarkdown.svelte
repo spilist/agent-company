@@ -1,7 +1,10 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
   // A loader reads the source on demand, so a failed prefetch still leaves a working button.
-  let { source }: { source: string | (() => Promise<string>) } = $props();
+  let { source }: { source: string | ((signal: AbortSignal) => Promise<string>) } = $props();
+  // Leaving the document cancels a read in flight, so a late answer never replaces a newer clipboard value.
+  const leaving = new AbortController();
+  $effect(() => () => leaving.abort());
   let copied = $state(false), manual = $state(false), busy = $state(false), unavailable = $state(false);
   let copiedRevision = $state(0);
   let text = $state('');
@@ -10,12 +13,13 @@
     busy = true;
     copied = manual = unavailable = false;
     try {
-      text = typeof source === 'string' ? source : await source();
+      text = typeof source === 'string' ? source : await source(leaving.signal);
     } catch {
-      unavailable = true;
+      if (!leaving.signal.aborted) unavailable = true;
       busy = false;
       return;
     }
+    if (leaving.signal.aborted) return;
     try {
       await navigator.clipboard.writeText(text);
       copied = true;
