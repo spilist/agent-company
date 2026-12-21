@@ -271,7 +271,9 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     await page.setViewportSize({ width: 390, height: 844 });
     const compact = page.waitForResponse(r => r.request().headers()['ac-view'] === 'first');
     await f.openAuthenticated(page);
-    expect((await (await compact).json()).owed_replies).toEqual([{
+    const initial = await (await compact).json();
+    expect(initial).not.toHaveProperty('owed_replies');
+    expect(initial.goal_proposals).toEqual([{
       thread, comment: goal.id, session: 'fixture-codex', goal_proposal: { title: proposal.title, intent: proposal.intent },
     }]);
     await expect(page.getByRole('button', { name: 'Open goals and conversations' })).toBeVisible();

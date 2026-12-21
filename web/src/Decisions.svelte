@@ -17,7 +17,7 @@
     const question = data.questions.find(q => q.id === listed.question); const thread = data.threads.find(t => t.id === listed.thread);
     return question && thread ? [{ question, thread, goal: data.goals.find(g => g.mission === listed.goal), repository: listed.repository }] : [];
   }));
-  const proposals = $derived((data.owed_replies ?? []).flatMap(reply => {
+  const proposals = $derived((data.goal_proposals ?? data.owed_replies ?? []).flatMap(reply => {
     if (!reply.goal_proposal || (repository && productOfThread(data, reply.thread) !== repository)) return [];
     const thread = data.threads.find(t => t.id === reply.thread);
     return thread ? [{ ...reply.goal_proposal, thread, id: reply.comment, owner: reply.session }] : [];

@@ -272,7 +272,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         "view": "first",
         "actor": view["actor"],
         "decisions": decisions,
-        "owed_replies": proposals,
+        "goal_proposals": proposals,
         "questions": questions,
         "threads": threads,
         "goals": goals,
