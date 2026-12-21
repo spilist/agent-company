@@ -21,7 +21,8 @@ flowchart TD
     relief["Relief"]:::named
     conversation["Conversation"]:::named
     relief -->|"binding-fences"| session
-    relief -->|"holder-responds"| conversation
+    relief -->|"main-route-follows"| conversation
+    conversation -->|"reply-survives"| relief
     conversation -->|"receipts-survive"| relief
     report -->|"report-names-latest"| verdict
     verdict -->|"accept-completes"| task
@@ -66,7 +67,8 @@ Rules open from many phases are not drawn:
 | Name | When | Then | Meaning | Evidence | Status |
 |---|---|---|---|---|---|
 | binding-fences | relief.bind | session.act | Only a current binding can exercise the commission within its delegated scope. | Lean `AcWorkspace.commissioned` | Lean name resolves |
-| holder-responds | relief.bind | conversation.comment | On a main route the bound holder is the responder even if the prior session remains assigned. | Lean `AcDelivery.responder_exactly` | Lean name resolves |
+| main-route-follows | relief.bind | conversation.assign | Binding reroutes every conversation that follows main to the new holder and advances its route generation. Existing sorties keep their owners. | File `crates/ac-cli/src/workspace/lifecycle.rs` | cited, unchecked |
+| reply-survives | conversation.comment | relief.inherit | On a main route a valid reply still counts after relief because the author held main when writing it. | Lean `AcDelivery.responder_exactly` | Lean name resolves |
 | receipts-survive | conversation.acknowledge | relief.inherit | On main duty an exact receipt keeps that version in history without presenting it again as incoming. | Lean `AcDelivery.incoming_exactly` | Lean name resolves |
 | report-names-latest | report.report | verdict.accept | A verdict must name the latest delivered report of the current sortie. | Lean `AcJournal.Guard.report` | Lean name resolves |
 | accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
