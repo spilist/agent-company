@@ -42,6 +42,17 @@ impl Workspace {
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
         let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
+        if self
+            .directory
+            .path()
+            .join("terminal-admission-enabled")
+            .exists()
+        {
+            server.env(
+                "AC_TERMINAL_ADMISSION_FIXTURE",
+                self.directory.path().join("terminal-admission.sock"),
+            );
+        }
         server.env("AC_COMMANDER_LOGIN", super::identity::login("commander"));
         // A board reads the controller's slot record; a fixture never reads the machine's
         // own, nor the slots a peer fixture keeps under `slots`. Seat fixtures set their own.

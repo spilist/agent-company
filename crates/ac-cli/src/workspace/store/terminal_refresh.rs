@@ -202,6 +202,14 @@ impl Watch {
         a.busy = true;
         a.at = Some(Instant::now());
         drop(tried);
+        #[cfg(unix)]
+        if let Some(path) = std::env::var_os("AC_TERMINAL_ADMISSION_FIXTURE")
+            && let Ok(socket) = std::os::unix::net::UnixDatagram::unbound()
+        {
+            if socket.set_nonblocking(true).is_ok() {
+                let _ = socket.send_to(self.key.1.as_bytes(), path);
+            }
+        }
         if !wait {
             return false;
         }

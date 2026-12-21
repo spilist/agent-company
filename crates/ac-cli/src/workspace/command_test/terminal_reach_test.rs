@@ -294,6 +294,7 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     )
     .unwrap();
     w.stop();
+    std::fs::write(w.directory.path().join("terminal-admission-enabled"), "").unwrap();
     w.start();
     start(&w);
     let a = w.directory.path().join("a.jsonl");
@@ -321,7 +322,17 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     let archive = w.store.join("conversations.sqlite3");
     let mode = std::fs::metadata(&archive).unwrap().permissions().mode();
     std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode & !0o222)).unwrap();
+    let admission =
+        std::os::unix::net::UnixDatagram::bind(w.directory.path().join("terminal-admission.sock"))
+            .unwrap();
+    admission.set_nonblocking(true).unwrap();
+    let started = Instant::now();
     let (status, first, failed) = state(&w, None);
+    let mut signal = [0; 128];
+    let len = admission
+        .recv(&mut signal)
+        .expect("initial admission signal");
+    assert_eq!(&signal[..len], b"fixture-worker-a");
     let failed = failed["terminal"].clone();
     assert_eq!(status, 200, "{failed}");
     let etag = first.unwrap();
@@ -352,7 +363,29 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     assert_eq!(unchanged.len(), stamp.len());
     assert_eq!(unchanged.modified().unwrap(), stamp.modified().unwrap());
 
+    assert_eq!(
+        admission.recv(&mut signal).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "unexpected earlier retry admission"
+    );
     std::thread::sleep(Duration::from_secs(11));
+    eprintln!("elapsed before retry poll: {:?}", started.elapsed());
+    let (status, _, body) = state(&w, Some(&etag));
+    assert!(
+        status == 200 || status == 304,
+        "unexpected {status}: {body}"
+    );
+    if status == 200 {
+        assert!(
+            exact(|b: &Value| events(&b["terminal"]) == ["a-1", "a-2"])(&body),
+            "wrong pending count: {body}"
+        );
+    }
+    let mut signal = [0; 128];
+    let len = admission
+        .recv(&mut signal)
+        .expect("first post-expiry poll did not admit the retry");
+    assert_eq!(&signal[..len], b"fixture-worker-a");
     let (_, retried) = settled(
         &w,
         Some(etag),
@@ -379,6 +412,7 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
     )
     .unwrap();
     w.stop();
+    std::fs::write(w.directory.path().join("terminal-admission-enabled"), "").unwrap();
     w.start();
     start(&w);
     let a = w.directory.path().join("a.jsonl");
@@ -400,7 +434,17 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
     };
     let journal = w.hold_revision();
     let shown = |body: &Value| events(body) == ["a-1", "a-2"];
+    let admission =
+        std::os::unix::net::UnixDatagram::bind(w.directory.path().join("terminal-admission.sock"))
+            .unwrap();
+    admission.set_nonblocking(true).unwrap();
+    let started = Instant::now();
     let (etag, first) = settled(&w, None, exact(shown), shown);
+    let mut signal = [0; 128];
+    let len = admission
+        .recv(&mut signal)
+        .expect("initial admission signal");
+    assert_eq!(&signal[..len], b"fixture-worker-a");
     assert_eq!(first["terminal"]["captured_later"], 0, "{first}");
 
     log(
@@ -419,7 +463,29 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
     assert_eq!(stale["terminal"]["captured_later"], 1, "{stale}");
     assert_eq!(state(&w, Some(&mid)).0, 304);
 
+    assert_eq!(
+        admission.recv(&mut signal).unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "unexpected earlier retry admission"
+    );
     std::thread::sleep(Duration::from_secs(11));
+    eprintln!("elapsed before retry poll: {:?}", started.elapsed());
+    let (status, _, body) = state(&w, Some(&mid));
+    assert!(
+        status == 200 || status == 304,
+        "unexpected {status}: {body}"
+    );
+    if status == 200 {
+        assert!(
+            exact(|b: &Value| events(b) == ["a-1", "a-2", "a-3"])(&body),
+            "wrong pending count: {body}"
+        );
+    }
+    let mut signal = [0; 128];
+    let len = admission
+        .recv(&mut signal)
+        .expect("first post-expiry poll did not admit the retry");
+    assert_eq!(&signal[..len], b"fixture-worker-a");
     let shown = |body: &Value| events(body) == ["a-1", "a-2", "a-3"];
     let (_, retried) = settled(&w, Some(mid), exact(shown), shown);
     assert_eq!(retried["terminal"]["captured_later"], 0, "{retried}");
