@@ -265,7 +265,21 @@ To move a machine to a Codex profile, set the variable, import the provider key 
 
 The provider key lives in that machine's [ac vault](../vault/mod.rs), in the scope `ac worker-codex`: SLUG is the home repository and DESTINATION is `worker-` and the CLI's name.
 Import a `.env` that sets the profile's `env_key` variable, for example `grep '^export NAME=' FILE | ac vault import ac worker-codex`; an import replaces the whole scope, so one file holds every variable that CLI's profiles name.
-ac reads the value from one line, bare without spaces, quotes, backslashes or `$`, or in single or double quotes without a backslash; `export` is accepted.
+ac accepts `export` and reads a single line, bare without spaces, quotes, backslashes or `$`, or in single or double quotes without a backslash.
+For bare values a space before `#` starts a trailing comment, while `a#b` keeps its hash.
+For these worker scopes the flags from import, list and rotate mean that [the worker reader](../vault/mod.rs#worker_provider_key) can parse that variable on this machine.
+Check the selected profile and account with `ac worker list` and check admission separately on each machine.
+
+A local import changes only that machine.
+To provision another authorized machine once, use `ac vault deliver ac worker-codex -- RECEIVER` only with a trusted receiver authorized for **every** variable in that scope.
+The receiver must authenticate the destination, check the exact scope and complete transfer before passing the intact document on stdin to `ac vault import ac worker-codex`, and report success only after import succeeds.
+Keep values out of arguments, logs and responses.
+If trust covers only a subset, stop.
+After a lost reply, while both ends are still authorized, repeat delivery only to a receiver running `ac vault verify ac worker-codex` against the same source version.
+A failed delivery leaves agreement unknown, including on mismatch or deletion.
+Check the destination locally and require fresh authorization before replacing anything.
+To revoke a local copy use `ac vault delete ac worker-codex` on that machine.
+Independent copies need separate revocation and already running processes may still hold the old value.
 A missing vault, scope or variable, an empty value, another form of value, or vault files that are not private to the account all show **Key?** for that CLI alone, and nothing starts.
 Destinations of `ac` that begin with `worker-` are not release targets, and `ac vault project` refuses them.
 A shell file and a process's environment are not read for the key, so the person's own shell export and the vault are two copies: after a key change, import it again and replace the allowlist entry with the new `account`.
@@ -766,6 +780,13 @@ A tick follows every worker the peer started, then reserves:
   OpenCode also receives up to two recent limit notice IDs.
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) check that another task’s comments leave the response unchanged.
 - With a free slot, the peer checks `peerNetwork` before discovery, again before nominating a task, before launching any fresh or replayed reply, before claiming a slot, creating a window, sending the entry command and spawning the CLI and around registration before delivering the key. Any entry at `$STORE/network-hold` or failure to check it blocks starts on that peer. On macOS each check also waits up to three seconds for a new Network.framework default path. A missing, unsatisfied, expensive or constrained path blocks work. The peer reads a single Network.framework snapshot via macstate-sys.
+  Linux [matches default routes](machines/network.rs#network_manager) from the IPv4 and IPv6 main tables to a fresh NetworkManager GetManagedObjects snapshot without starting a missing daemon.
+  A system battery or portable chassis requires every default to use the activated primary connection with global connectivity and explicit unmetered status, even on AC or under a declared server role.
+  Missing tools, ambiguous coverage and guessed unmetered status hold these peers.
+  Fixed and unidentified machines can start without a reading, including when another service owns the only default.
+  A managed default reporting metering, including guessed metering, or disconnection blocks all peers even alongside an unmanaged route.
+  With no default route, a known disconnected or limited state still blocks.
+  The check stores no path or connection names and cannot account for custom policy routing or changes after the observation.
   A blocked step returns `network_hold` with `reason` and `resume`. Remove the marker when safe. Before window creation the peer releases the clean slot and can replay the reservation. A shell held before entry or spawn records an exit for normal checked retirement. The next eligible tick can start again. Exit and release continue. The default path cannot identify every hotspot or limit traffic from running CLIs.
   When allowed the peer sends `discover` with its survey and free slot count.
   A free host sees the common seat order with task, goal and repository IDs, task basis, route and seat versions and the last attempt number.
