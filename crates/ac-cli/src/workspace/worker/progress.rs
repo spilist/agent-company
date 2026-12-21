@@ -233,7 +233,6 @@ pub(super) struct State {
     pub alive: bool,
     #[serde(default)]
     settled: bool,
-    /// The last sample read everything, so what it did not show was absent, not unseen.
     #[serde(default)]
     baseline: bool,
     #[serde(default)]
@@ -270,8 +269,6 @@ impl State {
             .iter()
             .map(|(id, &ticks)| match before.get(id) {
                 Some(&was) => ticks.saturating_sub(was),
-                // A process the last sample could not have listed was not in its baseline:
-                // its accumulated ticks are not work done since.
                 None if self.baseline => ticks,
                 None => 0,
             })
@@ -280,8 +277,6 @@ impl State {
 
     fn moved(&self, now: &Evidence, gained: u64, time: u64) -> Vec<Kind> {
         let mut kinds = Vec::new();
-        // A reading that failed is no evidence, and a baseline that never read is none to
-        // compare with: only two successful readings that differ are movement.
         if self.log.is_some() && now.log.is_some() && now.log != self.log {
             kinds.push(Kind::Log);
         }
@@ -290,8 +285,6 @@ impl State {
         }
         if now.turn.is_some()
             && now.turn != self.turn
-            // With no earlier turn, only one that began after the last sample is new; an old
-            // one merely became visible.
             && (self.turn.is_some() || now.turn.is_some_and(|t| t > self.sampled_at))
         {
             kinds.push(Kind::Turn);
@@ -337,7 +330,6 @@ impl State {
         self.readable = now.readable && !first;
         self.supported = now.supported;
         self.baseline = now.readable;
-        // The last successful reading survives a failed one, so A, unreadable, A is no change.
         if now.log.is_some() {
             self.log = now.log;
         }
@@ -350,8 +342,6 @@ impl State {
         let mut cpu: BTreeMap<(i32, u64), u64> = if now.readable {
             BTreeMap::new()
         } else {
-            // An incomplete listing may miss a live process; forgetting its ticks would
-            // count them all as new work when it reappears.
             self.cpu.iter().map(|&(p, s, t)| ((p, s), t)).collect()
         };
         cpu.extend(now.cpu.iter().map(|(&id, &t)| (id, t)));
@@ -489,3 +479,7 @@ fn save(path: &Path, state: &State) -> Result<()> {
 #[cfg(test)]
 #[path = "progress_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "progress/failed_read_tests.rs"]
+mod failed_read_tests;
