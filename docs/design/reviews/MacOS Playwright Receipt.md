@@ -1,5 +1,3 @@
-# macOS Playwright receipt observation
-
 A macOS report could reuse a pass after its Playwright package disappeared. The receipt scope omitted the observed package and pin validation did not require it; the reuse marker independently accepted an observation marked `missing`. The producer therefore recorded an incomplete identity and the queue consumer had no evidence to reject that change. The invariant is that both the reuse marker and the scoped receipt bind the observed package on macOS, while only Linux full verification requires the installed browser.
 
 The focused receipt admission test exercises the consumer with valid, missing and wrong package versions; the reuse lane cases exercise the fingerprint producer with missing package and browser separately. Documentation-only scope intentionally remains usable without either. The descriptor-based macOS checks do not establish execution on macOS hardware. Existing cross-clone tests cover transport; the separate observation-to-execution gap remains the full gate's responsibility.
