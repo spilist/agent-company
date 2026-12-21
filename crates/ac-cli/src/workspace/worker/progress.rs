@@ -14,7 +14,7 @@ pub(super) const RECORD: &str = "progress.json";
 mod members;
 pub(crate) use members::bind_turn;
 pub(in crate::workspace::worker) use members::{
-    CRON_MEMBER, CRON_RECORD, Member, cron_file, members, turn, write_binding,
+    CRON_MEMBER, CRON_RECORD, Member, cron_file, members, write_binding,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -198,10 +198,6 @@ pub(super) fn evidence(processes: &Processes, claim: &Claim) -> Evidence {
         .as_ref()
         .and_then(|m| m.modified().ok())
         .and_then(millis);
-    let committed = crate::slots::line(claim.tree, &["show", "-s", "--format=%ct", "HEAD"])
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
-        .map(|s| s.saturating_mul(1000));
     let head = crate::slots::line(claim.tree, &["rev-parse", "HEAD"]).ok();
     let readable = processes.complete_for(claim.tree, claim.launcher, &claim.excluded)
         && head.is_some()
@@ -213,7 +209,7 @@ pub(super) fn evidence(processes: &Processes, claim: &Claim) -> Evidence {
         cpu: processes.members(claim.tree, claim.launcher, &claim.excluded),
         supported: processes.readable,
         readable,
-        since: [modified, committed, claim.started, claim.turn]
+        since: [modified, claim.started, claim.turn]
             .into_iter()
             .flatten()
             .max(),
@@ -235,6 +231,8 @@ pub(super) struct State {
     pub candidate: bool,
     #[serde(default)]
     pub alive: bool,
+    #[serde(default)]
+    settled: bool,
     #[serde(default)]
     log: Option<u64>,
     #[serde(default)]
@@ -324,9 +322,12 @@ impl State {
         self.supported = now.supported;
         self.log = now.log;
         self.head = now.head.clone();
-        self.turn = now.turn;
+        if now.turn.is_some() {
+            self.turn = now.turn;
+        }
         self.cpu = now.cpu.iter().map(|(&(p, s), &t)| (p, s, t)).collect();
         self.alive = !now.cpu.is_empty();
+        self.settled = first && now.readable && now.cpu.values().sum::<u64>() < WINDOW_TICKS;
         self.gained = gained;
         self.history.push((time, gained));
         let keep = self
@@ -349,7 +350,13 @@ impl State {
     }
 
     pub(super) fn quiet(&self, now: u64) -> bool {
-        !self.supported || self.class(now) == generated::Progress::Candidate
+        let baseline = State {
+            readable: self.settled,
+            ..self.clone()
+        };
+        !self.supported
+            || self.class(now) == generated::Progress::Candidate
+            || baseline.class(now) == generated::Progress::Candidate
     }
 
     pub(super) fn moved_recently(&self, now: u64) -> bool {

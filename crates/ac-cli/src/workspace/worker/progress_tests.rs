@@ -1,5 +1,6 @@
 use super::*;
 use crate::workspace::worker::generated::Progress;
+use crate::workspace::worker::progress::members::turn;
 use std::collections::BTreeMap;
 
 const MIN: u64 = 60_000;
@@ -23,14 +24,27 @@ fn started(at: u64) -> State {
 }
 
 #[test]
-fn a_first_sample_only_sets_the_baseline_dated_by_its_log_or_commit() {
+fn a_first_sample_only_sets_the_baseline_dated_by_its_log_turn_or_start() {
     let state = started(10 * MIN);
     assert_eq!(state.advanced_at, 1_000);
     assert!(!state.readable);
     assert_eq!(state.class(state.sampled_at), Progress::Unknown);
     assert!(
         !state.quiet(state.sampled_at),
-        "a baseline withholds the idle alert until a second sample compares"
+        "a baseline whose own processes already used CPU withholds the idle alert until a second sample"
+    );
+    let mut idle = State::begin("1.1");
+    assert!(idle.fold(&sample(10, "a", &[]), 10 * MIN));
+    assert!(
+        idle.quiet(21 * MIN),
+        "nothing of its own running and nothing dated since: quiet without a comparison"
+    );
+    assert!(!idle.quiet(20 * MIN));
+    let mut waiting = State::begin("1.1");
+    assert!(waiting.fold(&sample(10, "a", &[((8, 1), 3)]), 10 * MIN));
+    assert!(
+        waiting.quiet(21 * MIN),
+        "an idle process of its own is no evidence of work"
     );
     let mut unsupported = State::begin("1.1");
     let none = Evidence {
