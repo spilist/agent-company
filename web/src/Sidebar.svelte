@@ -17,7 +17,7 @@
   const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
-  const full = $derived(isFirst(data) ? undefined : data);
+  const full = $derived(isFirst(data) || data.scope ? undefined : data);
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];

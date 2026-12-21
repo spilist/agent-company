@@ -1,11 +1,12 @@
-//! One bounded place where snapshot answers are built.
+//! One bounded place for the snapshot answers that `views` does not keep: a task, a session, the
+//! whole workspace.
 //!
 //! A build costs seconds of CPU and hundreds of megabytes, so readers that arrive together must
 //! not each start one. The same read is built once and its bytes are handed to everyone it is
 //! fresh for; different reads take turns. The commander and main have turns of their own.
+use super::views::{self, Ready};
 use super::{App, Arc, StatusCode, Value, json};
 use crate::workspace::store::TaskReads;
-use axum::body::Bytes;
 use std::{
     collections::HashMap,
     sync::{Mutex, Weak},
@@ -15,11 +16,7 @@ use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
 
 pub(super) type Failure = (StatusCode, Value);
 
-#[derive(Clone, Debug)]
-pub(super) struct Answer {
-    pub tag: String,
-    pub gzip: Bytes,
-}
+pub(super) type Answer = Arc<Ready>;
 
 /// The last build of one read. `started` precedes every input the build looked at.
 struct Built<T> {
@@ -180,69 +177,23 @@ fn internal(error: impl std::fmt::Display) -> Failure {
     )
 }
 
-/// Encodes once for every reader. The whole snapshot is large and read on this machine or a
-/// peer, so it favours speed; the screens cross a phone's link and favour size.
-pub(super) fn encode(tag: String, view: &Value, whole: bool) -> crate::workspace::Result<Answer> {
-    let level = if whole {
-        flate2::Compression::fast()
-    } else {
-        flate2::Compression::default()
-    };
-    let mut out = std::io::BufWriter::with_capacity(
-        64 << 10,
-        flate2::write::GzEncoder::new(Vec::new(), level),
-    );
-    serde_json::to_writer(&mut out, view)?;
-    let gzip = out.into_inner().map_err(|e| e.into_error())?.finish()?;
-    Ok(Answer {
-        tag,
-        gzip: gzip.into(),
-    })
-}
-
-fn accepts_gzip(headers: &axum::http::HeaderMap) -> bool {
-    headers
-        .get_all("accept-encoding")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .any(|coding| {
-            let mut parts = coding.split(';').map(str::trim);
-            parts.next().is_some_and(|n| n.eq_ignore_ascii_case("gzip"))
-                && !parts.any(|p| {
-                    p.strip_prefix("q=")
-                        .and_then(|q| q.parse::<f32>().ok())
-                        .is_some_and(|q| q <= 0.0)
-                })
-        })
-}
-
 /// A reader without gzip is rare and its bytes are large, so they are unpacked under a permit too.
 pub(super) async fn respond(
     share: &Share,
     lead: bool,
     answer: Answer,
-    headers: &axum::http::HeaderMap,
+    headers: axum::http::HeaderMap,
 ) -> Result<super::Response, Failure> {
-    use super::IntoResponse;
-    let head = [
-        ("content-type", "application/json".to_owned()),
-        ("etag", answer.tag),
-        ("vary", "AC-View, Accept-Encoding".into()),
-    ];
-    if accepts_gzip(headers) {
-        return Ok((head, [("content-encoding", "gzip")], answer.gzip).into_response());
+    if views::accepts_gzip(&headers) {
+        return Ok(views::respond(&answer, None, &headers));
     }
     let permit = share.permit(lead).await?;
-    let raw = tokio::task::spawn_blocking(move || {
-        use std::io::Read;
+    tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let mut raw = Vec::new();
-        flate2::read::GzDecoder::new(&answer.gzip[..]).read_to_end(&mut raw)?;
-        std::io::Result::Ok(raw)
-    });
-    let raw = raw.await.map_err(internal)?.map_err(internal)?;
-    Ok((head, raw).into_response())
+        views::respond(&answer, None, &headers)
+    })
+    .await
+    .map_err(internal)
 }
 
 /// Reads under the commander's and main's own turns, whatever the members are waiting for.

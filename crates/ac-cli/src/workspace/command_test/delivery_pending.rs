@@ -146,6 +146,18 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         .unwrap();
     let first: Value = first_response.body_mut().read_json().unwrap();
     assert_eq!(first["home"]["stalled"]["main_receiver"]["action"], observation["action"]);
+    let mut scoped_response = ureq::get(format!("{}/api/state", w.endpoint))
+        .header("Authorization", format!("Bearer {}", token.trim()))
+        .header("AC-View", "board")
+        .header("AC-Refresh", "1")
+        .header("AC-Scope", "other")
+        .call()
+        .unwrap();
+    let scoped: Value = scoped_response.body_mut().read_json().unwrap();
+    assert_eq!(scoped["scope"], "other");
+    let scoped_receiver = &scoped["home"]["stalled"]["main_receiver"];
+    assert_eq!(scoped_receiver["pending"], waiting_count, "{}", scoped["home"]);
+    assert_eq!(scoped_receiver["action"], observation["action"]);
 
     let narrowed = success(
         Command::new(env!("CARGO_BIN_EXE_ac"))

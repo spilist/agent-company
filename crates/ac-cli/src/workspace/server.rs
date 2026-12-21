@@ -26,11 +26,13 @@ use tower_http::{
     services::ServeDir,
 };
 
+mod budget;
 mod clock;
 mod drafts;
 mod first;
 mod fold;
 mod headers;
+pub(super) mod health;
 pub(super) mod identity;
 mod login;
 mod push;
@@ -41,6 +43,7 @@ mod share;
 mod sidebar;
 mod state;
 mod terminal;
+mod views;
 
 pub(super) struct App {
     pub(super) root: PathBuf,
@@ -58,6 +61,7 @@ pub(super) struct App {
     push_generation: std::sync::atomic::AtomicU64,
     direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
     share: Arc<share::Share>,
+    views: views::Views,
 }
 
 #[derive(Clone)]
@@ -125,8 +129,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
         share: Default::default(),
+        views: Default::default(),
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
+    health::start(&state.root);
+    budget::start(state.root.clone());
     every(
         1,
         state.clone(),
@@ -233,6 +240,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/evidence/{id}", get(super::evidence::read))
+        .route(
+            "/proposals/{id}",
+            get(super::wiki::read_proposal).layer(CompressionLayer::new()),
+        )
         .route("/wiki/{id}", get(super::wiki::read))
         .route("/wiki/{id}/read", put(reading::record))
         .route(
@@ -411,22 +422,27 @@ async fn source_observation(
 }
 
 pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Value) {
-    let busy = matches!(
-        e.downcast_ref::<rusqlite::Error>()
-            .and_then(rusqlite::Error::sqlite_error_code),
-        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
-    );
-    let status = if busy || e.is::<store::ReceiptUncertain>() {
-        StatusCode::SERVICE_UNAVAILABLE
-    } else {
-        StatusCode::CONFLICT
-    };
-    (status, json!({"error":e.to_string()}))
+    (
+        if e.is::<store::ReceiptUncertain>()
+            || matches!(
+                e.downcast_ref::<rusqlite::Error>()
+                    .and_then(rusqlite::Error::sqlite_error_code),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            )
+        {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::CONFLICT
+        },
+        json!({"error":e.to_string()}),
+    )
 }
 
-pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
+pub(super) async fn blocking_value<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T> + Send + 'static,
+) -> std::result::Result<T, (StatusCode, Json<Value>)> {
     tokio::task::spawn_blocking(move || {
-        action().map(Json).map_err(|e| {
+        action().map_err(|e| {
             let (status, body) = failure(e.as_ref());
             (status, Json(body))
         })
@@ -438,6 +454,10 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
             Json(json!({"error":e.to_string()})),
         )
     })?
+}
+
+pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
+    blocking_value(move || action().map(Json)).await
 }
 
 async fn image_upload(

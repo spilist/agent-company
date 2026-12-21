@@ -161,6 +161,8 @@
     </article>
   {:else if reader && data && query?.has('read')}
     <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} links={reader.links} loadImage={reader.loadImage} /></article>
+  {:else if reader && page?.observation === 'matching' && page.html == null}
+    <Notice id="wiki-loading" class="wiki-status">Loading…</Notice>
   {:else if data && page}
     <article class="publication" aria-label="Published conclusion" tabindex="-1" {@attach reader?.ready}>
       {#if full && page.head}

@@ -341,11 +341,54 @@ pub fn project(
             deadline,
         });
     }
-    let show_main = session.is_none_or(|id| main_session.as_deref() == Some(id));
+    let (main_receiver, waiting_delivery) =
+        main_reach(main_session.as_deref(), session, delivery, detailed)?;
+    Ok(Brief {
+        possible_answers,
+        main_session,
+        instructions,
+        superseded_texts,
+        open_work,
+        open_promises,
+        waiting_delivery,
+        waiting_tasks,
+        main_receiver,
+    })
+}
+
+pub fn screen(
+    db: &Connection,
+    possible_answers: Vec<PossibleAnswer>,
+    session: Option<&str>,
+    delivery: &delivery::Projection,
+    detailed: bool,
+) -> Result<Brief> {
+    let main_session = lifecycle::main_session(db)?;
+    let (main_receiver, waiting_delivery) =
+        main_reach(main_session.as_deref(), session, delivery, detailed)?;
+    Ok(Brief {
+        possible_answers,
+        main_session,
+        instructions: vec![],
+        superseded_texts: vec![],
+        open_work: vec![],
+        open_promises: vec![],
+        waiting_delivery,
+        waiting_tasks: vec![],
+        main_receiver,
+    })
+}
+
+fn main_reach(
+    main_session: Option<&str>,
+    session: Option<&str>,
+    delivery: &delivery::Projection,
+    detailed: bool,
+) -> Result<(Option<MainReceiver>, Vec<serde_json::Value>)> {
+    let show_main = session.is_none_or(|id| main_session == Some(id));
     let detail = detailed && show_main;
     let main_receiver = if show_main {
         main_session
-            .as_deref()
             .and_then(|main| delivery.receivers.iter().find(|r| r.session == main))
             .map(|r| MainReceiver {
                 session: r.session.clone(),
@@ -359,7 +402,7 @@ pub fn project(
     } else {
         None
     };
-    let waiting_delivery = if let Some(main) = main_session.as_deref() {
+    let waiting_delivery = if let Some(main) = main_session {
         let mut rows = Vec::new();
         for pending in delivery.pending.iter().filter(|p| p.session == main) {
             rows.push(if detail {
@@ -372,17 +415,7 @@ pub fn project(
     } else {
         Vec::new()
     };
-    Ok(Brief {
-        possible_answers,
-        main_session,
-        instructions,
-        superseded_texts,
-        open_work,
-        open_promises,
-        waiting_delivery,
-        waiting_tasks,
-        main_receiver,
-    })
+    Ok((main_receiver, waiting_delivery))
 }
 
 pub(super) fn waits(view: &serde_json::Value) -> Result<serde_json::Value> {

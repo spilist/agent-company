@@ -270,7 +270,17 @@ export class Fixture {
     // A goal or an area is drawn inside its repository; the board of everything else belongs to the company.
     if (!await drawn.isVisible()) {
       const home = page.getByRole('region', { name: 'ac repository', exact: true });
-      if (!await home.isVisible()) { await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click(); await expect(home).toBeVisible(); }
+      const firstView = page.getByRole('status').filter({ hasText: 'Open goals and conversations' });
+      if (!await home.isVisible()) { await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click(); await expect(home.or(firstView)).toBeVisible(); }
+      // A phone back at the company draws the first view again; its boards are in the menu and each opens alone.
+      if (await firstView.isVisible()) {
+        await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: new RegExp(`(^|[^a-z])${board.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).first().click();
+        await expect(page.getByRole('heading', { level: 1, name: board, exact: true })).toBeVisible();
+        if (thread) await page.locator(`article[data-thread="${thread}"] .note-content`).click();
+        return;
+      }
+      await expect(home).toBeVisible();
       if (!await drawn.isVisible()) await home.getByRole('link', { name: 'ac', exact: true }).click();
     }
     await drawn.getByRole('link', { name: board, exact: true }).click();

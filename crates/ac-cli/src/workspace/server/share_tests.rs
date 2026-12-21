@@ -6,7 +6,8 @@ use std::sync::{
 use std::time::Duration;
 
 fn answer(tag: &str) -> Result<Answer, Failure> {
-    Ok(encode(tag.into(), &json!({"tag": tag}), true).unwrap())
+    let raw = json!({"tag": tag}).to_string().into_bytes();
+    Ready::new(tag.into(), raw, flate2::Compression::fast()).map(Arc::new)
 }
 
 fn run<T>(test: impl Future<Output = T>) -> T {
@@ -56,7 +57,12 @@ fn readers_that_arrive_together_share_one_build_and_a_later_reader_gets_its_own(
                     std::thread::sleep(Duration::from_millis(30));
                     answer(&build.to_string())
                 };
-                share.read("k", false, arrived, build).await.unwrap().tag
+                share
+                    .read("k", false, arrived, build)
+                    .await
+                    .unwrap()
+                    .tag
+                    .clone()
             })
         };
         let arrived = Instant::now();
@@ -168,6 +174,7 @@ fn a_client_that_hangs_up_in_the_queue_never_starts_its_build() {
                     .await
                     .unwrap()
                     .tag
+                    .clone()
             }
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -201,14 +208,14 @@ fn a_reader_without_gzip_gets_the_same_json() {
         headers.insert("accept-encoding", value.parse().unwrap());
         headers
     };
-    assert!(accepts_gzip(&headers("br, GZIP;q=0.5")));
-    assert!(!accepts_gzip(&headers("gzip;q=0, zstd")));
+    assert!(views::accepts_gzip(&headers("br, GZIP;q=0.5")));
+    assert!(!views::accepts_gzip(&headers("gzip;q=0, zstd")));
     run(async {
         let share = Share::with_turns(1, 1);
         let reply = |accept| {
             let (share, headers) = (&share, headers(accept));
             async move {
-                respond(share, false, answer("t").unwrap(), &headers)
+                respond(share, false, answer("t").unwrap(), headers)
                     .await
                     .unwrap()
             }
@@ -243,7 +250,7 @@ fn different_tasks_that_wait_together_share_one_common_part_and_a_later_one_does
                 };
                 let build = move |_: &TaskReads| answer(task);
                 let read = share.read_task(task, false, arrived, open, build);
-                read.await.unwrap().tag
+                read.await.unwrap().tag.clone()
             })
         };
         // Both arrive while the only permit is taken, so neither can begin early.

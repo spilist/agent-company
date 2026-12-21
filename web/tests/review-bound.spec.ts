@@ -145,7 +145,7 @@ test('landing review records fold apart from replies and say nothing in previews
     } else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path === 'api/commands') {
       const { key, command } = route.request().postDataJSON();
-      expect(command).toEqual({ operation: 'amend', thread: 'work', comment: record.id, body: corrected });
+      expect(command).toEqual({ operation: 'amend', thread: 'work', comment: record.id, body: corrected, expected_digest: record.source.snapshot });
       record.body = command.body;
       record.amended = { id: key, at: record.recorded_at, digest: 'amended-5', original };
       await route.fulfill({ json: { key, actor: data.actor, result: { thread: 'work', comment: record.id, amendment: key } } });
