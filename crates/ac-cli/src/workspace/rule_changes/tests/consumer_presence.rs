@@ -321,3 +321,37 @@ fn a_changed_existing_consumer_is_still_refused() {
         "{error}"
     );
 }
+
+#[test]
+fn a_changed_consumer_beside_a_changed_judge_seat_keeps_the_table_and_says_so() {
+    let judges = |result: bool| {
+        json!([
+            "workspace::judges",
+            [
+                [true, false, false, false, result],
+                [false, false, false, false, false]
+            ]
+        ])
+    };
+    let consumer = |source: &str| json!(["generated-output::consumers::consumer_0", [[source]]]);
+    let before = json!([judges(true), consumer("old consumer")]);
+    let after = json!([judges(false), consumer("new consumer")]);
+    let table = render_changes(&before, &after).unwrap().unwrap();
+    assert!(table.starts_with("| 규칙 | 경우 | 전 | 후 |\n"), "{table}");
+    assert_eq!(table.matches("| 평가자 자리 |").count(), 1, "{table}");
+    assert!(
+        table.ends_with("※ 호출 코드 1곳도 바뀜(표에 없음)\n"),
+        "{table}"
+    );
+    let unchanged_rule = json!([judges(true), consumer("new consumer")]);
+    let error = render_changes(
+        &json!([judges(true), consumer("old consumer")]),
+        &unchanged_rule,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("changed without a changed sampled rule"),
+        "{error}"
+    );
+}

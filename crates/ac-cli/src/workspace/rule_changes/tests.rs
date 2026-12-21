@@ -24,8 +24,8 @@ fn only_changed_rows_become_the_korean_decision_table() {
     let table = render_changes(&rows(false, true), &rows(true, true))
         .unwrap()
         .unwrap();
-    assert!(table.contains("| 평가자 자리 | 지명된 소비자 · 작업에 지명된 소비자의 메인 재임 이력 없음 · 평가자가 현재 메인 아님 · 평가자가 보고자 아님 | 평가 불가 | 평가 가능 |"));
-    assert!(table.contains("| 평가자 자리 | 지명된 소비자 아님 · 작업에 지명된 소비자의 메인 재임 이력 있음 · 평가자가 현재 메인 · 평가자가 보고자 | 평가 가능 | 평가 불가 |"));
+    assert!(table.contains("| 평가자 자리 | 소비자 본인 · 소비자의 메인 이력 없음 · 평가자가 현재 메인 아님 · 평가자가 보고자 아님 | 평가 불가 | 평가 가능 |"));
+    assert!(table.contains("| 평가자 자리 | 소비자 아님 · 소비자의 메인 이력 있음 · 평가자가 현재 메인 · 평가자가 보고자 | 평가 가능 | 평가 불가 |"));
     assert_eq!(table.lines().count(), 4);
 }
 

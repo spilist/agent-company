@@ -79,6 +79,7 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
         .collect::<Vec<_>>();
     output_binding::validate_artifacts(&after, &changed_names)?;
     validate_issue_templates(&after)?;
+    let mut changed_callers = 0;
     for name in changed_names
         .iter()
         .filter(|name| name.starts_with("generated-output::"))
@@ -90,6 +91,9 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
             && super::audit::consumer_identical_move(&before, &after, name)
         {
             continue;
+        }
+        if name.starts_with("generated-output::consumers::consumer_") {
+            changed_callers += 1;
         }
         validate_output_source(&before, &after, name)?;
         let suite = name
@@ -246,6 +250,11 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
     }
     if changed == 0 {
         return Ok(None);
+    }
+    if changed_callers > 0 {
+        table.push_str(&format!(
+            "\n※ 호출 코드 {changed_callers}곳도 바뀜(표에 없음)\n"
+        ));
     }
     if table.len() > 60000 {
         return Err("The changed-row table is too large for one installation decision".into());
@@ -443,14 +452,14 @@ fn case_label(rule: &str, args: &[Value]) -> String {
     {
         return [
             if args[0].as_bool() == Some(true) {
-                "지명된 소비자"
+                "소비자 본인"
             } else {
-                "지명된 소비자 아님"
+                "소비자 아님"
             },
             if args[1].as_bool() == Some(true) {
-                "작업에 지명된 소비자의 메인 재임 이력 있음"
+                "소비자의 메인 이력 있음"
             } else {
-                "작업에 지명된 소비자의 메인 재임 이력 없음"
+                "소비자의 메인 이력 없음"
             },
             if args[2].as_bool() == Some(true) {
                 "평가자가 현재 메인"

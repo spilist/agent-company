@@ -1,4 +1,11 @@
 pub(super) fn covered(changed_names: &[String], suite: &str, specific: &str) -> Option<bool> {
+    if suite == "consumers" && specific.starts_with("consumer_") {
+        return Some(
+            changed_names
+                .iter()
+                .any(|changed| !changed.starts_with("generated-output::")),
+        );
+    }
     if specific.starts_with("consumer_") {
         return Some(false);
     }
