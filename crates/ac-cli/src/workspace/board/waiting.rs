@@ -399,11 +399,14 @@ pub fn pulse(
             work.why = (next == generated::Next::Resume)
                 .then(|| record.and_then(|task| task.reports.last()?.resume_when.clone()))
                 .flatten();
-            // A prose wait over an earlier hold of the same sortie still shows that hold's step.
+            // A prose wait shows its own reason only once every earlier hold of the sortie is
+            // accepted; until then the open hold's step is the reason.
             let prose = record.is_some_and(|task| {
                 crate::journal::prerequisites::current_wait(task)
-                    .is_some_and(|w| w.outcome == Outcome::Waiting)
-                    && crate::journal::prerequisites::holds(task).next().is_none()
+                    .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)
+                    && crate::journal::prerequisites::unheld(task, |id| {
+                        records.get(id).map(|t| (t.state.phase, t.state.revision))
+                    })
             });
             if work.resumes_by.is_some() && !prose {
                 work.why = Some(work.standing.clone());

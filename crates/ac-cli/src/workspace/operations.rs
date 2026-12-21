@@ -449,7 +449,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                                 .reports
                                 .iter()
                                 .any(|r| r.id == *report && r.commit.is_some());
-                        if !(task.state.phase == journal::generated::Phase::Waiting || repair)
+                        let waiting = task.state.phase == journal::generated::Phase::Waiting
+                            && super::worker::resume::restartable_now(db, &task)?;
+                        if !(waiting || repair)
                             || task.latest_report.as_deref() != Some(report)
                             || !super::worker::resume::valid_trigger(db, &id, report, trigger)?
                         {

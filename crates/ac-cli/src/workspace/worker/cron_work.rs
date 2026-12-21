@@ -79,12 +79,20 @@ pub(super) fn released(board: &Value) -> std::collections::HashSet<String> {
         .collect()
 }
 
-fn names_prerequisites(task: &Value) -> bool {
-    task["reports"].as_array().is_some_and(|reports| {
-        reports.iter().any(|r| {
-            r["id"] == task["latest_report"] && r["after"].as_array().is_some_and(|a| !a.is_empty())
-        })
-    })
+/// Whether a main or commander message may continue this waiting task: the same rule as the
+/// message restart, so an earlier hold of the sortie still open keeps the owner from being woken.
+fn message_continuable(board: &Value, task: &Value) -> bool {
+    use crate::journal::{generated::Phase, types::Task};
+    let tasks = board["journal"]["tasks"].as_array();
+    let current = |id: &str| -> Option<(Phase, u64)> {
+        let task = tasks?.iter().find(|t| t["id"] == id)?;
+        Some((
+            serde_json::from_value(task["state"]["phase"].clone()).ok()?,
+            task["state"]["revision"].as_u64()?,
+        ))
+    };
+    serde_json::from_value::<Task>(task.clone())
+        .is_ok_and(|task| super::resume::message_restartable(&task, current))
 }
 
 pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
@@ -100,7 +108,7 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
             if phase != "running" && phase != "waiting" {
                 return None;
             }
-            if phase == "waiting" && names_prerequisites(task) {
+            if phase == "waiting" && !message_continuable(board, task) {
                 return None;
             }
             let id = task["id"].as_str()?;
@@ -179,9 +187,12 @@ mod tests {
             {"id":"w","state":{"phase":"waiting"},"current_sortie":"t","sorties":[{"id":"t","owner":"cron"}]},
             {"id":"other","state":{"phase":"running"},"current_sortie":"u","sorties":[{"id":"u","owner":"other"}]}
         ]},"main_brief":{"main_session":"main"},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"tw","target":{"kind":"task","id":"w"},"session":"cron"}],"comments":[{"thread":"tw","actor":"main","acknowledged_by":["cron"],"recorded_at":"2026-12-21T01:00:00Z"},{"thread":"tw","actor":"peer","acknowledged_by":[],"recorded_at":"2026-12-21T01:00:00Z"},{"thread":"tw","actor":"commander","acknowledged_by":[],"recorded_at":"2026-12-20T23:00:00Z"}]});
-        b["journal"]["tasks"][1]["latest_report"] = json!("ws-plain");
-        b["journal"]["tasks"][1]["reports"] =
-            json!([{"id":"ws-plain","recorded_at":"2026-12-21T00:00:00Z"}]);
+        let mut w = task("w", "waiting", 1);
+        w["current_sortie"] = json!("t");
+        w["sorties"] = json!([{"id":"t","owner":"cron","basis":{"mission_revision":1,"revision":1,"generation":1},"recorded_at":"2026-12-20T00:00:00Z"}]);
+        w["latest_report"] = json!("ws-plain");
+        w["reports"] = json!([wait("ws-plain", json!([]))]);
+        b["journal"]["tasks"][1] = w;
         assert_eq!(stopped(&b), [("r".into(), "s".into())]);
         b["comments"][0]["acknowledged_by"] = json!([]);
         assert_eq!(
@@ -197,8 +208,27 @@ mod tests {
         assert!(stopped(&b).is_empty());
         b["comments"][0]["acknowledged_by"] = json!([]);
         b["journal"]["tasks"][1]["latest_report"] = json!("ws-wait");
-        b["journal"]["tasks"][1]["reports"] = json!([{"id":"ws-wait","recorded_at":"2026-12-21T00:00:00Z","after":[{"task":"r","revision":1}]}]);
+        b["journal"]["tasks"][1]["reports"] =
+            json!([wait("ws-wait", json!([{"task":"r","revision":1}]))]);
         assert!(stopped(&b).is_empty());
+        // A prose wait over an earlier hold on r: main's unread message does not wake the owner
+        // while r is open or revised, and does once r is accepted at the recorded revision.
+        b["journal"]["tasks"][1]["latest_report"] = json!("ws-plain");
+        b["journal"]["tasks"][1]["reports"] = json!([
+            wait("ws-wait", json!([{"task":"r","revision":1}])),
+            wait("ws-plain", json!([]))
+        ]);
+        assert!(stopped(&b).is_empty());
+        b["journal"]["tasks"][0]["state"] = json!({"phase":"accepted","revision":2});
+        assert!(stopped(&b).is_empty());
+        b["journal"]["tasks"][0]["state"] = json!({"phase":"accepted","revision":1});
+        assert_eq!(stopped(&b), [("w".into(), "t".into())]);
+    }
+
+    fn wait(id: &str, after: Value) -> Value {
+        json!({"id":id,"sortie":"t","basis":{"mission_revision":1,"revision":1,"generation":1},
+            "actor":"cron","outcome":"waiting","summary":"r","resume_when":"w","evidence":[],
+            "after":after,"recorded_at":"2026-12-21T00:00:00Z"})
     }
 
     fn task(id: &str, phase: &str, revision: u64) -> Value {

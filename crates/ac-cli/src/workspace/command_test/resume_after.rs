@@ -505,6 +505,18 @@ fn a_message_does_not_restart_a_prose_wait_over_an_earlier_hold() {
         standing(&w, draft),
         "Waits are held with no open prerequisite · main decides"
     );
+    let row = w.show()["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["work"].as_array().unwrap())
+        .find(|row| row["task"] == draft)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        row["why"], "ws-main-1219-composer is accepted",
+        "a released prose wait shows its own reason again: {row}"
+    );
     w.apply(
         "go-on-now",
         "commander",
@@ -512,4 +524,55 @@ fn a_message_does_not_restart_a_prose_wait_over_an_earlier_hold() {
     );
     w.apply("message-restart-now","worker-a",json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":expected(&w,draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-rewait","resume_trigger":"go-on-now"}));
     assert_eq!(thread(&w, draft)["session"], "worker-b");
+}
+
+#[test]
+fn a_chain_of_waits_names_who_may_assess_its_end_on_pulse_and_home() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut ids = Vec::new();
+    for key in ["chain-c", "chain-b", "chain-a"] {
+        let id = w.apply(key, "worker-a", work(&w, &main, &mission))["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let sortie = w.apply(
+            &format!("take-{key}"),
+            "worker-a",
+            take(&id, expected(&w, &id)),
+        )["result"]["key"]
+            .clone();
+        ids.push((id, sortie));
+    }
+    let [(c, c_sortie), (b, b_sortie), (a, a_sortie)] = &ids[..] else {
+        unreachable!()
+    };
+    w.apply(
+        "b-wait",
+        "worker-a",
+        wait(&w, b, b_sortie, json!([c]), false),
+    );
+    w.apply(
+        "a-wait",
+        "worker-a",
+        wait(&w, a, a_sortie, json!([b]), false),
+    );
+    w.apply("c-judge","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{c}")},"capabilities":["assess"],"source":w.show()["comments"][0]["source"],"reason":"The named consumer judges this task."}));
+    w.apply("c-report", "worker-a", report(&w, c, c_sortie));
+    // A waits on B, B waits on C, C is reported to worker-b: worker-b acts for A, not B's worker.
+    assert_eq!(standing(&w, a), format!("Waits for {b} · Waiting"));
+    assert_eq!(blocked(&w, a)["who"], "worker-b", "{}", blocked(&w, a));
+    assert_eq!(turn(&w, a)["who"], "worker-b", "{}", turn(&w, a));
+    // Without a reviewer who may assess C now, main finds one; the nominal judge is not named.
+    w.apply(
+        "c-judge-revoked",
+        "commander",
+        json!({"operation":"revoke","grant":"c-judge","reason":"Designation cancelled."}),
+    );
+    assert_eq!(blocked(&w, a)["who"], "worker-a", "{}", blocked(&w, a));
+    assert_eq!(turn(&w, a)["who"], "worker-a", "{}", turn(&w, a));
 }

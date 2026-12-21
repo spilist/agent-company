@@ -2,7 +2,7 @@ use super::Goal;
 use crate::journal::{generated::Phase, prerequisites::By};
 use std::collections::{HashMap, HashSet};
 
-type Turns = HashMap<String, (Phase, String, Option<By>)>;
+type Turns = HashMap<String, (Phase, Option<By>)>;
 
 /// Names who can move each waiting row: nobody in particular for member pickup, the live main for a
 /// decision, and for an open prerequisite whoever can move that prerequisite. A waiting
@@ -18,12 +18,7 @@ pub(super) fn resolve(
     let turns: Turns = goals
         .iter()
         .flat_map(|g| &g.work)
-        .map(|w| {
-            (
-                w.task.clone(),
-                (w.phase, w.judge.clone(), w.resumes_by.clone()),
-            )
-        })
+        .map(|w| (w.task.clone(), (w.phase, w.resumes_by.clone())))
         .collect();
     for work in goals.iter_mut().flat_map(|g| g.work.iter_mut()) {
         work.resumer = work.resumes_by.as_ref().map(|by| match by {
@@ -48,17 +43,16 @@ fn actor<'a>(
             return live.clone();
         }
         return match turns.get(id) {
-            Some((Phase::Reported, judge, _)) => {
-                Some(reviewers.get(id).cloned().unwrap_or_else(|| judge.clone()))
-            }
-            Some((Phase::Ready, ..)) | Some((Phase::Waiting, _, Some(By::Member))) => None,
-            Some((Phase::Waiting, _, Some(By::Task(next)))) => {
+            // Only a reviewer who may assess now moves a report; without one, main finds one.
+            Some((Phase::Reported, _)) => reviewers.get(id).cloned().or_else(|| live.clone()),
+            Some((Phase::Ready, _)) | Some((Phase::Waiting, Some(By::Member))) => None,
+            Some((Phase::Waiting, Some(By::Task(next)))) => {
                 id = next;
                 continue;
             }
             // A waiting prerequisite that needs a decision, or whose step is undecided, is main's;
             // its stopped worker cannot move it.
-            Some((Phase::Waiting, _, Some(By::Main) | None)) => live.clone(),
+            Some((Phase::Waiting, Some(By::Main) | None)) => live.clone(),
             _ => sessions.get(id).cloned().flatten(),
         };
     }
@@ -68,9 +62,9 @@ fn actor<'a>(
 mod tests {
     use super::*;
 
-    fn turns(rows: &[(&str, Phase, &str, Option<By>)]) -> Turns {
+    fn turns(rows: &[(&str, Phase, Option<By>)]) -> Turns {
         rows.iter()
-            .map(|(id, phase, judge, by)| ((*id).into(), (*phase, (*judge).into(), by.clone())))
+            .map(|(id, phase, by)| ((*id).into(), (*phase, by.clone())))
             .collect()
     }
 
@@ -84,40 +78,40 @@ mod tests {
             ("d", Some("worker-d".into())),
         ]
         .into();
-        let reviewers: HashMap<String, String> = [("c".into(), "reviewer-r".into())].into();
+        let authorized: HashMap<String, String> = [("c".into(), "reviewer-r".into())].into();
         let live = Some("main".to_owned());
-        let who = |rows: &[(&str, Phase, &str, Option<By>)], id: &str| {
-            actor(id, &turns(rows), &sessions, &reviewers, &live)
+        let who = |rows: &[(&str, Phase, Option<By>)], id: &str, reviewers: &HashMap<_, _>| {
+            actor(id, &turns(rows), &sessions, reviewers, &live)
         };
         // A waits on B, B waits on C, C is reported to R: R acts, not B's stopped worker.
         let chain = [
-            ("a", Phase::Waiting, "j", task("b")),
-            ("b", Phase::Waiting, "j", task("c")),
-            ("c", Phase::Reported, "j", None),
+            ("a", Phase::Waiting, task("b")),
+            ("b", Phase::Waiting, task("c")),
+            ("c", Phase::Reported, None),
         ];
-        assert_eq!(who(&chain, "b"), Some("reviewer-r".into()));
+        assert_eq!(who(&chain, "b", &authorized), Some("reviewer-r".into()));
+        // Without a reviewer who may assess C now, main finds one; the nominal judge does not act.
+        assert_eq!(who(&chain, "b", &HashMap::new()), live);
         // Deeper chains end at a running worker, a ready pickup, or main's decision.
         let deeper = |end: (Phase, Option<By>)| {
             [
-                ("b", Phase::Waiting, "j", task("c")),
-                ("c", Phase::Waiting, "j", task("d")),
-                ("d", end.0, "j", end.1),
+                ("b", Phase::Waiting, task("c")),
+                ("c", Phase::Waiting, task("d")),
+                ("d", end.0, end.1),
             ]
         };
-        assert_eq!(
-            who(&deeper((Phase::Running, None)), "b"),
-            Some("worker-d".into())
-        );
-        assert_eq!(who(&deeper((Phase::Ready, None)), "b"), None);
-        assert_eq!(who(&deeper((Phase::Waiting, Some(By::Member))), "b"), None);
-        assert_eq!(who(&deeper((Phase::Waiting, Some(By::Main))), "b"), live);
+        let at = |end| who(&deeper(end), "b", &authorized);
+        assert_eq!(at((Phase::Running, None)), Some("worker-d".into()));
+        assert_eq!(at((Phase::Ready, None)), None);
+        assert_eq!(at((Phase::Waiting, Some(By::Member))), None);
+        assert_eq!(at((Phase::Waiting, Some(By::Main))), live);
         // An undecided waiting prerequisite has no step; main, not its stopped worker, acts.
-        assert_eq!(who(&deeper((Phase::Waiting, None)), "b"), live);
+        assert_eq!(at((Phase::Waiting, None)), live);
         // A cycle that slipped past recording is main's to break and does not loop.
         let cycle = [
-            ("b", Phase::Waiting, "j", task("c")),
-            ("c", Phase::Waiting, "j", task("b")),
+            ("b", Phase::Waiting, task("c")),
+            ("c", Phase::Waiting, task("b")),
         ];
-        assert_eq!(who(&cycle, "b"), live);
+        assert_eq!(who(&cycle, "b", &authorized), live);
     }
 }

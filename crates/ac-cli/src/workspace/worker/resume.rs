@@ -242,6 +242,27 @@ pub(crate) fn message_restartable(
         && prerequisites::unheld(task, lookup)
 }
 
+/// `message_restartable` against the committed journal, for the restart assignment's guard.
+/// `valid_trigger` stays provenance only, so displaced-restart cleanup still proves its trigger
+/// after the task left the waiting phase.
+pub(crate) fn restartable_now(
+    db: &rusqlite::Connection,
+    task: &crate::journal::types::Task,
+) -> Result<bool> {
+    let mut states = std::collections::HashMap::new();
+    for p in crate::journal::prerequisites::holds(task).flat_map(|w| &w.after) {
+        let found: Vec<crate::journal::types::Task> =
+            crate::journal::store::query(db, "SELECT document FROM tasks WHERE id=?1", [&p.task])?;
+        states.insert(
+            p.task.as_str(),
+            found.first().map(|t| (t.state.phase, t.state.revision)),
+        );
+    }
+    Ok(message_restartable(task, |id| {
+        states.get(id).copied().flatten()
+    }))
+}
+
 pub(crate) fn valid_trigger(
     db: &rusqlite::Connection,
     task: &str,
@@ -256,28 +277,6 @@ pub(crate) fn valid_trigger(
     };
     let repair = trigger == repair_key(task, report);
     let operation = if repair { "report" } else { "wait" };
-    if !repair {
-        let found: Vec<crate::journal::types::Task> =
-            crate::journal::store::query(db, "SELECT document FROM tasks WHERE id=?1", [task])?;
-        let Some(found) = found.first() else {
-            return Ok(false);
-        };
-        let mut states = std::collections::HashMap::new();
-        for p in crate::journal::prerequisites::holds(found).flat_map(|w| &w.after) {
-            let state: Vec<crate::journal::types::Task> = crate::journal::store::query(
-                db,
-                "SELECT document FROM tasks WHERE id=?1",
-                [&p.task],
-            )?;
-            states.insert(
-                p.task.as_str(),
-                state.first().map(|t| (t.state.phase, t.state.revision)),
-            );
-        }
-        if !message_restartable(found, |id| states.get(id).copied().flatten()) {
-            return Ok(false);
-        }
-    }
     Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence AND (?5='report' OR json_array_length(w.request,'$.command.after') IS NULL OR json_array_length(w.request,'$.command.after')=0))", params![key, trigger, task, main, operation], |r| r.get(0))?)
 }
 
