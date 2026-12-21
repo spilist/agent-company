@@ -319,7 +319,7 @@ To request a reply from main, set `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDEN
 Run `ac workspace reply --request THREAD "TEXT"` in a conversation routed to main.
 The waiting list shows the requester and recipient. A normal worker comment records progress without requesting a reply.
 Main uses the comment ID and exact digest from `owed_replies` with `ac workspace reply --to THREAD COMMENT DIGEST "TEXT"`, `ac workspace reply --decline THREAD COMMENT DIGEST "REASON" "TEXT"`, or `ac workspace resolve THREAD COMMENT DIGEST "REASON"`.
-Each action handles one request version; a stale reply is linked only to that read version and leaves the latest text owed, and an amendment or separate follow-up is never answered by an earlier text. A plain comment only clears a single unamended commander message or one with a prior hand acknowledgement of its current digest.
+Each action handles one request version; a stale reply is linked only to that read version and leaves the latest text owed, and an amendment or separate follow-up is never answered by an earlier text. A plain comment only clears a single unamended commander message, or a pre-upgrade comment without receiver metadata answering its sole unamended target; an acknowledgement by another client of the same session cannot attach a plain draft to a corrected version.
 When main turns a conversation into work, its conversation in `ac workspace show` or the `status` of `ac workspace mcp` lists that work under `derived`, with who took each task last and what came back, so a participant need not ask again.
 
 ## Use a delegated CLI

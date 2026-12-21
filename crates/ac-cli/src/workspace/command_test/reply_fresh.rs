@@ -165,6 +165,28 @@ fn plain_and_legacy_outcomes_cannot_settle_a_corrected_message_without_exact_evi
     w.apply("read-d2", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":d2}));
     assert_eq!(owed(&w.show(), "intent").unwrap()["digest"], d2, "a later hand acknowledgement cannot retroactively clear an earlier plain reply");
     w.apply("after-read", "worker-a", json!({"operation":"comment","thread":thread,"body":"Plain reply after reading the second correction."}));
+    assert_eq!(owed(&w.show(), "intent").unwrap()["digest"], d2, "another client's acknowledgement cannot attach an untargeted draft to the corrected text");
+    success(reply(&w, "worker-a", "exact-d2", &thread, "intent", &d2, "Answer for the exact second correction."));
+    assert!(owed(&w.show(), "intent").is_none());
+}
+
+#[test]
+fn another_clients_read_of_a_correction_cannot_settle_a_stale_plain_draft() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let original = w.show()["comments"][0]["source"]["snapshot"].as_str().unwrap().to_owned();
+    w.apply("other-device-edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected on another device."}));
+    let corrected = owed(&w.show(), "intent").unwrap();
+    let d1 = corrected["digest"].as_str().unwrap().to_owned();
+    assert_ne!(original, d1);
+    w.apply("other-client-read", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":d1}));
+    w.apply("stale-draft-saved", "worker-a", json!({"operation":"comment","thread":thread,"body":"Draft composed against the original text."}));
+    let view = w.show();
+    let still = owed(&view, "intent").expect("a plain draft carries no version to link it to the correction");
+    assert_eq!(still["digest"], d1);
+    assert_eq!(still["body"], "Corrected on another device.");
+    assert!(outcomes(&view, "intent").is_empty());
+    success(reply(&w, "worker-a", "answer-corrected", &thread, "intent", &d1, "Answer for the corrected text."));
     assert!(owed(&w.show(), "intent").is_none());
 }
 
@@ -268,6 +290,8 @@ fn a_plain_reply_needs_one_target_when_written_even_after_a_later_exact_reply_or
             w.apply("withdraw-b", "worker-a", json!({"operation":"resolve_promise","thread":thread,"promise":"promise-b","evidence":null,"reason":"No longer needed."}));
             assert_eq!(w.show()["owed_replies"], json!([a]), "the comment a promise resolution writes answers nothing");
             w.apply("sole", "worker-a", json!({"operation":"comment","thread":thread,"body":"Now only the correction remains."}));
+            assert_eq!(w.show()["owed_replies"], json!([a]), "an untargeted note cannot attach to corrected text even when sole");
+            success(reply(&w, "worker-a", "answer-a", &thread, "intent", a["digest"].as_str().unwrap(), "Only the correction."));
             assert_eq!(w.show()["owed_replies"], json!([]));
         }
     }
@@ -279,8 +303,7 @@ fn a_later_correction_does_not_reopen_a_follow_up_already_answered_on_its_own() 
     let thread = start(&w);
     w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
     let b = owed(&w.show(), "follow").unwrap();
-    w.apply("read-b", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"follow","digest":b["digest"]}));
-    w.apply("sole", "worker-a", json!({"operation":"comment","thread":thread,"body":"Answering the follow-up."}));
+    success(reply(&w, "worker-a", "answer-b", &thread, "follow", b["digest"].as_str().unwrap(), "Answering the follow-up."));
     assert_eq!(w.show()["owed_replies"], json!([]));
     w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected after the reply."}));
     let view = w.show();
@@ -333,18 +356,16 @@ fn a_note_counts_only_for_the_session_responsible_when_it_was_written() {
 }
 
 #[test]
-fn an_exact_resolution_and_the_note_it_left_unambiguous_survive_reassignment() {
+fn an_exact_resolution_and_answer_survive_reassignment() {
     let w = Workspace::new();
     let thread = start(&w);
     w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
     w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected first request."}));
     let before = w.show();
-    for item in before["owed_replies"].as_array().unwrap() {
-        w.apply(&format!("read-{}", item["comment"].as_str().unwrap()), "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":item["comment"],"digest":item["digest"]}));
-    }
+    let a = owed(&before, "intent").unwrap();
     let b = owed(&before, "follow").unwrap();
     w.apply("resolve-b", "worker-a", json!({"operation":"resolve_reply","thread":thread,"source":"follow","digest":b["digest"],"reason":"Settled in person."}));
-    w.apply("sole", "worker-a", json!({"operation":"comment","thread":thread,"body":"Answering the correction."}));
+    success(reply(&w, "worker-a", "answer-a", &thread, "intent", a["digest"].as_str().unwrap(), "Answering the correction."));
     assert_eq!(w.show()["owed_replies"], json!([]));
     let generation = || w.show()["threads"][0]["generation"].clone();
     w.apply("delegate", "worker-a", json!({"operation":"assign","thread":thread,"generation":generation(),"session":"worker-b","reason":"Own the request."}));
@@ -360,7 +381,7 @@ fn a_note_saved_before_receivers_were_recorded_keeps_answering_the_sole_unamende
     w.apply("first-answer", "worker-a", json!({"operation":"comment","thread":thread,"body":"Answering the first request."}));
     w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
     w.apply("second-answer", "worker-a", json!({"operation":"comment","thread":thread,"body":"Answering the follow-up."}));
-    assert!(owed(&w.show(), "follow").is_some(), "a new note after a follow-up needs a read of that text");
+    assert!(owed(&w.show(), "follow").is_some(), "a new note after a follow-up does not identify its version");
     let legacy = |ids: &[&str]| {
         let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
         for id in ids {

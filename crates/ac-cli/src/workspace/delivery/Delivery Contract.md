@@ -63,7 +63,7 @@ The hook requests peer entries with `peer_replies: true`.
 The hook capability is `workspace-reply-resolve-v2`.
 An older `ac` at the PATH name is warned and the gate remains open instead of prescribing a plain reply that cannot settle a versioned message.
 Both commander and peer lines name the exact `--to THREAD COMMENT DIGEST TEXT` reply.
-The [workspace reply rules](<../Workspace Contract.md>) allow a plain reply only for one unambiguous pending commander message at the time of writing.
+The [workspace reply rules](<../Workspace Contract.md>) allow a plain reply only for one unambiguous pending commander message whose text the conversation itself settles; a corrected or later message needs an exact digest reply.
 Reassigning the conversation moves the commander's reply obligation to its receiver. A peer request stays with the bound main, including its reply route and inbox entry, even if an amendment reopens the request after reassignment. Only resolution of a commander message can count toward wiki completion. Ordinary session comments create no reply obligation.
 The hook and reminder use the same list. A request grants no authority and does not cause the controller to type the peer's text into a pane.
 The [returning main's brief](../brief.rs) treats a decline after the latest edit as an explicit invalidation.

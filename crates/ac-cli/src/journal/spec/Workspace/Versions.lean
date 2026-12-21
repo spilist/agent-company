@@ -24,24 +24,26 @@ theorem an_unknown_digest_is_not_a_version (versions : List String) (digest : St
     (unknown : versions.contains digest = false) : knownVersion versions digest = false :=
   unknown
 
-/-- A plain comment can settle only the sole pending commander target at that point
-in request order. Other than the original singleton, the author must have read its version,
-or the comment predates write-time responsibility records and the target is still unamended. -/
-def plainReplySettles (pending : Nat) (singleUnamended legacyUnamended acknowledgedLatest : Bool) : Bool :=
-  pending == 1 && (singleUnamended || legacyUnamended || acknowledgedLatest)
+/-- A plain comment can settle only the sole pending commander target that is unambiguous
+from the conversation itself: the only commander text ever posted, or a pre-upgrade comment
+without write-time receiver metadata answering an unamended target. A session acknowledgement
+is not an input: it cannot prove which version an independently composed reply answered. -/
+def plainReplySettles (pending : Nat) (singleUnamended legacyUnamended : Bool) : Bool :=
+  pending == 1 && (singleUnamended || legacyUnamended)
 
-theorem plain_reply_needs_a_unique_read_target (pending : Nat)
-    (singleUnamended legacyUnamended acknowledgedLatest : Bool) :
-    plainReplySettles pending singleUnamended legacyUnamended acknowledgedLatest = true ↔
-      pending = 1 ∧ (singleUnamended = true ∨ legacyUnamended = true ∨ acknowledgedLatest = true) := by
-  simp [plainReplySettles, or_assoc]
-
-theorem reading_both_does_not_choose_a_target (pending : Nat) (legacy : Bool) (multiple : 1 < pending) :
-    plainReplySettles pending false legacy true = false := by
-  simp [plainReplySettles, Nat.ne_of_gt multiple]
-
-theorem a_new_note_after_a_follow_up_needs_a_read (pending : Nat) :
-    plainReplySettles pending false false false = false := by
+theorem plain_reply_needs_a_unique_unamended_target (pending : Nat)
+    (singleUnamended legacyUnamended : Bool) :
+    plainReplySettles pending singleUnamended legacyUnamended = true ↔
+      pending = 1 ∧ (singleUnamended = true ∨ legacyUnamended = true) := by
   simp [plainReplySettles]
+
+theorem a_plain_reply_does_not_choose_a_corrected_target (pending : Nat) (multiple : Bool) :
+    plainReplySettles pending multiple false = true → pending = 1 ∧ multiple = true := by
+  simp [plainReplySettles]
+
+theorem an_unambiguous_plain_reply_cannot_settle_two_targets (pending : Nat)
+    (multiple : 1 < pending) (unamended : Bool) :
+    plainReplySettles pending unamended true = false := by
+  simp [plainReplySettles, Nat.ne_of_gt multiple]
 
 end AcWorkspace
