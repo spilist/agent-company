@@ -196,7 +196,10 @@ test.describe(name, () => {
       expect(now.amended!.original).toBe('Alpha plan');
       expect(now.source).toEqual(original.source);
       expect(now.acknowledged_by, 'the receiver holds the earlier text').toEqual([]);
-      expect(view.delivery.pending.filter(p => p.thread === original.thread)).toEqual([{ thread: original.thread, session: 'fixture-codex', count: 1, commander: [original.id] }]);
+      expect(view.delivery.pending.filter(p => p.thread === original.thread), 'the full read carries the one pending original at its latest text and digest, so the earlier reading no longer counts').toEqual([{
+        thread: original.thread, session: 'fixture-codex', count: 1, commander: [original.id],
+        messages: [{ id: original.id, actor: original.actor, recorded_at: original.recorded_at, body: 'Alpha plan, corrected', digest: now.amended!.digest, amended_at: now.amended!.at }],
+      }]);
       const status = pane(page).getByLabel('Latest input delivery');
       await expect(status, 'the workspace delivers; only the author sends').toContainText('Not delivered: AC_OVERLORD is not set');
       await expect(status).not.toContainText(/not sent/i);

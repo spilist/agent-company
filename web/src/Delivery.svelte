@@ -11,7 +11,7 @@
   {#each recipients as pending (pending.session)}
     {@const receiver = data.delivery.receivers.find(r => r.session === pending.session && (!r.refused?.length || r.refused.some(m => data.comments.some(c => c.thread === thread.id && c.id === m.id && (c.amended?.digest ?? c.source.snapshot) === m.digest))))}
     <p>{pending.count} {pending.count === 1 ? 'message waits' : 'messages wait'} for {actorName(data, pending.session)}.{#if pending.due_at} Automated input is held here until <time datetime={pending.due_at}>{new Date(pending.due_at).toLocaleString()}</time>.{/if}</p>
-    {#if receiver}<p>{waiting(receiver)} <span class="muted">since <time datetime={receiver.observed_at}>{new Date(receiver.observed_at).toLocaleString()}</time></span></p>{/if}
+    {#if receiver}<p>{waiting(receiver)}{#if receiver.action} · {receiver.action}{/if} <span class="muted">since <time datetime={receiver.observed_at}>{new Date(receiver.observed_at).toLocaleString()}</time></span></p>{/if}
   {:else}<p class="muted">{thread.session ? 'No input is waiting for this receiver.' : 'Assign a receiver to enable input delivery.'}</p>{/each}
   {#each attempts as attempt (attempt.id)}
     <p class="attempt"><strong>{attempt.seen_at ? 'Seen' : sent(attempt, 'Delivered; not seen')}</strong> <code>{attempt.id}</code> <span class="muted">{attempt.messages.length} {attempt.messages.length === 1 ? 'message' : 'messages'} · {actorName(data, attempt.session)} · <time datetime={attempt.sent_at}>{new Date(attempt.sent_at).toLocaleString()}</time></span></p>

@@ -1,9 +1,7 @@
 //! Admission and timing for full local verification.
 #[cfg(target_os = "linux")]
 mod cancel;
-#[cfg(not(target_os = "macos"))]
-use super::verify_local;
-use super::{Result, clean_tree, git, phase};
+use super::{Result, clean_tree, git, phase, verify_local};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -433,9 +431,6 @@ pub fn run() -> Result {
     let before = tree
         .as_ref()
         .and_then(|_| super::reuse::fingerprint_for(slot, super::reuse::full_scope()));
-    #[cfg(target_os = "macos")]
-    super::reuse::verify_macos()?;
-    #[cfg(not(target_os = "macos"))]
     phase("Local verification", verify_local)?;
     let elapsed = start.elapsed().as_millis();
     if let Some(tree) = &tree
@@ -453,6 +448,8 @@ pub fn run() -> Result {
 }
 
 pub fn cases() -> Result {
+    super::platform::cases()?;
+    super::web::cases()?;
     #[cfg(target_os = "linux")]
     lanes::cases()?;
     super::docscope::cases()?;

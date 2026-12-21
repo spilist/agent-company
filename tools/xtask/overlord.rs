@@ -103,16 +103,26 @@ pub fn stage(prefix: Option<&str>) -> Result {
 pub fn prepare(hosted: bool) -> Result {
     dashboard()?;
     let manifest = ["--manifest-path", "vendor/overlord/Cargo.toml"];
-    let home = "/tmp/home";
+    let temp;
+    let home = if cfg!(target_os = "linux") {
+        temp = None;
+        PathBuf::from("/tmp/home")
+    } else {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().to_path_buf();
+        temp = Some(dir);
+        path
+    };
     let mut tests = super::test_command(
         hosted,
         &[
             "env",
-            &format!("TMPDIR={home}"),
-            &format!("OVERLORD_CONFIG_DIR={home}/fixture"),
+            &format!("TMPDIR={}", home.display()),
+            &format!("OVERLORD_CONFIG_DIR={}/fixture", home.display()),
         ],
     )?;
     run(tests.args(manifest))?;
+    drop(temp);
     run(command("cargo").args(["build", "--locked"]).args(manifest))
 }
 

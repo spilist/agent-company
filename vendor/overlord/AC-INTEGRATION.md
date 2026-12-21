@@ -11,6 +11,7 @@ tree. Future updates should compare against this base and carry these changes
 forward deliberately; a generally useful fix can be offered upstream separately.
 
 The ANSI row reader in `src/file_state/input_box/row.rs` is shared with the ac delivery diagnostic.
+The input-box refusal reason in `src/daemon/input/refusal.rs` is shared with the ac delivery controller, which names that cause from it.
 Overlord alone decides whether input is clear.
 This repository carries the deployed `install-vkb` changes through `93c6f7664e7409620413755fdba4f762fbb90362`, native Muse and OpenCode observers, Muse quota collection and separate Go accounts.
 From the repository root, `cargo xtask install-overlord "$PWD/target/staged"` builds and installs the daemon without fetching another repository or changing the user service.
