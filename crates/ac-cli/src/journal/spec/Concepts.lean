@@ -91,8 +91,8 @@ def concepts : List Concept := [
     evidence := [.lean ``AcJournal.Guard.evidence, .lean ``AcJournal.Guard.report,
       .lean ``AcJournal.Action.report] },
   { id := "verdict", name := "Verdict", alias := "assessment, acceptance", vocabulary := some "acceptance",
-    purpose := "Establish completion only through the judgment of the consumer the task names."
-    state := [⟨"consumer", "Who may judge, taken from the task revision."⟩,
+    purpose := "Establish completion only through the judgment of the holder of the [judging seat](<Landing.md>), as the [Workspace Contract](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) defines it."
+    state := [⟨"consumer", "The consumer named on the task revision, who judges unless the judging seat rule says otherwise."⟩,
       ⟨"counterexample", "A wrong result that could still pass, and what ruled it out."⟩,
       ⟨"verdict", "Accepted, or rejected with a summary of what stays unmet."⟩]
     actions := [⟨"accept", "Complete the task, naming a counterexample and what ruled it out."⟩,
@@ -159,7 +159,7 @@ def syncs : List Sync := [
     "A command naming an older revision or generation is refused.",
     .lean ``AcJournal.tokensMatch⟩,
   ⟨"report-names-head", "report.report", "landing.merge",
-    "The queue merges only the commit the report names.",
+    "The report pins the source commit; the queue merges a verified integration commit built from that commit and the current base, and checks its head and tested tree.",
     .lean ``AcLanding.headMatches⟩,
   ⟨"install-asks", "landing.install", "conversation.comment",
     "A change that needs a choice is not clear to install until the commander or main has chosen on the conversation.",

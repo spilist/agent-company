@@ -66,7 +66,7 @@ Rules open from many phases are not drawn:
 | accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | reject-reopens | verdict.reject | task.claim | Rejecting returns the task to ready and clears the sortie, so the next claim starts a new generation. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | revision-voids-report | task.revise | verdict.accept | A command naming an older revision or generation is refused. | Lean `AcJournal.tokensMatch` | Lean name resolves |
-| report-names-head | report.report | landing.merge | The queue merges only the commit the report names. | Lean `AcLanding.headMatches` | Lean name resolves |
+| report-names-head | report.report | landing.merge | The report pins the source commit; the queue merges a verified integration commit built from that commit and the current base, and checks its head and tested tree. | Lean `AcLanding.headMatches` | Lean name resolves |
 | install-asks | landing.install | conversation.comment | A change that needs a choice is not clear to install until the commander or main has chosen on the conversation. | Lean `AcLanding.installClear` | Lean name resolves |
 | wake-claims | wake.run | task.claim | The woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the consumer's verdict completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
@@ -144,14 +144,14 @@ A report without evidence is refused, and the verdict can name only the latest r
 
 ## Verdict
 
-Purpose: Establish completion only through the judgment of the consumer the task names.
+Purpose: Establish completion only through the judgment of the holder of the [judging seat](<Landing.md>), as the [Workspace Contract](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) defines it.
 Code names: assessment, acceptance.
 Vocabulary entry: `acceptance` in the [company vocabulary](<Company Vocabulary.yaml>).
 Status: cites Lean names that resolve.
 
 ### State
 
-- consumer: Who may judge, taken from the task revision.
+- consumer: The consumer named on the task revision, who judges unless the judging seat rule says otherwise.
 - counterexample: A wrong result that could still pass, and what ruled it out.
 - verdict: Accepted, or rejected with a summary of what stays unmet.
 
