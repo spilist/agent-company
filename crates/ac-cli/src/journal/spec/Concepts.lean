@@ -1,3 +1,4 @@
+import Board
 import Emit
 import Workspace
 import Landing
@@ -82,7 +83,38 @@ def continuationCondition : String :=
     if AcWorker.cronQuiet live unknown then some label else none
   String.intercalate " or " allowed
 
+def missionClosure : String :=
+  let status := fun work => if AcBoard.goalClosed work then "closed" else "open"
+  "With no tasks the mission is " ++ status [] ++ ". With work it closes when every task is in one of these phases: " ++
+    String.intercalate ", " (AcBoard.finishedPhases.map fun p => p.name.toLower) ++
+    ". One cancelled task alone leaves it " ++ status [.cancelled] ++
+    ". Cancellation drops work without establishing success."
+
+def areaExample : String :=
+  let lookup := fun claims => (AcBoard.areaOf (some "launch") claims).getD "unplaced"
+  "For example, placing the launch goal in correctness gives its work the area " ++
+    lookup [("other", "board"), ("launch", "correctness")] ++ ". With only the other goal placed it is " ++ lookup [("other", "board")] ++ "."
+
 def concepts : List Concept := [
+  { id := "mission", name := "Mission", alias := "goal, mission", vocabulary := none,
+    purpose := "Give one consumer outcome a finish even when tasks in several repositories contribute."
+    state := [⟨"revision", "The current statement of the goal."⟩,
+      ⟨"work", "The tasks belonging to this mission and their phases."⟩]
+    actions := [⟨"group", "Keep contributions to the same outcome under one goal."⟩,
+      ⟨"check", "Recompute closure from all current task phases."⟩]
+    principle := missionClosure ++ " The [roadmap](Roadmap.md) asks us to count the outcome once across repositories. This is a planning rule."
+    evidence := [.lean ``AcBoard.goalClosed, .lean ``AcBoard.finishedPhases,
+      .lean ``AcBoard.a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work,
+      .code "crates/ac-cli/src/workspace/board/mod.rs"] },
+  { id := "area", name := "Area", alias := "area, goal placement", vocabulary := none,
+    purpose := "Keep responsibility for a product concern visible across successive missions."
+    state := [⟨"standard", "What good means for this concern and what evidence shows its current quality."⟩,
+      ⟨"placements", "The goals assigned to the area."⟩]
+    actions := [⟨"place", "Use the first matching question in the [area catalogue](Areas.yaml) to choose one area for a goal."⟩,
+      ⟨"lookup", "Read the recorded placement through the goal. Work without a goal has no area."⟩]
+    principle := "The area persists after its missions close. " ++ areaExample
+    evidence := [.lean ``AcBoard.areaOf, .lean ``AcBoard.a_conversation_outside_a_goal_has_no_area,
+      .lean ``AcBoard.no_area_is_found_where_no_goal_names_one, .design "docs/design/Areas.md"] },
   { id := "task", name := "Task", alias := "work, sortie, claim", vocabulary := some "work",
     purpose := "Let one worker at a time advance a bounded contribution to a mission until a consumer accepts it."
     state := taskState
@@ -158,6 +190,14 @@ def concepts : List Concept := [
       .lean ``AcWorkspace.return_never_overrides_a_changed_route] }]
 
 def syncs : List Sync := [
+  ⟨"accepted-work", "task.accept", "mission.check",
+    "Accepted work contributes to closure alongside any dropped work.", .lean ``AcBoard.goalClosed⟩,
+  ⟨"dropped-work", "task.cancel", "mission.check",
+    "A cancellation can close the mission when it finishes the last outstanding task.", .lean ``AcBoard.finished⟩,
+  ⟨"goal-placement", "mission.group", "area.lookup",
+    "A task inherits its goal’s recorded area. Missing placement stays visible.", .lean ``AcBoard.areaOf⟩,
+  ⟨"lasting-area", "mission.check", "area.place",
+    "Closing a mission leaves its area available for future goals.", .design "docs/design/Areas.md"⟩,
   ⟨"report-names-latest", "report.report", "verdict.accept",
     "A verdict must name the latest delivered report of the current sortie.",
     .lean ``AcJournal.Guard.report⟩,
@@ -270,9 +310,9 @@ def mapSource : String :=
   "Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
   "An arrow is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
   "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
-  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.\n" ++
+  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.\n" ++
   "Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.\n" ++
-  "Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.\n\n" ++
+  "Not covered yet: the product apps, the session concept, and vocabulary entries for mission, area, landing and cron wake.\n\n" ++
   "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++
   "## Task phases\n\nThe transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.\n\n```mermaid\n" ++ phaseMermaid ++ "```\n\n" ++
   "Rules open from many phases are not drawn:\n\n" ++ broadText ++ "\n" ++
