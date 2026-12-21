@@ -172,7 +172,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     assert_eq!(shown["uncovered"]["revision"], 1);
     assert_eq!(shown["uncovered"]["thread"], thread);
     assert_eq!(shown["next"]["action"], "create", "{}", shown["next"]);
-    let digest: String = sha2::Sha256::digest(format!("{mission}:1:{condition}").as_bytes())
+    let digest: String = sha2::Sha256::digest(format!("{mission}:1:1:{condition}").as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
@@ -250,7 +250,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     );
     let stale = w
         .command(
-            "next-stale-reader",
+            &format!("next-{}", "a".repeat(48)),
             "cron-host",
             json!({"operation":"work","thread":thread,"basis":basis_of(&w),"mission":mission,
             "mission_revision":1,"title":condition,"requirements":format!("1. {condition}"),
@@ -269,6 +269,17 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         "the same condition opens one task only"
     );
 
+    let competing = w
+        .command(
+            &format!("next-{}", "b".repeat(48)),
+            "cron-host",
+            json!({"operation":"work","thread":thread,"basis":basis_of(&w),"mission":mission,
+            "mission_revision":1,"title":"Another result","requirements":"1. Another result",
+            "consumer":"commander","session":null,"repository":null}),
+        )
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&competing.stderr).contains("unfinished work"));
     let taken = take(&w, "take-cron", "cron-host", &task);
     let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
     report(&w, "report-cron", "cron-host", &task, &sortie);
@@ -287,5 +298,56 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
             .is_some_and(|r| r.starts_with("achieved:")),
         "{}",
         after["next"]
+    );
+    w.apply(
+        "revise-away",
+        "commander",
+        json!({"operation":"revise","task":task,"expected":super::expected(&w,&task),
+        "title":"Another result","requirements":"1. Check a different result",
+        "consumer":"commander","reason":"Change the planned outcome"}),
+    );
+    let taken = take(&w, "take-other", "cron-host", &task);
+    report(
+        &w,
+        "report-other",
+        "cron-host",
+        &task,
+        taken["result"]["key"].as_str().unwrap(),
+    );
+    accept(
+        &w,
+        "accept-other",
+        "commander",
+        &task,
+        "the other result is missing.",
+    );
+    let reopened = w.show()["uncovered"].clone();
+    assert_eq!(reopened["condition"], condition);
+    assert_ne!(reopened["key"], shown["uncovered"]["key"]);
+    let command = |actor| {
+        w.command(
+            reopened["key"].as_str().unwrap(),
+            actor,
+            json!({"operation":"work","thread":thread,"basis":reopened["basis"],"mission":mission,
+        "mission_revision":1,"title":condition,"requirements":format!("1. {condition}"),
+        "consumer":"commander","session":null,"repository":null}),
+        )
+    };
+    let mut left = command("commander");
+    let mut right = command("cron-host");
+    let (a, b) = std::thread::scope(|scope| {
+        let a = scope.spawn(move || left.output().unwrap());
+        let b = right.output().unwrap();
+        (a.join().unwrap(), b)
+    });
+    assert_ne!(a.status.success(), b.status.success(), "{a:?} {b:?}");
+    let tasks = tasks_of(&w);
+    assert_eq!(tasks.len(), 2);
+    let new = tasks.iter().find(|t| t["id"] != task).unwrap();
+    take(
+        &w,
+        "take-reopened",
+        "cron-host",
+        new["id"].as_str().unwrap(),
     );
 }

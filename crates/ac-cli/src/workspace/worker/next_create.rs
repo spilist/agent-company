@@ -36,7 +36,11 @@ pub(super) fn numbered_conditions(intent: &str) -> Vec<String> {
 pub(super) fn request(board: &Value) -> Option<Value> {
     let open = board["uncovered"].as_object()?;
     let condition = open.get("condition")?.as_str()?;
-    let title: String = condition.chars().take(120).collect();
+    let title: String =
+        format!("Verify prior results and complete only missing work — {condition}")
+            .chars()
+            .take(120)
+            .collect();
     Some(json!({"key": open.get("key")?, "acting": null, "command": {
         "operation": "work",
         "thread": open.get("thread")?,
@@ -102,15 +106,19 @@ pub(super) fn uncovered_conditions<'a, C>(
         if latest.amended.is_some() {
             continue;
         }
+        let conditions = numbered_conditions(&latest.intent);
+        if conditions.is_empty() {
+            continue;
+        }
         let tasks: Vec<&Task> = journal
             .tasks
             .iter()
             .filter(|t| t.mission == goal.mission)
             .collect();
-        let covered = coverage(mission, &tasks);
-        if let Some(condition) = numbered_conditions(&latest.intent)
+        let covered = coverage(&tasks);
+        if let Some(condition) = conditions
             .into_iter()
-            .find(|condition| !covered(&normalize(condition)))
+            .find(|condition| !covered.contains(&normalize(condition)))
         {
             found.push((mission, latest, condition));
         }
@@ -118,50 +126,35 @@ pub(super) fn uncovered_conditions<'a, C>(
     found
 }
 
-pub(super) fn coverage<'a>(mission: &'a Mission, tasks: &[&Task]) -> impl Fn(&str) -> bool + 'a {
-    let conditions_of = |number: u64| -> Vec<String> {
-        mission
-            .revisions
-            .iter()
-            .filter(|revision| revision.revision == number)
-            .flat_map(|revision| numbered_conditions(&revision.intent))
-            .map(|condition| normalize(&condition))
-            .collect()
-    };
-    let mut texts = Vec::new();
-    let mut planned = std::collections::HashSet::new();
-    for task in tasks {
-        let latest = task.requirements();
-        let text = normalize(&format!("{} {}", latest.title, latest.requirements));
-        let mut numbers: Vec<u64> = task.revisions.iter().map(|r| r.mission_revision).collect();
-        numbers.dedup();
-        for number in numbers {
-            let held = conditions_of(number);
-            if !held.iter().any(|condition| text.contains(condition)) {
-                planned.extend(held);
-            }
-        }
-        texts.push(text);
-    }
-    move |condition: &str| {
-        planned.contains(condition) || texts.iter().any(|t| t.contains(condition))
-    }
+fn coverage(tasks: &[&Task]) -> std::collections::HashSet<String> {
+    tasks
+        .iter()
+        .flat_map(|task| numbered_conditions(&task.requirements().requirements))
+        .map(|condition| normalize(&condition))
+        .collect()
 }
 
 pub fn open_once(db: &Connection, mission: &str, requirements: &str) -> Result<()> {
     let Some(condition) = requirements.strip_prefix("1. ") else {
         return Ok(());
     };
-    let mission: Mission =
-        crate::journal::store::load(db, "SELECT document FROM missions WHERE id=?1", mission)?;
+
     let tasks: Vec<Task> = crate::journal::store::query(
         db,
         "SELECT document FROM tasks WHERE json_extract(document,'$.mission')=?1",
-        [&mission.id],
+        [mission],
     )?;
     let tasks: Vec<&Task> = tasks.iter().collect();
-    if coverage(&mission, &tasks)(&normalize(condition)) {
+    if coverage(&tasks).contains(&normalize(condition)) {
         return Err("The goal condition is already covered by a task".into());
+    }
+    if !board_generated::goal_closed(
+        &tasks
+            .iter()
+            .map(|task| task.state.phase)
+            .collect::<Vec<_>>(),
+    ) {
+        return Err("The goal has unfinished work".into());
     }
     Ok(())
 }
@@ -222,8 +215,13 @@ pub fn uncovered<C>(
             continue;
         }
         let basis = serde_json::to_value(super::super::threads::basis(db, &thread)?)?;
+        let count = journal
+            .tasks
+            .iter()
+            .filter(|task| task.mission == mission.id)
+            .count();
         let digest = crate::storage::digest(
-            format!("{}:{}:{condition}", mission.id, revision.revision).as_bytes(),
+            format!("{}:{}:{count}:{condition}", mission.id, revision.revision).as_bytes(),
         );
         return Ok(Some(Uncovered {
             mission: mission.id.clone(),

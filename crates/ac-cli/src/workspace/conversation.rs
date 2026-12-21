@@ -351,7 +351,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             require_destination(db, &request.actor, mission, Capability::Create)?;
             super::repositories::require(db, repository)?;
             operations::validate_consumer(db, consumer)?;
-            if request.key.starts_with("next-") {
+            if request.key.strip_prefix("next-").is_some_and(|digest| {
+                digest.len() == 48 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            }) {
                 super::worker::next::open_once(db, mission, requirements)?;
             }
             let receipt = run(JournalCommand::Task {

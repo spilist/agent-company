@@ -133,10 +133,6 @@ fn journal(missions: Vec<Mission>, tasks: Vec<Task>) -> Journal {
     }
 }
 
-fn worded_by_main() -> Task {
-    task("1. Old condition worded by main")
-}
-
 const TWO: &str =
     "1. old condition\n2. Counterexample: remaining condition.\nRuled out by creating it.";
 const REMAINING: &str = "Counterexample: remaining condition. Ruled out by creating it.";
@@ -148,20 +144,40 @@ fn a_condition_the_finished_work_never_quoted_is_found() {
 }
 
 #[test]
-fn a_condition_the_planner_already_saw_is_not_reopened_however_it_was_worded() {
-    let j = journal(vec![mission(TWO)], vec![worded_by_main()]);
-    assert_eq!(first(&j, &closed_goal()), None);
+fn paraphrasing_one_result_cannot_hide_another() {
+    let mut j = journal(
+        vec![mission("1. Export CSV\n2. Reject invalid dates")],
+        vec![task("1. Download comma-separated records")],
+    );
+    assert_eq!(first(&j, &closed_goal()), Some((1, "Export CSV".into())));
+    j.tasks.push(task("1. Export CSV"));
+    assert_eq!(
+        first(&j, &closed_goal()),
+        Some((1, "Reject invalid dates".into()))
+    );
 }
 
 #[test]
-fn a_goal_revision_reassesses_reopened_work_instead_of_opening_new_work() {
-    let mut adopted = worded_by_main();
+fn titles_substrings_and_superseded_requirements_are_not_coverage() {
+    let mut t = task("1. Export");
+    let mut latest = t.revisions[0].clone();
+    latest.revision = 2;
+    latest.title = "Export".into();
+    latest.requirements = "1. Export CSV".into();
+    t.revisions.push(latest);
+    let j = journal(vec![mission("1. Export CSV\n2. Export")], vec![t]);
+    assert_eq!(first(&j, &closed_goal()), Some((1, "Export".into())));
+}
+
+#[test]
+fn adopting_a_revision_cannot_hide_its_new_condition() {
+    let mut adopted = task("1. old   condition");
     let mut adoption = adopted.revisions[0].clone();
     adoption.revision = 2;
     adoption.mission_revision = 2;
     adopted.revisions.push(adoption);
     let j = journal(vec![revised("1. old condition", TWO)], vec![adopted]);
-    assert_eq!(first(&j, &closed_goal()), None);
+    assert_eq!(first(&j, &closed_goal()), Some((2, REMAINING.into())));
 }
 
 #[test]
@@ -215,6 +231,12 @@ fn the_work_request_carries_the_projected_goal_thread_basis_and_fixed_key() {
     assert_eq!(command["consumer"], "main-a");
     assert_eq!(command["session"], Value::Null);
     assert_eq!(command["repository"], Value::Null);
+    assert!(
+        command["title"]
+            .as_str()
+            .unwrap()
+            .starts_with("Verify prior results")
+    );
     assert_eq!(command["title"].as_str().unwrap().chars().count(), 120);
     assert_eq!(command["requirements"], format!("1. {condition}"));
 }
