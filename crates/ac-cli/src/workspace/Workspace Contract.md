@@ -367,7 +367,7 @@ A peer omits idle observations when its controller lacks the feature. Older cont
 Without either field the ordinary journal wait still applies.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
-A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the existing `worker/<actor>` branch tip from either the local branch or the origin worker ref; otherwise the report is refused.
+A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the tip of the task's handoff branch, from either the local branch or the origin worker ref; otherwise the report is refused. The handoff branch is `worker/<actor>@<task>`, or `worker/ac-handoff-<digest>` when that pair has an uppercase letter, Git cannot name it or it exceeds 200 bytes, and `take` returns it as `handoff`. While that branch does not exist the session-wide `worker/<actor>` stands in for it, so members sharing a session name never need each other's branch.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
 Other conversation routes change without inventing a task revision.
@@ -464,6 +464,9 @@ The [board](board/waiting.rs) projects `waiting` once for the page and the text 
 [Board work](../journal/spec/Board/Work.lean) selects a reported task's judge or the assigned session of a conditional wait for an open goal outside Decisions.
 The projection joins visible conversations to their tasks by ID and keeps missing assignments explicit. The first read carries the bounded `home` projection and each goal’s latest accepted result and up to four of its oldest turns; the home card shows the summary by default and folds those turns behind Work details. Where that goal is visible, Waiting omits rows already shown there (`pulsed`).
 The brief's `waiting_tasks` retains its journal phase meaning.
+`ac workspace waits ENDPOINT CREDENTIAL_FILE` reads one authenticated `show` snapshot and returns those tasks in brief order with their latest title and full wait report.
+The report's `summary` gives the reason and `resume_when` gives the observable condition, including for an uncertain outcome.
+A mismatch between the brief and journal fails the read. No notice, acknowledgement or assignment changes.
 
 Each question carries its `state` for the viewer: `answered`, `superseded`, `stale`, `waiting` or `yours`.
 Each message carries its `mark`: `uncovered` when the adopted knowledge has not read it, else `recent` when the latest interpretation has not, else `covered`.
