@@ -79,8 +79,11 @@ pub fn sessions(base: &str) -> Result<Vec<Pane>> {
 
 pub fn activity(base: &str, name: &str) -> Result<Option<Vec<Pane>>> {
     #[derive(Deserialize)]
-    struct Reading {
+    struct Identity {
         host: String,
+    }
+    #[derive(Deserialize)]
+    struct Reading {
         sessions: Vec<Observed>,
     }
     #[derive(Deserialize)]
@@ -91,12 +94,13 @@ pub fn activity(base: &str, name: &str) -> Result<Option<Vec<Pane>>> {
         state_approx: Option<bool>,
         pending_questions: Option<u64>,
     }
-    let reading: Reading = read(base, "sessions?watcher=1")?;
-    if reading.host != name {
+    // Check identity even when the pane list cannot be decoded.
+    let raw: Box<serde_json::value::RawValue> = read(base, "sessions?watcher=1")?;
+    if serde_json::from_str::<Identity>(raw.get())?.host != name {
         return Ok(None);
     }
     Ok(Some(
-        reading
+        serde_json::from_str::<Reading>(raw.get())?
             .sessions
             .into_iter()
             .map(|p| Pane {

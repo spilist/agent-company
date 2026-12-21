@@ -305,12 +305,21 @@ fn duplicate_panes_and_a_replaced_host_never_reuse_the_previous_attribution() {
     let mut local_metrics = measurements(Vec::new());
     local_metrics["mem_total"] = json!(16384);
     local.state.lock().unwrap().metrics = Some(local_metrics);
-    sessions(&next, "different", vec![a.clone()]);
     local.state.lock().unwrap().peers = vec![json!({"name":"peer","url":next.address})];
-    let hosts = readings(&w);
-    assert_eq!(hosts[0]["metrics"]["mem_total"], 16384);
-    assert_eq!(hosts[1]["activity"], Value::Null);
-    assert_eq!(hosts[1]["metrics"], Value::Null);
+    let deep = (0..130).fold(Value::Null, |v, _| Value::Array(vec![v]));
+    for reply in [
+        json!({"host":"different","sessions":[a.clone()]}),
+        json!({"host":"different","sessions":null}),
+        json!({"host":"different"}),
+        json!({"host":"different","sessions":[{"pending_questions":-1}]}),
+        json!({"host":"different","sessions":deep}),
+    ] {
+        next.state.lock().unwrap().sessions = Some(reply);
+        let hosts = readings(&w);
+        assert_eq!(hosts[0]["metrics"]["mem_total"], 16384);
+        assert_eq!(hosts[1]["activity"], Value::Null);
+        assert_eq!(hosts[1]["metrics"], Value::Null);
+    }
     next.state.lock().unwrap().sessions = Some(json!({"host":"peer","sessions":null}));
     let hosts = readings(&w);
     assert_eq!(hosts[1]["activity"], Value::Null);
@@ -383,4 +392,26 @@ fn reach_access_for_the_current_main_does_not_grant_the_commander_resource_view(
     assert_eq!(reach.status().as_u16(), 200);
     assert_eq!(read(&w, "worker-a", "", None).0, 403);
     assert_eq!(read(&w, "commander", "", None).0, 200);
+}
+
+#[test]
+fn unreadable_registration_keeps_host_mismatches_and_independent_metrics() {
+    let local = Fake::start();
+    let peer = Fake::start();
+    let w = registered(&local);
+    sessions(&peer, "different", vec![]);
+    peer.state.lock().unwrap().metrics = Some(measurements(vec![]));
+    local.state.lock().unwrap().metrics = Some(measurements(vec![]));
+    local.state.lock().unwrap().peers = vec![json!({"name":"peer","url":peer.address})];
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let changed = db.execute(
+        "UPDATE workspace_sessions SET document=json_set(document,'$.provider_session',42) WHERE id='worker-a'",
+        [],
+    ).unwrap();
+    assert_eq!(changed, 1);
+    let hosts = readings(&w);
+    assert_eq!(hosts[0]["activity"], Value::Null);
+    assert_eq!(hosts[0]["metrics"]["mem_total"], 8192);
+    assert_eq!(hosts[1]["activity"], Value::Null);
+    assert_eq!(hosts[1]["metrics"], Value::Null);
 }

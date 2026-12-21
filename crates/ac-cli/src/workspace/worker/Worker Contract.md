@@ -574,7 +574,8 @@ The same request reads [agent activity](../delivery/overlord.rs#activity) from `
 The reader decodes the host name and each pane’s agent kind, matching key, state, approximation flag and pending question count.
 It reads the registered provider keys in one query and returns only [counts of agent panes](../delivery/store/hosts/reach.rs#activity).
 A failed session reading leaves that host’s `activity` null; a reply naming another host leaves both its `activity` and [metrics](../server/resources.rs#snapshot) null while other hosts keep their independent readings.
-An unreadable registry leaves all activity unknown.
+The reader checks the host before decoding panes, so a missing or malformed pane list cannot hide a different host.
+An unreadable registry leaves all activity unknown and preserves any host mismatch.
 An answered host with no agent panes has five zero counts.
 
 The [same verdict as reach](../delivery/store/hosts/reach.rs#verdict) identifies the one exact pane of a registered session across responding hosts.

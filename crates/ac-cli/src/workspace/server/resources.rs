@@ -76,9 +76,9 @@ pub(super) async fn snapshot(
         let (base, _) = app.overlord.as_ref().ok_or("Overlord is not configured")?;
         let hosts = overlord::hosts(base).map_err(|_| "Machine roster unavailable")?;
         let (readings, activity) = std::thread::scope(|scope| {
-            let activity = scope.spawn(|| delivery::activity(&app.root, &hosts).ok());
+            let activity = scope.spawn(|| delivery::activity(&app.root, &hosts));
             let readings = sidebar::host_readings(&hosts, overlord::metrics);
-            (readings, activity.join().ok().flatten())
+            (readings, activity.join().ok())
         });
         let read_at = std::time::UNIX_EPOCH.elapsed()?.as_millis() as u64;
         let (activity, mismatched) = activity.unwrap_or_default();

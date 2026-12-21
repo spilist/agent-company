@@ -210,7 +210,7 @@ fn read_all(listed: &[(String, String)], read: fn(String, String) -> HostRead) -
 pub(in crate::workspace) fn activity(
     root: &Path,
     listed: &[(String, String)],
-) -> Result<(BTreeMap<String, Value>, BTreeSet<String>)> {
+) -> (BTreeMap<String, Value>, BTreeSet<String>) {
     let hosts = read_all(listed, |base, name| {
         let (panes, mismatched) = match overlord::activity(&base, &name) {
             Ok(Some(panes)) => (Some(panes), false),
@@ -225,6 +225,18 @@ pub(in crate::workspace) fn activity(
             mismatched,
         }
     });
+    let mismatched = hosts
+        .iter()
+        .filter(|host| host.mismatched)
+        .map(|host| host.name.clone())
+        .collect();
+    (
+        activity_counts(root, &hosts).unwrap_or_default(),
+        mismatched,
+    )
+}
+
+fn activity_counts(root: &Path, hosts: &[HostRead]) -> Result<BTreeMap<String, Value>> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let registered = db
         .prepare("SELECT json_extract(document,'$.provider_session') FROM workspace_sessions")?
@@ -232,7 +244,7 @@ pub(in crate::workspace) fn activity(
         .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
     let mut output = BTreeMap::new();
     let mut receivers = BTreeMap::new();
-    for host in &hosts {
+    for host in hosts {
         let Some(panes) = &host.panes else { continue };
         let mut counts = Activity::default();
         for pane in panes {
@@ -253,7 +265,7 @@ pub(in crate::workspace) fn activity(
                 counts.other += 1;
             } else {
                 let holder = receivers.entry(provider).or_insert_with(|| {
-                    let (known, holder) = verdict(&hosts, provider);
+                    let (known, holder) = verdict(hosts, provider);
                     holder.filter(|_| generated::receiver_certain(known))
                 });
                 if *holder != Some(&host.name) {
@@ -271,12 +283,7 @@ pub(in crate::workspace) fn activity(
         }
         output.insert(host.name.clone(), serde_json::to_value(counts)?);
     }
-    let mismatched = hosts
-        .iter()
-        .filter(|host| host.mismatched)
-        .map(|host| host.name.clone())
-        .collect();
-    Ok((output, mismatched))
+    Ok(output)
 }
 
 #[derive(Default, serde::Serialize)]
