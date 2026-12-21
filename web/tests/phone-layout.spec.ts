@@ -798,6 +798,8 @@ test.describe('phone notice lifetimes', () => {
       await page.route('**/api/state', route => route.abort('failed'));
       await advance();
       await expect(banner).toHaveCount(0);
+      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
+      expect(await seen()).toBe(false);
       await advance();
       await expect(banner).toHaveCount(0);
       await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
