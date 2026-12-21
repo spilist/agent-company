@@ -51,7 +51,7 @@ fn branch(tree: &Path) -> Result<String> {
             _ => (),
         }
     }
-    Ok(head)
+    slots::line(tree, &["rev-parse", "--abbrev-ref", "HEAD"])
 }
 
 pub(super) fn note(request: &Value) -> Result<()> {
