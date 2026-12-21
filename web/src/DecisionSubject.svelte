@@ -9,7 +9,7 @@
   {#if question.about?.kind === 'issue'}
     <a href={link.href} target="_blank" rel="noreferrer">Issue · {link.title} ↗</a>
   {:else}
-    <a data-sveltekit-reload href={link.href}>{question.about?.kind === 'thread' ? 'Conversation' : 'Wiki'} · {link.title} ↗</a>
+    <a data-sveltekit-reload data-reader href={link.href}>{question.about?.kind === 'thread' ? 'Conversation' : 'Wiki'} · {link.title} ↗</a>
   {/if}
 {:else}
   {#if question.about}<Notice id="decision-subject-unavailable" tag="span" class="muted">Decision subject unavailable</Notice>{/if}
