@@ -216,10 +216,19 @@ fn an_unreadable_marker_is_told_again_after_a_successful_check_between() {
         let entry = entry.unwrap();
         copy_dir(
             &entry.path(),
-            &partial.join("agent-company/replies").join(entry.file_name()),
+            &partial
+                .join("agent-company/replies")
+                .join(entry.file_name()),
         );
     }
-    let call = || said(hook_in(&w, "PreToolUse", json!({"tool_name":"Read"}), &partial));
+    let call = || {
+        said(hook_in(
+            &w,
+            "PreToolUse",
+            json!({"tool_name":"Read"}),
+            &partial,
+        ))
+    };
     let broken = || {
         let _ = std::fs::remove_file(&marker);
         std::fs::create_dir_all(&marker).unwrap();
@@ -233,10 +242,16 @@ fn an_unreadable_marker_is_told_again_after_a_successful_check_between() {
         told(&call()).is_some_and(|m| m.contains("marker is unreadable")),
         "first marker fault is told"
     );
-    assert!(told(&call()).is_none(), "the same marker fault is told once");
+    assert!(
+        told(&call()).is_none(),
+        "the same marker fault is told once"
+    );
     restored();
     let quiet = call();
-    assert!(told(&quiet).is_none(), "a readable marker is quiet: {quiet}");
+    assert!(
+        told(&quiet).is_none(),
+        "a readable marker is quiet: {quiet}"
+    );
     broken();
     assert!(
         told(&call()).is_some_and(|m| m.contains("marker is unreadable")),
