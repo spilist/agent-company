@@ -204,29 +204,37 @@ test('a board chosen on a phone while Links still loads stays open', async ({ pa
   } finally { await f.closeRouted(page); }
 });
 
-test('a search kept while a matching board opens on a phone still finishes', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Everything else can wait.', session: 'fixture-codex' });
-    await page.setViewportSize(sizes[0]!);
-    await f.openAuthenticated(page, '/agent-company/other');
-    await expect(page.getByRole('heading', { level: 1, name: 'Everything else', exact: true })).toBeVisible();
-    let release = () => {}, asked = 0;
-    const gate = new Promise<void>(done => { release = done; });
-    await page.route('**/api/state', async route => {
-      if (route.request().headers()['ac-scope']) return route.continue();
-      asked++;
-      await gate;
-      await route.continue().catch(() => {});
-    });
-    const menu = page.getByRole('button', { name: 'Boards and decisions', exact: true });
-    await menu.click();
-    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('everything else');
-    await expect.poll(() => asked).toBeGreaterThan(0);
-    await page.getByRole('region', { name: 'Matching boards', exact: true }).getByRole('link').click();
-    release();
-    await menu.click();
-    await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link')).toContainText('Everything else can wait.');
-  } finally { await f.closeRouted(page); }
-});
+for (const leave of ['a matching board opens', 'Back leaves a conversation'] as const) {
+  test(`a phone search kept while ${leave} still finishes`, async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Everything else can wait.', session: 'fixture-codex' })).result.thread as string;
+      await page.setViewportSize(sizes[0]!);
+      await f.openAuthenticated(page, '/agent-company/other');
+      await expect(page.getByRole('heading', { level: 1, name: 'Everything else', exact: true })).toBeVisible();
+      const back = leave.startsWith('Back');
+      if (back) {
+        await page.locator(`article[data-thread="${thread}"] .note-content`).click();
+        await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+        await expect(page).toHaveURL(new RegExp(`${thread}$`));
+      }
+      let release = () => {}, asked = 0;
+      const gate = new Promise<void>(done => { release = done; });
+      await page.route('**/api/state', async route => {
+        if (route.request().headers()['ac-scope']) return route.continue();
+        asked++;
+        await gate;
+        await route.continue().catch(() => {});
+      });
+      const menu = page.getByRole('button', { name: 'Boards and decisions', exact: true });
+      await menu.click();
+      await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('everything else');
+      await expect.poll(() => asked).toBeGreaterThan(0);
+      if (back) await page.goBack();
+      else { await page.getByRole('region', { name: 'Matching boards', exact: true }).getByRole('link').click(); await menu.click(); }
+      release();
+      await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link')).toContainText('Everything else can wait.');
+    } finally { await f.closeRouted(page); }
+  });
+}
