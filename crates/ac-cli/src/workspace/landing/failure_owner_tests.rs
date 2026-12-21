@@ -114,9 +114,10 @@ fn assigned(returned: bool) {
         .unwrap();
     }
     let poll = || {
+        let nominations = common::Nominations::inspect(&db, repo.root.path()).unwrap();
         let tx = db.unchecked_transaction().unwrap();
         let mut holds = Vec::new();
-        common::Offers::prepare(&tx, root, "main", repo.root.path(), &[], &mut holds).unwrap();
+        common::Offers::prepare(&tx, root, "main", &nominations, &[], &mut holds).unwrap();
         assert!(holds.is_empty(), "{holds:?}");
         tx.commit().unwrap();
     };

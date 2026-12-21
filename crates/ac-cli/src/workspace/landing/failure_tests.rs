@@ -234,8 +234,10 @@ fn next(repo: &Repo, db: &Connection, choices: &[Work]) -> Work {
     let mut candidates: Vec<_> = choices.iter().map(|w| (String::new(), w.clone())).collect();
     let path = repo.root.path();
     let mut holds = vec![];
+    let verified = common::Nominations::inspect(db, path).unwrap();
     let tx = db.unchecked_transaction().unwrap();
-    let offers = common::Offers::prepare(&tx, path, "main", path, &candidates, &mut holds).unwrap();
+    let offers =
+        common::Offers::prepare(&tx, path, "main", &verified, &candidates, &mut holds).unwrap();
     assert!(holds.is_empty(), "{holds:?}");
     checks::select(&tx, &mut candidates, false, |w, _| {
         offers.priority(w, checks::Priority::Eligible(0))
@@ -331,7 +333,13 @@ fn one_fix_inherits_the_original_position_through_restarts_and_only_installed_wo
     .unwrap();
     let mut done =
         json!({"action":"done","reported":repo.fix,"base":repo.base,"installed":repo.fix});
-    common::installed(&db, path, &fix, &done).unwrap();
+    common::installed(
+        &db,
+        &common::confirm(&db, path, &fix, &done).unwrap(),
+        &fix,
+        &done,
+    )
+    .unwrap();
     assert_eq!(status(&db, &a), "retry");
     db.execute(
         "INSERT INTO landing_install_fence VALUES(?1,?2,?3)",
@@ -346,10 +354,22 @@ fn one_fix_inherits_the_original_position_through_restarts_and_only_installed_wo
     ] {
         let mut invalid = done.clone();
         invalid[key] = json!(value);
-        common::installed(&db, path, &fix, &invalid).unwrap();
+        common::installed(
+            &db,
+            &common::confirm(&db, path, &fix, &invalid).unwrap(),
+            &fix,
+            &invalid,
+        )
+        .unwrap();
         assert_eq!(status(&db, &a), "retry");
     }
-    common::installed(&db, path, &fix, &done).unwrap();
+    common::installed(
+        &db,
+        &common::confirm(&db, path, &fix, &done).unwrap(),
+        &fix,
+        &done,
+    )
+    .unwrap();
     checks::record(&db, &fix, &done).unwrap();
     db.execute("DELETE FROM landing_install_fence", []).unwrap();
     assert_eq!(status(&db, &a), "active");
@@ -451,3 +471,6 @@ fn one_run_seen_twice_is_one_observation_and_does_not_nominate_a_repair() {
     let fix = deliver(&db, "fix", &repo.fix);
     assert_eq!(next(&repo, &db, &[first.clone(), fix]).report, first.report);
 }
+
+#[path = "failure_scan_tests.rs"]
+mod scan;

@@ -1,7 +1,7 @@
 use super::{
     Result, Work,
     checks::Priority,
-    failure::{Failure, Site},
+    failure::{Failure, Scan, Site},
     generated, repair, serial, supervisor,
 };
 use crate::workspace::worker::resume::repair_key;
@@ -109,74 +109,175 @@ fn assignments(db: &Connection) -> Result<BTreeMap<Site, Assignment>> {
     Ok(active)
 }
 
+pub(super) fn waiting(db: &Connection) -> Result<bool> {
+    Ok(db.prepare("SELECT 1 FROM landing_progress WHERE status='retry' AND failure IS NOT NULL AND remedy IS NULL")?.exists([])?)
+}
+
+fn busy(db: &Connection) -> Result<bool> {
+    Ok(db
+        .prepare(
+            "SELECT 1 FROM landing_install_fence UNION ALL
+            SELECT 1 FROM landing_checks WHERE CASE WHEN json_valid(snapshot)
+            THEN json_type(snapshot,'$.publishing')='true' ELSE 0 END",
+        )?
+        .exists([])?)
+}
+
+struct Group {
+    site: Site,
+    retries: Vec<Retry>,
+    donors: Vec<Retry>,
+    returning: Option<String>,
+    held: bool,
+}
+
+impl Group {
+    fn votes(&self, work: &Work) -> u64 {
+        self.donors.len() as u64 + u64::from(self.returning.as_ref() == Some(&work.report))
+    }
+}
+
+fn groups(db: &Connection, visible: &BTreeMap<&str, &Work>, busy: bool) -> Result<Vec<Group>> {
+    let rows = live(db)?;
+    if rows.is_empty() {
+        return Ok(vec![]);
+    }
+    let assigned = assignments(db)?;
+    let mut result = vec![];
+    for (site, retries) in rows {
+        if retries.iter().any(|row| {
+            row.remedy
+                .as_deref()
+                .is_some_and(|r| visible.contains_key(r))
+        }) {
+            continue;
+        }
+        let mut runs = BTreeSet::new();
+        let donors = retries
+            .iter()
+            .filter(|row| row.remedy.is_none() && runs.insert(row.failure.run))
+            .cloned()
+            .collect();
+        let owner = assigned.get(&site);
+        let returning = owner
+            .filter(|a| !runs.contains(&a.run))
+            .and_then(|a| a.report.clone());
+        let held = owner.is_some_and(|a| {
+            a.report.is_none()
+                || (busy && a.report.as_deref().is_some_and(|r| visible.contains_key(r)))
+        });
+        result.push(Group {
+            site,
+            retries,
+            donors,
+            returning,
+            held,
+        });
+    }
+    Ok(result)
+}
+
+#[derive(Default)]
+pub(super) struct Nominations(BTreeMap<Site, Work>);
+
+impl Nominations {
+    pub(super) fn inspect(db: &Connection, repo: &Path) -> Result<Self> {
+        let mut found = Self::default();
+        let tx = db.unchecked_transaction()?;
+        if busy(&tx)? {
+            return Ok(found);
+        }
+        let candidates = supervisor::reports(&tx, Some("ac"), true, None, &mut Vec::new())?;
+        let visible = candidates
+            .iter()
+            .map(|(_, w)| (w.report.as_str(), w))
+            .collect();
+        let mut groups = groups(&tx, &visible, false)?;
+        groups.retain(|g| !g.donors.is_empty() && (g.donors.len() >= 2 || g.returning.is_some()));
+        if groups.is_empty() {
+            return Ok(found);
+        }
+        groups.sort_by_key(|g| g.donors[0].sequence);
+        let mut fresh = Vec::new();
+        {
+            let mut attempted =
+                tx.prepare("SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2")?;
+            for (_, work) in candidates {
+                if !attempted.exists([&work.task, &work.report])? {
+                    fresh.push(work);
+                }
+            }
+        }
+        tx.commit()?;
+        if fresh.is_empty() {
+            return Ok(found);
+        }
+        let mut scan = Scan::start(repo);
+        let Some(base) = scan.main() else {
+            return Ok(found);
+        };
+        for group in groups {
+            let mut checked = BTreeSet::new();
+            for work in &fresh {
+                if scan.expired() {
+                    return Ok(found);
+                }
+                if generated::repair_offer(group.votes(work), true, true)
+                    && checked.insert(&work.commit)
+                    && scan.changes(&group.site, &base, &work.commit)
+                {
+                    found.0.insert(group.site, work.clone());
+                    break;
+                }
+            }
+        }
+        Ok(found)
+    }
+}
+
 impl Offers {
     pub(super) fn prepare(
         db: &Connection,
         root: &Path,
         actor: &str,
-        repo: &Path,
+        nominations: &Nominations,
         candidates: &[(String, Work)],
         holds: &mut Vec<String>,
     ) -> Result<Self> {
         let mut offers = Self::default();
-        let main = std::cell::OnceCell::new();
-        let groups = live(db)?;
-        if groups.is_empty() {
-            return Ok(offers);
-        }
-        let assigned = assignments(db)?;
-        let busy = db
-            .prepare(
-                "SELECT 1 FROM landing_install_fence UNION ALL
-            SELECT 1 FROM landing_checks WHERE CASE WHEN json_valid(snapshot)
-            THEN json_type(snapshot,'$.publishing')='true' ELSE 0 END",
-            )?
-            .exists([])?;
+        let visible: BTreeMap<_, _> = candidates
+            .iter()
+            .map(|(_, w)| (w.report.as_str(), w))
+            .collect();
+        let busy = busy(db)?;
         let mut attempted =
             db.prepare("SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2")?;
-        for (site, retries) in groups {
-            if retries.iter().any(|row| {
-                row.remedy
-                    .as_ref()
-                    .is_some_and(|r| candidates.iter().any(|(_, w)| w.report == *r))
-            }) {
-                continue;
-            }
-            let mut runs = BTreeSet::new();
-            let donors: Vec<_> = retries
-                .iter()
-                .filter(|row| row.remedy.is_none() && runs.insert(row.failure.run))
-                .cloned()
-                .collect();
+        for group in groups(db, &visible, busy)? {
             let mut nominated = false;
-            let owner = assigned.get(&site);
-            let returned = owner.and_then(|a| a.report.as_ref());
             if !busy
-                && !donors.is_empty()
-                && (donors.len() >= 2 || returned.is_some())
-                && let Ok(base) = main.get_or_init(|| {
-                    crate::slots::line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
+                && let Some(work) = nominations.0.get(&group.site)
+                && visible.get(work.report.as_str()).is_some_and(|current| {
+                    current.task == work.task && current.commit == work.commit
                 })
+                && generated::repair_offer(
+                    group.votes(work),
+                    !attempted.exists([&work.task, &work.report])?,
+                    true,
+                )
             {
-                for (_, work) in candidates {
-                    let fresh = !attempted.exists([&work.task, &work.report])?;
-                    let repairing = returned == Some(&work.report)
-                        && owner.is_some_and(|a| !runs.contains(&a.run));
-                    if generated::repair_offer(
-                        donors.len() as u64 + u64::from(repairing),
-                        fresh,
-                        fresh && site.changes(repo, base, &work.commit),
-                    ) {
-                        offers
-                            .0
-                            .entry(work.report.clone())
-                            .or_default()
-                            .extend(donors);
-                        nominated = true;
-                        break;
-                    }
-                }
+                offers
+                    .0
+                    .entry(work.report.clone())
+                    .or_default()
+                    .extend(group.donors);
+                nominated = true;
             }
+            let Group {
+                site,
+                retries,
+                held,
+                ..
+            } = group;
             let mut requested = false;
             for row in &retries {
                 let work = &row.failure.work;
@@ -186,12 +287,7 @@ impl Offers {
                 }
                 requested |= previous(db, work)?;
             }
-            if !requested
-                && !nominated
-                && !owner.is_some_and(|a| a.report.is_none())
-                && !(busy
-                    && returned.is_some_and(|id| candidates.iter().any(|(_, w)| &w.report == id)))
-            {
+            if !requested && !nominated && !held {
                 let first = &retries[0].failure;
                 let facts = json!({"run_id":first.run.to_string(),"failed_jobs":["rust / Hooks, Rust tests and native observers"]});
                 let body = format!(
@@ -233,29 +329,70 @@ impl Offers {
     }
 }
 
-pub(super) fn installed(db: &Connection, repo: &Path, work: &Work, result: &Value) -> Result<()> {
-    let (Some(base), Some(installed)) = (result["base"].as_str(), result["installed"].as_str())
-    else {
-        return Ok(());
-    };
-    let exact = result["action"] == "done" && result["reported"] == work.commit;
-    let fenced = db
+fn fenced(db: &Connection, work: &Work, installed: &str) -> Result<bool> {
+    Ok(db
         .prepare(
             "SELECT 1 FROM landing_install_fence
         WHERE task=?1 AND report=?2 AND merged_commit=?3",
         )?
-        .exists(params![work.task, work.report, installed])?;
+        .exists(params![work.task, work.report, installed])?)
+}
+
+pub(super) fn confirm(
+    db: &Connection,
+    repo: &Path,
+    work: &Work,
+    result: &Value,
+) -> Result<BTreeSet<Site>> {
+    let mut checked = BTreeSet::new();
+    let (Some(base), Some(installed)) = (result["base"].as_str(), result["installed"].as_str())
+    else {
+        return Ok(checked);
+    };
+    let tx = db.unchecked_transaction()?;
+    if result["action"] != "done"
+        || result["reported"] != work.commit
+        || !fenced(&tx, work, installed)?
+    {
+        return Ok(checked);
+    }
+    let sites = live(&tx)?
+        .into_iter()
+        .filter_map(|(site, rows)| {
+            rows.iter()
+                .any(|row| row.remedy.as_ref() == Some(&work.report))
+                .then_some(site)
+        })
+        .collect::<Vec<_>>();
+    tx.commit()?;
+    let mut scan = Scan::start(repo);
+    for site in sites {
+        if scan.expired() {
+            break;
+        }
+        if scan.changes(&site, base, installed) {
+            checked.insert(site);
+        }
+    }
+    Ok(checked)
+}
+
+pub(super) fn installed(
+    db: &Connection,
+    checked: &BTreeSet<Site>,
+    work: &Work,
+    result: &Value,
+) -> Result<()> {
+    let Some(installed) = result["installed"].as_str() else {
+        return Ok(());
+    };
+    let exact = result["action"] == "done" && result["reported"] == work.commit;
+    let fenced = fenced(db, work, installed)?;
     for (site, group) in live(db)? {
-        let changed = std::cell::OnceCell::new();
         for retry in group {
             let target = &retry.failure.work;
             let matched = retry.remedy.as_deref() == Some(&work.report);
-            if generated::repair_resume(
-                matched,
-                exact,
-                fenced,
-                matched && *changed.get_or_init(|| site.changes(repo, base, installed)),
-            ) {
+            if generated::repair_resume(matched, exact, fenced, checked.contains(&site)) {
                 db.execute(
                     "UPDATE landing_progress SET status='active', remedy=''
                     WHERE task=?1 AND report=?2 AND status='retry' AND remedy=?3",

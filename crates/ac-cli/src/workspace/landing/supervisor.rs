@@ -115,6 +115,89 @@ pub(super) fn request_gate_retry(
     repair::gate_retry(db, root, actor, &work, text)
 }
 
+pub(super) fn reports(
+    tx: &Connection,
+    scope: Option<&str>,
+    serial: bool,
+    notify: Option<(&Path, &str)>,
+    untold: &mut Vec<String>,
+) -> Result<Vec<(String, Work)>> {
+    let mains = notify.map(|_| lifecycle::Mains::read(tx)).transpose()?;
+    let mut candidates = Vec::new();
+    // A notice that cannot be written never stops the queue; it is reported like a hold.
+    {
+        let mut rows = tx.prepare(
+            "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
+        )?;
+        for row in rows.query_map([], |r| r.get::<_, String>(0))? {
+            let task: Value = serde_json::from_str(&row?)?;
+            if scope.is_some_and(|slug| task_repository(tx, &task).ok().as_deref() != Some(slug)) {
+                continue;
+            }
+            let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str())
+            else {
+                continue;
+            };
+            let Some(item) = task["reports"].as_array().and_then(|reports| {
+                reports
+                    .iter()
+                    .find(|item| item["id"] == report && item["outcome"] == "delivered")
+            }) else {
+                continue;
+            };
+            let Some(commit) = item["commit"].as_str() else {
+                continue;
+            };
+            if serial && !serial::eligible(tx, item)? {
+                if let Some((root, actor)) = notify
+                    && request_gate_retry(tx, root, actor, id, report, commit, item)?
+                {
+                    untold.push(format!(
+                        "Report {report} gate failed; automatic verification retry requested for commit {commit}"
+                    ));
+                }
+                continue;
+            }
+            let status: Option<String> = tx
+                .query_row(
+                    "SELECT status FROM landing_progress WHERE task=?1 AND report=?2",
+                    [id, report],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if !pending(status.as_deref()) {
+                // Only the ac queue holds a report on the Board; elsewhere the judge's turn never changed.
+                if serial
+                    && status.as_deref() == Some("done")
+                    && let (Some(mains), Some((_, actor))) = (&mains, notify)
+                {
+                    let work = Work {
+                        task: id.into(),
+                        report: report.into(),
+                        commit: commit.into(),
+                    };
+                    if let Err(error) = super::notice::installed(tx, mains, actor, &task, &work) {
+                        untold.push(format!(
+                            "Assessment notice for report {report} not recorded. {error}"
+                        ));
+                    }
+                }
+                continue;
+            }
+            candidates.push((
+                item["recorded_at"].as_str().unwrap_or("").to_owned(),
+                Work {
+                    task: id.into(),
+                    report: report.into(),
+                    commit: commit.into(),
+                },
+            ));
+        }
+    }
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.report.cmp(&b.1.report)));
+    Ok(candidates)
+}
+
 /// Prefer an active reservation across restarts, including while the install unit runs.
 fn tick(
     root: &Path,
@@ -155,79 +238,35 @@ fn tick(
     if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
         return Err("The ac queue requires the ac slug and managed installation".into());
     }
-    let mains = crate::workspace::lifecycle::Mains::read(&tx)?;
-    let mut candidates = Vec::new();
-    // A notice that cannot be written never stops the queue; it is reported like a hold.
-    let mut untold = Vec::new();
-    {
-        let mut rows = tx.prepare(
-            "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
-        )?;
-        for row in rows.query_map([], |r| r.get::<_, String>(0))? {
-            let task: Value = serde_json::from_str(&row?)?;
-            if scope
-                .as_ref()
-                .is_some_and(|slug| task_repository(&tx, &task).ok().as_ref() != Some(slug))
-            {
-                continue;
-            }
-            let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str())
-            else {
-                continue;
-            };
-            let Some(item) = task["reports"].as_array().and_then(|reports| {
-                reports
-                    .iter()
-                    .find(|item| item["id"] == report && item["outcome"] == "delivered")
-            }) else {
-                continue;
-            };
-            let Some(commit) = item["commit"].as_str() else {
-                continue;
-            };
-            if serial && !serial::eligible(&tx, item)? {
-                if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
-                    untold.push(format!(
-                        "Report {report} gate failed; automatic verification retry requested for commit {commit}"
-                    ));
-                }
-                continue;
-            }
-            let status: Option<String> = tx
-                .query_row(
-                    "SELECT status FROM landing_progress WHERE task=?1 AND report=?2",
-                    [id, report],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if !pending(status.as_deref()) {
-                // Only the ac queue holds a report on the Board; elsewhere the judge's turn never changed.
-                if serial && status.as_deref() == Some("done") {
-                    let work = Work {
-                        task: id.into(),
-                        report: report.into(),
-                        commit: commit.into(),
-                    };
-                    if let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
-                    {
-                        untold.push(format!(
-                            "Assessment notice for report {report} not recorded. {error}"
-                        ));
-                    }
-                }
-                continue;
-            }
-            candidates.push((
-                item["recorded_at"].as_str().unwrap_or("").to_owned(),
-                Work {
-                    task: id.into(),
-                    report: report.into(),
-                    commit: commit.into(),
-                },
-            ));
+    let mut nominations = super::common::Nominations::default();
+    let tx = if serial && super::common::waiting(&tx)? {
+        checks::prepare(&tx)?;
+        tx.commit()?;
+        let checkout = serial::checkout()?;
+        nominations = super::common::Nominations::inspect(&db, &checkout)?;
+        let tx = journal::store::begin(&mut db)?;
+        if lifecycle::main_session(&tx)?.as_deref() != Some(&actor)
+            || credentials::authenticate(root, fs::read_to_string(key)?.trim()).as_deref()
+                != Some(&actor)
+            || builtin_scope(&tx, provider)? != scope
+            || serial::checkout()? != checkout
+        {
+            return Err(
+                "Landing supervisor authority or checkout changed during repair nomination".into(),
+            );
         }
-    }
-    candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.report.cmp(&b.1.report)));
+        tx
+    } else {
+        tx
+    };
+    let mut untold = Vec::new();
+    let mut candidates = reports(
+        &tx,
+        scope.as_deref(),
+        serial,
+        Some((root, &actor)),
+        &mut untold,
+    )?;
     let seen: Vec<(String, String)> = candidates
         .iter()
         .map(|(_, w)| (w.task.clone(), w.report.clone()))
@@ -285,7 +324,7 @@ fn tick(
             &tx,
             root,
             &actor,
-            &checkout,
+            &nominations,
             &candidates,
             &mut pass.reasons,
         )?;

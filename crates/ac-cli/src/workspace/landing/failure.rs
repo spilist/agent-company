@@ -1,8 +1,13 @@
-use super::{Work, bounded, github::GitHub, manual::REPO, oid};
+use super::{Work, bounded_for, github::GitHub, manual::REPO, oid};
 use crate::storage::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{path::Path, process::Command, time::Duration};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(super) struct Site {
@@ -57,21 +62,65 @@ pub(super) fn rust_job(run: &Value, data: &Value) -> Option<(u64, u64)> {
     .then_some((rust["id"].as_u64().filter(|n| *n > 0)?, attempt))
 }
 
-fn git(repo: &Path, args: &[&str]) -> Option<String> {
-    let mut command = Command::new("git");
-    command
-        .current_dir(repo)
-        .arg("--no-replace-objects")
-        .args(args);
-    String::from_utf8(bounded(command, &[]).ok()?).ok()
+pub(super) struct Scan<'a> {
+    repo: &'a Path,
+    deadline: Option<Instant>,
+    blobs: BTreeMap<(String, String), Option<String>>,
 }
 
-fn blob(repo: &Path, rev: &str, path: &str) -> Option<String> {
-    if !oid(rev) {
-        return None;
+impl<'a> Scan<'a> {
+    pub(super) fn start(repo: &'a Path) -> Self {
+        Self {
+            repo,
+            deadline: Some(Instant::now() + Duration::from_secs(2)),
+            blobs: BTreeMap::new(),
+        }
     }
-    let id = git(repo, &["rev-parse", "--verify", &format!("{rev}:{path}")])?;
-    oid(id.trim()).then(|| id.trim().to_owned())
+
+    pub(super) fn expired(&self) -> bool {
+        self.deadline.is_some_and(|until| Instant::now() >= until)
+    }
+
+    fn git(&self, args: &[&str]) -> Option<String> {
+        let mut command = Command::new("git");
+        command
+            .current_dir(self.repo)
+            .arg("--no-replace-objects")
+            .args(args);
+        let remaining = match self.deadline {
+            Some(until) => until.checked_duration_since(Instant::now())?,
+            None => Duration::from_secs(2),
+        };
+        let out = bounded_for(command, &[], remaining).ok()?;
+        if self.expired() {
+            return None;
+        }
+        String::from_utf8(out).ok()
+    }
+
+    pub(super) fn main(&self) -> Option<String> {
+        let value = self.git(&["rev-parse", "--verify", "refs/remotes/origin/main"])?;
+        oid(value.trim()).then(|| value.trim().to_owned())
+    }
+
+    fn blob(&mut self, rev: &str, path: &str) -> Option<String> {
+        if !oid(rev) {
+            return None;
+        }
+        let key = (rev.to_owned(), path.to_owned());
+        if let Some(value) = self.blobs.get(&key) {
+            return value.clone();
+        }
+        let value = self
+            .git(&["rev-parse", "--verify", &format!("{rev}:{path}")])
+            .and_then(|id| oid(id.trim()).then(|| id.trim().to_owned()));
+        self.blobs.insert(key, value.clone());
+        value
+    }
+
+    pub(super) fn changes(&mut self, site: &Site, base: &str, target: &str) -> bool {
+        site.changed_blob(self, base, target).is_some() && !self.expired()
+    }
 }
 
 fn unique<'a>(lines: &'a [&str], prefix: &str) -> Option<&'a str> {
@@ -158,11 +207,16 @@ impl Site {
         } else {
             file.to_owned()
         };
-        let blob_id = blob(repo, tree, &path)?;
-        if blob(repo, base, &path)? != blob_id {
+        let mut source_read = Scan {
+            repo,
+            deadline: None,
+            blobs: BTreeMap::new(),
+        };
+        let blob_id = source_read.blob(tree, &path)?;
+        if source_read.blob(base, &path)? != blob_id {
             return None;
         }
-        let source = git(repo, &["cat-file", "blob", &blob_id])?;
+        let source = source_read.git(&["cat-file", "blob", &blob_id])?;
         let mut source = source.lines();
         let mut symbol = None;
         for l in source.by_ref().take(line - 1) {
@@ -182,34 +236,42 @@ impl Site {
         })
     }
 
-    pub(super) fn changes(&self, repo: &Path, base: &str, target: &str) -> bool {
-        self.changed_blob(repo, base, target).is_some()
+    #[cfg(test)]
+    fn changes(&self, repo: &Path, base: &str, target: &str) -> bool {
+        Scan::start(repo).changes(self, base, target)
     }
 
-    fn changed_blob(&self, repo: &Path, base: &str, target: &str) -> Option<()> {
-        if blob(repo, base, &self.path)? != self.blob {
+    fn changed_blob(&self, scan: &mut Scan<'_>, base: &str, target: &str) -> Option<()> {
+        if scan.blob(base, &self.path)? != self.blob {
             return None;
         }
-        let new = blob(repo, target, &self.path)?;
+        let new = scan.blob(target, &self.path)?;
         if new == self.blob {
             return None;
         }
-        let diff = git(
-            repo,
-            &[
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "-U0",
-                &self.blob,
-                &new,
-            ],
-        )?;
-        let original = git(repo, &["cat-file", "blob", &self.blob])?;
+        let diff = scan.git(&[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-U0",
+            &self.blob,
+            &new,
+        ])?;
+        let hunk = diff.split("\n@@ -").skip(1).find(|s| {
+            let Some((range, _)) = s.split_once(" +") else {
+                return false;
+            };
+            let (start, size) = range.split_once(',').unwrap_or((range, "1"));
+            let (Ok(start), Ok(size)) = (start.parse::<usize>(), size.parse::<usize>()) else {
+                return false;
+            };
+            (start..start.saturating_add(size)).contains(&self.line)
+        })?;
+        let original = scan.git(&["cat-file", "blob", &self.blob])?;
         let before = original.lines().nth(self.line.checked_sub(1)?)?;
         let expected = expectation(before)?;
         let function = format!("fn {}(", self.test.rsplit("::").next()?);
-        let updated = git(repo, &["cat-file", "blob", &new])?;
+        let updated = scan.git(&["cat-file", "blob", &new])?;
         let mut lines = updated.lines();
         let mut tagged = false;
         let mut ignored = false;
@@ -231,19 +293,12 @@ impl Site {
             return None;
         }
         let body: Vec<_> = lines.take_while(|line| *line != "}").collect();
-        let changed = diff.split("\n@@ -").skip(1).any(|s| {
-            let Some((range, _)) = s.split_once(" +") else {
-                return false;
-            };
-            let (start, size) = range.split_once(',').unwrap_or((range, "1"));
-            let (Ok(start), Ok(size)) = (start.parse::<usize>(), size.parse::<usize>()) else {
-                return false;
-            };
-            (start..start.saturating_add(size)).contains(&self.line)
-                && s.lines().filter_map(|l| l.strip_prefix('+')).any(|line| {
-                    expectation(line) == Some(expected) && line != before && body.contains(&line)
-                })
-        });
+        let changed = hunk
+            .lines()
+            .filter_map(|l| l.strip_prefix('+'))
+            .any(|line| {
+                expectation(line) == Some(expected) && line != before && body.contains(&line)
+            });
         changed.then_some(())
     }
 }

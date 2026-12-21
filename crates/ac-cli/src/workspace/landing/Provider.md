@@ -17,7 +17,12 @@ It keeps the run, attempt, job, integration, test, source location, base file id
 Missing evidence, another failed job besides the aggregate, or a source change in the failing integration keeps the ordinary repair path.
 The [supervisor](common.rs#Offers::prepare) uses only current queue reports and an authenticated assignment for the same repair.
 It can nominate an untried report that changes the failing assertion on the unchanged base file and retains its expected value in the enabled test.
+The [nomination scan](common.rs#Nominations::inspect) closes its journal snapshot before running Git and compares each failure site and candidate commit at most once.
+All Git calls in the scan share two seconds, including the base lookup.
+The supervisor rechecks the current report, gate, attempts, retry evidence and publication lane when it takes the writer again.
+An unconfirmed comparison leaves ordinary queue order and the existing repair request path in place.
 Nomination grants one scheduling turn and carries no approval.
+The [installation scan](common.rs#confirm) has its own two-second Git budget outside the writer.
 The [installation check](common.rs#installed) requires the matching report and fenced commit before releasing affected reports for another Verify.
 
 ## Other repositories and external providers

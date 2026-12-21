@@ -110,6 +110,7 @@ pub(super) fn step(
         tx.commit()?;
         return Ok(());
     }
+    let mut checked = std::collections::BTreeSet::new();
     let mut check_changed = false;
     let tx = if serial {
         let check = checks::snapshot(&tx, work)?;
@@ -154,6 +155,9 @@ pub(super) fn step(
         };
         if let Some(reason) = observed["hold_reason"].as_str() {
             pass.reasons.push(reason.to_owned());
+        }
+        if observed["action"] == "done" {
+            checked = super::common::confirm(&db, &serial::checkout()?, work, &observed)?;
         }
         let tx = journal::store::begin(&mut db)?;
         // Preflight has no fence. Discard observations if the report or main changed.
@@ -234,7 +238,7 @@ pub(super) fn step(
         }
         Some("done") => {
             if serial {
-                super::common::installed(&tx, &serial::checkout()?, work, &result)?;
+                super::common::installed(&tx, &checked, work, &result)?;
             }
             tx.execute(
                 "DELETE FROM landing_queue_attempt WHERE task=?1 AND report=?2",
