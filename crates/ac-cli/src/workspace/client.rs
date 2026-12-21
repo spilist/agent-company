@@ -186,6 +186,23 @@ pub(super) fn session_call(
     send(agent, url, authorization, None, request, route, view)
 }
 
+/// The shared selection and the reader's own routes in one transaction; a server that does not
+/// answer with selection rows is an error, never a full snapshot read as no work.
+pub fn select_call(endpoint: &str, credential: &Path) -> Result<Value> {
+    let view = bounded_state_call(
+        endpoint,
+        credential,
+        "state?select=true",
+        None,
+        "Selection read",
+        30,
+    )?;
+    if !view["selection"].is_array() || !view["actor"].is_string() {
+        return Err("Workspace server did not answer the selection read; update the server".into());
+    }
+    Ok(view)
+}
+
 pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
     bounded_state_call(
         endpoint,

@@ -14,12 +14,19 @@ fn board(ready: usize) -> Vec<u8> {
     let tasks: Vec<Value> = (0..ready)
         .map(|n| json!({"id": format!("t{n}"), "state": {"phase": "ready"}}))
         .collect();
-    json!({"actor": "cron", "threads": [], "comments": [], "journal": {"tasks": tasks}})
+    let selection: Vec<Value> = (0..ready)
+        .map(|n| json!({"task": format!("t{n}"), "candidate": true, "phase": "ready", "ground": "goal", "repository": "ac"}))
+        .collect();
+    json!({"actor": "cron", "threads": [], "comments": [], "journal": {"tasks": tasks}, "selection": selection})
         .to_string()
         .into_bytes()
 }
 
 fn serve(ready: Arc<AtomicUsize>) -> u16 {
+    serve_with(move || board(ready.load(Ordering::SeqCst)))
+}
+
+fn serve_with(body: impl Fn() -> Vec<u8> + Send + 'static) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -30,7 +37,7 @@ fn serve(ready: Arc<AtomicUsize>) -> u16 {
             while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
                 seen.push(byte[0]);
             }
-            let body = board(ready.load(Ordering::SeqCst));
+            let body = body();
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -170,4 +177,27 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
         assert_eq!(result["act"], "ran", "{result}");
         assert_eq!(result["released"], true, "{result}");
     }
+}
+
+#[test]
+fn a_wake_without_a_selection_answer_starts_nothing_even_with_ready_tasks() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("repo")).unwrap();
+    fs::create_dir(root.join("bin")).unwrap();
+    fs::write(root.join("key"), "secret").unwrap();
+    // An older server answers the full snapshot: phase says ready, but no selection rows.
+    let port = serve_with(|| {
+        json!({"actor": "cron", "threads": [], "comments": [],
+            "journal": {"tasks": [{"id": "ws-state-build-0", "state": {"phase": "ready"}}]}})
+        .to_string()
+        .into_bytes()
+    });
+    let result = answer(wake(root, port));
+    assert_eq!(result["act"], "unreadable", "{result}");
+    assert!(
+        result["reason"].as_str().unwrap().contains("selection"),
+        "{result}"
+    );
+    assert!(!root.join("slots").exists() || fs::read_dir(root.join("slots")).unwrap().count() == 0);
 }

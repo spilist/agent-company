@@ -8,6 +8,7 @@ mod comments;
 mod history;
 mod replay;
 mod seat_view;
+mod selection_view;
 mod snapshot;
 pub use snapshot::show;
 pub(super) use snapshot::{Selection, SnapshotKind, conditional_snapshot, snapshot};
@@ -18,6 +19,7 @@ pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
+pub(super) use selection_view::selection_view;
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);

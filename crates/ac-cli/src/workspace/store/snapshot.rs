@@ -336,7 +336,30 @@ fn project(
             reason: status.reason,
         }
     };
-    let idle_offer = idle_offer::project(tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
+    let mut idle_offer =
+        idle_offer::project(tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
+    // The board and a member's own read name the same takeable work (`selection_view`).
+    let selection = if kind == SnapshotKind::First || session.is_some() || task.is_some() {
+        Vec::new()
+    } else {
+        let main = lifecycle::main_session(tx)?;
+        let rows = worker::selection::rows(&worker::selection::Facts {
+            journal: &journal,
+            goals: &goals,
+            threads: &every,
+            questions: all_asked,
+            sessions: &sessions,
+            main: main.as_deref(),
+            landing: crate::workspace::landing::checks::load(tx)?,
+            commander: &worker::selection::commander_spoken(tx)?,
+            taker: worker::selection::Taker::Member,
+        });
+        let takeable = worker::selection::candidates(&rows);
+        for goal in &mut idle_offer.goals {
+            goal.candidates.retain(|c| takeable.contains(&c.task));
+        }
+        rows
+    };
     let links = match kind {
         SnapshotKind::Look => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
@@ -394,6 +417,7 @@ fn project(
         wip,
         home,
         idle_offer,
+        selection,
         retro: retro::view(tx)?,
         seat,
         main_brief,

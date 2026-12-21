@@ -386,6 +386,17 @@ theorem a_named_report_binds_exactly_with_an_existing_same_work_report
     (found sameWork : Bool) :
     reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
 
+/-- Which takeable work goes first: work the commander spoke about after its latest report, then
+work returning from a report or rejection, then work of an open goal, then the rest. Equal ranks
+go oldest wait first, then by task id; prose never decides. -/
+def selectionRank (commander recovery goal : Bool) : Nat :=
+  if commander then 0 else if recovery then 1 else if goal then 2 else 3
+
+theorem selection_rank_orders_commander_recovery_goal (r g : Bool) :
+    selectionRank true r g = 0 ∧ selectionRank false true g = 1 ∧
+      selectionRank false false true = 2 ∧ selectionRank false false false = 3 := by
+  cases r <;> cases g <;> decide
+
 rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
@@ -470,6 +481,7 @@ rust_module rules where
   emit_fn reviewStatus
   emit_fn offerable
   emit_fn idleSeconds
+  emit_fn selectionRank
 
 def rustSource : String :=
   "// Generated from journal/spec/Board.lean.\n" ++

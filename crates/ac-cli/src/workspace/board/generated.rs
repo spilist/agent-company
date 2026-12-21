@@ -965,6 +965,23 @@ pub fn idle_seconds(report_at: u64, now: u64) -> u64 {
     now.saturating_sub(report_at)
 }
 
+/// Which takeable work goes first: work the commander spoke about after its latest report, then
+/// work returning from a report or rejection, then work of an open goal, then the rest. Equal ranks
+/// go oldest wait first, then by task id; prose never decides.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn selection_rank(commander: bool, recovery: bool, goal: bool) -> u64 {
+    if commander {
+        0
+    } else if recovery {
+        1
+    } else if goal {
+        2
+    } else {
+        3
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Attention {
@@ -1387,6 +1404,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "review_status" => review_status(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "offerable" => offerable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "idle_seconds" => idle_seconds(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "selection_rank" => selection_rank(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         _ => return None,
     })
 }

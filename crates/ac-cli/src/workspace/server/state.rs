@@ -9,6 +9,7 @@ use serde::Deserialize;
 pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
+    select: Option<bool>,
     task: Option<String>,
     status: Option<String>,
 }
@@ -30,6 +31,11 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    if selection.select == Some(true) {
+        return blocking(move || store::selection_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    }
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
             .await
@@ -141,6 +147,7 @@ pub(super) async fn snapshot(
                 "sessions": &shown.sessions,
                 "conditions": &shown.conditions,
                 "idle_offer": &shown.idle_offer,
+                "selection": &shown.selection,
                 "seat": &shown.seat,
                 "main_brief": {
                     "main_session": &shown.main_brief.main_session,

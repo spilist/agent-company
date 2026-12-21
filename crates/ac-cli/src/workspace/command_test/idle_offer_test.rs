@@ -356,11 +356,12 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     ] {
         let text = look(&w, dir, cap);
         assert!(text.contains(&format!("empty slots {count}")), "{text}");
-        let mut offered = text.lines().filter(|l| l.starts_with("candidate "));
-        let line = offered.next().unwrap();
+        // look prints takeable work from the shared selection, the same rows a member reads.
+        let mut offered = text.lines().filter(|l| l.starts_with("next "));
+        let line = offered.next().unwrap_or_else(|| panic!("{text}"));
         assert!(
-            line.starts_with(&format!("candidate {free} Independent work{note} idle ")),
-            "{line}"
+            line.starts_with(&format!("next {free} Independent work{note} · ")),
+            "{text}"
         );
         assert!(offered.next().is_none());
     }

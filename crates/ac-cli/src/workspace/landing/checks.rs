@@ -476,9 +476,10 @@ pub(super) fn select(
     candidates.push(chosen);
     Ok(holds)
 }
-
 pub(in crate::workspace) fn load(db: &Connection) -> Result<u64> {
-    if !db.table_exists(None, "landing_checks")? {
+    if !db.table_exists(None, "landing_checks")?
+        || !db.table_exists(None, "landing_install_fence")?
+    {
         return Ok(0);
     }
     let mut rows = db.prepare("SELECT p.status='active', CASE WHEN json_valid(c.snapshot) THEN json_type(c.snapshot,'$.ready') IS 'true' ELSE 0 END, f.report IS NOT NULL
@@ -494,7 +495,6 @@ pub(in crate::workspace) fn load(db: &Connection) -> Result<u64> {
     }
     Ok(count)
 }
-
 #[cfg(test)]
 #[path = "checks_tests.rs"]
 mod tests;

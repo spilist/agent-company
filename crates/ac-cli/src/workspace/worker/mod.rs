@@ -43,6 +43,7 @@ mod seat_idle;
 pub(crate) mod seat_policy;
 pub(super) mod seat_settings;
 mod seat_skip;
+pub(crate) mod selection;
 mod trust_alert;
 pub(super) mod usage;
 mod window;

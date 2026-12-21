@@ -10,14 +10,37 @@ pub(super) struct Limits {
     pub stall: Duration,
 }
 
-pub(super) fn ready(board: &Value) -> Vec<String> {
-    board["journal"]["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|task| task["state"]["phase"] == "ready")
-        .filter_map(|task| task["id"].as_str().map(str::to_owned))
-        .collect()
+/// The takeable work in the shared selection order (`selection::rows`), each with its ground and
+/// repository, and the ready work a member must not take now with the reason.
+pub(super) fn ready(board: &Value) -> (Vec<String>, Vec<String>) {
+    let rows = board["selection"].as_array().map_or(&[][..], Vec::as_slice);
+    let text = |row: &Value, key: &str| row[key].as_str().unwrap_or("").to_owned();
+    let takeable = rows
+        .iter()
+        .filter(|row| row["candidate"] == true)
+        .map(|row| {
+            format!(
+                "{} ({}, {})",
+                text(row, "task"),
+                text(row, "ground"),
+                text(row, "repository")
+            )
+        })
+        .collect();
+    let not_now = rows
+        .iter()
+        .filter(|row| row["candidate"] != true && row["phase"] == "ready")
+        .map(|row| {
+            let codes: Vec<String> = row["blocked"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|b| text(b, "code"))
+                .collect();
+            format!("{} ({})", text(row, "task"), codes.join(", "))
+        })
+        .collect();
+    (takeable, not_now)
 }
 
 pub(super) fn argv(cli: &str, prompt: &str) -> Option<Vec<String>> {
@@ -135,6 +158,7 @@ pub(super) struct Turn<'a> {
     pub stopped: &'a [(String, String, String)],
     pub quiet: bool,
     pub tasks: &'a [String],
+    pub not_now: &'a [String],
 }
 
 pub(super) fn prompt(turn: &Turn) -> String {
@@ -146,6 +170,7 @@ pub(super) fn prompt(turn: &Turn) -> String {
         stopped,
         quiet,
         tasks,
+        not_now,
     } = turn;
     let (opening, unsettled) = if *quiet {
         (LINE.to_owned(), "")
@@ -156,12 +181,24 @@ pub(super) fn prompt(turn: &Turn) -> String {
         )
     };
     format!(
-        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}.{unsettled} Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
+        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}.{unsettled} Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Takeable now, best first by the shared selection (first {} of {}): {}. Not takeable now, so do not take: {}. If a take is refused, read `{} workspace select {endpoint} {}` again and take its first candidate.",
         ac.display(),
         key.display(),
         tasks.len().min(8),
         tasks.len(),
-        tasks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+        tasks.iter().take(8).cloned().collect::<Vec<_>>().join(", "),
+        if not_now.is_empty() {
+            "none".to_owned()
+        } else {
+            not_now
+                .iter()
+                .take(8)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        },
+        ac.display(),
+        key.display(),
     )
 }
 
@@ -190,13 +227,29 @@ pub(super) fn tick(
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
     let recovery = super::cron_recovery::recover()?;
-    let board = client::json_call(endpoint, key, "state", None)?;
-    let early = super::cron_work::give_back(endpoint, key, &board);
-    let early = match early {
-        Ok((_, refused)) => refused,
+    // One narrow read names takeable work and this session's own routes and sorties; when it
+    // cannot be read the wake starts and continues nothing rather than guess from phase alone.
+    let unreadable = |error: Box<dyn std::error::Error>| {
+        json!({"act": "unreadable", "reason": error.to_string(), "live": recovery.live,
+            "unknown": recovery.unknown, "recovered": recovery.released, "held": recovery.held})
+    };
+    let mut board = match client::select_call(endpoint, key) {
+        Ok(board) => board,
+        Err(error) => return Ok(unreadable(error)),
+    };
+    let early = match super::cron_work::give_back(endpoint, key, &board) {
+        Ok((returned, refused)) => {
+            if returned > 0 {
+                board = match client::select_call(endpoint, key) {
+                    Ok(board) => board,
+                    Err(error) => return Ok(unreadable(error)),
+                };
+            }
+            refused
+        }
         Err(error) => vec![error.to_string()],
     };
-    let tasks = ready(&board);
+    let (tasks, not_now) = ready(&board);
     let stopped = continuable(&recovery, &board);
     if tasks.len() + stopped.len() <= recovery.pending {
         return Ok(json!({
@@ -259,6 +312,7 @@ pub(super) fn tick(
         stopped: &stopped,
         quiet: recovery.quiet(),
         tasks: &tasks,
+        not_now: &not_now,
     });
     let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
     let nonce = std::time::SystemTime::now()
@@ -282,7 +336,7 @@ pub(super) fn tick(
     guard.take();
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = client::json_call(endpoint, &key, "state", None)
+    let returned = client::select_call(endpoint, &key)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,
@@ -354,7 +408,8 @@ mod tests {
 
     #[test]
     fn a_turn_behind_a_live_or_unknown_slot_is_told_to_take_only_ready_work() {
-        let tasks = ["ready-one".to_owned()];
+        let tasks = ["ready-one (goal, ac)".to_owned()];
+        let not_now = ["ws-state-build-1 (automatic_incident)".to_owned()];
         let turn = |quiet| {
             prompt(&Turn {
                 ac: Path::new("/bin/ac"),
@@ -364,26 +419,34 @@ mod tests {
                 stopped: &[],
                 quiet,
                 tasks: &tasks,
+                not_now: &not_now,
             })
         };
         let unsettled = "continue none this turn and take only a ready task";
         assert!(turn(false).contains(unsettled));
         assert!(!turn(true).contains(unsettled));
-        assert!(turn(false).contains("ready-one"));
+        assert!(turn(false).contains("ready-one (goal, ac)"));
+        assert!(turn(true).contains("do not take: ws-state-build-1 (automatic_incident)"));
+        assert!(turn(true).contains("/bin/ac workspace select http://endpoint /key"));
         assert!(!turn(false).contains("continue one that stopped"));
         assert!(turn(true).contains("continue one that stopped"));
     }
 
     #[test]
-    fn only_ready_tasks_wake_a_member() {
-        let board = json!({"journal": {"tasks": [
-            {"id": "a", "state": {"phase": "reported"}},
-            {"id": "b", "state": {"phase": "ready"}},
-            {"id": "c", "state": {"phase": "running"}},
-            {"id": "d", "state": {"phase": "ready"}},
-        ]}});
-        assert_eq!(ready(&board), ["b", "d"]);
-        assert!(ready(&json!({"journal": {"tasks": []}})).is_empty());
+    fn only_selection_candidates_wake_a_member_and_blocked_ready_work_is_named() {
+        let board = json!({"selection": [
+            {"task": "b", "candidate": true, "phase": "ready", "ground": "recovery", "repository": "ac"},
+            {"task": "d", "candidate": true, "phase": "ready", "ground": "goal", "repository": "ac"},
+            {"task": "ws-state-build-1", "candidate": false, "phase": "ready",
+                "blocked": [{"code": "automatic_incident"}]},
+            {"task": "c", "candidate": false, "phase": "running", "blocked": [{"code": "phase"}]},
+        ]});
+        let (takeable, not_now) = ready(&board);
+        assert_eq!(takeable, ["b (recovery, ac)", "d (goal, ac)"]);
+        assert_eq!(not_now, ["ws-state-build-1 (automatic_incident)"]);
+        // A ready task without a selection row (an older server, or phase alone) wakes nobody.
+        let phase_only = json!({"journal": {"tasks": [{"id": "x", "state": {"phase": "ready"}}]}});
+        assert!(ready(&phase_only).0.is_empty());
     }
 
     #[test]

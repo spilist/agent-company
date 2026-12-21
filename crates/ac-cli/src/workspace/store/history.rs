@@ -49,7 +49,7 @@ fn owed_replies(tx: &Connection, session: Option<&str>) -> Result<Vec<workspace:
 
 // The primary key is (session, comment). Walk it once in session order
 // instead of scanning every acknowledgement for each visible comment.
-fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
+pub(super) fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
     if comments.is_empty() {
         return Ok(());
     }
