@@ -182,6 +182,9 @@ fn a_commander_comment_before_the_latest_report_is_already_answered() {
     let mut board = Board::new(vec![reported(task("t", "x", OLD), NEW)], vec![goal(&["t"])]);
     board.commander.insert("th-t".into(), OLD.into());
     assert_eq!(board.rows(Taker::Member)[0]["ground"], "recovery");
+    // A comment at the same instant as the report is not after it.
+    board.commander.insert("th-t".into(), NEW.into());
+    assert_eq!(board.rows(Taker::Member)[0]["ground"], "recovery");
     board
         .commander
         .insert("th-t".into(), "2026-08-01T00:00:00Z".into());

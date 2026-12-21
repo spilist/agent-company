@@ -199,5 +199,12 @@ fn a_wake_without_a_selection_answer_starts_nothing_even_with_ready_tasks() {
         result["reason"].as_str().unwrap().contains("selection"),
         "{result}"
     );
-    assert!(!root.join("slots").exists() || fs::read_dir(root.join("slots")).unwrap().count() == 0);
+    let turns = fs::read_dir(root.join("state")).map_or(0, |dir| {
+        dir.filter(|e| {
+            e.as_ref()
+                .is_ok_and(|e| e.file_name().to_string_lossy().starts_with("turn-"))
+        })
+        .count()
+    });
+    assert_eq!(turns, 0, "no turn may start without a selection answer");
 }
