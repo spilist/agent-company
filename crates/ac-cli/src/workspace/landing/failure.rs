@@ -324,7 +324,8 @@ pub(super) fn diagnose(
         "GET",
         &format!("repos/{REPO}/actions/jobs/{job}/logs"),
     ]);
-    let bytes = super::bounded::limited(cmd, &[], Duration::from_secs(15), true, 4 << 20).ok()?;
+    let bytes =
+        super::bounded::bounded_mode(cmd, &[], Duration::from_secs(15), true, 4 << 20).ok()?;
     let site = Site::parse(repo, tree, base, std::str::from_utf8(&bytes).ok()?)?;
     Some(Failure {
         work: work.clone(),

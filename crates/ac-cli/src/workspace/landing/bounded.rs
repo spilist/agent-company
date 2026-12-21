@@ -33,15 +33,6 @@ pub(crate) fn bounded_nested_limit(
 }
 pub(crate) const OUTPUT_LIMIT: usize = 65536;
 pub(crate) fn bounded_mode(
-    command: Command,
-    input: &[u8],
-    duration: std::time::Duration,
-    group: bool,
-) -> Result<Vec<u8>> {
-    limited(command, input, duration, group, 65536)
-}
-
-pub(super) fn limited(
     mut command: Command,
     input: &[u8],
     duration: std::time::Duration,
