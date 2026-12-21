@@ -779,7 +779,7 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       const item = card.locator(`[data-check-item="${task}"]`);
       await expect(item).toContainText('last check: paused');
       await expect(item).toContainText('held by Codex worker: Awaiting finance approval');
-      await expect(item).toContainText('then next: Respect the recorded wait and check its release');
+      await expect(item).toContainText('advice then: Respect the recorded wait and check its release');
       await expect(item.locator('[data-check-changed]')).toHaveText('changed since this check');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }

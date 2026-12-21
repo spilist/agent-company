@@ -66,7 +66,7 @@
 </script>
 
 {#snippet checked(item: CheckItem)}
-  <span class="check-item" data-check-item={item.task}>{' · '}last check: {item.state}{#if item.hold}{' · '}{holdText(item.hold)}{#if item.hold.thread}{@const evidence = go(item.hold.thread)}{' '}<a href={evidence.href} onclick={e => inside(e, evidence.run)}>evidence ↗</a>{/if}{/if}{#if item.changed}{' · '}<b class="since" data-check-changed>changed since this check</b>{/if}{#if item.next}{' · '}{item.changed ? 'then next' : 'next'}: {item.next}{/if}{#if item.comment}{@const comment = go(item.comment.thread)}{' · '}<a href={comment.href} onclick={e => inside(e, comment.run)}>last comment activity by {named(item.comment.by)} {elapsed(item.comment.at, clock)} ago ↗</a>{/if}</span>
+  <span class="check-item" data-check-item={item.task}>{' · '}last check: {item.state}{#if item.hold}{' · '}{holdText(item.hold)}{#if item.hold.thread}{@const evidence = go(item.hold.thread)}{' '}<a href={evidence.href} onclick={e => inside(e, evidence.run)}>evidence ↗</a>{/if}{/if}{#if item.changed}{' · '}<b class="since" data-check-changed>changed since this check</b>{/if}{#if item.next}{' · '}{item.changed ? 'advice then' : 'next'}: {item.next}{/if}{#if item.comment}{@const comment = go(item.comment.thread)}{' · '}<a href={comment.href} onclick={e => inside(e, comment.run)}>last comment activity by {named(item.comment.by)} {elapsed(item.comment.at, clock)} ago ↗</a>{/if}</span>
 {/snippet}
 
 <div class="pulse" data-pulse={mission}>

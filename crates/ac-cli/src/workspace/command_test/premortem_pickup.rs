@@ -121,7 +121,7 @@ fn premortem_pickup_restarts_at_each_rejection_and_revision() {
     assert_eq!(check["state"], "watching");
 }
 
-fn goal_check(w: &Workspace, mission: &str) -> Value {
+pub(super) fn goal_check(w: &Workspace, mission: &str) -> Value {
     w.show()["home"]["goals"]
         .as_array()
         .unwrap()
@@ -271,120 +271,4 @@ fn first_observation_and_a_commanders_question_do_not_read_as_changed() {
     assert_eq!(second["state"], "paused");
     assert!(second["changed_open"].is_null());
     assert_eq!(second["items"][0]["hold"]["reason"], "Wait for answer");
-}
-
-/// A queue change on the same report leaves phase, revision, judge and hold as they were, yet
-/// the sampled next names the old queue state: the check reads changed until the next sample.
-#[test]
-fn a_landing_change_on_the_same_report_marks_the_sampled_advice_historical() {
-    let mut w = Workspace::new();
-    let main = start(&w);
-    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let mut own = work(&w, &main, &mission);
-    own["consumer"] = json!("worker-a");
-    let task = w.apply("work", "worker-a", own)["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    w.apply(
-        "take-own",
-        "worker-a",
-        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
-    );
-    w.apply("report-own","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":"ws-take-own","summary":"Delivered.","commit":"1".repeat(40),"gate":{"status":"pass","observation":"Verified"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
-    // A neighbour in the same goal that nothing changes keeps its sampled advice current.
-    let neighbour = w.apply("neighbour", "worker-a", work(&w, &main, &mission))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let report = "ws-report-own";
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT);
-         CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY,snapshot TEXT NOT NULL);",
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO landing_progress VALUES(?1,?2,'active')",
-        [&task, report],
-    )
-    .unwrap();
-    let saved = |head: char, blocked: Option<&str>| {
-        let mut check = json!({"head":head.to_string().repeat(40),"base":"b".repeat(40)});
-        if let Some(reason) = blocked {
-            check["blocked"] = json!(reason);
-        }
-        db.execute(
-            "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
-            [report, &check.to_string()],
-        )
-        .unwrap();
-    };
-    saved('a', None);
-    sample(&mut w, 1);
-    sample(&mut w, 2);
-    let covered = goal_check(&w, &mission);
-    assert!(covered["changed_open"].is_null(), "{covered}");
-    let row = |check: &Value, id: &str| {
-        check["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|i| i["task"] == id)
-            .cloned()
-            .unwrap_or_else(|| panic!("no item for {id} in {check}"))
-    };
-    assert!(row(&covered, &neighbour)["changed"].is_null());
-    let item = &row(&covered, &task);
-    assert!(item["changed"].is_null());
-    let next = item["next"].as_str().unwrap().to_owned();
-    assert!(next.contains("saved head aaaaaaaa"), "{next}");
-
-    // The queue saved another head: only the evidence the advice names moved.
-    saved('c', None);
-    let moved = goal_check(&w, &mission);
-    assert_eq!(
-        (moved["state"].as_str(), moved["changed_open"].as_u64()),
-        (Some("changed"), Some(1))
-    );
-    assert_eq!(moved["at"], covered["at"]);
-    assert_eq!(row(&moved, &task)["changed"], true);
-    assert_eq!(row(&moved, &task)["next"], next.as_str());
-    assert!(row(&moved, &neighbour)["changed"].is_null());
-    let first = w.show_in_view("commander", "first")["home"]["goals"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|g| g["mission"] == mission)
-        .unwrap()["check"]
-        .clone();
-    assert_eq!(first["state"], "changed");
-    assert_eq!(row(&first, &task)["changed"], true);
-    sample(&mut w, 3);
-    let resampled = goal_check(&w, &mission);
-    assert!(resampled["changed_open"].is_null(), "{resampled}");
-    assert!(row(&resampled, &task)["changed"].is_null());
-    assert!(
-        row(&resampled, &task)["next"]
-            .as_str()
-            .unwrap()
-            .contains("saved head cccccccc")
-    );
-
-    // Landing parks the report: only the row's standing moves, its step stays empty.
-    saved('c', Some("conflict with main"));
-    let parked = goal_check(&w, &mission);
-    assert_eq!(parked["state"], "changed");
-    assert_eq!(row(&parked, &task)["changed"], true);
-    assert!(row(&parked, &neighbour)["changed"].is_null());
-    sample(&mut w, 4);
-    assert!(goal_check(&w, &mission)["changed_open"].is_null());
-    saved('c', Some("verification failed"));
-    let reason = goal_check(&w, &mission);
-    assert_eq!(reason["state"], "changed");
-    assert_eq!(reason["changed_open"], 1);
-    assert_eq!(row(&reason, &task)["changed"], true);
 }

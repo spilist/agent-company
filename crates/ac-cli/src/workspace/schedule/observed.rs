@@ -22,8 +22,14 @@ pub(super) fn work(
     (threads, questions): (&[Thread], &[QuestionView]),
     starts: HashMap<String, StartHold>,
     installed: Option<&str>,
-) -> Result<(Vec<board::Goal>, Value)> {
+) -> Result<(Vec<board::Goal>, Facts)> {
     let mains = crate::workspace::lifecycle::Mains::read(db)?;
+    let reviewers = crate::workspace::store::reviewers(
+        &crate::workspace::authority::grants(db)?,
+        &crate::workspace::lifecycle::all(db)?,
+        journal,
+        &mains,
+    );
     let mut goals = board::goals(
         journal,
         threads,
@@ -43,36 +49,54 @@ pub(super) fn work(
             work.hold_report(db, questions, report)?;
         }
     }
-    Ok((goals, hints))
+    Ok((goals, Facts { hints, reviewers }))
 }
 
-/// One task's observation: who holds it, at which revision, what its row says to do next, and the
-/// saved queue evidence of its report that the advice names. A sample from before the evidence was
-/// observed lacks the key, so such a task reads changed until the next sample covers it.
+/// What the rows alone do not say: the queue evidence by report, and each report's designated
+/// reviewer with current assessment authority, whose absence turns the next action into a hold.
+pub(super) struct Facts {
+    pub hints: Value,
+    reviewers: HashMap<String, String>,
+}
+
+/// One task's observation: who holds it, at which revision, what its row says to do next, the
+/// saved queue evidence its advice names and who may assess its report now. Every key is always
+/// written, so a missing key marks a sample written before that fact was observed.
 pub(super) fn observation(
     task: &Task,
     work: &board::GoalWork,
     threads: &[Thread],
-    hints: &Value,
+    facts: &Facts,
 ) -> Value {
     let route = threads.iter().find(|t| t.id == task.id);
     let owner = task
         .sorties
         .iter()
         .find(|s| Some(&s.id) == task.current_sortie.as_ref());
-    let mut seen = json!({
+    let landing = task
+        .latest_report
+        .as_deref()
+        .map_or(Value::Null, |report| facts.hints[report].clone());
+    json!({
         "phase":work.phase,"standing":work.standing,"step":work.step(),"revision":task.state.revision,
         "generation":task.state.generation,
         "session":route.and_then(|t|t.session.as_ref()),"owner":owner.map(|s|&s.owner),
-        "sortie":task.current_sortie,"judge":work.judge,"report":task.latest_report
-    });
-    if let Some(landing) = task
-        .latest_report
-        .as_deref()
-        .map(|report| &hints[report])
-        .filter(|landing| !landing.is_null())
-    {
-        seen["landing"] = landing.clone();
-    }
-    seen
+        "sortie":task.current_sortie,"judge":work.judge,"report":task.latest_report,
+        "landing":landing,"reviewer":facts.reviewers.get(&task.id)
+    })
+}
+
+/// Whether a stored observation still holds. A key an older sample lacks is compared with what
+/// that sample recorded elsewhere (its report row's `landing`), or else left out: the sample never
+/// claimed it.
+pub(super) fn holds(stored: &Value, now: &Value, sampled_landing: Option<&Value>) -> bool {
+    let (Some(stored), Some(now)) = (stored.as_object(), now.as_object()) else {
+        return false;
+    };
+    stored.keys().all(|key| now.contains_key(key))
+        && now.iter().all(|(key, value)| match stored.get(key) {
+            Some(old) => old == value,
+            None if key == "landing" => sampled_landing.unwrap_or(&Value::Null) == value,
+            None => true,
+        })
 }

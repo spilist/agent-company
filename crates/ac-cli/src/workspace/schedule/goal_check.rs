@@ -305,10 +305,11 @@ fn matches(
     questions: &[QuestionView],
     task: &crate::journal::types::Task,
     old: &Value,
-    (work, hints): (&board::GoalWork, &Value),
-    sample_pause: Option<&Value>,
+    (work, facts): (&board::GoalWork, &observed::Facts),
+    (sample_pause, sampled_landing): (Option<&Value>, Option<&Value>),
 ) -> Result<bool> {
-    if *old != observed::observation(task, work, threads, hints) {
+    let now = observed::observation(task, work, threads, facts);
+    if !observed::holds(old, &now, sampled_landing) {
         return Ok(false);
     }
     let Some(sample) = sample_pause else {
@@ -336,11 +337,20 @@ pub(in crate::workspace) fn read(
     installed: Option<&str>,
 ) -> Result<()> {
     let sample = premortem::latest(db)?;
-    let (work, hints) = match sample {
-        Some(_) => observed::work(db, journal, (threads, questions), starts, installed)?,
-        None => (Vec::new(), Value::Null),
-    };
     let uncertain = dangling(db, premortem::DEVICE)?;
+    let Some(sample) = sample else {
+        for goal in goals {
+            goal.check = Some(read_goal(
+                db,
+                None,
+                &goal.mission,
+                &journal.observed_at,
+                uncertain,
+            )?);
+        }
+        return Ok(());
+    };
+    let (work, facts) = observed::work(db, journal, (threads, questions), starts, installed)?;
     let active: HashMap<&str, &crate::journal::types::Task> = journal
         .tasks
         .iter()
@@ -351,35 +361,29 @@ pub(in crate::workspace) fn read(
         .iter()
         .flat_map(|g| g.work.iter().map(|w| (w.task.as_str(), w)))
         .collect();
-    let mut row_pause: HashMap<String, Value> = HashMap::new();
-    if let Some(sample) = sample.as_ref() {
-        for bucket in ["checks", "reports"] {
-            for row in sample[bucket]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .map(|(_, v)| v)
-            {
-                if let Some(task) = row["task"].as_str() {
-                    row_pause
-                        .entry(task.to_owned())
-                        .or_insert_with(|| row.get("pause").cloned().unwrap_or(Value::Null));
-                }
+    // The first sampled row of each task: its pause and the queue evidence it recorded.
+    let mut sampled: HashMap<&str, &Value> = HashMap::new();
+    for bucket in ["checks", "reports"] {
+        for row in sample[bucket]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(_, v)| v)
+        {
+            if let Some(task) = row["task"].as_str() {
+                sampled.entry(task).or_insert(row);
             }
         }
     }
     for goal in goals {
         let mut check = read_goal(
             db,
-            sample.as_ref(),
+            Some(&sample),
             &goal.mission,
             &journal.observed_at,
             uncertain,
         )?;
-        let open = sample
-            .as_ref()
-            .and_then(|s| s["goals"][&goal.mission]["open"].as_object());
-        if let Some(open) = open {
+        if let Some(open) = sample["goals"][&goal.mission]["open"].as_object() {
             let current: Vec<&crate::journal::types::Task> = active
                 .values()
                 .copied()
@@ -397,15 +401,17 @@ pub(in crate::workspace) fn read(
                 let Some(work) = works.get(id.as_str()).copied() else {
                     continue;
                 };
-                let sample_pause = row_pause.get(id);
+                let row = sampled.get(id.as_str());
+                let pause = row.map(|r| r.get("pause").unwrap_or(&Value::Null));
+                let landing = row.and_then(|r| r.get("landing"));
                 if matches(
                     db,
                     threads,
                     questions,
                     task,
                     old,
-                    (work, &hints),
-                    sample_pause,
+                    (work, &facts),
+                    (pause, landing),
                 )? {
                     matched += 1;
                 } else {

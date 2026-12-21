@@ -100,7 +100,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     let journal = crate::workspace::store::read_journal(db, root)?;
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
-    let (goals, hints) = super::observed::work(
+    let (goals, facts) = super::observed::work(
         db,
         &journal,
         (&threads, &questions),
@@ -150,7 +150,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             } else {
                 None
             };
-            open[&task.id] = super::observed::observation(task, work, &threads, &hints);
+            open[&task.id] = super::observed::observation(task, work, &threads, &facts);
 
             // A rejection can return a new generation to the same revision.
             let ready = task.state.phase == Phase::Ready;
@@ -229,7 +229,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 main.is_some() && author.is_none(),
             );
             let judge = &work.judge;
-            let queue = &hints[report];
+            let queue = &facts.hints[report];
             let step = work.step().unwrap_or_default();
             let mut action = generated::follow_up(
                 paused.is_some(),
