@@ -8,7 +8,11 @@ use super::super::{
     conversation::{binding, start},
 };
 use serde_json::{Value, json};
-use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
+use std::{
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
     let key = std::fs::read_to_string(w.credential("commander")).unwrap();
@@ -32,6 +36,57 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
         .map(str::to_owned);
     let body = response.body_mut().read_json().unwrap_or(Value::Null);
     (status, tag, body)
+}
+
+/// Polls the board until a full answer that `want` accepts is followed by 304, and returns that
+/// answer with its tag. A read waits at most 250 ms for a queued import and delivery is eventual
+/// (Recent Terminal Polls), so a slow import lands on a later poll; the cap is only a watchdog.
+fn settled(
+    w: &Workspace,
+    mut tag: Option<String>,
+    want: impl Fn(&Value) -> bool,
+) -> (String, Value) {
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut last: Option<Value> = None;
+    loop {
+        let (status, next, body) = state(w, tag.as_deref());
+        match status {
+            200 => (tag, last) = (next, Some(body)),
+            304 if last.as_ref().is_some_and(&want) => return (tag.unwrap(), last.unwrap()),
+            304 => {}
+            other => panic!("unexpected {other}: {body}"),
+        }
+        assert!(
+            Instant::now() < end,
+            "the board never settled as wanted: {last:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Reads `show` until `want` accepts its terminal view, for the same eventual delivery as [`settled`].
+fn terminal_until(w: &Workspace, want: impl Fn(&Value) -> bool) -> Value {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let shown = w.show()["terminal"].clone();
+        if want(&shown) {
+            return shown;
+        }
+        assert!(
+            Instant::now() < end,
+            "the terminal view never showed what was wanted: {shown}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn words(terminal: &Value) -> Vec<String> {
+    terminal["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["event"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 fn typed(session: &str, uuid: &str, second: u8, text: &str) -> Value {
@@ -122,7 +177,7 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
         ],
     );
 
-    let shown = w.show()["terminal"].clone();
+    let shown = terminal_until(&w, |t| words(t) == ["a-1", "a-2", "b-1"]);
     let events: Vec<_> = shown["statements"]
         .as_array()
         .unwrap()
@@ -203,7 +258,7 @@ fn two_word_same_second_are_both_shown_without_a_hand_import() {
         ],
     );
     hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
-    let shown = w.show()["terminal"].clone();
+    let shown = terminal_until(&w, |t| words(t) == ["a-1", "a-2"]);
     let events: Vec<_> = shown["statements"]
         .as_array()
         .unwrap()
@@ -260,6 +315,20 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     let (status, repeated, _) = state(&w, None);
     assert_eq!(status, 200, "{failed}");
     assert_eq!(repeated.as_deref(), Some(etag.as_str()));
+    // The import runs on its own queue and a read waits for it at most 250 ms; restoring the
+    // archive before the attempt has failed would let that same attempt succeed.
+    let log = w.directory.path().join("server.stderr");
+    let end = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&log)
+        .unwrap_or_default()
+        .contains("ac terminal import failed session=\"fixture-worker-a\"")
+    {
+        assert!(
+            Instant::now() < end,
+            "the read-only archive import never failed"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 
     std::fs::set_permissions(&archive, std::fs::Permissions::from_mode(mode)).unwrap();
     let immediate = w.show()["terminal"].clone();
@@ -271,17 +340,16 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     assert_eq!(unchanged.modified().unwrap(), stamp.modified().unwrap());
 
     std::thread::sleep(Duration::from_secs(11));
-    let (status, next, retried) = state(&w, Some(&etag));
+    let (_, retried) = settled(&w, Some(etag), |body| {
+        events(&body["terminal"]) == ["a-1", "a-2"]
+    });
     let retried = retried["terminal"].clone();
-    assert_eq!(status, 200, "{retried}");
-    assert_eq!(events(&retried), ["a-1", "a-2"], "{retried}");
     assert_eq!(retried["captured_later"], 0, "{retried}");
     assert_eq!(
         reach_of(&retried, "fixture-worker-a")["captured_later"],
         0,
         "{retried}"
     );
-    assert_eq!(state(&w, next.as_deref()).0, 304);
     drop(journal);
 }
 
@@ -315,10 +383,7 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
             .collect()
     };
     let journal = w.hold_revision();
-    let (status, start, first) = state(&w, None);
-    assert_eq!(status, 200, "{first}");
-    let etag = start.unwrap();
-    assert_eq!(events(&first), ["a-1", "a-2"], "{first}");
+    let (etag, first) = settled(&w, None, |body| events(body) == ["a-1", "a-2"]);
     assert_eq!(first["terminal"]["captured_later"], 0, "{first}");
 
     log(
@@ -338,11 +403,8 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
     assert_eq!(state(&w, Some(&mid)).0, 304);
 
     std::thread::sleep(Duration::from_secs(11));
-    let (status, next, retried) = state(&w, Some(&mid));
-    assert_eq!(status, 200, "{retried}");
-    assert_eq!(events(&retried), ["a-1", "a-2", "a-3"], "{retried}");
+    let (_, retried) = settled(&w, Some(mid), |body| events(body) == ["a-1", "a-2", "a-3"]);
     assert_eq!(retried["terminal"]["captured_later"], 0, "{retried}");
-    assert_eq!(state(&w, next.as_deref()).0, 304);
     drop(journal);
 }
 

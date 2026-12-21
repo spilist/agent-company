@@ -222,8 +222,15 @@ static QUEUE: LazyLock<mpsc::SyncSender<Job>> = LazyLock::new(|| {
     let (send, receive) = mpsc::sync_channel::<Job>(32);
     std::thread::spawn(move || {
         for Job { watch, agent, done } in receive {
-            let ok = conversations::import(&agent, &watch.key.0, std::slice::from_ref(&watch.path))
-                .is_ok();
+            let imported =
+                conversations::import(&agent, &watch.key.0, std::slice::from_ref(&watch.path));
+            if let Err(error) = &imported {
+                eprintln!(
+                    "ac terminal import failed session={:?} path={:?}: {error}",
+                    watch.key.1, watch.path
+                );
+            }
+            let ok = imported.is_ok();
             let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
             let a = tried.get_mut(&watch.key).unwrap();
             if a.path != watch.path {

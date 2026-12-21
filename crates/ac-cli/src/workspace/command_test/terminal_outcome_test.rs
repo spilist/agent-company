@@ -170,7 +170,7 @@ fn an_edited_prefix_followed_by_growth_is_flagged_not_counted_as_new_input() {
 fn a_shorter_replacement_is_imported_and_the_archived_words_remain() {
     let (w, path, _) = replaced("shorter");
     log(&path, &[typed(A, "b-1", 4, "A shorter log.")]);
-    let shown = terminal(&w);
+    let shown = terminal_until(&w, |t| words(t).iter().any(|e| e == "b-1"));
     assert_eq!(reach_of(&shown, A)["log"], "matches", "{shown}");
     assert_eq!(reach_of(&shown, A)["captured_later"], 0, "{shown}");
     assert_eq!(named(&shown, "b-1")["text"], "A shorter log.");
