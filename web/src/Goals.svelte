@@ -17,7 +17,7 @@
     const areas = data.boards.list.filter(b => b.kind === 'area');
     const placed = areas.map(board => ({ key: board.key, board, goals: cards.filter(g => board.goals.includes(g.mission)) })).filter(a => a.goals.length);
     const rest = cards.filter(g => !areas.some(b => b.goals.includes(g.mission)));
-    const readable = new Set(data.repositories.filter(r => r.checkout).map(r => r.slug));
+    const readable = new Set(data.repositories.filter(r => r.areas.length > 0).map(r => r.slug));
     return [...placed,
       { key: 'none', board: null, goals: rest.filter(g => readable.has(g.repository)) },
       { key: 'unknown', board: null, goals: rest.filter(g => !readable.has(g.repository)) },
