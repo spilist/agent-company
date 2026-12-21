@@ -1,4 +1,6 @@
 use super::Workspace;
+#[path = "decisions_server.rs"]
+mod decisions_server;
 use serde_json::json;
 use std::{
     io::{BufRead, BufReader},
@@ -61,7 +63,7 @@ impl Workspace {
         let assets = root.join("assets");
         std::fs::create_dir_all(&assets).unwrap();
         std::fs::write(assets.join("index.html"), "Fixture").unwrap();
-        let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
+        let mut server = decisions_server::command(root);
         server.env_clear();
         let mut fixture_bin = None;
         server.env("AC_COMMANDER_LOGIN", super::identity::login("commander"));
@@ -173,8 +175,7 @@ impl Workspace {
             server.env("AC_STORE", &self.store);
             fixture_bin = Some(root.join("bin"));
         }
-        let decisions = std::fs::read_to_string(root.join("decisions-url")).unwrap_or_default();
-        server.env("AC_DECISIONS_TEST_ENDPOINT", decisions.trim());
+        decisions_server::configure(&mut server, root);
         // Any fixture with a daemon can now survey worker configuration at startup.
         server.env("HOME", root);
         if let Ok(base) = std::fs::read_to_string(root.join("tailscale-api")) {
@@ -217,12 +218,8 @@ impl Workspace {
             .unwrap();
         assert!(std::env::split_paths(search).all(|dir| dir.starts_with(root)));
         let log = root.join("server.stderr");
+        decisions_server::serve(&mut server, root, &self.store, &assets);
         let mut child = server
-            .args(["workspace", "serve"])
-            .arg(&self.store)
-            .arg(&assets)
-            .args(["127.0.0.1:0", "https://workspace.test"])
-            .arg("--exit-on-stdin-close")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&log).unwrap())

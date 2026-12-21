@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::{
     env,
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::Duration,
 };
 
@@ -78,25 +79,34 @@ fn home() -> Result<PathBuf> {
         .ok_or_else(|| "Missing HOME".into())
 }
 
-#[cfg(not(any(test, debug_assertions)))]
-fn endpoint() -> String {
-    DEFAULT_ENDPOINT.to_owned()
+static FIXTURE_ENDPOINT: OnceLock<String> = OnceLock::new();
+
+#[doc(hidden)]
+pub fn fixture_endpoint(url: &str) -> Result<()> {
+    let rest = url
+        .strip_prefix("http://127.0.0.1:")
+        .ok_or("A fixture Decisions receiver must listen on http://127.0.0.1")?;
+    let (port, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if port.parse::<u16>().is_err() || path.contains(['@', '#', '?']) {
+        return Err("A fixture Decisions receiver must listen on http://127.0.0.1".into());
+    }
+    FIXTURE_ENDPOINT
+        .set(url.to_owned())
+        .map_err(|_| "A fixture Decisions receiver is already set".into())
 }
 
-#[cfg(any(test, debug_assertions))]
-fn endpoint() -> String {
-    env::var("AC_DECISIONS_TEST_ENDPOINT")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_ENDPOINT.to_owned())
+fn endpoint() -> &'static str {
+    FIXTURE_ENDPOINT
+        .get()
+        .map_or(DEFAULT_ENDPOINT, String::as_str)
 }
 
 pub fn evaluate(input: &Value, questions: &[Value]) -> Result<Value> {
-    evaluate_at(&home()?, &endpoint(), input, questions)
+    evaluate_at(&home()?, endpoint(), input, questions)
 }
 
 pub fn predicate(input: &Value, name: &str, instructions: &str) -> Result<f64> {
-    predicate_at(&home()?, &endpoint(), input, name, instructions)
+    predicate_at(&home()?, endpoint(), input, name, instructions)
 }
 
 fn evaluate_at(home: &Path, endpoint: &str, input: &Value, questions: &[Value]) -> Result<Value> {
@@ -113,6 +123,7 @@ fn evaluate_at(home: &Path, endpoint: &str, input: &Value, questions: &[Value]) 
     guard_body(&body, &encoded, &inventory)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_millis(TIMEOUT_MS)))
+        .max_redirects(0)
         .build()
         .into();
     let mut response = agent

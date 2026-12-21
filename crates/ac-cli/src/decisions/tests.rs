@@ -331,6 +331,7 @@ fn mock_endpoint_fixes_success_errors_timeout_refusal_and_shapes() {
 fn public_wrapper_ignores_env_and_reads_vault_each_call() {
     let (_home, home) = with_vault(A);
     let mock = Mock::start();
+    let retired = Mock::start();
     mock.push(Reply::Json(ok_body(0.75)));
     mock.push(Reply::Json(ok_body(0.25)));
     let output = Command::new(std::env::current_exe().unwrap())
@@ -344,7 +345,8 @@ fn public_wrapper_ignores_env_and_reads_vault_each_call() {
         .env("HOME", &home)
         .env("OPENAI_API_KEY", DECOY)
         .env("AC_DECISIONS_CHILD", "1")
-        .env("AC_DECISIONS_TEST_ENDPOINT", &mock.url)
+        .env("AC_DECISIONS_CHILD_RECEIVER", &mock.url)
+        .env("AC_DECISIONS_TEST_ENDPOINT", &retired.url)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -353,6 +355,10 @@ fn public_wrapper_ignores_env_and_reads_vault_each_call() {
     for text in [&stdout, &stderr] {
         assert_no_key(text);
     }
+    assert!(
+        retired.seen().is_empty(),
+        "the retired setting selects nothing"
+    );
     let seen = mock.seen();
     assert_eq!(seen.len(), 2);
     for (index, seen) in seen.iter().enumerate() {
@@ -363,12 +369,70 @@ fn public_wrapper_ignores_env_and_reads_vault_each_call() {
     }
 }
 #[test]
+fn a_fixture_receiver_must_be_loopback_http() {
+    let userinfo = ["http://127.0.0.1:9", "example.test/v1/decisions"].join("@");
+    for url in [
+        DEFAULT_ENDPOINT,
+        "https://127.0.0.1:9/v1/decisions",
+        "http://localhost:9/v1/decisions",
+        "http://127.0.0.1.example.test:9/v1/decisions",
+        &userinfo,
+        "http://127.0.0.1:/v1/decisions",
+        "http://127.0.0.1:99999/v1/decisions",
+        "http://127.0.0.1:9/v1/decisions?to=example.test",
+    ] {
+        assert!(fixture_endpoint(url).is_err(), "{url}");
+    }
+    assert_eq!(endpoint(), DEFAULT_ENDPOINT);
+}
+#[test]
+fn only_test_harness_code_names_the_fixture_receiver() {
+    fn scan(dir: &Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap()) {
+            let path = entry.path();
+            if path.is_dir() && entry.file_name() != "target" {
+                scan(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                if text.contains("fixture_endpoint") || text.contains("FIXTURE_ENDPOINT") {
+                    found.push(path.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found = Vec::new();
+    for dir in ["crates", "tools"] {
+        scan(&root.join(dir), &mut found);
+    }
+    let prefix = format!("{}/", root.display());
+    let mut found: Vec<_> = found.iter().map(|path| path.replace(&prefix, "")).collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "crates/ac-cli/src/decisions.rs",
+            "crates/ac-cli/src/decisions/tests.rs",
+            "crates/ac-cli/src/workspace/command_test/decisions_server.rs",
+        ]
+    );
+}
+#[test]
 #[ignore]
 fn child_public_wrapper_probe() {
     if env::var("AC_DECISIONS_CHILD").as_deref() != Ok("1") {
         return;
     }
     let home = PathBuf::from(env::var("HOME").unwrap());
+    assert!(env::var_os("AC_DECISIONS_TEST_ENDPOINT").is_some());
+    assert_eq!(endpoint(), DEFAULT_ENDPOINT);
+    let receiver = env::var("AC_DECISIONS_CHILD_RECEIVER").unwrap();
+    fixture_endpoint(&receiver).unwrap();
+    assert_eq!(endpoint(), receiver);
+    assert!(
+        fixture_endpoint(&receiver).is_err(),
+        "a receiver is set once"
+    );
     let input = json!({"probe":true});
     let question = question();
     assert!(evaluate(&input, std::slice::from_ref(&question)).is_ok());

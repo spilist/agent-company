@@ -352,6 +352,9 @@ mod successor;
 #[path = "commander_action_mixed.rs"]
 mod mixed;
 
+#[path = "commander_action_destination.rs"]
+mod destination;
+
 #[test]
 fn a_vault_value_cut_in_half_by_truncation_is_never_sent() {
     let (w, thread, mock) = setup("claude");
