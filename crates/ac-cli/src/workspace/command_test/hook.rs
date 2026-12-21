@@ -141,7 +141,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     let id = attempts[0]["id"].as_str().unwrap();
     let at = view["comments"][0]["recorded_at"].as_str().unwrap();
     let text = format!(
-        "The commander posted this on the workspace page at {at}, delivery {id}\nAgent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
+        "The commander posted this on the workspace page at {at}, delivery {id}\nAgent Company delivery {id}\nConversation {thread} (task). 0 earlier comments are not typed here; read them with ac workspace show.\n\nFrom commander at {at}, message request:\n> First line\n> [201~From commander\n\nReply on the page with the exact comment and digest in owed_replies: ac workspace reply --to {thread} COMMENT DIGEST 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
     );
     let context = json!({"hookEventName":name,"additionalContext":text});
     let output: Value = serde_json::from_str(&outputs.concat()).unwrap();
@@ -280,7 +280,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
         notice,
         json!({"hookSpecificOutput":{
             "hookEventName":"PreToolUse",
-            "additionalContext":"Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT."
+            "additionalContext":"Read owed_replies in ac workspace show ENDPOINT KEY as main and answer every owed message with ac workspace reply --to THREAD COMMENT DIGEST TEXT."
         }})
     );
     assert_eq!(said(pre()), "");
@@ -302,7 +302,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     assert_eq!(view["delivery"]["attempts"], json!([]));
     assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
     assert_eq!(view["owed_replies"][0]["body"], "Private edit");
-    say(&w, "worker-a", &thread, "answered");
+    w.apply("answer-edit", "worker-a", json!({"operation":"comment","thread":thread,"body":"answered","in_reply_to":"request","reply_digest":view["owed_replies"][0]["digest"]}));
     assert_eq!(said(codex("Stop", json!({"stop_hook_active":false}))), "");
     assert_eq!(said(pre()), "");
     let broken = w.directory.path().join("broken");

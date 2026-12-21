@@ -166,12 +166,53 @@ pub fn dismissed(db: &Connection, thread: &str) -> Result<bool> {
 }
 
 pub fn resolved(db: &Connection, thread: &str) -> Result<bool> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.source
-         WHERE o.thread=?1 AND o.kind='resolved' AND c.actor='commander')",
-        [thread],
-        |row| row.get::<_, bool>(0),
-    )?)
+    let mut statement = db.prepare(
+        "WITH commander AS (
+            SELECT c.id,c.original_digest,c.original_request,c.current_digest,c.current_request
+            FROM (
+                SELECT c.id,c.digest AS original_digest,
+                       original.sequence AS original_request,
+                       COALESCE((SELECT a.digest FROM workspace_amendments a WHERE a.comment=c.id
+                                 ORDER BY a.sequence DESC LIMIT 1),c.digest) AS current_digest,
+                       COALESCE((SELECT r.sequence FROM workspace_requests r
+                                 WHERE r.key=COALESCE((SELECT a.id FROM workspace_amendments a
+                                         WHERE a.comment=c.id ORDER BY a.sequence DESC LIMIT 1),c.id)),0) AS current_request
+                FROM workspace_comments c
+                JOIN workspace_requests original ON original.key=c.id
+                WHERE c.thread=?1 AND c.actor='commander'
+            ) c
+        )
+        SELECT id,current_digest FROM commander
+        WHERE original_request=(SELECT MAX(original_request) FROM commander)
+           OR current_request>(SELECT MAX(original_request) FROM commander)",
+    )?;
+    let rows: Vec<(String, String)> = statement
+        .query_map([thread], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if rows.is_empty() {
+        return Ok(false);
+    }
+    for (source, digest) in rows {
+        let mut outcomes = db.prepare(
+            "SELECT COALESCE(json_extract(r.request,'$.command.digest'),'')
+             FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+             WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
+               AND length(trim(COALESCE(o.reason,'')))>0",
+        )?;
+        let mut found = false;
+        let mut values = outcomes.query(params![thread, source])?;
+        while let Some(row) = values.next()? {
+            if super::generated::reply_matches(&source, &digest, &source, &row.get::<_, String>(0)?)
+            {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn task(db: &Connection, id: &str) -> Result<Task> {

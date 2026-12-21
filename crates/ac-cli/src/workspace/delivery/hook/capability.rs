@@ -6,6 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) const CAPABILITY: &str = "workspace-reply-resolve-v2";
+
 pub(super) fn escape_identity(path: &std::ffi::OsStr) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     std::env::split_paths(path).find_map(|dir| {
@@ -29,14 +31,17 @@ pub(super) fn escape_available() -> bool {
     let known = std::env::var_os("PATH")
         .and_then(|path| escape_identity(&path))
         .zip(folder("capability"))
-        .map(|(identity, dir)| (dir.join(storage::digest(identity.as_bytes())), dir));
+        .map(|(identity, dir)| {
+            let key = format!("{CAPABILITY} {identity}");
+            (dir.join(storage::digest(key.as_bytes())), dir)
+        });
     if known.as_ref().is_some_and(|(file, _)| file.exists()) {
         return true;
     }
     let answer = probe_escape();
     if let (true, Some((file, dir))) = (answer, known) {
         let _ = storage::create_directory(&dir)
-            .and_then(|()| fs::write(file, b"workspace-reply-resolve-v1\n"));
+            .and_then(|()| fs::write(file, format!("{CAPABILITY}\n")));
     }
     answer
 }
@@ -58,8 +63,7 @@ fn probe_escape() -> bool {
                 let mut text = String::new();
                 return status.success()
                     && child.stdout.take().is_some_and(|mut output| {
-                        output.read_to_string(&mut text).is_ok()
-                            && text.trim() == "workspace-reply-resolve-v1"
+                        output.read_to_string(&mut text).is_ok() && text.trim() == CAPABILITY
                     });
             }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),

@@ -371,6 +371,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 super::promises::link_outcome(
                     db,
                     &request.key,
+                    &request.actor,
                     thread,
                     source,
                     "work",

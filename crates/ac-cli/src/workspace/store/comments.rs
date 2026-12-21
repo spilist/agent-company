@@ -22,9 +22,12 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
     let mut statement = tx.prepare(&format!(
         "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
          SELECT {},
-                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
+                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit,
+                json_extract(wr.request,'$.command.in_reply_to') AS in_reply_to,
+                json_extract(wr.request,'$.command.reply_digest') AS reply_digest
          FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
          LEFT JOIN workspace_amendments a ON a.sequence=latest.seq
+         LEFT JOIN workspace_requests wr ON wr.key=c.id
          WHERE c.sequence IN (SELECT sequence FROM workspace_comments
                               WHERE thread IN (SELECT t.id FROM json_each(?1) j JOIN workspace_threads t ON t.id=j.value))
          ORDER BY c.sequence",
@@ -59,6 +62,8 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
             report: row.get("report")?,
             report_commit: row.get("report_commit")?,
             amended,
+            in_reply_to: row.get("in_reply_to")?,
+            reply_digest: row.get("reply_digest")?,
             mark: crate::workspace::board::generated::Mark::Covered,
             main_at_write: source.record["main"] == true,
         });

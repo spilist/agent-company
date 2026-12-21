@@ -220,7 +220,26 @@ For delegated creation the body remains an assistant message; the mission's orig
 `comment` and `acknowledge` identify `thread`; an acknowledgement names the `digest` of the text its session read, the message's own or one amendment's, records receipt of that text only, and never lowers what the session already holds.
 In a conversation routed to the bound main, another registered session may set `request_reply: true` on a `comment` with text. The [rule](../journal/spec/Workspace.lean) checks the sender and route when the write commits.
 [Reply obligations](owed.rs) retain each such request separately from the latest commander message. Each row in `owed_replies` names the sender as `actor` and the receiver as `session`.
-Main answers a peer with a comment carrying `in_reply_to` and `reply_digest`, or records a reason with `resolve_reply`. Both require the exact pending version. An amendment opens the corrected version again.
+The responsible session answers an owed commander or peer message with a comment carrying `in_reply_to` and `reply_digest`, or records a reason with `resolve_reply`.
+A peer reply requires the exact pending version and refuses a stale digest.
+A commander reply names any stored text version of that message.
+A stale version is recorded as linked to that read version and leaves the current version owed, while the exact current digest settles it.
+A decline carries `outcome: declined`, a nonblank `reason` and the same `reply_digest`.
+An amendment reopens the corrected version.
+A commander message is selected by its latest original comment order.
+An amendment requested after that latest message opens its message's debt without displacing a newer follow-up.
+A legacy reply or promise recorded with its own target but no author-supplied digest can identify only the unamended original.
+A plain comment can settle only the sole pending commander message when that comment was recorded, in workspace request order.
+It requires that the conversation itself identify one unamended text: a single commander message ever posted, or a comment recorded before the `receiver` field whose sole pending target is still unamended, so upgrading reopens no unamended request the earlier order rule settled; an amended one needs an exact reply or resolution.
+A session acknowledgement is not settlement evidence: it records which text the session holds, not which text an independently composed comment answered, so a corrected or later message is settled only by an explicit digest reply, decline or resolution.
+Only `comment` operations count; the comment a promise resolution or another operation writes answers nothing.
+An explicit `message_outcome` link without a digest applies to the source's original text, so it closes an unamended request and a later amendment reopens it.
+A resolution is checked against the owed session and exact version when written and later route changes do not undo it.
+When two messages are pending, even reading both leaves both open until a reply or resolution identifies its target.
+A comment counts as a reply only when its author was the conversation's receiver when it was written; the comment's record keeps that fact as `receiver`. A comment recorded before that field is judged by the route reconstructed from the request log at the comment's request sequence (creation target or session, `assign`, `return_thread` and `take`), falling back to the current route only where the log has no route event; this reconstruction is an SQL adapter checked by process tests, not proved.
+A later answer or correction cannot assign an earlier comment to a different target.
+The Lean rules `replyMatches`, `knownVersion` and `plainReplySettles` decide these version and compatibility predicates.
+[Outcome projections](../workspace/promises.rs) expose the preserved reply digest.
 Messages and source digests are immutable and ordered.
 `amend` gives a message a new text and is allowed only to the identity that wrote the message, so the commander's words are changed by the commander alone.
 The stored message keeps its original body, source and digest, and each amendment is its own preserved record with its own digest; `show` gives the latest text as `body` and the original, the amendment's id, time and digest under `amended`.

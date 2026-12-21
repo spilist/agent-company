@@ -1,6 +1,6 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, currentOutcomes, isControllerNotice, isLandingRecord, messageOutcomes, outcomeApplies, outcomeSummary, placeOf, replyApplies, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -46,7 +46,7 @@
       const thread = threads.get(id)!;
       const comments = data.comments.filter(c => c.thread === id && !isLandingRecord(c) && !(thread.opened_by_commander && isControllerNotice(c)));
       const latest = comments.at(-1);
-      const reply = comments.filter(c => c.actor !== data.actor).at(-1);
+      const reply = comments.filter(c => c.actor !== data.actor && replyApplies(c, comments)).at(-1);
       const first = comments.find(c => c.actor !== 'controller' && !isLandingRecord(c));
       const opened = thread.opened_by_commander ?? first?.actor === data.actor;
       return [{
@@ -70,9 +70,10 @@
 
 {#snippet said(item: (typeof groups.opened)[number], compact = false)}
   {#each compact ? item.said.slice(0, 1) : item.said as message (message.id)}
-    <div class="said" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>
+    {@const outcomes = currentOutcomes(data, message.id)}
+    <div class="said" data-outcome={outcomes.map(o => o.kind).join(' ') || 'none'}>
       <p>{firstLine(message.body, compact ? 100 : 180)}</p>
-      <span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>
+      <span class="outcome-badge" data-outcome={outcomes.map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>
     </div>
   {/each}
 {/snippet}

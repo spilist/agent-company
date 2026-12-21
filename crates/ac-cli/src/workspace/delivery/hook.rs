@@ -146,7 +146,7 @@ pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> 
     Ok(json!({"owed":entries}))
 }
 
-const OVERDUE_REPLY_FORM: &str = "While a commander message is overdue, only one plain `ac workspace reply|resolve|ask|show ...` command runs. Quote the text in single quotes, which keep every character including ; ( ) $ \" and newlines (write a single quote as '\\''), or in double quotes without an unescaped $ or backtick. Do not add a second command, pipe, redirection or substitution, for example: ac workspace reply THREAD 'Done; checked (twice).'";
+const OVERDUE_REPLY_FORM: &str = "While a commander message is overdue, only one plain `ac workspace reply|resolve|ask|show ...` command runs. Quote the text in single quotes, which keep every character including ; ( ) $ \" and newlines (write a single quote as '\\''), or in double quotes without an unescaped $ or backtick. Do not add a second command, pipe, redirection or substitution, for example: ac workspace reply --to THREAD COMMENT DIGEST 'Done; checked (twice).'";
 
 fn literal_words_of_one_simple_command(command: &str) -> Option<Vec<String>> {
     if command.contains('\0') {
@@ -356,15 +356,16 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     let body = item["body"].as_str().unwrap_or("");
                     return format!("Peer request from {actor}: {body} — ac workspace reply --to {thread} {comment} {digest} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON)");
                 }
+                let thread = item["thread"].as_str().unwrap_or("?");
+                let comment = item["comment"].as_str().unwrap_or("?");
+                let digest = item["digest"].as_str().unwrap_or("?");
                 format!(
-                    "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT (ask needs manage)",
-                    item["thread"].as_str().unwrap_or("?"),
+                    "{}: {} — ac workspace reply --to {} {} {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT (ask needs manage)",
+                    thread,
                     item["body"].as_str().unwrap_or(""),
-                    item["thread"].as_str().unwrap_or("?"),
-                    item["thread"].as_str().unwrap_or("?"),
-                    item["comment"].as_str().unwrap_or("?"),
-                    item["digest"].as_str().unwrap_or("?"),
-                    item["thread"].as_str().unwrap_or("?")
+                    thread, comment, digest,
+                    thread, comment, digest,
+                    thread
                 )
             })
             .collect::<Vec<_>>()
@@ -416,9 +417,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     .iter()
                     .any(|item| item["actor"].as_str().is_some_and(|a| a != "commander"))
                 {
-                    "Read owed_replies in ac workspace show ENDPOINT KEY as main. For peer requests use ac workspace reply --to THREAD COMMENT DIGEST TEXT. Answer commander messages separately with ac workspace reply THREAD TEXT."
+                    "Read owed_replies in ac workspace show ENDPOINT KEY as main. For every owed message use ac workspace reply --to THREAD COMMENT DIGEST TEXT; ac workspace resolve THREAD COMMENT DIGEST REASON records why no reply is needed."
                 } else {
-                    "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT."
+                    "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer every owed message with ac workspace reply --to THREAD COMMENT DIGEST TEXT."
                 };
                 return Some(agent.render(hook.moment, None, Some(hint)));
             }

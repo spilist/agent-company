@@ -111,6 +111,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace reply [--request] THREAD TEXT
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
+       ac workspace reply --decline THREAD COMMENT DIGEST REASON TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
@@ -137,7 +138,7 @@ Serve under /agent-company behind a tailnet-only proxy. Use 127.0.0.1:PORT or [:
 With --exit-on-stdin-close, serve exits 0 when standard input reaches end of file and 2 when it cannot be read, dropping active connections and keeping the store.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply --request explicitly asks the bound main for a reply. Use your own session credential.
-reply --to answers one peer request by its comment and latest digest from owed_replies.
+reply --to answers one owed request (commander or peer) by its comment and exact digest from owed_replies; a stale digest is kept against that version and leaves the latest text owed. reply --decline records a declined outcome for that exact version.
 reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
@@ -216,7 +217,7 @@ pub fn run(args: &[String]) -> Result<()> {
             }
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
-        ["hook-capabilities"] => println!("workspace-reply-resolve-v1"),
+        ["hook-capabilities"] => println!("workspace-reply-resolve-v2"),
         ["rules"] => print!(
             "{}\n{}\n{}\n{}\n{}\n{}",
             generated::RULES,
@@ -317,6 +318,7 @@ pub fn run(args: &[String]) -> Result<()> {
         | ["reply", "--promise", thread, _, _, body]
         | ["reply", "--request", thread, body]
         | ["reply", "--to", thread, _, _, body]
+        | ["reply", "--decline", thread, _, _, _, body]
         | ["resolve", thread, _, _, body] => {
             crate::journal::store::validate_key(thread)?;
             let (endpoint, credential) = reply_config::read(thread)?;
@@ -333,24 +335,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 Err(error) => return Err(error.into()),
             };
             crate::journal::store::validate_key(&key)?;
-            let command = match args.as_slice() {
-                ["reply", "--promise", _, source, deadline, _] => {
-                    serde_json::json!({"operation":"promise","thread":thread,"source":source,"deadline":deadline,"body":body})
-                }
-                ["reply", "--request", _, _] => {
-                    serde_json::json!({"operation":"comment", "thread":thread, "body":body, "request_reply":true})
-                }
-                ["reply", "--to", _, source, digest, _] => {
-                    serde_json::json!({"operation":"comment", "thread":thread, "body":body, "in_reply_to":source, "reply_digest":digest})
-                }
-                ["reply", _, _] => {
-                    serde_json::json!({"operation":"comment", "thread":thread, "body":body})
-                }
-                ["resolve", _, source, digest, _] => {
-                    serde_json::json!({"operation":"resolve_reply", "thread":thread, "source":source, "digest":digest, "reason":body})
-                }
-                _ => unreachable!(),
-            };
+            let command = reply_config::command(&args, thread, body);
             let request = serde_json::json!({"key": key, "command": command});
             let receipt = client::json_call(
                 &endpoint,
@@ -359,7 +344,11 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             )
             .map_err(|error| {
-                format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
+                if error.downcast_ref::<client::Refused>().is_some() {
+                    format!("{error}")
+                } else {
+                    format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
+                }
             })?;
             print(&receipt).map_err(|error| {
                 format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")

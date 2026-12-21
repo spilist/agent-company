@@ -53,16 +53,26 @@ pub fn latest(db: &Connection, comment: &str) -> Result<Option<Amended>> {
 /// The number of the text of a message that has this digest: zero for the original, else its
 /// amendment's. A digest of no text of the message is refused.
 pub fn version(db: &Connection, comment: &str, digest: &str) -> Result<u64> {
-    let found: Option<i64> = db
-        .query_row(
-            "SELECT 0 FROM workspace_comments WHERE id=?1 AND digest=?2 UNION ALL SELECT sequence FROM workspace_amendments WHERE comment=?1 AND digest=?2",
-            params![comment, digest],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(u64::try_from(found.ok_or(
-        "The digest must be that of the message's original text or of one of its amendments",
-    )?)?)
+    let mut statement = db.prepare(
+        "SELECT 0,digest FROM workspace_comments WHERE id=?1
+         UNION ALL SELECT sequence,digest FROM workspace_amendments WHERE comment=?1 ORDER BY 1",
+    )?;
+    let rows: Vec<(i64, String)> = statement
+        .query_map([comment], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let versions: Vec<String> = rows.iter().map(|(_, text)| text.clone()).collect();
+    if !super::generated::known_version(&versions, digest) {
+        return Err(
+            "The digest must be that of the message's original text or of one of its amendments"
+                .into(),
+        );
+    }
+    let found = rows
+        .iter()
+        .find(|(_, text)| text == digest)
+        .map(|(sequence, _)| *sequence)
+        .ok_or("The digest must match one stored version of the message")?;
+    Ok(u64::try_from(found)?)
 }
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {

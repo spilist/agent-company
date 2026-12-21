@@ -1,7 +1,8 @@
 pub const MESSAGES: &str = "WITH commanders AS (
             SELECT r.sequence,c.actor,c.id,c.latest_digest,c.latest,
-                   c.thread,t.session,t.route_role IS 'main' AS follows,t.rowid AS position,
-                   max(r.sequence) OVER (PARTITION BY c.thread) AS newest
+                   c.thread,t.session,t.rowid AS position,
+                   original.sequence AS original_sequence,
+                   max(original.sequence) OVER (PARTITION BY c.thread) AS newest_original
             FROM workspace_threads t CROSS JOIN delivery_posts c ON c.thread=t.id
             LEFT JOIN workspace_amendments a ON a.sequence=c.latest
             JOIN workspace_requests r ON r.key=COALESCE(a.id,c.id)
@@ -9,8 +10,8 @@ pub const MESSAGES: &str = "WITH commanders AS (
             WHERE c.actor='commander' AND (?1 IS NULL OR t.session=?1)
         ), peers AS (
             SELECT r.sequence,c.actor,c.id,c.latest_digest,c.latest,
-                   c.thread,t.session,t.route_role IS 'main' AS follows,t.rowid AS position,
-                   NULL AS newest
+                   c.thread,t.session,t.rowid AS position,
+                   NULL AS original_sequence,NULL AS newest_original
             FROM delivery_posts c JOIN workspace_threads t ON t.id=c.thread
             LEFT JOIN workspace_amendments a ON a.sequence=c.latest
             JOIN workspace_requests r ON r.key=COALESCE(a.id,c.id)
@@ -20,8 +21,8 @@ pub const MESSAGES: &str = "WITH commanders AS (
             )
         ), inputs AS (SELECT * FROM commanders UNION ALL SELECT * FROM peers)
         SELECT i.sequence,i.actor,i.id,i.latest_digest,coalesce(a.body,c.body),coalesce(a.recorded_at,c.recorded_at),
-               i.thread,i.session,i.follows
+               i.thread,i.session
         FROM inputs i CROSS JOIN workspace_comments c ON c.id=i.id
         LEFT JOIN workspace_amendments a ON a.sequence=i.latest
-        WHERE i.actor!='commander' OR i.sequence=i.newest
+        WHERE i.actor!='commander' OR i.original_sequence=i.newest_original OR i.sequence>i.newest_original
         ORDER BY i.position,i.sequence";

@@ -178,6 +178,14 @@ pub(crate) fn event_with_kind(
         record["retro_omitted"] = ids;
     }
     record["main"] = json!(is_main_author(db, &request.actor));
+    record["receiver"] = json!(
+        db.query_row(
+            "SELECT session IS ?2 FROM workspace_threads WHERE id=?1",
+            params![thread, request.actor],
+            |r| r.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+    );
     let event = Event {
         id: request.key.clone(),
         timestamp: at.into(),
