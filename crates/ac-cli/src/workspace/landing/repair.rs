@@ -13,7 +13,7 @@ use std::path::Path;
 
 const REPLAY: &str = "SELECT request,receipt FROM workspace_requests WHERE key=?1";
 
-fn submit(db: &Connection, root: &Path, request: &Request) -> Result<()> {
+pub(super) fn submit(db: &Connection, root: &Path, request: &Request) -> Result<()> {
     let encoded = serde_json::to_string(request)?;
     if storage::replay::<Value>(db, REPLAY, &request.key, &encoded)?.is_some() {
         return Ok(());
@@ -68,6 +68,30 @@ pub(super) fn comment(
     let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
     let request = task_comment(format!("repair-{}", &digest[..32]), main, work, body);
     submit(db, root, &request)
+}
+
+pub(super) fn limit_key(task: &str, report: &str) -> String {
+    let digest = storage::digest(format!("limit:{task}:{report}").as_bytes());
+    format!("landing-limit-{}", &digest[..32])
+}
+
+pub(super) fn limit_comment(
+    db: &Connection,
+    root: &Path,
+    main: &str,
+    work: &Work,
+    body: String,
+) -> Result<()> {
+    let key = limit_key(&work.task, &work.report);
+    let said: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+        [&key],
+        |r| r.get(0),
+    )?;
+    if said {
+        return Ok(());
+    }
+    submit(db, root, &task_comment(key, main, work, body))
 }
 
 /// Record the independent review result on the task conversation exactly once per
@@ -138,6 +162,7 @@ pub(super) fn gate_retry(
     main: &str,
     work: &Work,
     body: String,
+    spent: String,
 ) -> Result<bool> {
     let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
     let key = format!("repair-{}", &digest[..32]);
@@ -156,6 +181,7 @@ pub(super) fn gate_retry(
     )?;
     let attempts = u64::try_from(attempts.max(0))?;
     if !crate::workspace::worker::generated::gate_retry_allowed(attempts) {
+        limit_comment(db, root, main, work, spent)?;
         return Ok(false);
     }
     comment(db, root, main, work, body)?;
@@ -261,10 +287,17 @@ pub(super) fn retry_body(
         );
     }
     let ci = observed["ci"].as_str().unwrap_or("");
+    let rerun = match observed["rerun"].as_str() {
+        None => "재실행하지 않았습니다",
+        Some("failed") => "같은 트리 재실행을 요청하지 못했습니다",
+        Some("unavailable") => "실행 식별자가 없어 같은 트리에서 재실행하지 못했습니다",
+        Some("expired") => "같은 트리 재실행을 요청했지만 30분 안에 새 실행이 보이지 않았습니다",
+        Some(_) => "실패한 작업을 같은 트리에서 한 번 재실행했지만 다시 실패했습니다",
+    };
     if matches!(ci, "cancelled" | "startup_failure" | "timed_out") {
         let run = observed["run_id"].as_str().unwrap_or("unknown");
         return format!(
-            "보고 {}의 실행 {}에서 러너/설치 등 인프라 실패가 있었습니다. 이 큐 경로는 재실행하지 않았습니다. 이전 커밋: {}",
+            "보고 {}의 실행 {}에서 러너/설치 등 인프라 실패가 있었습니다. {rerun}. 이전 커밋: {}",
             work.report, run, work.commit
         );
     }
@@ -280,8 +313,27 @@ pub(super) fn retry_body(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "실패한 시험 이름을 확인해 주세요".into());
     format!(
-        "보고 {}의 실행 {}에서 시험 실패: {}. 재실행하지 않았습니다. 이전 커밋: {}",
+        "보고 {}의 실행 {}에서 시험 실패: {}. {rerun}. 이전 커밋: {}",
         work.report, run, jobs, work.commit
+    )
+}
+
+pub(super) fn limit_body(work: &Work, observed: &Value) -> String {
+    if observed["conflict"] == true {
+        return format!(
+            "보고 {}의 PR이 다시 충돌했지만 자동 충돌 재개 한도(3회)를 이미 썼습니다. 주인 사본 기준으로 해결하거나, 같은 충돌이 되풀이되면 그 까닭을 메인에게 알려 주세요. 이전 커밋: {}",
+            work.report, work.commit
+        );
+    }
+    let detail = observed["review_detail"].as_str().unwrap_or("");
+    let extra = if detail.is_empty() {
+        String::new()
+    } else {
+        format!(" {detail}.")
+    };
+    format!(
+        "보고 {}의 독립 검토가 다시 막았지만 자동 검토 고침 한도(2회)를 이미 썼습니다.{extra} 요구사항 조건마다 diff와 검증 기록으로 관찰된 주장을 보여 주거나, 막힌 까닭을 메인에게 알려 주세요. 이전 커밋: {}",
+        work.report, work.commit
     )
 }
 

@@ -50,6 +50,7 @@ pub(super) struct Trial {
 pub(super) struct CiHold {
     pub state: &'static str,
     pub run_id: Option<String>,
+    pub attempt: Option<u64>,
     pub failed_jobs: Vec<String>,
     message: String,
 }
@@ -59,6 +60,7 @@ impl CiHold {
         Self {
             state: "pending",
             run_id: None,
+            attempt: None,
             failed_jobs: Vec::new(),
             message,
         }
@@ -66,13 +68,14 @@ impl CiHold {
 
     fn outcome(
         state: &'static str,
-        run_id: Option<u64>,
+        run: (Option<u64>, Option<u64>),
         failed_jobs: Vec<String>,
         message: String,
     ) -> Self {
         Self {
             state,
-            run_id: run_id.map(|id| id.to_string()),
+            run_id: run.0.map(|id| id.to_string()),
+            attempt: run.1,
             failed_jobs,
             message,
         }
@@ -82,6 +85,9 @@ impl CiHold {
         let mut facts = serde_json::json!({"ci": self.state});
         if let Some(run) = &self.run_id {
             facts["run_id"] = serde_json::json!(run);
+        }
+        if let Some(attempt) = self.attempt {
+            facts["run_attempt"] = serde_json::json!(attempt);
         }
         if !self.failed_jobs.is_empty() {
             facts["failed_jobs"] = serde_json::json!(self.failed_jobs);
@@ -196,7 +202,7 @@ fn require_success(
         };
         return Err(CiHold::outcome(
             state,
-            run_id,
+            (run_id, run["run_attempt"].as_u64()),
             failed_jobs,
             format!("Verify {event} for {sha} has status {status}, conclusion {outcome}"),
         )

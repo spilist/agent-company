@@ -419,11 +419,55 @@ pub enum Action {
     Rerun,
 }
 
-/// A durable attempt supersedes all new integration work, even on restart.
-/// A failed Verify run needs the worker's repair and must not hold later reports.
+/// A recorded rerun answers the failure CI now shows only when it names that run. Another run,
+/// such as a rebuilt integration on a moved base, has had no rerun yet.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, blocker: bool, observed: bool, ci: &Option<String>) -> Action {
+pub fn rerun_asked(recorded: bool, same_run: bool) -> bool {
+    recorded && same_run
+}
+
+/// Whether CI still shows the failure the recorded rerun was asked from: the asked attempt or an
+/// earlier one, within half an hour of asking. A later attempt is the rerun's own result, and a rerun
+/// still unseen after half an hour counts as spent. A request is never sent again, whatever its error,
+/// since `gh` cannot tell a refusal from a lost reply: it can neither repeat the rerun nor hold the
+/// report forever.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn rerun_waits(observed: u64, asked: u64, age_s: u64) -> bool {
+    (observed <= asked) && (age_s < 1800)
+}
+
+/// A Verify failure as the ac queue acts on it: none, or a failure whose single same-tree rerun
+/// is not asked yet (`fresh`), asked but not yet visible (`pending`), or already spent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    None,
+    Fresh,
+    Pending,
+    Spent,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn failure(failed: bool, rerun_pending: bool, rerun_spent: bool) -> Failure {
+    if !failed {
+        Failure::None
+    } else if rerun_pending {
+        Failure::Pending
+    } else if rerun_spent {
+        Failure::Spent
+    } else {
+        Failure::Fresh
+    }
+}
+
+/// A durable attempt supersedes all new integration work, even on restart.
+/// A failed Verify run first reruns its failed jobs once on the same tree (`Failure`), then needs the
+/// worker's repair and must not hold later reports.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, blocker: bool, observed: bool, failed: Failure) -> Action {
     if held {
         if !proven {
             Action::Wait
@@ -432,7 +476,13 @@ pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, 
         } else {
             Action::Install
         }
-    } else if ((((conflict || blocker) || (*ci == *(&Some("failure".to_owned())))) || (*ci == *(&Some("cancelled".to_owned())))) || (*ci == *(&Some("startup_failure".to_owned())))) || (*ci == *(&Some("timed_out".to_owned()))) {
+    } else if conflict || blocker {
+        Action::Retry
+    } else if failed == Failure::Fresh {
+        Action::Rerun
+    } else if failed == Failure::Pending {
+        Action::Wait
+    } else if failed == Failure::Spent {
         Action::Retry
     } else if observed {
         Action::Wait
@@ -494,6 +544,49 @@ pub fn sha_action(f: &ShaFacts) -> Action {
     } else {
         Action::Wait
     }
+}
+
+/// A reported task whose repair the queue requested, or whose repair bound it reported spent,
+/// returns to ready by main's rejection when nobody resumed it in time: five minutes, or an hour while
+/// a slot is recorded for the task or held by its sortie's owner, since that worker may be repairing;
+/// past the hour the slot is treated as abandoned. An automatic resume named for the task holds it for
+/// three hours, since a live one assigns itself within seconds; landing still pursuing that report holds
+/// it outright. The rejection keeps the report, its
+/// checkpoint commit and the request.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn repair_grace_ms(starting: bool, held: bool) -> u64 {
+    if starting {
+        10800000
+    } else if held {
+        3600000
+    } else {
+        300000
+    }
+}
+
+/// An automatic restart for the task whose start or reservation is under five minutes old may be
+/// about to assign itself, however old the request is, so it only delays the handoff. A start time
+/// that is not recorded is not recent: the three hours still reopen an abandoned holder.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn restarting_ms() -> u64 {
+    300000
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn is_restarting(since_start_ms: Option<u64>) -> bool {
+    match since_start_ms {
+        Some(ms) => ms < restarting_ms(),
+        None => false,
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn repair_handoff(reported: bool, requested: bool, progressing: bool, restarting: bool, grace_ms: u64, age_ms: u64) -> bool {
+    (((reported && requested) && !progressing) && !restarting) && (grace_ms <= age_ms)
 }
 
 /// One run of the internal reviewer. `none` is no structured answer: the run failed, its
@@ -692,6 +785,28 @@ impl crate::test_lean::Case for Action {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Failure {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "None" => Self::None,
+            "Fresh" => Self::Fresh,
+            "Pending" => Self::Pending,
+            "Spent" => Self::Spent,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::None => serde_json::json!(["None"]),
+            Self::Fresh => serde_json::json!(["Fresh"]),
+            Self::Pending => serde_json::json!(["Pending"]),
+            Self::Spent => serde_json::json!(["Spent"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for ShaFacts {
     fn read(value: &serde_json::Value) -> Self {
         Self { present: crate::test_lean::Case::read(&value[0]), merged: crate::test_lean::Case::read(&value[1]), installed: crate::test_lean::Case::read(&value[2]), merging: crate::test_lean::Case::read(&value[3]), conflict: crate::test_lean::Case::read(&value[4]), current: crate::test_lean::Case::read(&value[5]), main_red: crate::test_lean::Case::read(&value[6]), rerun_attempted: crate::test_lean::Case::read(&value[7]), review_blocked: crate::test_lean::Case::read(&value[8]), review_passed: crate::test_lean::Case::read(&value[9]), already_failing: crate::test_lean::Case::read(&value[10]), ci: crate::test_lean::Case::read(&value[11]) }
@@ -766,8 +881,15 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),
         "continue_silence" => continue_silence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "alternative_review" => alternative_review(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), &<Option<String>>::read(&args[6])).show(),
+        "rerun_asked" => rerun_asked(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "rerun_waits" => rerun_waits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "failure" => failure(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
+        "repair_grace_ms" => repair_grace_ms(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "restarting_ms" => restarting_ms().show(),
+        "is_restarting" => is_restarting(Case::read(&args[0])).show(),
+        "repair_handoff" => repair_handoff(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "reviewer_verdict" => reviewer_verdict(&<Option<String>>::read(&args[0]), Case::read(&args[1])).show(),
         "combine_review" => combine_review(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),

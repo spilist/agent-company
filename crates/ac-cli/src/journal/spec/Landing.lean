@@ -1,6 +1,7 @@
 import Landing.Retire
 import Landing.Review
 import Landing.Serial
+import Landing.Handoff
 import Lean
 import Translate
 
@@ -203,25 +204,31 @@ def action (f : Facts) : Action :=
   else .wait
 
 /-- A durable attempt supersedes all new integration work, even on restart.
-A failed Verify run needs the worker's repair and must not hold later reports. -/
-def serialAction (held proven installed conflict blocker observed : Bool)
-    (ci : Option String) : Action :=
+A failed Verify run first reruns its failed jobs once on the same tree (`Failure`), then needs the
+worker's repair and must not hold later reports. -/
+def serialAction (held proven installed conflict blocker observed : Bool) (failed : Failure) :
+    Action :=
   if held then
     if !proven then .wait else if installed then .done else .install
-  else if conflict || blocker || ci == some "failure" || ci == some "cancelled" ||
-      ci == some "startup_failure" || ci == some "timed_out" then .retry
+  else if conflict || blocker then .retry
+  else if failed == .fresh then .rerun
+  else if failed == .pending then .wait
+  else if failed == .spent then .retry
   else if observed then .wait else .open
 
-theorem uncertain_serial_merge_holds (installed conflict blocker observed : Bool)
-    (ci : Option String) :
-    serialAction true false installed conflict blocker observed ci = .wait := by rfl
+theorem uncertain_serial_merge_holds (installed conflict blocker observed : Bool) (f : Failure) :
+    serialAction true false installed conflict blocker observed f = .wait := by rfl
 
 theorem serial_repair_requires_finding (held proven installed conflict blocker observed : Bool)
-    (ci : Option String) (h : serialAction held proven installed conflict blocker observed ci = .retry) :
-    held = false ∧ (conflict = true ∨ blocker = true ∨ ci = some "failure" ∨
-      ci = some "cancelled" ∨ ci = some "startup_failure" ∨ ci = some "timed_out") := by
+    (f : Failure) (h : serialAction held proven installed conflict blocker observed f = .retry) :
+    held = false ∧ (conflict = true ∨ blocker = true ∨ f = .spent) := by
   simp only [serialAction] at h
-  split at h <;> grind
+  cases f <;> split at h <;> grind
+
+theorem serial_failure_reruns_once (observed : Bool) (f : Failure) (failed : f ≠ .none) :
+    serialAction false false false false false observed f =
+      if f == .fresh then .rerun else if f == .pending then .wait else .retry := by
+  cases f <;> simp_all [serialAction]
 
 /-- A parked decision waits only on the base it was integrated on. When main has moved past it,
 it may re-enter the lane if its only blocker is main's missing choice and no other report already
@@ -468,9 +475,17 @@ rust_module rules where
   emit_fn alternativeReview
   emit_type Facts
   emit_type Action "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn rerunAsked
+  emit_fn rerunWaits
+  emit_type Failure
+  emit_fn failure
   emit_fn serialAction
   emit_type ShaFacts
   emit_fn shaAction
+  emit_fn repairGraceMs
+  emit_fn restartingMs
+  emit_fn isRestarting
+  emit_fn repairHandoff
   emit_fn reviewerVerdict
   emit_fn combineReview
   emit_type QueueFacts

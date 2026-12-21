@@ -21,6 +21,12 @@ pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
     Ok(holdings::locked(store)?.into_held())
 }
 
+pub(crate) type HeldSince = (String, Option<String>, Option<i64>);
+
+pub(crate) fn held_saved(store: &Path) -> Result<Vec<HeldSince>> {
+    Ok(holdings::saved(store)?.into_held_since())
+}
+
 pub(super) const AUTOMATIC: &str = "ar-";
 
 pub(crate) fn prefix(task: &str) -> String {

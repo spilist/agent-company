@@ -86,7 +86,7 @@ For friction first seen after reporting, the author or main adds the same kind o
 Use only with an explicit queue prompt for a public ac change.
 Workers still use a local [handoff branch](#worker-publication), a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
-A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. Pull requests, merge and external review remain with the queue.
+A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. A failed integration Verify run first reruns its failed jobs once on the same tree; the queue remembers the run and attempt it asked for, waits while CI still shows that attempt and never asks twice, even after an error, gives a rebuilt integration its own rerun, counts a rerun unseen after half an hour as spent, and posts the repair only then, saying what became of the rerun. A repair that no worker resumes within five minutes reopens the task for any member: the supervisor returns its conversation to main and records main's rejection naming the request and the checkpoint commit. Pull requests, merge and external review remain with the queue.
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the integration push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
@@ -235,7 +235,7 @@ Use the new head for any required decision.
 Only a Git conflict or outstanding review blocker before reservation uses the existing bounded repair path.
 A conflict can precede creation of a PR.
 When automatic worker resume is enabled, watch for the repair comment and restart from the reported commit.
-Otherwise main rejects with the evidence and full local checkpoint, then starts the replacement worker with the exported queue settings.
+Otherwise the supervisor reopens the task five minutes after the request by main's rejection with the evidence and full checkpoint, and the next member starts from that commit.
 Resolve against current main from that checkpoint, verify and repeat the queue handoff.
 Leave an uncertain merge with main even if a later review blocks it.
 Main investigates failed checks and missing evidence on the integrated PR.
