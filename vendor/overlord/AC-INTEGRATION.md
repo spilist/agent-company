@@ -32,7 +32,7 @@ The workspace layout and Overlord stylesheet import the same [theme](web/src/the
 
 ## Daily exchange
 
-Reviewed upstream `d126b98c4eeaf99c0420e7ff3cff52b926a2fcf5` on 2026-12-18 for home filesystem availability, load history during outages, three merged fixes and the local Go meter adapter.
+Reviewed upstream `2fa0178e503b54798b8bbcfcbde553bf7317e287` on 2026-12-21 for native state, quota retries, terminal control and HTTP delivery.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
@@ -40,6 +40,35 @@ when local changes stay here, rewrites the date and short reason after the commi
 Keep the marker on a line of its own.
 Record what was taken, already present, deliberately left out and offered back.
 No automatic pull, push or installation follows a ref change.
+
+### Changes since d126b98c
+
+The review covers 28 commits and 60 paths.
+This marker records the comparison, including decisions to defer.
+It makes no deployment claim.
+
+| Upstream | Result and remaining qualification |
+| --- | --- |
+| 9e083db, af7d86d | Keep Codex's Ready transition across a final write on the same scan. A later write cancels recovery. Preserve Pi error state through checkpoint and tail recovery, reread legacy Pi transcripts once and skip redundant context reads. |
+| 397e3f6, 5ca108f | Ignore failed accounts when scheduling reset retries. Keep explicit Expect headers while suppressing automatic POST negotiation. |
+| d2b4d65, 3608362 | [Cycle from the viewed pane](<../../docs/design/reviews/Overlord Pane Cycling.md>) using IDs and restore the window policy even after a layout error. |
+| 7d23705 | Keep the existing per-start preview key and resource checks in the HTTP helpers. |
+| 8c10cd6 | Delivery maintainers must preserve prompt recovery and duplicate suppression across lock eviction before importing per-pane locks. |
+| 8f102ef, 7c7af7d | Daemon maintainers should replay a slow viewer disconnect and inherited pipe shutdown under isolation before changing stream queues and process groups. |
+| deb620d, 2d46770, a8f87ab | On the next peer update, check targeted notifications across reconnect and key rotation, and wake metrics without restoring stale disk readings. |
+| 39b9324, 437bf18 | Observer maintainers must separate pasted delivery IDs and interim briefings from receipts and final answers before expanding previews. Keep provider error text private. Activity labels cannot establish usage. |
+| 700959c, 97a30fb, a493652, 144a940 | Dashboard maintainers should replay late settings writes, aborted requests and cancelled captures across embedded navigation before adopting the lifecycle changes. |
+| ae6020f, 6fcc368, 7bee817, 6fc2e1f | At the next editor update, check read-only downloads, independent tab errors, narrow layouts and lazy language loading with the shared theme. |
+| 901afa2, 24ebc36, 0982d7b | Check drag and insertion against pending composition and pane changes, and expandable accounts against local quota badges before enabling these controls. |
+| 663f9d7, 2fa0178 | Keep Markdown image loading and element selection out until the preview owner verifies resource scope and external requests. |
+
+The reverse comparison covers 18 paths since the previous marker.
+Keep process discovery, channel publication and prompt recovery together in the local daemon, process adapters and OpenCode observer.
+Revisit independent request observation after [PR 36](https://github.com/corca-ai/overlord/pull/36) and Pi input detection after the input guards in [PR 16](https://github.com/corca-ai/overlord/pull/16) and [PR 20](https://github.com/corca-ai/overlord/pull/20) settle.
+Retain local account matching, quota labels and telemetry fixtures until upstream uses the same account groups.
+[PR 41](https://github.com/corca-ai/overlord/pull/41) offers the established socket filter and [PR 42](https://github.com/corca-ai/overlord/pull/42) offers the pane cycling correction independently.
+
+### Previous review
 
 The five commits since `b2e8dea0` add the home space gauge and merge three fixes
 already carried here. The earlier import includes conditional session reads, file

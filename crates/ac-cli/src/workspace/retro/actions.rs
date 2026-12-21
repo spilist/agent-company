@@ -3,10 +3,11 @@ use crate::journal::{Verdict, generated::Phase};
 use crate::workspace::board::generated::retro_action;
 use std::collections::HashMap;
 
-/// Only called inside the due post's transaction. Use the actual previous post,
-/// not a rolling day. Both timestamps are UTC milliseconds. Include ties since
-/// an assessment can commit just after the post within the same millisecond.
-pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
+pub(super) fn summary(
+    db: &Connection,
+    tasks: &[Task],
+    index: &mut serde_json::Value,
+) -> Result<String> {
     let mut query = db.prepare(
         "SELECT json_extract(i.document,'$.object'), t.session
          FROM workspace_retros r JOIN workspace_interpretations i ON i.thread=r.thread
@@ -16,10 +17,8 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
     let routes = query
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<HashMap<String, Option<String>>>>()?;
-    let previous: Option<String> =
-        db.query_row("SELECT max(created_at) FROM workspace_retros", [], |r| {
-            r.get(0)
-        })?;
+    let checkpoints = super::Checkpoints::read(db)?;
+    let legacy = checkpoints.legacy();
     let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let mut body = String::from("이전 회고 후속 과제 · 개선 효과 미확인");
     let mut linked: Vec<_> = tasks
@@ -31,13 +30,25 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
     if linked.is_empty() {
         body.push_str("\n- 직접 연결된 과제 미확인");
     }
-    let mut omitted = 0;
+    let mut omitted = Vec::new();
     for task in linked {
         let report = task.reports.last();
         let assessment = report.and_then(|r| task.assessment_for(r));
-        let fresh = assessment.is_some_and(|a| {
-            a.verdict == Verdict::Accept && Some(&a.recorded_at) >= previous.as_ref()
-        });
+        let fresh = if let Some(a) = assessment {
+            let newer: bool = if legacy {
+                true
+            } else {
+                let cursor = checkpoints.journal.unwrap_or(0);
+                db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM journal WHERE key=?1 AND sequence>?2)",
+                    rusqlite::params![a.id, cursor],
+                    |r| r.get(0),
+                )?
+            };
+            a.verdict == Verdict::Accept && newer
+        } else {
+            false
+        };
         if !retro_action(task.state.phase, fresh) {
             continue;
         }
@@ -71,11 +82,15 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
         if body.len() + line.len() <= 2048 {
             body.push_str(&line);
         } else {
-            omitted += 1;
+            omitted.push(&task.id);
         }
     }
-    if omitted > 0 {
-        body.push_str(&format!("\n- 외 {omitted}건 · 전체는 workspace show → 각 회고 threads[].derived[].task → journal.tasks[]의 reports와 assessments"));
+    if !omitted.is_empty() {
+        index["tasks"] = serde_json::json!(omitted);
+        body.push_str(&format!(
+            "\n- 외 {}건 · 아래 생략 목록의 tasks 참조",
+            omitted.len()
+        ));
     }
     if !body.contains('\n') {
         body.push_str("\n- 진행 중이거나 새로 수락된 과제 없음");

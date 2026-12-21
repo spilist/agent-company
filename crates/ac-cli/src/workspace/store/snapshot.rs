@@ -13,7 +13,7 @@ use crate::{journal, storage};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::{fs, path::Path};
-
+/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
     snapshot(
         root,
@@ -27,14 +27,12 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         &mut |_| {},
     )
 }
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
     Full,
     First,
     Look,
 }
-
 pub(in crate::workspace) struct Selection<'a> {
     pub session: Option<&'a str>,
     pub viewer: Option<&'a str>,
@@ -42,7 +40,6 @@ pub(in crate::workspace) struct Selection<'a> {
     pub kind: SnapshotKind,
     pub detail: bool,
 }
-
 pub(in crate::workspace) fn snapshot(
     root: &Path,
     selection: Selection<'_>,
@@ -55,7 +52,6 @@ pub(in crate::workspace) fn snapshot(
         project(tx, root, selection, observed, measured)
     })
 }
-
 pub(in crate::workspace) fn conditional_snapshot(
     root: &Path,
     selection: Selection<'_>,
@@ -142,7 +138,12 @@ fn project(
     }
     let task_threads =
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
-    let threads = task_view::visible_threads(&every, session, task_threads.as_deref());
+    let mains = lifecycle::Mains::read(tx)?;
+    let grants = authority::grants(tx)?;
+    let commissions = lifecycle::all(tx)?;
+    let reviewers = task_view::reviewers(&grants, &commissions, &journal, &mains);
+    let judged = task_view::judged_threads(&every, &interpretations, &journal, session, &reviewers);
+    let threads = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
     let mut comments = read_comments(tx, &threads)?;
     task_view::drop_controller_notices(viewer, &mut comments);
     measured(Phase::Conversations);
@@ -160,7 +161,6 @@ fn project(
         .transpose()?;
     let all_asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = brief::possible_answers(tx, viewer, &journal, &every, all_asked)?;
-    let mains = lifecycle::Mains::read(tx)?;
     let mut goals = board::goals(
         &journal,
         &every,
@@ -172,7 +172,8 @@ fn project(
     let wip = wip::view(tx, &goals)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
-    board::pulse(rev, &questions, all_asked, &mut goals, &every, &journal, tx)?;
+    let asked = (questions.as_slice(), all_asked.as_slice());
+    board::pulse(rev, asked, &mut goals, &every, &journal, tx, &reviewers)?;
     let decisions = board::decisions(&journal, &every, all_asked);
     let mut conditions = observed.conditions;
     let own_report_sequence = viewer
@@ -196,7 +197,7 @@ fn project(
         .collect();
     let promises = promises::project(tx, &threads)?;
     measured(Phase::Board);
-    let history = match kind {
+    let mut history = match kind {
         SnapshotKind::First => None,
         SnapshotKind::Look => Some(history::look(tx, session)?),
         SnapshotKind::Full => {
@@ -246,6 +247,7 @@ fn project(
         threads,
         &board::Sources {
             actor: viewer,
+            reviewers: &reviewers,
             goals: &goals,
             journal: &journal,
             changes,
@@ -257,6 +259,20 @@ fn project(
             delivery: &delivery,
         },
     )?;
+    if kind == SnapshotKind::Full
+        && let Some(history) = history.as_mut()
+    {
+        let commander = viewer == Some("commander") && session.is_none() && task.is_none();
+        history.terminal = history::terminal::read(
+            tx,
+            root,
+            commander,
+            &mains,
+            &sessions,
+            &journal,
+            (&threads, &frames),
+        )?;
+    }
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
@@ -344,11 +360,18 @@ fn project(
         history,
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
-        grants: authority::grants(tx)?,
-        commissions: lifecycle::all(tx)?,
+        grants,
+        commissions,
         frames,
         questions,
-        waiting: board::waiting(&goals, &threads, &decisions, viewer, session.is_some()),
+        waiting: board::waiting(
+            &goals,
+            &threads,
+            &decisions,
+            viewer,
+            session.is_some(),
+            &reviewers,
+        ),
         decisions,
         interpretations,
         goals,
@@ -406,6 +429,7 @@ fn tag(
     let overdue = promises::overdue_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
+    let archive = history::terminal::stamps(root);
     let devices = &observed.devices;
     let catalogs = observed.repositories.catalog_stamp();
     let files: Vec<_> = tx
@@ -423,78 +447,10 @@ fn tag(
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_writer_between_tag_and_body_does_not_mix_journal_versions() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        if std::env::var_os("AC_SNAPSHOT_FIXTURE").is_none() {
-            let test = std::thread::current();
-            let child = std::process::Command::new(std::env::current_exe()?)
-                .args(["--exact", test.name().unwrap(), "--nocapture"])
-                .env("AC_SNAPSHOT_FIXTURE", "1")
-                .env("AC_REPOSITORIES", root.path().join("repositories.json"))
-                .env("AC_SLOTS", root.path().join("slots"))
-                .output()?;
-            assert!(
-                child.status.success()
-                    && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
-                "{child:?}"
-            );
-            return Ok(());
-        }
-        super::super::initialize(root.path())?;
-        let db = storage::database(&root.path().join("journal.sqlite3"))?;
-        db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
-        let selection = |task| Selection {
-            session: None,
-            viewer: Some("commander"),
-            task,
-            kind: SnapshotKind::Full,
-            detail: task.is_none(),
-        };
-        let revision = || db.query_row("PRAGMA data_version", [], |row| row.get(0));
-        let writer = storage::database(&root.path().join("journal.sqlite3"))?;
-        let (old_tag, old) = conditional_snapshot(
-            root.path(),
-            selection(None),
-            "board",
-            Some(revision()?),
-            |_| {
-                writer
-                    .execute(
-                        "UPDATE workspace_settings SET value=91 WHERE key='max_open_goals'",
-                        [],
-                    )
-                    .unwrap();
-                false
-            },
-        )?;
-        assert_ne!(old.unwrap().wip.max_open_goals, 91);
-        let (tag, fresh) = conditional_snapshot(
-            root.path(),
-            selection(None),
-            "board",
-            Some(revision()?),
-            |tag| tag == old_tag,
-        )?;
-        assert_ne!(tag, old_tag);
-        assert_eq!(fresh.unwrap().wip.max_open_goals, 91);
-        let (_, hit) = conditional_snapshot(
-            root.path(),
-            selection(Some("absent")),
-            "board",
-            Some(revision()?),
-            |candidate| candidate == tag,
-        )?;
-        assert!(hit.is_none());
-        Ok(())
-    }
-}
+mod tests;

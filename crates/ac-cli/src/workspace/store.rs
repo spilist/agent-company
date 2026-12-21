@@ -15,6 +15,7 @@ pub(super) use snapshot::{Selection, SnapshotKind, conditional_snapshot, snapsho
 mod task_view;
 pub(super) use comments::{comments_for, read_comments};
 pub(super) use history::journal as read_journal;
+pub(super) use history::terminal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
 
@@ -48,6 +49,10 @@ pub fn initialize(root: &Path) -> Result<()> {
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_peer_requests ON workspace_requests(key)
          WHERE json_extract(request,'$.command.request_reply')=1",
+    )?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_commander_comments
+         ON workspace_comments(thread,sequence) WHERE actor='commander'",
     )?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_observe_by_actor
@@ -182,7 +187,6 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
         id,
     )
 }
-
 fn sessions(tx: &Connection) -> Result<Vec<Session>> {
     journal::store::query(
         tx,

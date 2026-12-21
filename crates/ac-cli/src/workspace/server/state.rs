@@ -10,6 +10,7 @@ pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
     task: Option<String>,
+    status: Option<String>,
 }
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
@@ -63,6 +64,14 @@ pub(super) async fn snapshot(
             let stats = crate::workspace::stats::read(&app.root, Some(&actor.0))?;
             return Ok(json!({"tag": tag, "view": {"stats": stats}}));
         }
+        if known.is_some()
+            && matches!(kind, "full" | "board")
+            && actor.0 == "commander"
+            && selection.task.is_none()
+            && selection.session.is_none()
+        {
+            store::terminal::catch_up(&app.root);
+        }
         if let Some((base, _)) = &app.overlord
             && app.host.get().is_none()
             && let Ok(host) = delivery::host(base)
@@ -79,7 +88,7 @@ pub(super) async fn snapshot(
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
             "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}",
-            app.started, actor.0, selection.task
+            app.started, actor.0, (&selection.task, &selection.status)
         );
         let (tag, shown) = store::conditional_snapshot(
             &app.root,
@@ -153,6 +162,15 @@ pub(super) async fn snapshot(
                 }
             }
             view["terminal_openings"] = json!(terminal::all(&app.root, &shown.threads)?);
+            if let Some(id) = selection.status {
+                let thread = shown.threads.iter().find(|row| row.thread.id == id);
+                let frames: Vec<_> = shown.frames.iter().filter(|row| row.thread == id).collect();
+                let interpretations: Vec<_> = shown.interpretations.iter().filter(|row| row["thread"] == id).collect();
+                let board = crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
+                return Ok(json!({"tag":tag,"view":{"status":{
+                    "thread":thread,"frames":frames,"interpretations":interpretations,"board":board
+                }}}));
+            }
             return Ok(json!({"tag": tag, "view": view}));
         }
         // Select titles and opening messages from the typed rows without allocating
