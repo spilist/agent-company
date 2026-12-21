@@ -299,17 +299,7 @@ pub fn run(args: &[String]) -> Result<()> {
             print(&rule_changes::evidence(Path::new("."), base, commit)?)?
         }
         ["rule-changes", endpoint, credential, thread, tail @ ..] => {
-            crate::journal::store::validate_key(thread)?;
-            let (pairs, rest) = tail.as_chunks::<2>();
-            if !rest.is_empty() || pairs.iter().any(|pair| pair[0] != "--option") {
-                return Err("usage: ac workspace rule-changes ENDPOINT CREDENTIAL_FILE THREAD --option TEXT [--option TEXT]...".into());
-            }
-            let options = pairs
-                .iter()
-                .map(|pair| pair[1].to_owned())
-                .collect::<Vec<_>>();
-            let response = ask_command::prepare(endpoint, Path::new(credential), thread, &options)?;
-            print(&serde_json::json!({"rule_changes": response}))?;
+            ask_command::rule_changes(endpoint, credential, thread, tail)?
         }
         ["ask", ..] => {
             return Err(HELP.into());

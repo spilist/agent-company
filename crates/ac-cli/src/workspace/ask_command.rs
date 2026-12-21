@@ -266,3 +266,22 @@ fn send(
     }
     Ok(())
 }
+
+pub(super) fn rule_changes(
+    endpoint: &str,
+    credential: &str,
+    thread: &str,
+    tail: &[&str],
+) -> super::Result<()> {
+    crate::journal::store::validate_key(thread)?;
+    let (pairs, rest) = tail.as_chunks::<2>();
+    if !rest.is_empty() || pairs.iter().any(|pair| pair[0] != "--option") {
+        return Err("usage: ac workspace rule-changes ENDPOINT CREDENTIAL_FILE THREAD --option TEXT [--option TEXT]...".into());
+    }
+    let options = pairs
+        .iter()
+        .map(|pair| pair[1].to_owned())
+        .collect::<Vec<_>>();
+    let response = prepare(endpoint, std::path::Path::new(credential), thread, &options)?;
+    super::print(&serde_json::json!({"rule_changes": response}))
+}

@@ -10,6 +10,7 @@ mod alias_binding;
 mod audit;
 mod consumers;
 mod generated_binding;
+mod labels;
 mod output_binding;
 mod presence;
 mod reexports;

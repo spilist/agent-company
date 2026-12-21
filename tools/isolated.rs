@@ -21,7 +21,6 @@ mod portable_tests;
 #[cfg(test)]
 #[path = "isolated/tests.rs"]
 mod tests;
-
 mod browser_lean;
 const CLIENTS: [&str; 3] = ["ac", "overlord", "tmux"];
 const PRIVATE: &str = "/tmp/home";
@@ -101,8 +100,7 @@ fn browser(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
         .arg("--ro-bind")
         .arg(browsers)
         .arg("/browsers");
-    browser_lean::browser_lean(cmd, targets)?;
-    Ok(())
+    browser_lean::browser_lean(cmd, targets)
 }
 
 fn sandbox(targets: &Targets) -> io::Result<Command> {
