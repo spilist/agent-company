@@ -21,14 +21,14 @@ const MAIN: &str = "z-main";
 #[path = "peer_routes.rs"]
 mod routes;
 use routes::{get, observed};
-
 #[path = "peer_retire.rs"]
 mod retire;
-
 #[path = "peer_exit_draft.rs"]
 mod exit_draft;
 #[path = "peer_network.rs"]
 mod network;
+#[path = "peer_silence.rs"]
+mod silence;
 
 fn time() -> u64 {
     UNIX_EPOCH.elapsed().unwrap().as_millis() as u64

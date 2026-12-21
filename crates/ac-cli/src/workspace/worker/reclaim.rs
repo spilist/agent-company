@@ -273,11 +273,14 @@ pub fn show_live_agent(
 
 /// After revocation, read again to include any last report. A handover
 /// after that read makes the revision stale, so the worker cannot reset its successor.
-pub(super) fn return_to_ready(
+pub(in crate::workspace::worker) fn return_to_ready(
     endpoint: &str,
     starter: &Path,
     name: &str,
     id: &Value,
+    sortie: Option<&Value>,
+    wait_ends: bool,
+    live: Option<&dyn Fn() -> Result<bool>>,
 ) -> Result<()> {
     let view = client::json_call(endpoint, starter, "state", None)?;
     let Some(task) = named(&view["journal"]["tasks"], "id", id) else {
@@ -286,8 +289,10 @@ pub(super) fn return_to_ready(
     let current = &task["current_sortie"];
     if !matches!(task["state"]["phase"].as_str(), Some("running" | "waiting"))
         || !current.is_string()
+        || sortie.is_some_and(|sortie| sortie != current)
         || !named(&task["sorties"], "id", current).is_some_and(|s| s["owner"] == name)
-        || named(&task["reports"], "sortie", current).is_some()
+        || (named(&task["reports"], "sortie", current).is_some()
+            && !(wait_ends && task["state"]["phase"] == "waiting"))
     {
         return Ok(());
     }
@@ -296,13 +301,15 @@ pub(super) fn return_to_ready(
         .as_array()
         .and_then(|r| r.last())
         .ok_or("Missing task revision")?;
-    let command = json!({"operation":"revise","task":task["id"],"expected":thread["basis"]["task"]["expected"],"title":revision["title"],"requirements":revision["requirements"],"consumer":revision["consumer"],"reason":"The worker session ended; returning the task to ready"});
-    client::json_call(
-        endpoint,
-        starter,
-        "commands",
-        Some(&json!({"key": format!("{name}-revise-to-ready"), "command": command})),
-    )?;
+    let expected = &thread["basis"]["task"]["expected"];
+    let command = json!({"operation":"revise","task":task["id"],"expected":expected,"title":revision["title"],"requirements":revision["requirements"],"consumer":revision["consumer"],"reason":"The worker session ended; returning the task to ready"});
+    let digest = crate::storage::digest(format!("{name}\n{id}\n{expected}").as_bytes());
+    let key = format!("revise-to-ready-{}", &digest[..32]);
+    if !live.map_or(Ok(true), |live| live())? {
+        return Ok(());
+    }
+    let request = json!({"key": key, "command": command});
+    client::json_call(endpoint, starter, "commands", Some(&request))?;
     Ok(())
 }
 

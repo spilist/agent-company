@@ -802,7 +802,7 @@ A tick follows every worker the peer started, then reserves:
 Every starter on the controller, the seat loop, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
 A host holds at most one reservation that is not registered, and asking again returns it.
 A missing answer changes nothing on the peer, which discovers again on the next tick.
-The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
+The controller releases a reservation on silence only with its holder fenced, as [silent machines](#silent-machines) describes; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence without revoking the holder, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
 The seat reason names a task held by a peer, with the worker, host and time, or by a local slot, with the worker, slot and start time; the board shows the same grounds on that task and keeps it out of the idle offer.
 Only after confirming that the peer's CLI stopped may main release the reservation by sending that host's finish on the controller:
 
@@ -814,6 +814,29 @@ The survey and pane facts are the peer's trusted input, without independent atte
 The [offer tests](../command_test/peer_offers.rs) check local choice, rejection of stale nominations and stable discovery as conversations grow.
 The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one, and a reported OpenCode worker whose exit Overlord refuses, held with nothing typed until a person quits it and released on the next clean tick whether or not main took its conversation back.
 Operation on physical peers remains for main to qualify.
+
+### Silent machines
+
+The commander, 2026-12-21, as main transcribed in task `ws-main-0b96-device-offline`: "맥북 조만간 오프라인 될테니 하고 있던 거 있으면 마무리해줘. 사실 이게 자동으로 되어야 하는데."
+A machine that goes off, such as a closed laptop, gives its work back without anyone cleaning up after it.
+Every thirty seconds the workspace server's [silence pass](machines/host/silence.rs) checks two holders of work: an open peer reservation, and a standing member session, a session named `cron-HOST` with company-wide `work`.
+It hears a peer host when `pull` receives that host's request, recorded before the request waits for the seat lock; a request whose record cannot be written fails.
+It hears a session on a request that session authenticates, recorded before the request is served and at most once a minute, so it counts a session as heard a minute after its last record; a request whose record cannot be written is refused with 503 rather than answered, and a worker that still sends commands keeps its work even when its peer timer died.
+A cron turn pings `GET /heard` as soon as it starts and then every five minutes while it runs, so a long check on a machine running one wake at a time stays heard.
+A holder is silent when neither its host nor its session was heard for `AC_WORKER_SILENCE_SECONDS` (thirty minutes unless set; values below twenty minutes are raised to twenty minutes, so the five-minute heartbeat, one-minute recording allowance, a missed heartbeat with request timeout and the ten-minute wake with jitter fit before silence) and the controller observed for at least as long (`holderSilent` and `observingSince` in [Silence.lean](../../journal/spec/Rotation/Silence.lean)).
+The observation restarts, with both marks written in one transaction, only after the server was down for more than two minutes, so the time a peer could not reach a stopped controller never counts and frequent installs never postpone it.
+Under the seat and launch locks of `pull`, the pass reads the workspace, checks silence again and then:
+
+- for a silent peer reservation, revokes its grant first, so the worker can take nothing more, then reads the workspace again, says on the task what happens, returns the worker's current unreported sortie to ready, returns its conversations to main and marks the reservation finished. It keeps the worker's key, so the peer reads its revoked facts when it returns and retires the worker by the existing rules; that host's finish then deletes the key, and a peer whose key the controller already deleted releases a clean, exited slot by asking finish again. The comment names the commit origin's `worker/NAME-TASK` or `worker/NAME` holds, or says that none was pushed or that origin could not be read.
+- for a silent standing session, says on each task the next wake would continue (`stopped` in [cron_work.rs](cron_work.rs)) what happens, with origin's `worker/SESSION-TASK` commit, and returns that sortie to ready: running work, or a wait a new unread message made actionable. A wait without its answer keeps waiting. It then returns every conversation the next wake would give back (`returnable`), including one of a task the session reported just before it went off, checking silence again before each, and never revokes the session's company grant.
+
+Each step uses a stable request whose key is a digest of what it does, so a pass interrupted at any point repeats only what is left; one holder's failure does not stop the others.
+A revised task fences the old sortie, so a worker that comes back can neither report it nor take the task while another holds it.
+The seat lock orders the pass against `pull`, and the sortie read is the one returned: a request heard before the pass checks keeps its holder, and work taken after the read is left alone.
+On the returning machine a window whose CLI still runs keeps its slot until a person quits it, and a window that vanished without an exit mark needs a look, as for any retiring peer worker; cron turns leave no window.
+The successor continues from the named commit by reading the task conversation; no start yet checks it out automatically, and the tests show the commit is fetchable, not that a successor continued it.
+A standing session that is heard again between the pass's last silence check and a task revision or route return can still lose that task or route; the window is one request long.
+The [process tests](../command_test/peer_silence.rs) age the heard times in the ledger: a silent peer loses its task, its old key is refused, another host takes the task, a fresh clone checks out the named commit with the silent machine's file, and the returning peer whose finish reply was lost releases its slot; a host or worker heard within the threshold, or silence before observation began, keeps the work; a configured 120-second threshold is raised to the minimum, so a live standing cron turn keeps its running task while a 22-minute-old record expires; a silent standing session gives back running work task by task while its unanswered wait stays, then the answered wait and a reported task's conversation; and `GET /heard` is recorded before it is answered, or refused while its record cannot be written.
 
 ### Work attribution
 
