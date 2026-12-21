@@ -15,7 +15,6 @@ pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
         .filter(|thread| {
             tasks.is_some_and(|tasks| {
                 tasks.iter().any(|task| {
-                    // Only a known phase with no live sortie gives the route back.
                     task["id"] == thread["target"]["id"]
                         && ["ready", "reported", "accepted", "cancelled"]
                             .contains(&task["state"]["phase"].as_str().unwrap_or(""))
@@ -97,8 +96,6 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The takeable work in the shared selection order (`selection::rows`), each with its ground and
-/// repository, and the ready work a member must not take now with the reason.
 pub(super) fn ready(board: &Value) -> (Vec<String>, Vec<String>) {
     let rows = board["selection"].as_array().map_or(&[][..], Vec::as_slice);
     let text = |row: &Value, key: &str| row[key].as_str().unwrap_or("").to_owned();
@@ -182,7 +179,6 @@ mod tests {
         let (takeable, not_now) = ready(&board);
         assert_eq!(takeable, ["b (recovery, ac)", "d (goal, ac)"]);
         assert_eq!(not_now, ["ws-state-build-1 (automatic_incident)"]);
-        // A ready task without a selection row (an older server, or phase alone) wakes nobody.
         let phase_only = json!({"journal": {"tasks": [{"id": "x", "state": {"phase": "ready"}}]}});
         assert!(ready(&phase_only).0.is_empty());
     }

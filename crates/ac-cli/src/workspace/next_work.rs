@@ -1,8 +1,36 @@
-//! `ac workspace look ENDPOINT KEY`: the board text, then the takeable work in the shared
-//! selection order with why other ready work is not takeable now, and held work.
 use super::{Result, board_text, client};
 use serde_json::Value;
 use std::path::Path;
+
+pub(in crate::workspace) fn select_call(endpoint: &str, credential: &Path) -> Result<Value> {
+    let view = client::bounded_state_call(
+        endpoint,
+        credential,
+        "state?select=true",
+        None,
+        "Selection read",
+        30,
+    )?;
+    let rows_typed = view["selection"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .all(|row| row["task"].is_string() && row["candidate"].is_boolean())
+    });
+    let own_typed = view["comments"].is_array()
+        && view["threads"].as_array().is_some_and(|threads| {
+            threads.iter().all(|t| {
+                t["id"].is_string() && t["generation"].is_u64() && t["target"]["kind"].is_string()
+            })
+        })
+        && view["journal"]["tasks"].as_array().is_some_and(|tasks| {
+            tasks
+                .iter()
+                .all(|t| t["id"].is_string() && t["state"]["phase"].is_string())
+        });
+    if !rows_typed || !own_typed || !view["actor"].is_string() {
+        return Err("Workspace server did not answer the selection read; update the server".into());
+    }
+    Ok(view)
+}
 
 const DRILL: &str = "'.selection'";
 
@@ -10,13 +38,11 @@ fn text(row: &Value, key: &str) -> String {
     row[key].as_str().unwrap_or("").to_owned()
 }
 
-/// One line per takeable task in rank order, then one per ready task that is not takeable now.
 pub(super) fn selection_lines(view: &Value, availability: &str) -> Vec<String> {
     let rows = view["selection"].as_array().map_or(&[][..], Vec::as_slice);
     let mut lines = Vec::new();
     for row in rows.iter().filter(|row| row["candidate"] == true) {
         let goal = &row["goal"];
-        // The goal's idle time as the idle offer counts it (Idle Offer design).
         let offer = view["idle_offer"]["goals"]
             .as_array()
             .into_iter()

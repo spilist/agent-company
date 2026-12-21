@@ -55,7 +55,6 @@ fn a_member_and_the_board_name_the_same_takeable_work_and_take_agrees() {
     assert_eq!(row(&board, &task)["candidate"], true);
     assert!(ac(&w, "look", "commander").contains(&format!("next {task} ")));
 
-    // Explicitly assigned to main: take refuses it, so neither read offers it.
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
         "UPDATE workspace_threads SET route_role=NULL WHERE id=?1",
@@ -79,7 +78,6 @@ fn a_member_and_the_board_name_the_same_takeable_work_and_take_agrees() {
         json!({"operation":"take","task":task,"expected":expected}),
     );
 
-    // Back on the main route the member takes it and its own read carries the route and sortie.
     db.execute(
         "UPDATE workspace_threads SET route_role='main' WHERE id=?1",
         [&task],

@@ -94,7 +94,7 @@ pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value>
     Ok(view)
 }
 
-fn bounded_state_call(
+pub(super) fn bounded_state_call(
     endpoint: &str,
     credential: &Path,
     route: &str,
@@ -184,39 +184,6 @@ pub(super) fn session_call(
     crate::journal::store::validate_key(session)?;
     let view = route.starts_with("state?status=").then_some("look");
     send(agent, url, authorization, None, request, route, view)
-}
-
-/// The shared selection and the reader's own routes in one transaction; a server that does not
-/// answer with selection rows is an error, never a full snapshot read as no work.
-pub fn select_call(endpoint: &str, credential: &Path) -> Result<Value> {
-    let view = bounded_state_call(
-        endpoint,
-        credential,
-        "state?select=true",
-        None,
-        "Selection read",
-        30,
-    )?;
-    let rows_typed = view["selection"].as_array().is_some_and(|rows| {
-        rows.iter()
-            .all(|row| row["task"].is_string() && row["candidate"].is_boolean())
-    });
-    // give_back and continuation write and resume from these fields, so each must be present.
-    let own_typed = view["comments"].is_array()
-        && view["threads"].as_array().is_some_and(|threads| {
-            threads.iter().all(|t| {
-                t["id"].is_string() && t["generation"].is_u64() && t["target"]["kind"].is_string()
-            })
-        })
-        && view["journal"]["tasks"].as_array().is_some_and(|tasks| {
-            tasks
-                .iter()
-                .all(|t| t["id"].is_string() && t["state"]["phase"].is_string())
-        });
-    if !rows_typed || !own_typed || !view["actor"].is_string() {
-        return Err("Workspace server did not answer the selection read; update the server".into());
-    }
-    Ok(view)
 }
 
 pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {

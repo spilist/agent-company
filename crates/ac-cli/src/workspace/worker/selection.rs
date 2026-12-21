@@ -1,5 +1,3 @@
-//! The shared grounds a cron-woken member and the board use to name the next work: one row per
-//! unfinished task with its candidate flag, rank, waiting time, route, goal and blocked reasons.
 use super::generated;
 use crate::journal::{
     Journal,
@@ -15,9 +13,6 @@ use crate::workspace::{
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-/// Who would take the work: the board asks for any member with a Company `work` grant, a
-/// member's own read asks for that session, whether its grant covers main-role routes, and the
-/// tasks its `work` authority covers as `take` finds it (`authority::find`).
 #[derive(Clone, Copy)]
 pub(crate) enum Taker<'a> {
     Member,
@@ -34,16 +29,12 @@ pub(crate) struct Facts<'a, C> {
     pub threads: &'a [Thread<C>],
     pub questions: &'a [QuestionView],
     pub sessions: &'a [Session],
-    /// The session the main role is bound to, as `take` reads it.
     pub main: Option<&'a str>,
-    /// Pending landings (`landing::checks::load`).
     pub landing: u64,
-    /// The latest commander comment per conversation.
     pub commander: &'a HashMap<String, String>,
     pub taker: Taker<'a>,
 }
 
-/// The latest commander comment time on each conversation.
 pub(crate) fn commander_spoken(tx: &rusqlite::Connection) -> Result<HashMap<String, String>> {
     let mut statement = tx.prepare(
         "SELECT thread, MAX(recorded_at) FROM workspace_comments WHERE actor='commander' GROUP BY thread",
@@ -52,7 +43,6 @@ pub(crate) fn commander_spoken(tx: &rusqlite::Connection) -> Result<HashMap<Stri
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Whether `session` holds an unrevoked Company `work` grant, which `take` needs for a main route.
 pub(crate) fn company_work(tx: &rusqlite::Connection, session: &str) -> Result<bool> {
     use crate::workspace::types::{Capability, Scope};
     Ok(crate::workspace::authority::grants(tx)?.iter().any(|g| {
@@ -63,7 +53,6 @@ pub(crate) fn company_work(tx: &rusqlite::Connection, session: &str) -> Result<b
     }))
 }
 
-/// What each `selectionRank` stands for.
 const GROUNDS: [&str; 4] = ["commander", "recovery", "goal", "other"];
 
 fn millis(at: &str) -> Option<i128> {
@@ -74,9 +63,6 @@ fn block(code: &str, detail: impl Into<String>) -> Value {
     json!({"code": code, "detail": detail.into()})
 }
 
-/// The route as `take` judges it (`support::company_main_pickup`): `open`, `mine`, `main`, or
-/// `assigned` to another session (`unregistered` when that session is not registered). The store
-/// keeps no liveness of a session, so a closed window still reads as `assigned`.
 fn route<C>(thread: &Thread<C>, facts: &Facts<C>, registered: &HashSet<&str>) -> &'static str {
     let Some(owner) = thread.session.as_deref() else {
         return "open";
@@ -142,8 +128,6 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
                 .or_insert((goal, work));
         }
     }
-    // `take` resolves the route by the task's own conversation (`threads::own_task`); a side
-    // discussion about the task never routes it.
     let thread_by_task: HashMap<&str, &Thread<C>> = facts
         .threads
         .iter()
@@ -158,10 +142,8 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
         let revision = task.revisions.last();
         let (goal, work) = work_by_task.get(id).copied().unzip();
         let thread = thread_by_task.get(id).copied();
-        // Rejection and revision clear `latest_report`; the report history keeps every report.
         let report = task.reports.iter().max_by_key(|r| millis(&r.recorded_at));
         let rejection = last_rejection(task);
-        // The commander's word counts while no later report or revision answers it.
         let answered = [
             report.and_then(|r| millis(&r.recorded_at)),
             revision.and_then(|r| millis(&r.recorded_at)),
@@ -305,7 +287,6 @@ pub(crate) fn candidates(rows: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// Why a member rests when nothing is takeable, and the open observations only main may take.
 pub(crate) fn rest(rows: &[Value]) -> Value {
     if rows.iter().any(|row| row["candidate"] == true) {
         return Value::Null;

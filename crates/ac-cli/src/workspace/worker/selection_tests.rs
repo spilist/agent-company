@@ -167,13 +167,11 @@ fn commander_then_recovery_then_goal_then_other_and_prose_never_decides() {
         .insert("d-asked".into(), "2026-08-01T00:00:00Z".into());
     let rows = board.rows(Taker::Member);
     let order: Vec<_> = candidates(&rows);
-    // b-loose has no goal row, so it is shown but never takeable.
     assert_eq!(order, ["d-asked", "c-repair", "a-screen", "e-older"]);
     assert_eq!(row(&rows, "d-asked")["ground"], "commander");
     assert_eq!(row(&rows, "c-repair")["ground"], "recovery");
     assert_eq!(row(&rows, "a-screen")["ground"], "goal");
     assert_eq!(codes(&rows, "b-loose"), ["goal_missing"]);
-    // Equal rank: the older wait first; equal wait: task id.
     assert_eq!(row(&rows, "a-screen")["since"], OLD);
 }
 
@@ -182,7 +180,6 @@ fn a_commander_comment_before_the_latest_report_is_already_answered() {
     let mut board = Board::new(vec![reported(task("t", "x", OLD), NEW)], vec![goal(&["t"])]);
     board.commander.insert("t".into(), OLD.into());
     assert_eq!(board.rows(Taker::Member)[0]["ground"], "recovery");
-    // A comment at the same instant as the report is not after it.
     board.commander.insert("t".into(), NEW.into());
     assert_eq!(board.rows(Taker::Member)[0]["ground"], "recovery");
     board
@@ -257,7 +254,6 @@ fn routes_follow_take_explicit_main_and_dead_sessions_are_named() {
         work: &all,
     });
     assert_eq!(codes(&ungranted, "main-role"), ["routed_main"]);
-    // A revoked or absent work grant keeps even the reader's own route untakeable, as take does.
     let only_open: HashSet<String> = ["open".to_owned()].into();
     let revoked = board.rows(Taker::Session {
         id: "cron",
@@ -266,7 +262,6 @@ fn routes_follow_take_explicit_main_and_dead_sessions_are_named() {
     });
     assert_eq!(candidates(&revoked), ["open"]);
     assert_eq!(codes(&revoked, "mine"), ["no_work_grant"]);
-    // The board asks for any Company member: a main route is open to it, nobody's own route is.
     let shown = board.rows(Taker::Member);
     assert_eq!(candidates(&shown), ["main-role", "open"]);
     assert_eq!(codes(&shown, "mine"), ["routed_elsewhere"]);
@@ -306,7 +301,6 @@ fn taken_held_and_unfinished_phases_carry_their_reason() {
     assert_eq!(codes(&rows, "held"), ["thread_held"]);
     assert_eq!(codes(&rows, "running"), ["phase"]);
     assert_eq!(codes(&rows, "asked"), ["question"]);
-    // Rows carry ids, codes and counts only, never report or condition text.
     let goal = &row(&rows, "asked")["goal"];
     assert_eq!(goal["remaining"], 1);
     assert!(goal.get("conditions").is_none());
@@ -326,7 +320,6 @@ fn a_rejection_clearing_the_report_pointer_keeps_the_answered_comment_answered()
     assert_eq!(rows[0]["ground"], "recovery");
     assert_eq!(rows[0]["report"], "r-t");
     assert_eq!(rows[0]["rejection"], "a1");
-    // A comment older than the task's latest revision is answered by it, report or not.
     let mut fresh = Board::new(vec![task("u", "x", NEW)], vec![goal(&["u"])]);
     fresh.commander.insert("u".into(), OLD.into());
     assert_eq!(fresh.rows(Taker::Member)[0]["ground"], "goal");
@@ -343,7 +336,6 @@ fn the_task_own_conversation_routes_it_even_after_a_side_discussion() {
     let rows = board.rows(Taker::Member);
     assert_eq!(candidates(&rows), ["t"]);
     assert_eq!(rows[0]["route"], "open");
-    // Only a side discussion: take cannot resolve the route, so nothing is offered.
     board.threads.truncate(1);
     let rows = board.rows(Taker::Member);
     assert!(candidates(&rows).is_empty());

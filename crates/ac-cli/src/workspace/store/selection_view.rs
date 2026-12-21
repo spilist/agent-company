@@ -1,5 +1,3 @@
-//! `GET state?select=true`: the shared selection rows and the reader's own routes, sorties and
-//! unread comments, read together in one read transaction without comment bodies.
 use super::{Result, Value, journal, json, storage};
 use crate::workspace::{
     authority, board, conversation, lifecycle, threads,
@@ -27,7 +25,6 @@ pub(in crate::workspace) fn selection_view(root: &Path, viewer: &str) -> Result<
     );
     let main = lifecycle::main_session(&tx)?;
     let commander = worker::selection::commander_spoken(&tx)?;
-    // The tasks this reader's `work` authority covers, found the way `take` finds it.
     let mut work = std::collections::HashSet::new();
     for task in &journal.tasks {
         if task.state.phase != crate::journal::generated::Phase::Ready {

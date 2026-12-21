@@ -338,7 +338,6 @@ fn project(
     };
     let mut idle_offer =
         idle_offer::project(tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
-    // The board and a member's own read name the same takeable work (`selection_view`).
     let selection = if kind == SnapshotKind::First || session.is_some() || task.is_some() {
         Vec::new()
     } else {

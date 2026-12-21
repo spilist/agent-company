@@ -26,7 +26,6 @@ fn serve(ready: Arc<AtomicUsize>) -> u16 {
     serve_with(move |_| board(ready.load(Ordering::SeqCst)))
 }
 
-/// Answers request number `n` (from zero, any method) with `body(n)`.
 fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -187,7 +186,6 @@ fn a_wake_without_a_selection_answer_starts_nothing_even_with_ready_tasks() {
     fs::create_dir_all(root.join("repo")).unwrap();
     fs::create_dir(root.join("bin")).unwrap();
     fs::write(root.join("key"), "secret").unwrap();
-    // An older server answers the full snapshot: phase says ready, but no selection rows.
     let port = serve_with(|_| {
         json!({"actor": "cron", "threads": [], "comments": [],
             "journal": {"tasks": [{"id": "ws-state-build-0", "state": {"phase": "ready"}}]}})
@@ -229,7 +227,6 @@ fn bare(root: &Path) {
 #[test]
 fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing() {
     let candidate = json!([{"task": "t0", "candidate": true, "phase": "ready", "ground": "goal", "repository": "ac"}]);
-    // A candidate without the reader's own routes could lose an owned continuation.
     let dir = tempfile::tempdir().unwrap();
     bare(dir.path());
     let selection = candidate.clone();
@@ -241,7 +238,6 @@ fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing(
     let result = answer(wake(dir.path(), port));
     assert_eq!(result["act"], "unreadable", "{result}");
     assert_eq!(turns(dir.path()), 0);
-    // An owned task without a phase must never be given back: nothing beyond the read is sent.
     let dir = tempfile::tempdir().unwrap();
     bare(dir.path());
     let seen = Arc::new(AtomicUsize::new(0));
@@ -263,7 +259,6 @@ fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing(
         "only the read, no return_thread"
     );
     assert_eq!(turns(dir.path()), 0);
-    // A route is returned, then the read that must follow it fails.
     let dir = tempfile::tempdir().unwrap();
     bare(dir.path());
     let port = serve_with(move |n| {

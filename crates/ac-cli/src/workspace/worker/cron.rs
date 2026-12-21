@@ -194,20 +194,18 @@ pub(super) fn tick(
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
     let recovery = super::cron_recovery::recover()?;
-    // One narrow read names takeable work and this session's own routes and sorties; when it
-    // cannot be read the wake starts and continues nothing rather than guess from phase alone.
     let unreadable = |error: Box<dyn std::error::Error>| {
         json!({"act": "unreadable", "reason": error.to_string(), "live": recovery.live,
             "unknown": recovery.unknown, "recovered": recovery.released, "held": recovery.held})
     };
-    let mut board = match client::select_call(endpoint, key) {
+    let mut board = match crate::workspace::next_work::select_call(endpoint, key) {
         Ok(board) => board,
         Err(error) => return Ok(unreadable(error)),
     };
     let early = match super::cron_work::give_back(endpoint, key, &board) {
         Ok((returned, refused)) => {
             if returned > 0 {
-                board = match client::select_call(endpoint, key) {
+                board = match crate::workspace::next_work::select_call(endpoint, key) {
                     Ok(board) => board,
                     Err(error) => return Ok(unreadable(error)),
                 };
@@ -304,7 +302,7 @@ pub(super) fn tick(
     guard.take();
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = client::select_call(endpoint, &key)
+    let returned = crate::workspace::next_work::select_call(endpoint, &key)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,

@@ -375,7 +375,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => next_work::look(endpoint, credential)?,
-        ["select", e, k] => print(&client::select_call(e, Path::new(k))?)?,
+        ["select", e, k] => print(&next_work::select_call(e, Path::new(k))?)?,
         ["admin-apply", root, file] => print(&apply(
             Path::new(root),
             &serde_json::from_slice(&fs::read(file)?)?,
