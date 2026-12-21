@@ -2,6 +2,9 @@ use serde_json::Value;
 use std::{fs, io, io::Write, path::Path, process::exit};
 
 pub fn run(kind: &str, dir: &Path, args: &[&str]) {
+    if kind == "unit-ok" {
+        return;
+    }
     if let Some(name) = kind.strip_prefix("unit-replay-") {
         let mut log = fs::OpenOptions::new()
             .create(true)

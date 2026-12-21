@@ -181,7 +181,7 @@ fn refresh_with_path(root: &Path, path: &Path) -> Value {
     .env_clear()
     .env("HOME", root)
     .env("PATH", path)
-    .env("OVERLORD_TMUX", "/bin/false")
+    .env("OVERLORD_TMUX", "/usr/bin/false")
     .args(["daemon", "--listen", "127.0.0.1:0", "--name", "fixture"])
     .spawn()
     .unwrap();
@@ -224,7 +224,7 @@ fn muse_refresh_is_bound_to_the_login_across_failure_and_restart() {
         stand.quotas(duplicate);
         refused(w, "0 exhausted");
         fs::remove_file(&cli).unwrap();
-        fs::copy("/bin/false", &cli).unwrap();
+        fs::copy("/usr/bin/false", &cli).unwrap();
         let failed = refresh(root);
         assert_eq!(failed["accounts"][0]["windows"], account["windows"]);
         assert!(failed["accounts"][0]["error"].is_string());
