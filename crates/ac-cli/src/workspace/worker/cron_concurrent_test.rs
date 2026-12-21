@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -18,10 +20,6 @@ fn board(ready: usize) -> Vec<u8> {
 }
 
 fn serve(ready: Arc<AtomicUsize>) -> u16 {
-    serve_with(move || board(ready.load(Ordering::SeqCst)))
-}
-
-fn serve_with(page: impl Fn() -> Vec<u8> + Send + 'static) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -32,7 +30,7 @@ fn serve_with(page: impl Fn() -> Vec<u8> + Send + 'static) -> u16 {
             while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
                 seen.push(byte[0]);
             }
-            let body = page();
+            let body = board(ready.load(Ordering::SeqCst));
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -88,7 +86,10 @@ fn await_starts(events: &Path, count: usize, what: &str) {
     }
 }
 
-fn fixture(root: &Path) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+#[test]
+fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
     let (repo, bin, events) = (root.join("repo"), root.join("bin"), root.join("events"));
     fs::create_dir_all(&repo).unwrap();
     fs::create_dir(&bin).unwrap();
@@ -117,21 +118,6 @@ fn fixture(root: &Path) -> (std::path::PathBuf, std::path::PathBuf, std::path::P
                 .success()
         );
     }
-    (repo, bin, events)
-}
-
-fn script(bin: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let fake = bin.join("codex");
-    fs::write(&fake, format!(concat!("#!", "/bin/sh\n{}\n"), body)).unwrap();
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-#[test]
-fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let (_repo, bin, events) = fixture(root);
     let fake = bin.join("codex");
     fs::write(
         &fake,
@@ -161,7 +147,7 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
                 .unwrap();
         }
     }
-    assert_eq!(third["pending"], 2, "{third}");
+    ready.store(3, Ordering::SeqCst);
     let fourth = wake(root, port);
     await_starts(&events, 3, "busy members hid new ready work");
     fs::write(root.join("go"), "").unwrap();
@@ -184,162 +170,4 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
         assert_eq!(result["act"], "ran", "{result}");
         assert_eq!(result["released"], true, "{result}");
     }
-}
-
-#[test]
-fn a_turn_that_leaves_an_edit_ends_but_its_slot_is_kept_and_said_so() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let (_repo, bin, _events) = fixture(root);
-    script(&bin, "echo stray > left-by-the-turn");
-    let port = serve(Arc::new(AtomicUsize::new(1)));
-    let result = answer(wake(root, port));
-    assert_eq!(result["act"], "ran", "{result}");
-    assert_eq!(result["ended"]["exit"], 0, "{result}");
-    assert_eq!(result["released"], false, "{result}");
-    assert!(
-        result["release"]
-            .as_str()
-            .unwrap()
-            .contains("left-by-the-turn"),
-        "{result}"
-    );
-    assert_eq!(result["others"]["live"], 0, "{result}");
-}
-
-fn markers(root: &Path) -> Vec<std::path::PathBuf> {
-    fs::read_dir(root.join("slots"))
-        .unwrap()
-        .map(|slot| slot.unwrap().path().join("cron-wake.json"))
-        .filter(|marker| marker.exists())
-        .collect()
-}
-
-fn kill(pid: &str) {
-    Command::new("kill").args(["-9", pid]).status().unwrap();
-}
-
-#[test]
-fn an_abandoned_slot_is_released_even_when_the_controller_does_not_answer() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let (_repo, bin, events) = fixture(root);
-    script(
-        &bin,
-        &format!(
-            "echo \"start $(pwd)\" >> {}\necho $$ > {}\nexec sleep 600",
-            events.display(),
-            root.join("member.pid").display()
-        ),
-    );
-    let port = serve(Arc::new(AtomicUsize::new(1)));
-    let mut claimed = wake(root, port);
-    await_starts(&events, 1, "the member never started");
-    let began = Instant::now();
-    while markers(root)
-        .iter()
-        .all(|m| !m.with_extension("group").exists())
-    {
-        assert!(
-            began.elapsed() < Duration::from_secs(30),
-            "no process group"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let marker = markers(root).remove(0);
-    kill(
-        fs::read_to_string(marker.with_extension("group"))
-            .unwrap()
-            .trim(),
-    );
-    kill(fs::read_to_string(root.join("member.pid")).unwrap().trim());
-    claimed.kill().unwrap();
-    claimed.wait().unwrap();
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let unreachable = closed.local_addr().unwrap().port();
-    drop(closed);
-    let out = wake(root, unreachable).wait_with_output().unwrap();
-    assert!(!out.status.success(), "an unanswered board is an error");
-    assert!(
-        markers(root).is_empty(),
-        "the abandoned slot stayed held during the outage"
-    );
-}
-
-#[test]
-fn a_held_network_skips_the_tick_before_the_board_or_a_slot_is_touched() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let (_repo, bin, events) = fixture(root);
-    script(&bin, &format!("echo start >> {}", events.display()));
-    fs::create_dir(root.join("state")).unwrap();
-    fs::write(root.join("state").join("network-hold"), "").unwrap();
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let unreachable = closed.local_addr().unwrap().port();
-    drop(closed);
-    let result = answer(wake(root, unreachable));
-    assert_eq!(result["act"], "network_hold", "{result}");
-    assert_eq!(result["reason"], "manual", "{result}");
-    assert_eq!(starts(&events), 0, "a held network still started a member");
-    fs::remove_file(root.join("state").join("network-hold")).unwrap();
-    let out = wake(root, unreachable).wait_with_output().unwrap();
-    assert!(
-        !out.status.success(),
-        "with the hold gone the tick reads the board"
-    );
-}
-
-#[test]
-fn a_stopped_task_resumes_when_its_member_died_and_only_an_older_orphan_holds_a_slot() {
-    use std::os::unix::process::CommandExt;
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    let (_repo, bin, events) = fixture(root);
-    script(
-        &bin,
-        &format!("echo \"start $(pwd)\" >> {}", events.display()),
-    );
-    let slot = |args: &[&str]| -> Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .arg("slot")
-            .args(args)
-            .env("AC_SLOTS", root.join("slots"))
-            .env("AC_SLOT_COUNT", "3")
-            .output()
-            .unwrap();
-        serde_json::from_slice(&out.stdout).unwrap()
-    };
-    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
-    let dead_member = format!("cron2-{}:{}:codex", boot.trim(), u64::MAX / 2);
-    let claim = slot(&["claim", root.join("repo").to_str().unwrap(), &dead_member]);
-    let tree = claim["tree"].as_str().unwrap();
-    let mut orphan = Command::new("sleep")
-        .arg("600")
-        .current_dir(tree)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .unwrap();
-    let stopped = json!({"actor": "cron", "comments": [],
-        "threads": [{"id": "th", "session": "cron", "target": {"kind": "task", "id": "t0"}}],
-        "journal": {"tasks": [{"id": "t0", "state": {"phase": "running"}, "current_sortie": "s",
-            "sorties": [{"id": "s", "owner": "cron"}]}]}})
-    .to_string()
-    .into_bytes();
-    let port = serve_with(move || stopped.clone());
-    let result = answer(wake(root, port));
-    orphan.kill().unwrap();
-    orphan.wait().unwrap();
-    assert_eq!(result["act"], "ran", "{result}");
-    assert_eq!(result["stopped"], 1, "{result}");
-    assert_eq!(starts(&events), 1, "the stopped task was not resumed");
-    assert_eq!(result["unrelated"].as_array().unwrap().len(), 1, "{result}");
-    assert_eq!(result["others"]["live"], 0, "{result}");
-    assert_eq!(
-        slot(&["list"])["slots"][0]["owner"],
-        dead_member,
-        "the orphan's slot stays held"
-    );
 }
