@@ -1,4 +1,4 @@
-With the automatic queue enabled, a report with a commit, one routine queue row and an unrun gate closed the take with only “gate not run”.
+With the [automatic queue](../../Landing.md#automatic-queue-handoff) enabled, a report with a commit, one routine queue row and an unrun gate closed the take with only “gate not run”.
 Both readers needed to know that main must return the task for verification.
 
 ## Evidence
