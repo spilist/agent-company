@@ -565,6 +565,15 @@ They reject duplicate review contexts, insufficient perspectives, unexplained ex
 Synthetic fixtures do not establish a production human decision or autonomous terminal wake.
 The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps live delivery, main handoff, remote lifecycle and legacy cutover distinct from this repair.
 
+## Host output
+
+Raw subprocess output stays on the host that produced it: no comment, board row, decision or notice carries a child's stdout, stderr or a failure text built from them.
+A failure that needs diagnosis becomes a [`HostFailure`](../host_output.rs): a step named in code, a kind from the installer's closed vocabulary (missing, denied, space, memory, network, other), the exit code and the name of a 0600 log in `agent-company/host-output` under the state directory, which is created 0700 and must be a real directory owned by the user with no group or other access, or nothing is kept and the text says so.
+The newest two hundred logs are kept. A failure that printed nothing writes no log.
+The landing runners discard stderr, and [runner tests](runner_output_tests.rs) require every runner that `landing/bounded.rs` defines to fail with no child output in its error. A child that prints a token and exits nonzero, times out, floods its output or cannot start must fail this way. A slot's git failure is a `HostFailure` too.
+The [site audit](../host_output/tests.rs) lexes the workspace and slot sources and fails when a file reads subprocess output (`.output()`, `.wait_with_output()`, a `stdout` or `stderr` field, a landing runner call) more often than its [reviewed entry](../host_output/sites.txt), which says where that output goes.
+The audit is a per-file count, not a data-flow proof. A reviewed site that later formats parsed stdout into shared text, or a read of a host diagnostic file, is not seen by it. A watch check's summary line is a declared publication.
+
 ## Provider identity
 
 Registered sessions carry a provider kind as an opaque identifier, not an adapter, execution path or authority.
