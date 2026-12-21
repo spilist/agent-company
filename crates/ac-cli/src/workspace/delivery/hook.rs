@@ -226,7 +226,6 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
         let is_main = marker_lines.next() == Some("main");
-        // A readable marker ends an earlier marker fault, so a later one is told again.
         settle(&hook.session, heard_at_stop, "marker", &[]);
         if is_main && generated::debt_gate(true, escape_available()) {
             settle(&hook.session, heard_at_stop, "path", &[]);
