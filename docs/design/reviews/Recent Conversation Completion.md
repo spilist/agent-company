@@ -6,7 +6,7 @@ An intermediate repair treated proximity as an answer and hid conversations whil
 A plain acknowledgment after two requests cannot identify which message it answers.
 Even a recorded answer may be a promise whose work is still open.
 The [store](../../../crates/ac-cli/src/workspace/promises.rs#outcomes) reads explicit links and the digest supplied by the reply, resolution or promise.
-The [board](../../../crates/ac-cli/src/workspace/board/complete.rs#finished) requires settlement for every request before folding.
+The [board](../../../crates/ac-cli/src/workspace/board/complete.rs#Completion::finished) requires settlement for every request before folding.
 The [display](../../../web/src/outcomes.ts#messageHandling) uses the same generated outcome predicate and keeps superseded answers visible as earlier text.
 Task creation receipts identify openings because a discussion can also target an already accepted task.
 Acceptance describes the task and leaves later questions open.
