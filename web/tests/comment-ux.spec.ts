@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { nextPoll } from './workspace-fixture.ts';
+import { Fixture, nextPoll } from './workspace-fixture.ts';
 import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
 const [name, width, height, touch] = sizes[2];
@@ -238,6 +238,32 @@ test.describe(name, () => {
       await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Legacy answer without a digest.');
       await expect(recent.locator(`[data-recent="${original.thread}"]`)).not.toContainText('Untargeted legacy answer.');
       await expect(recent.locator(`[data-recent="${original.thread}"]`)).toContainText('Alpha plan, corrected');
+      const thread = original.thread;
+      const card = recent.locator(`[data-recent="${thread}"]`);
+      await f.apply('commander', { operation: 'comment', thread, body: 'Separate follow-up' });
+      const follow = (await f.state()).comments.find(c => c.body === 'Separate follow-up')!;
+      await nextPoll(page);
+      await expect(card).toContainText(follow.body);
+      await expect(card.locator('.response')).toHaveCount(0);
+      await page.reload();
+      await expect(untargeted.getByText('Earlier text', { exact: true })).toBeVisible();
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answer to corrected A', in_reply_to: now.id, reply_digest: now.amended!.digest });
+      await page.reload();
+      await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      await expect(card).toContainText(follow.body);
+      const followRow = card.locator('.said').filter({ hasText: follow.body });
+      await expect(followRow.locator('.response')).toHaveCount(0);
+      await expect(card.locator('.said').filter({ hasText: now.body }).locator('.response')).toContainText('Answer to corrected A');
+      expect((await f.state()).owed_replies?.some(o => o.comment === follow.id)).toBe(true);
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answer to B', in_reply_to: follow.id, reply_digest: follow.source.snapshot });
+      await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Unrelated peer note' });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.reload();
+      await expect(untargeted.getByText('Earlier text', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+      await page.getByRole('button', { name: 'Recent', exact: true }).click();
+      await expect(followRow.locator('.response')).toContainText('Answer to B');
+      await shot(page, info, 'p390-source-replies');
     } finally { await f.close(); }
   });
 });
@@ -387,4 +413,27 @@ test('touch edits use Overlord keyboard, commit Korean composition and discard c
     await expect(kept(page)).toContainText('하');
     expect((await f.state()).drafts!.at(-1)!.command.body).toBe('하');
   } finally { await context.close(); await f.close(); }
+});
+
+test('an exact peer answer stays current without answering the commander', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const thread = await f.say(page, 'Commander request');
+    await f.enroll();
+    const peer = await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Peer request', request_reply: true });
+    await f.apply('fixture-claude', { operation: 'amend', thread, comment: peer.key, body: 'Edited peer request' });
+    const edited = (await f.state()).comments.find(c => c.id === peer.key)!;
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Verified.', in_reply_to: edited.id, reply_digest: edited.amended!.digest });
+    await page.reload();
+    const verified = pane(page).getByRole('article').filter({ hasText: 'Verified.' });
+    await expect(verified).toBeVisible();
+    await expect(verified).not.toContainText('Earlier text');
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const card = page.locator(`[data-recent="${thread}"]`);
+    await expect(card).toContainText('Commander request');
+    await expect(card).not.toContainText('Verified.');
+  } finally { await f.close(); }
 });

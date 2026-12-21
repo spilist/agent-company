@@ -26,15 +26,37 @@ export function outcomeSummary(data: Pick<Workspace, 'message_outcomes' | 'comme
   const outcomes = currentOutcomes(data, id);
   return outcomes.length ? [...new Set(outcomes.map(o => outcomeLabel(o.kind)))].join(' · ') : outcomeLabel('none');
 }
-export function replyApplies(reply: Pick<Comment, 'in_reply_to' | 'reply_digest'>, comments: Pick<Comment, 'id' | 'amended' | 'source' | 'actor'>[]) {
-  if (!reply.in_reply_to) {
-    const latest = comments.filter(c => c.actor === 'commander').at(-1);
-    return !latest?.amended;
+export function threadReplies(data: Workspace, comments: Comment[]) {
+  const sources = comments.filter(c => c.actor === 'commander');
+  const byId = new Map(comments.map(c => [c.id, c]));
+  const links = new Map<string, MessageOutcome[]>();
+  for (const outcome of data.message_outcomes ?? []) {
+    if (outcome.thread !== comments[0]?.thread || (outcome.kind !== 'answered' && outcome.kind !== 'declined')) continue;
+    links.set(outcome.reference, [...(links.get(outcome.reference) ?? []), outcome]);
   }
-  const source = comments.find(c => c.id === reply.in_reply_to);
-  if (!source) return true;
-  const current = source.amended?.digest ?? source.source.snapshot;
-  return reply.reply_digest ? reply.reply_digest === current : !source.amended;
+  const previews = new Map<string, Comment>();
+  const earlier = new Set<string>();
+  for (const reply of comments) {
+    if (reply.actor === 'commander' || reply.actor === 'controller' || isLandingRecord(reply)) continue;
+    const targets = links.get(reply.id);
+    if (targets) {
+      for (const target of targets) {
+        const source = byId.get(target.source);
+        if (!source || !outcomeApplies(source, target)) earlier.add(reply.id);
+        else if (source.actor === 'commander' && reply.responder_comment) previews.set(source.id, reply);
+      }
+    } else if (reply.in_reply_to) {
+      const source = byId.get(reply.in_reply_to);
+      if (!source || !outcomeApplies(source, { digest: reply.reply_digest ?? null })) earlier.add(reply.id);
+    } else if (reply.responder_comment) {
+      const source = sources[0];
+      if (!source || source.sequence >= reply.sequence) continue;
+      if (sources.length === 1 && !source.amended) {
+        if (!previews.has(source.id)) previews.set(source.id, reply);
+      } else if (sources.some(c => c.sequence < reply.sequence && c.amended)) earlier.add(reply.id);
+    }
+  }
+  return { previews, earlier };
 }
 export function outcomeText(data: Workspace, kind: string, reference: string) {
   return kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
@@ -45,7 +67,7 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; in_reply_to?: string; reply_digest?: string; mark: 'uncovered' | 'recent' | 'covered' }
+export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; responder_comment?: true; amended?: { id: string; at: string; digest: string; original: string }; in_reply_to?: string; reply_digest?: string; mark: 'uncovered' | 'recent' | 'covered' }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }

@@ -7,11 +7,13 @@
   import Notice from './Notice.svelte';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, currentOutcomes, isControllerNotice, isLandingRecord, messageOutcomes, outcomeApplies, outcomeText, outcomeSummary, pressed, replyApplies, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  import { actorName, currentOutcomes, isControllerNotice, isLandingRecord, messageOutcomes, outcomeApplies, outcomeText, outcomeSummary, pressed, threadReplies, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
   let { root, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
-  const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
+  const history = $derived(data.comments.filter(c => c.thread === thread.id));
+  const replies = $derived(threadReplies(data, history));
+  const comments = $derived(history.filter(c => !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
   const recorded = $derived([
     ...comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, at: value.recorded_at, value })),
     ...(data.terminal_openings ?? []).filter(o => o.thread === thread.id).map(value => ({ kind: 'opening' as const, key: `opening:${value.key}`, at: value.recorded_at, value })),
@@ -47,7 +49,7 @@
 </script>
 {#snippet controls(message: Comment)}
   <div class="meta">
-    {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor !== 'commander' && !replyApplies(message, comments) && (message.in_reply_to || message.id === comments.filter(c => c.actor !== 'commander' && c.actor !== 'controller').at(-1)?.id)}<span class="edited">Earlier text</span>{/if}{#if message.actor === 'commander'}<span class="outcome-badge" data-outcome={currentOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>{/if}{/if}
+    {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if replies.earlier.has(message.id)}<span class="edited">Earlier text</span>{/if}{#if message.actor === 'commander'}<span class="outcome-badge" data-outcome={currentOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>{/if}{/if}
     {#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}
     <details class="message-menu" class:record={isLandingRecord(message)}><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Recorded for ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No recipient recorded yet'}</p>{#if message.actor === 'commander' && !partitionFor(message)}<p class="muted">No record shows how each part of this message was handled.</p>{/if}<code>{message.source.snapshot}</code></div></details>
   </div>

@@ -24,7 +24,9 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
          SELECT {},
                 c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit,
                 json_extract(wr.request,'$.command.in_reply_to') AS in_reply_to,
-                json_extract(wr.request,'$.command.reply_digest') AS reply_digest
+                json_extract(wr.request,'$.command.reply_digest') AS reply_digest,
+                json_extract(wr.request,'$.command.operation') IS 'comment'
+                  AND json_extract(wr.request,'$.command.request_reply') IS NOT 1 AS ordinary
          FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
          LEFT JOIN workspace_amendments a ON a.sequence=latest.seq
          LEFT JOIN workspace_requests wr ON wr.key=c.id
@@ -65,6 +67,7 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
             in_reply_to: row.get("in_reply_to")?,
             reply_digest: row.get("reply_digest")?,
             mark: crate::workspace::board::generated::Mark::Covered,
+            responder_comment: source.record["receiver"] == true && row.get("ordinary")?,
             main_at_write: source.record["main"] == true,
         });
     }
