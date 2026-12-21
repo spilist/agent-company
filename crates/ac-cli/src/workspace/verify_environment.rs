@@ -1,5 +1,5 @@
 #![allow(dead_code, unused_imports)]
-//! Portable verification environment model shared by xtask and workspace admission.
+// Portable verification environment model shared by xtask and workspace admission.
 use sha2::{Digest, Sha256};
 use verify_pins::version_at_least;
 
