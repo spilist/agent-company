@@ -203,7 +203,6 @@ impl Watch {
             return false;
         }
         a.busy = true;
-        a.at = Some(Instant::now());
         drop(tried);
         #[cfg(unix)]
         if let Some(path) = std::env::var_os("AC_TERMINAL_ADMISSION_FIXTURE")
@@ -249,6 +248,7 @@ static QUEUE: LazyLock<mpsc::SyncSender<Job>> = LazyLock::new(|| {
             }
             a.busy = false;
             a.retry = !ok;
+            a.at = Some(Instant::now());
             if ok {
                 a.imported = watch.observed;
             }

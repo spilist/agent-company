@@ -23,3 +23,5 @@ With `RETRY` temporarily changed from 10 to 20 seconds, the original tests both 
 Both admission paths now share the same retry deadline predicate. Its deterministic boundary test checks one nanosecond before ten seconds and exactly ten seconds; a 10.5-second interval fails at the exact-boundary assertion. The end-to-end probes exercise the conditional poll and queue admission, while this unit check covers the narrower timing boundary.
 
 With a temporary 400 ms delay before each background import (longer than the 250 ms inline budget), both retry-expiry integration tests passed: admission is observed independently while completion remains eventual. The delay was then removed.
+
+The retry interval is measured from the completion of the preceding attempt, not its queue admission: the queue consumer records `Attempt.at` when the import returns. A slow initial import therefore cannot consume the suppression interval before the next statement arrives. With an injected 11-second delay before every background import, both retry-expiry integration tests passed (retry polls at about 22 seconds); the deterministic `retry_due` boundary test is unchanged.
