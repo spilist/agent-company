@@ -1,7 +1,7 @@
 import Emit
 import Workspace
 import Landing
-import Worker
+import Worker.Observation
 import Lean
 
 /-! The company's core concepts in the five elements of Concept Design plus synchronizations.
@@ -270,7 +270,7 @@ def mapSource : String :=
   "Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
   "An arrow is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
   "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
-  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker.lean, and the list of cited names.\n" ++
+  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.\n" ++
   "Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.\n" ++
   "Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.\n\n" ++
   "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++

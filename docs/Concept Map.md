@@ -4,7 +4,7 @@ Green concepts cite Lean definitions whose names the compiler resolves, which sh
 An arrow is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker.lean, and the list of cited names.
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.
 Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.
 Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.
 

@@ -5,12 +5,6 @@ import Worker.Observation
 
 namespace AcWorker
 
-def cronQuiet (live unknown : Bool) : Bool := !live && !unknown
-
-theorem cron_quiet_exact (live unknown : Bool) :
-    cronQuiet live unknown = true ↔ live = false ∧ unknown = false := by
-  cases live <;> cases unknown <;> decide
-
 /-- Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
 is never owned by ac, and revocation removes only an entry ac previously added. -/
 def trustAdd (consented present : Bool) : Bool := consented && !present
