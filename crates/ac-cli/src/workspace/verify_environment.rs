@@ -35,7 +35,7 @@ impl Scope {
     pub(crate) fn from_long(scope: &str) -> Option<Self> {
         if scope == "full verification" {
             Some(Self::Full)
-        } else if scope.starts_with("macOS verification scope:") {
+        } else if scope.starts_with("macOS local verification:") {
             Some(Self::Macos)
         } else if scope.starts_with("documentation-only scope:") {
             Some(Self::Docs)
@@ -188,19 +188,7 @@ impl EnvironmentFields {
             ])
             .filter(|(key, _)| match scope {
                 Scope::Full => true,
-                Scope::Macos => matches!(
-                    *key,
-                    "os" | "arch"
-                        | "rustc"
-                        | "cargo"
-                        | "node"
-                        | "npm"
-                        | "playwright"
-                        | "awiki"
-                        | "shear"
-                        | "deny"
-                        | "env"
-                ),
+                Scope::Macos => !matches!(*key, "bwrap" | "strace"),
                 Scope::Docs => matches!(
                     *key,
                     "os" | "arch" | "rustc" | "cargo" | "node" | "awiki" | "shear" | "deny" | "env"
@@ -380,14 +368,21 @@ impl EnvironmentFields {
                         ("cargo", &self.cargo),
                         ("node", &self.node),
                         ("npm", &self.npm),
+                        ("lake", &self.lake),
                         ("playwright", &self.playwright),
                         ("awiki", &self.awiki),
                         ("shear", &self.shear),
                         ("deny", &self.deny),
+                        ("elan", &self.elan),
+                        ("tlc", &self.tlc),
                         ("nose", &self.nose),
+                        ("java", &self.java),
                     ],
                 )?;
-                self.pinned(scope, pins, false)
+                if self.chromium == "missing" || self.chromium.len() != 64 {
+                    return Err("macOS verification receipt requires the chromium headless-shell content key".into());
+                }
+                self.pinned(scope, pins, true)
             }
             Scope::Docs => {
                 if self.os != "linux" && self.os != "macos" {

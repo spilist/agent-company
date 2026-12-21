@@ -20,7 +20,7 @@ pub(super) fn fixture_environment_for(os: &str, chromium: bool) -> String {
 
 pub(super) fn fixture_environment() -> String {
     if cfg!(target_os = "macos") {
-        fixture_environment_for("macos", false)
+        fixture_environment_for("macos", true)
     } else {
         fixture_environment_for("linux", true)
     }
@@ -80,11 +80,17 @@ pub(super) fn fixture_digest(environment: &str, scope: &str) -> String {
             "cargo",
             "node",
             "npm",
+            "lake",
             "playwright",
             "awiki",
             "shear",
             "deny",
+            "elan",
+            "tlc",
+            "nose",
             "env",
+            "java",
+            "chromium",
         ],
         "docs" => &[
             "os", "arch", "rustc", "cargo", "node", "awiki", "shear", "deny", "env",

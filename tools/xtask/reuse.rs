@@ -36,12 +36,16 @@ fn write_marker(dir: &Path, name: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn full_scope() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "macOS verification scope: Rust format, documentation, structural and web checks. Doctor, Lean/TLA+, isolated Rust, native observers, Playwright, Clippy, hooks and generated freshness NOT run"
-    } else {
+fn scope_for(os: &str) -> &'static str {
+    if os == "linux" {
         "full verification"
+    } else {
+        include_str!("../verification_scope.txt").trim()
     }
+}
+
+pub(super) fn full_scope() -> &'static str {
+    scope_for(env::consts::OS)
 }
 
 pub(super) fn scope_token(scope: &str) -> Result<environment::Scope> {
@@ -57,7 +61,7 @@ fn fingerprint_for(slot: bool, scope: &str, observed: &environment::Observed) ->
     {
         return None;
     }
-    if kind == environment::Scope::Full && observed.browser.is_none() {
+    if kind != environment::Scope::Docs && observed.browser.is_none() {
         return None;
     }
     let mut hash = Sha256::new();
@@ -308,33 +312,31 @@ fn record_in(
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(super) fn verify_macos() -> Result {
-    if super::slot()? {
-        super::prepare::own_tools()?;
-        super::prepare::tools_share()?;
-    }
-    super::phase("Rust format", super::format_rust)?;
-    let binary = super::verify_docs(false)?;
-    super::phase("Web checks", || super::web::checks_with(&binary))?;
-    eprintln!("Passed {}", full_scope());
-    Ok(())
-}
-
 pub(super) fn cases() -> Result {
     let mut observed = environment::observe(Path::new("."));
     observed.playwright_raw = "Version 1.65.2".into();
     observed.browser = Some("browser".into());
-    let macos = "macOS verification scope: fixture";
+    let macos = scope_for("macos");
     let docs = "documentation-only scope: fixture";
+    assert_eq!(scope_for("linux"), "full verification");
+    assert!(macos.contains("deferred to Linux CI"), "{macos}");
+    assert!(macos.contains("not claimed passed"), "{macos}");
+    assert!(!macos.contains("full verification"), "{macos}");
+    assert_eq!(
+        environment::Scope::from_long(macos),
+        Some(environment::Scope::Macos)
+    );
     observed.browser = None;
+    assert!(fingerprint_for(false, macos, &observed).is_none());
+    assert!(fingerprint_for(false, "full verification", &observed).is_none());
+    observed.browser = Some("browser".into());
     let mac_fingerprint =
         fingerprint_for(false, macos, &observed).ok_or("macOS fingerprint missing")?;
-    assert!(fingerprint_for(false, macos, &observed).is_some());
-    assert!(fingerprint_for(false, "full verification", &observed).is_none());
     observed.playwright_raw = "missing".into();
     assert!(fingerprint_for(false, macos, &observed).is_none());
+    observed.browser = None;
     assert!(fingerprint_for(false, docs, &observed).is_some());
+    observed.browser = Some("browser".into());
     observed.playwright_raw = "Version 1.65.1".into();
     assert_ne!(
         Some(mac_fingerprint),
@@ -447,7 +449,7 @@ pub(super) fn cases() -> Result {
     );
     let cli = dir.path().join("ac-test-playwright");
     let path = cli.to_str().ok_or("invalid fixture path")?;
-    let inputs = |linux| environment::playwright_inputs(path, linux, || Ok(shell.clone()));
+    let inputs = |browser| environment::playwright_inputs(path, browser, || Ok(shell.clone()));
     let version = "Version 1.2.3".to_owned();
     let fixture_program = std::env::current_exe()?;
     let install = || std::os::unix::fs::symlink(&fixture_program, &cli);

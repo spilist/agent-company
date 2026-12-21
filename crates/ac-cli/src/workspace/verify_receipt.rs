@@ -234,12 +234,12 @@ pub(crate) fn pins_for_tree(checkout: &Path, tree: &str, scope: Scope) -> Result
         })
     };
     let optional = |path: &str| git_output(checkout, &["show", &format!("{tree}:{path}")]);
-    let lean = if scope == Scope::Full {
+    let lean = if scope != Scope::Docs {
         Some(file("lean-toolchain")?)
     } else {
         optional("lean-toolchain")
     };
-    let package = if scope == Scope::Full {
+    let package = if scope != Scope::Docs {
         Some(file("web/package.json")?)
     } else {
         optional("web/package.json")

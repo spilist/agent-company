@@ -132,7 +132,14 @@ fn browser_install(checkout: &Path) -> Result<PathBuf, String> {
     let root = env::var_os("PLAYWRIGHT_BROWSERS_PATH")
         .map(PathBuf::from)
         .or_else(|| {
-            env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache/ms-playwright"))
+            env::var_os("HOME").map(|home| {
+                let home = PathBuf::from(home);
+                if cfg!(target_os = "macos") {
+                    home.join("Library/Caches/ms-playwright")
+                } else {
+                    home.join(".cache/ms-playwright")
+                }
+            })
         })
         .ok_or("missing browser root")?;
     let manifest = fs::read(checkout.join("web/node_modules/playwright-core/browsers.json"))
@@ -194,7 +201,7 @@ pub(crate) fn browser_key(path: &Path) -> Result<String, String> {
 
 pub(crate) fn playwright_inputs(
     cli: &str,
-    linux: bool,
+    browser: bool,
     shell: impl FnOnce() -> Result<PathBuf, String>,
 ) -> Result<(String, Option<String>), String> {
     let output = Command::new(cli)
@@ -214,8 +221,8 @@ pub(crate) fn playwright_inputs(
     if version.is_empty() {
         return Err("missing Playwright version".into());
     }
-    let browser = linux.then(|| browser_key(&shell()?)).transpose()?;
-    Ok((version, browser))
+    let key = browser.then(|| browser_key(&shell()?)).transpose()?;
+    Ok((version, key))
 }
 
 pub(crate) fn observe(checkout: &Path) -> Observed {
@@ -239,13 +246,9 @@ pub(crate) fn observe(checkout: &Path) -> Observed {
     let cli = checkout.join("web/node_modules/.bin/playwright");
     let playwright_raw = verify_command(checkout, cli.to_str().unwrap_or(""), &["--version"])
         .unwrap_or_else(|| "missing".into());
-    let browser = if cfg!(target_os = "linux") {
-        browser_install(checkout)
-            .ok()
-            .and_then(|path| browser_key(&path).ok())
-    } else {
-        None
-    };
+    let browser = browser_install(checkout)
+        .ok()
+        .and_then(|path| browser_key(&path).ok());
     let tlc = hash_prefix(&checkout.join(".tools/lib/tla2tools.jar"));
     let nose = env::var_os("HOME")
         .map(|home| hash_prefix(&PathBuf::from(home).join(".cargo/bin/nose")))

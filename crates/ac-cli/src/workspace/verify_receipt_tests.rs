@@ -167,52 +167,37 @@ fn marker_must_match_tree_and_environment_descriptor() {
 }
 
 #[test]
-fn macos_scope_requires_playwright_but_not_lake_or_chromium() {
+fn macos_scope_requires_the_package_and_the_browser_but_not_isolation_tools() {
     let (dir, commit, tree) = fixture();
     let repo = dir.path();
-    let fields = EnvironmentFields {
-        os: "macos".into(),
-        arch: "aarch64".into(),
-        rustc: "1.100.1".into(),
-        cargo: "1.100.1".into(),
-        node: "26.14.0".into(),
-        npm: "11.21.3".into(),
-        lake: "missing".into(),
-        playwright: "1.65.2".into(),
-        awiki: "0.8.0".into(),
-        shear: "1.14.1".into(),
-        deny: "0.22.3".into(),
-        elan: "missing".into(),
-        tlc: "missing".into(),
-        nose: "bbbbbbbbbbbbbbbb".into(),
-        env: "cccccccccccccccc".into(),
-        bwrap: "missing".into(),
-        strace: "missing".into(),
-        java: "missing".into(),
-        chromium: "missing".into(),
-    };
+    let mut fields = fields();
+    fields.os = "macos".into();
+    fields.arch = "aarch64".into();
+    fields.bwrap = "missing".into();
+    fields.strace = "missing".into();
     write_receipt(repo, &tree, &receipt_text(&tree, &fields, "macos", 123));
     let accepted = admission(repo, Some(&commit), Some(&fields.canonical()));
     assert!(accepted.receipt.is_some(), "{:?}", accepted.reason);
-    let mut macos_package = fields.clone();
-    macos_package.playwright = "1.60.0".into();
-    write_receipt(
-        repo,
-        &tree,
-        &receipt_text(&tree, &macos_package, "macos", 123),
-    );
+    let mut other_isolation = fields.clone();
+    other_isolation.bwrap = "0.6.1".into();
+    other_isolation.strace = "5.16".into();
     assert!(
-        admission(repo, Some(&commit), Some(&macos_package.canonical()))
+        admission(repo, Some(&commit), Some(&other_isolation.canonical()))
             .receipt
-            .is_none()
+            .is_some(),
+        "the isolation tools macOS defers to Linux CI must not change its identity"
     );
-    let mut missing = fields.clone();
-    missing.playwright = "missing".into();
-    assert!(
-        admission(repo, Some(&commit), Some(&missing.canonical()))
-            .receipt
-            .is_none()
-    );
+    let refuse = |name: &str, change: &dyn Fn(&mut EnvironmentFields)| {
+        let mut changed = fields.clone();
+        change(&mut changed);
+        write_receipt(repo, &tree, &receipt_text(&tree, &changed, "macos", 123));
+        let result = admission(repo, Some(&commit), Some(&changed.canonical()));
+        assert!(result.receipt.is_none(), "{name} was admitted");
+    };
+    refuse("wrong package", &|f| f.playwright = "1.60.0".into());
+    refuse("missing package", &|f| f.playwright = "missing".into());
+    refuse("missing browser", &|f| f.chromium = "missing".into());
+    refuse("missing Lean", &|f| f.lake = "missing".into());
     let mut wrong = fields.clone();
     wrong.rustc = "1.99.0".into();
     write_receipt(repo, &tree, &receipt_text(&tree, &wrong, "macos", 123));
@@ -386,7 +371,8 @@ fn linux_and_macos_receipts_coexist_in_either_push_order() {
     let mut mac = linux.clone();
     mac.os = "macos".into();
     mac.arch = "aarch64".into();
-    mac.chromium = "missing".into();
+    mac.bwrap = "missing".into();
+    mac.strace = "missing".into();
     for reverse in [false, true] {
         let mut cases = [(&linux, "full", 11), (&mac, "macos", 22)];
         if reverse {

@@ -145,6 +145,8 @@ jobs:
         run: cargo xtask ci-lean
       - name: Lean proofs for Rust tests
         run: cargo xtask formal
+      - name: Linux isolation prerequisites
+        run: cargo xtask ci-isolation
       - name: Hooks, Rust tests and native observers
         run: cargo xtask ci-rust
         env:
@@ -217,6 +219,8 @@ jobs:
       - name: Ensure Chromium and its system libraries
         if: needs.plan.outputs.playwright != 'none'
         run: cargo xtask web-browser --with-deps
+      - name: Linux isolation prerequisites
+        run: cargo xtask ci-isolation
       - name: Web verification
         env:
           AC_PLAYWRIGHT: ${{ needs.plan.outputs.playwright }}
