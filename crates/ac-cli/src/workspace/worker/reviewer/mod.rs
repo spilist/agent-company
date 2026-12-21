@@ -183,7 +183,6 @@ fn resume_publish(
     if !ledger::claim_resume(&args.store, &stored, deadline)? {
         return Err("같은 --id의 다른 재시도가 이미 이 실행을 재개 중임".into());
     }
-    // Stored progress can belong entirely to a previous attempt.
     let mut published_here = false;
     let (mut posted, mut first) = (
         stored.posted.min(parts),
