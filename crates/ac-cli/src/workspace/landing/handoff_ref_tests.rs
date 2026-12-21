@@ -29,7 +29,6 @@ fn commit(repo: &Path, name: &str) -> String {
     git(repo, &["rev-parse", "HEAD"])
 }
 
-/// An origin with `main`, an author clone that pushes, and the supervisor's own checkout.
 struct Remote {
     dir: tempfile::TempDir,
     origin: PathBuf,
@@ -68,7 +67,6 @@ impl Remote {
         }
     }
 
-    /// Commits on a fresh branch from main and pushes it unless `push` is false.
     fn on(&self, repo: &Path, branch: &str, name: &str, push: bool) -> String {
         git(repo, &["switch", "-qc", branch, "main"]);
         let sha = commit(repo, name);
@@ -78,7 +76,6 @@ impl Remote {
         sha
     }
 
-    /// What a member on another machine gets for `reference`, or None when the fetch fails.
     fn fetch_fresh(&self, reference: &str) -> Option<String> {
         let next = self.dir.path().join("next");
         if !next.exists() {
@@ -117,7 +114,6 @@ fn handed(f: &Fixture, checkout: &Path) -> String {
         .to_owned()
 }
 
-/// Every mention of the reporter's refs is the per-task ref, never the shared session ref.
 fn never_the_session_ref(summary: &str) {
     for (at, _) in summary.match_indices("worker/worker-a") {
         assert!(

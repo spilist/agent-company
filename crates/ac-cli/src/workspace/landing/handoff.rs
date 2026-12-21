@@ -164,13 +164,9 @@ fn request(key: String, main: &str, command: Command) -> Request {
     }
 }
 
-/// Where the next member can fetch the checkpoint, as this machine saw origin at handoff.
 pub(super) enum Reach {
-    /// Origin's per-task handoff ref points at the checkpoint.
     Named,
-    /// Origin's per-task ref does not, but another fetched origin ref contains it.
     ById,
-    /// No fetched origin ref contains it; it may exist only on the reporter's machine.
     Absent,
     Unknown(String),
 }
@@ -217,7 +213,6 @@ fn reach(
     )
     .is_none()
     {
-        // The pruning fetch of every origin worker ref did not bring the object here.
         return Reach::Absent;
     }
     match git(
@@ -342,8 +337,6 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due, reach: &Reach) 
     )
 }
 
-/// Origin as seen for each due report, keyed by report ID. Observed with no journal write
-/// transaction open, so an unreachable origin never blocks another session's write.
 pub(super) type Reaches = std::collections::BTreeMap<String, Reach>;
 
 fn candidates(
@@ -370,8 +363,6 @@ fn candidates(
     Ok((found, reasons))
 }
 
-/// Fetches origin's worker refs once per checkout for the reports due now and reads where each
-/// checkpoint can be fetched. Call it outside any journal transaction.
 pub(super) fn observe(
     db: &Connection,
     scope: Option<&str>,
@@ -432,7 +423,6 @@ pub(super) fn pass(
             early.as_deref(),
             &crate::workspace::repositories::checkout,
         )?;
-        // Holders are read again after the network waits, right before deciding.
         let mut held = Vec::new();
         let holders = read(&mut held);
         let tx = journal::store::begin(&mut db)?;
