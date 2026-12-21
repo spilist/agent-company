@@ -151,12 +151,8 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
     assert_eq!(state("identity", &board_tag, "board").0, 304);
     assert_eq!(state("identity", &board_tag, "full").0, 200);
     for (accept, expected, magic) in [
-        ("gzip, zstd;q=0", "gzip", &[0x1f, 0x8b][..]),
-        (
-            "gzip, deflate, br, zstd",
-            "zstd",
-            &[0x28, 0xb5, 0x2f, 0xfd][..],
-        ),
+        ("gzip, deflate, br, zstd", "gzip", &[0x1f, 0x8b][..]),
+        ("gzip;q=0, zstd", "zstd", &[0x28, 0xb5, 0x2f, 0xfd][..]),
     ] {
         let (status, same, encoding, packed) = state(accept, "none", "full");
         assert_eq!(

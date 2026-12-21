@@ -69,8 +69,17 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
         }
         process.output().unwrap()
     };
+    // The controller records main's receiver once it runs. Compare both reads after that write
+    // and with the store held still, or one read can see a row the other does not.
+    crate::delivery::until("main's receiver", || {
+        w.show()["main_brief"]["main_receiver"]
+            .is_object()
+            .then_some(())
+    });
+    let journal = w.hold_revision();
     let task_output = read("task");
     let full_output = read("show");
+    journal.execute_batch("ROLLBACK").unwrap();
     let focused: Value = success(task_output.clone());
     let full: Value = serde_json::from_slice(&full_output.stdout).unwrap();
     assert!(task_output.stdout.len() < full_output.stdout.len());

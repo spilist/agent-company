@@ -320,10 +320,13 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
         until("the state to follow the panes", || {
             (shown() == *expected).then_some(())
         });
+        // A background write between these reads would change the tag as well.
+        let journal = w.hold_revision();
         let (status, next) = state(&w, &tag);
         assert_eq!(status, 200);
         assert_ne!(next, tag);
         assert_eq!(state(&w, &next).0, 304);
+        journal.execute_batch("ROLLBACK").unwrap();
         tag = next;
     }
     let idle = |id: &str, session: &str| pane(id, "codex", session, "idle", json!({}));
