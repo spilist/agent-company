@@ -108,22 +108,26 @@ pub(super) async fn snapshot(
             .and_then(|(tag, view)| share::encode(tag, &view.ok_or("Missing view")?, whole))
             .map_err(|e| failure(e.as_ref()))
     };
-    let answer = if narrowed {
-        let opened = app.clone();
-        let open = move || {
-            store::TaskReads::open(&opened.root, opened.revision()).map_err(|e| failure(e.as_ref()))
+    let answered = async {
+        let answer = if narrowed {
+            let opened = app.clone();
+            let open = move || {
+                store::TaskReads::open(&opened.root, opened.revision())
+                    .map_err(|e| failure(e.as_ref()))
+            };
+            app.share
+                .read_task(&key, lead, arrived, open, move |tasks| {
+                    answer(Source::Tasks(tasks))
+                })
+                .await
+        } else {
+            let build = move || answer(Source::Store);
+            app.share.read(&key, lead, arrived, build).await
         };
-        app.share
-            .read_task(&key, lead, arrived, open, move |tasks| {
-                answer(Source::Tasks(tasks))
-            })
-            .await
-    } else {
-        let build = move || answer(Source::Store);
-        app.share.read(&key, lead, arrived, build).await
+        share::respond(&app.share, lead, answer?, &headers).await
     };
-    answer
-        .map(|answer| share::respond(answer, &headers))
+    answered
+        .await
         .map_err(|(status, body)| (status, Json(body)))
 }
 

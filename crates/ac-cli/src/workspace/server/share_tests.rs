@@ -65,8 +65,9 @@ fn readers_that_arrive_together_share_one_build_and_a_later_reader_gets_its_own(
             assert_eq!(reader.await.unwrap(), "1");
         }
         assert_eq!(read(Instant::now()).await.unwrap(), "2");
-        assert!(
-            share.answers.all().is_empty(),
+        assert_eq!(
+            share.answers.owners("k"),
+            0,
             "an answer outlived its readers"
         );
     });
@@ -182,12 +183,7 @@ fn a_client_that_hangs_up_in_the_queue_never_starts_its_build() {
         }
         drop(client);
         // The queued request owned the only other handle on its turn.
-        while share
-            .answers
-            .all()
-            .get("queued")
-            .is_some_and(|turn| Arc::strong_count(turn) > 1)
-        {
+        while share.answers.owners("queued") > 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         go.send(()).unwrap();
@@ -208,12 +204,25 @@ fn a_reader_without_gzip_gets_the_same_json() {
     assert!(accepts_gzip(&headers("br, GZIP;q=0.5")));
     assert!(!accepts_gzip(&headers("gzip;q=0, zstd")));
     run(async {
-        let plain = respond(answer("t").unwrap(), &headers("zstd"));
+        let share = Share::with_turns(1, 1);
+        let reply = |accept| {
+            let (share, headers) = (&share, headers(accept));
+            async move {
+                respond(share, false, answer("t").unwrap(), &headers)
+                    .await
+                    .unwrap()
+            }
+        };
+        let plain = reply("zstd").await;
         assert!(!plain.headers().contains_key("content-encoding"));
         let body = axum::body::to_bytes(plain.into_body(), 1000).await.unwrap();
         assert_eq!(&body[..], br#"{"tag":"t"}"#);
-        let packed = respond(answer("t").unwrap(), &headers("gzip"));
-        assert_eq!(packed.headers()["content-encoding"], "gzip");
+        // Unpacking waits for a permit like any other large work; the packed bytes do not.
+        let busy = share.permit(false).await.unwrap();
+        assert_eq!(reply("gzip").await.headers()["content-encoding"], "gzip");
+        let waiting = tokio::time::timeout(Duration::from_millis(30), reply("identity")).await;
+        assert!(waiting.is_err());
+        drop(busy);
     });
 }
 
@@ -251,9 +260,47 @@ fn different_tasks_that_wait_together_share_one_common_part_and_a_later_one_does
         assert_eq!(opened.load(SeqCst), 1);
         assert_eq!(read("three", Instant::now()).await.unwrap(), "three");
         assert_eq!(opened.load(SeqCst), 2);
-        assert!(
-            share.tasks.all().is_empty(),
-            "a transaction outlived its readers"
-        );
+        assert_eq!(share.tasks.owners("members"), 0);
+    });
+}
+
+#[test]
+fn a_shared_transaction_ends_with_its_build_when_the_only_reader_has_hung_up() {
+    let root = tempfile::tempdir().unwrap();
+    crate::workspace::store::initialize(root.path()).unwrap();
+    run(async {
+        let share = Arc::new(Share::with_turns(1, 1));
+        let (go, wait) = mpsc::channel::<()>();
+        let (began, begun) = tokio::sync::oneshot::channel();
+        let reader = tokio::spawn({
+            let (share, root) = (share.clone(), root.path().to_owned());
+            async move {
+                let open = move || {
+                    began.send(()).unwrap();
+                    wait.recv().unwrap();
+                    Ok(TaskReads::open(&root, None).unwrap())
+                };
+                let build = |_: &TaskReads| answer("t");
+                share
+                    .read_task("t", false, Instant::now(), open, build)
+                    .await
+            }
+        });
+        begun.await.unwrap();
+        reader.abort();
+        assert!(reader.await.unwrap_err().is_cancelled());
+        assert_eq!(share.tasks.owners("members"), 1, "the build still runs");
+        go.send(()).unwrap();
+        // No other request arrives, and nothing may keep the transaction open.
+        while share.tasks.owners("members") > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let db = rusqlite::Connection::open(root.path().join("journal.sqlite3")).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE after_read(x) STRICT;")
+            .unwrap();
+        let busy: i64 = db
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(busy, 0, "a read transaction still holds the log");
     });
 }

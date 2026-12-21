@@ -3,12 +3,12 @@
 //! A build costs seconds of CPU and hundreds of megabytes, so readers that arrive together must
 //! not each start one. The same read is built once and its bytes are handed to everyone it is
 //! fresh for; different reads take turns. The commander and main have turns of their own.
-use super::{App, Arc, Json, StatusCode, Value, json};
+use super::{App, Arc, StatusCode, Value, json};
 use crate::workspace::store::TaskReads;
 use axum::body::Bytes;
 use std::{
     collections::HashMap,
-    sync::{Mutex, MutexGuard},
+    sync::{Mutex, Weak},
     time::Instant,
 };
 use tokio::sync::{OwnedMutexGuard, OwnedSemaphorePermit, Semaphore};
@@ -27,16 +27,35 @@ struct Built<T> {
     made: Result<T, Failure>,
 }
 
-type Turn<T> = Arc<tokio::sync::Mutex<Option<Built<T>>>>;
+type Turn<T> = tokio::sync::Mutex<Option<Built<T>>>;
 
 /// The common part of task reads, used by one of them at a time.
 pub(super) type Tasks = Arc<tokio::sync::Mutex<TaskReads>>;
 
-struct Turns<T>(Mutex<HashMap<String, Turn<T>>>);
+/// Only readers and running builds own a turn, so what was made, with the transaction it may
+/// hold open, goes when the last of them does, even if every reader has hung up.
+struct Turns<T>(Mutex<HashMap<String, Weak<Turn<T>>>>);
 
 impl<T: Clone + Send + 'static> Turns<T> {
-    fn all(&self) -> MutexGuard<'_, HashMap<String, Turn<T>>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    fn turn(&self, key: &str) -> Arc<Turn<T>> {
+        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|_, turn| turn.strong_count() > 0);
+        if let Some(turn) = all.get(key).and_then(Weak::upgrade) {
+            return turn;
+        }
+        let turn = Arc::new(Turn::new(None));
+        all.insert(key.to_owned(), Arc::downgrade(&turn));
+        turn
+    }
+
+    /// How many readers and builds own this turn now.
+    #[cfg(test)]
+    fn owners(&self, key: &str) -> usize {
+        self.0
+            .lock()
+            .unwrap()
+            .get(key)
+            .map_or(0, Weak::strong_count)
     }
 
     /// Dropping this future while it waits starts nothing. Once a build runs, it keeps its turn
@@ -55,12 +74,8 @@ impl<T: Clone + Send + 'static> Turns<T> {
     where
         B: Send + 'static,
     {
-        let turn = self.all().entry(key.to_owned()).or_default().clone();
-        let turn = turn.lock_owned().await;
-        let made = take(turn, arrived, ready, build).await;
-        // What was made lives only while someone holds or waits for its turn.
-        self.all().retain(|_, turn| Arc::strong_count(turn) > 1);
-        made
+        let turn = self.turn(key).lock_owned().await;
+        take(turn, arrived, ready, build).await
     }
 }
 
@@ -202,25 +217,32 @@ fn accepts_gzip(headers: &axum::http::HeaderMap) -> bool {
         })
 }
 
-pub(super) fn respond(answer: Answer, headers: &axum::http::HeaderMap) -> super::Response {
+/// A reader without gzip is rare and its bytes are large, so they are unpacked under a permit too.
+pub(super) async fn respond(
+    share: &Share,
+    lead: bool,
+    answer: Answer,
+    headers: &axum::http::HeaderMap,
+) -> Result<super::Response, Failure> {
     use super::IntoResponse;
-    use std::io::Read;
     let head = [
         ("content-type", "application/json".to_owned()),
         ("etag", answer.tag),
         ("vary", "AC-View, Accept-Encoding".into()),
     ];
     if accepts_gzip(headers) {
-        return (head, [("content-encoding", "gzip")], answer.gzip).into_response();
+        return Ok((head, [("content-encoding", "gzip")], answer.gzip).into_response());
     }
-    let mut raw = Vec::new();
-    match flate2::read::GzDecoder::new(&answer.gzip[..]).read_to_end(&mut raw) {
-        Ok(_) => (head, raw).into_response(),
-        Err(error) => {
-            let (status, body) = internal(error);
-            (status, Json(body)).into_response()
-        }
-    }
+    let permit = share.permit(lead).await?;
+    let raw = tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let _permit = permit;
+        let mut raw = Vec::new();
+        flate2::read::GzDecoder::new(&answer.gzip[..]).read_to_end(&mut raw)?;
+        std::io::Result::Ok(raw)
+    });
+    let raw = raw.await.map_err(internal)?.map_err(internal)?;
+    Ok((head, raw).into_response())
 }
 
 /// Reads under the commander's and main's own turns, whatever the members are waiting for.

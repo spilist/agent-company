@@ -64,16 +64,17 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
 }
 
 /// The board carries no messages. A waiting task is stopped only when someone wrote since, so
-/// `task` reads the conversation of each waiting task this session owns, and of no other.
+/// `task_view` reads the conversation of each waiting task this session owns, and of no other.
+/// A conversation that cannot be read is named beside the rest and holds back only its own task.
 pub(super) fn stopped(
     board: &Value,
     task_view: impl Fn(&str) -> Result<Value>,
-) -> Result<Vec<(String, String)>> {
+) -> (Vec<(String, String)>, Vec<String>) {
     let Some(actor) = board["actor"].as_str() else {
-        return Ok(Vec::new());
+        return Default::default();
     };
     let rows = |value: &Value| value.as_array().cloned().unwrap_or_default();
-    let mut found = Vec::new();
+    let (mut found, mut unread_tasks) = (Vec::new(), Vec::new());
     for task in rows(&board["journal"]["tasks"]) {
         let phase = task["state"]["phase"].as_str();
         let (Some(id), Some(sortie), Some("running" | "waiting")) =
@@ -101,11 +102,19 @@ pub(super) fn stopped(
                     .as_array()
                     .is_some_and(|seen| !seen.iter().any(|s| s == actor))
         };
-        if phase == Some("running") || rows(&task_view(id)?["comments"]).iter().any(unread) {
+        let resumes = phase == Some("running")
+            || match task_view(id) {
+                Ok(view) => rows(&view["comments"]).iter().any(unread),
+                Err(error) => {
+                    unread_tasks.push(format!("{id}: {error}"));
+                    false
+                }
+            };
+        if resumes {
             found.push((id.to_owned(), sortie.to_owned()));
         }
     }
-    Ok(found)
+    (found, unread_tasks)
 }
 
 #[cfg(test)]
@@ -139,7 +148,7 @@ mod tests {
                 assert_eq!(id, "w", "only an owned waiting conversation is read");
                 Ok(json!({"comments": messages}))
             })
-            .unwrap()
+            .0
         };
         let mut b = json!({"actor":"cron","journal":{"tasks":[
             {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]},
@@ -154,5 +163,9 @@ mod tests {
         );
         b["threads"][0]["session"] = json!("other");
         assert_eq!(read(&b), [("w".into(), "t".into())]);
+        b["threads"][0]["session"] = json!("cron");
+        let (found, unread) = stopped(&b, |_| Err("timed out".into()));
+        assert_eq!(found, [("r".into(), "s".into())]);
+        assert_eq!(unread, ["w: timed out"]);
     }
 }

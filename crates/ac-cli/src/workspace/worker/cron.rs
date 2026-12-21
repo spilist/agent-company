@@ -114,19 +114,20 @@ pub(super) fn continuable(
     recovery: &super::cron_recovery::Recovery,
     board: &Value,
     task_view: impl Fn(&str) -> Result<Value>,
-) -> Result<Vec<(String, String, String)>> {
+) -> (Vec<(String, String, String)>, Vec<String>) {
     if !recovery.quiet() {
-        return Ok(Vec::new());
+        return Default::default();
     }
     let actor = board["actor"].as_str().unwrap_or_default();
-    let stopped = super::cron_work::stopped(board, task_view)?;
-    Ok(stopped
+    let (stopped, unread) = super::cron_work::stopped(board, task_view);
+    let stopped = stopped
         .into_iter()
         .map(|(task, sortie)| {
             let handoff = super::super::report_commit::handoff_branch(actor, &task);
             (task, sortie, handoff)
         })
-        .collect())
+        .collect();
+    (stopped, unread)
 }
 
 pub(super) struct Turn<'a> {
@@ -158,12 +159,11 @@ pub(super) fn prompt(turn: &Turn) -> String {
         )
     };
     format!(
-        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}.{unsettled} Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
+        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}.{unsettled} Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now ({}): {}.",
         ac.display(),
         key.display(),
-        tasks.len().min(8),
         tasks.len(),
-        tasks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+        tasks.join(", ")
     )
 }
 
@@ -199,9 +199,9 @@ pub(super) fn tick(
         Err(error) => vec![error.to_string()],
     };
     let mut tasks = ready(&board);
-    let stopped = continuable(&recovery, &board, |task| {
+    let (stopped, unread) = continuable(&recovery, &board, |task| {
         client::task_call(endpoint, key, task)
-    })?;
+    });
     let mut opened = Value::Null;
     if tasks.len() + stopped.len() <= recovery.pending {
         let after;
@@ -212,13 +212,13 @@ pub(super) fn tick(
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
-            "route_return": early, "opened": opened,
+            "route_return": early, "opened": opened, "unread": unread,
         }));
     }
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
         return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early, "opened": opened}),
+            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early, "opened": opened, "unread": unread}),
         );
     };
     let ac = std::env::current_exe()?;
@@ -228,7 +228,7 @@ pub(super) fn tick(
         Err(error) => {
             return Ok(json!({
                 "act": "unobservable", "ready": tasks.len(), "recovered": recovery.released,
-                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early, "opened": opened,
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early, "opened": opened, "unread": unread,
             }));
         }
     };
@@ -242,7 +242,7 @@ pub(super) fn tick(
         {
             return Ok(json!({
                 "act": "no_slot", "ready": tasks.len(), "recovered": recovery.released,
-                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "opened": opened,
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "opened": opened, "unread": unread,
             }));
         }
         Err(error) => return Err(error),
@@ -295,7 +295,7 @@ pub(super) fn tick(
     let returned = client::board_call(endpoint, &key)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
-        "act": "ran", "cli": cli, "ready": tasks.len(), "log": log, "opened": opened,
+        "act": "ran", "cli": cli, "ready": tasks.len(), "log": log, "opened": opened, "unread": unread,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
@@ -351,7 +351,7 @@ mod tests {
             pending: 0,
         };
         let next = |recovery: &super::super::cron_recovery::Recovery| {
-            continuable(recovery, &board, |_| panic!("running work needs no read")).unwrap()
+            continuable(recovery, &board, |_| panic!("running work needs no read")).0
         };
         assert_eq!(
             next(&recovery(0, 0)),
