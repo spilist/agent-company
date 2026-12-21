@@ -391,3 +391,28 @@ test('message handling ignores stale outcomes and accepts a matching current dig
   expect(current.current[0].handled).toBe(true);
   expect(current.earlier).toEqual([]);
 });
+
+test('reviewing a follow-up while recognizing a decision leaves the separate request open', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.start();
+    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Start', session: 'fixture-codex' });
+    await f.enroll();
+    const thread = (await f.apply('fixture-codex', { operation: 'discuss', target: { kind: 'main' }, body: 'Next milestone', session: 'fixture-codex' })).result.thread;
+    const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which milestone?', options: ['Installation', 'Delivery'], respondent: 'commander', affects: [], supersedes: null });
+    const say = async (body: string) => (await f.apply('commander', { operation: 'comment', thread, body })).result.comment;
+    const choice = await say('Installation');
+    const later = await say('Please send the documentation link too.');
+    const digest = (await f.state()).comments.find(c => c.id === choice)!.source.snapshot;
+    await f.apply('fixture-codex', { operation: 'recognize_answer', thread, question: question.key, basis: (await f.thread(thread)).basis, comment: choice, digest, choice: 'Installation', reviewed: [later], rationale: 'The link request leaves the choice unchanged.' });
+    expect((await f.thread(thread)).finished).toBe(false);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const card = page.locator(`[data-recent="${thread}"][data-kind="reply"]`);
+    await expect(card.locator(`[data-said="${choice}"]`)).toContainText('Decision');
+    await expect(card.locator(`[data-said="${later}"]`)).toContainText('No outcome yet');
+    await f.apply('fixture-codex', { operation: 'comment', thread, in_reply_to: later, body: 'See the documentation.' });
+    expect((await f.thread(thread)).done).toBe(true);
+  } finally { await f.close(); }
+});

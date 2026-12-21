@@ -12,16 +12,9 @@ pub(crate) struct Completion<'a> {
 }
 
 fn is_decision(comment: &Comment, questions: &[QuestionView]) -> bool {
-    questions.iter().any(|q| {
-        q.answer.as_deref() == Some(comment.id.as_str())
-            || q.question.recognition.as_ref().is_some_and(|r| {
-                r.reviewed
-                    .as_ref()
-                    .is_some_and(|v| v.iter().any(|id| id == &comment.id))
-                    || r.status_comment.as_deref() == Some(comment.id.as_str())
-            })
-            || (q.question.id == comment.id && q.question.recognition.is_some())
-    })
+    questions
+        .iter()
+        .any(|q| q.answer.as_deref() == Some(comment.id.as_str()))
 }
 
 fn is_question_body(comment: &Comment, questions: &[QuestionView]) -> bool {

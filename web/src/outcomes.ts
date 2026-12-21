@@ -20,7 +20,7 @@ export interface HandlingView {
 export const firstLine = (body: string, limit = 120) => body.trim().replace(/\s+/g, ' ').slice(0, limit) || 'Attached image';
 
 export function decisionOf(data: Pick<Workspace, 'questions'>, comment: Comment): Question | undefined {
-  return data.questions.find(q => q.answer === comment.id || q.recognition?.status_comment === comment.id || q.recognition?.reviewed?.includes(comment.id) || (q.id === comment.id && q.recognition));
+  return data.questions.find(q => q.answer === comment.id);
 }
 
 const questionOf = (data: Pick<Workspace, 'questions'>, comment: Comment) => data.questions.find(q => q.id === comment.id);
