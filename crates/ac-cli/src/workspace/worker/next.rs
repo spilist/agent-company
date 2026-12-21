@@ -82,39 +82,15 @@ pub(super) fn uncovered_conditions<'a, C>(
         if latest.amended.is_some() {
             continue;
         }
-        let conditions_of = |number: u64| -> Vec<String> {
-            mission
-                .revisions
-                .iter()
-                .filter(|revision| revision.revision == number)
-                .flat_map(|revision| numbered_conditions(&revision.intent))
-                .map(|condition| normalize(&condition))
-                .collect()
-        };
-        let mut texts = Vec::new();
-        let mut planned = std::collections::HashSet::new();
-        for task in journal.tasks.iter().filter(|t| t.mission == goal.mission) {
-            let latest_task = task.requirements();
-            let text = normalize(&format!(
-                "{} {}",
-                latest_task.title, latest_task.requirements
-            ));
-            let mut numbers: Vec<u64> = task.revisions.iter().map(|r| r.mission_revision).collect();
-            numbers.dedup();
-            for number in numbers {
-                let held = conditions_of(number);
-                if !held.iter().any(|condition| text.contains(condition)) {
-                    planned.extend(held);
-                }
-            }
-            texts.push(text);
-        }
+        let tasks: Vec<&Task> = journal
+            .tasks
+            .iter()
+            .filter(|t| t.mission == goal.mission)
+            .collect();
+        let covered = coverage(mission, &tasks);
         if let Some(condition) = numbered_conditions(&latest.intent)
             .into_iter()
-            .find(|condition| {
-                let normal = normalize(condition);
-                !planned.contains(&normal) && !texts.iter().any(|text| text.contains(&normal))
-            })
+            .find(|condition| !covered(&normalize(condition)))
         {
             found.push((mission, latest, condition));
         }
@@ -122,12 +98,66 @@ pub(super) fn uncovered_conditions<'a, C>(
     found
 }
 
+/// Whether a normalized condition of `mission` is covered by one of its `tasks`: quoted in a task's
+/// title or requirements, or held by a goal revision a task worded otherwise was planned against.
+pub(super) fn coverage<'a>(mission: &'a Mission, tasks: &[&Task]) -> impl Fn(&str) -> bool + 'a {
+    use super::next_create::{normalize, numbered_conditions};
+    let conditions_of = |number: u64| -> Vec<String> {
+        mission
+            .revisions
+            .iter()
+            .filter(|revision| revision.revision == number)
+            .flat_map(|revision| numbered_conditions(&revision.intent))
+            .map(|condition| normalize(&condition))
+            .collect()
+    };
+    let mut texts = Vec::new();
+    let mut planned = std::collections::HashSet::new();
+    for task in tasks {
+        let latest = task.requirements();
+        let text = normalize(&format!("{} {}", latest.title, latest.requirements));
+        let mut numbers: Vec<u64> = task.revisions.iter().map(|r| r.mission_revision).collect();
+        numbers.dedup();
+        for number in numbers {
+            let held = conditions_of(number);
+            if !held.iter().any(|condition| text.contains(condition)) {
+                planned.extend(held);
+            }
+        }
+        texts.push(text);
+    }
+    move |condition: &str| {
+        planned.contains(condition) || texts.iter().any(|t| t.contains(condition))
+    }
+}
+
+/// Refuses opening a goal condition as work when, at commit, a task of the goal already covers
+/// it: another planner may have opened it after the reader's snapshot, which neither changes the
+/// goal revision nor the thread basis the request carries.
+pub fn open_once(db: &Connection, mission: &str, requirements: &str) -> Result<()> {
+    let Some(condition) = requirements.strip_prefix("1. ") else {
+        return Ok(());
+    };
+    let mission: Mission =
+        crate::journal::store::load(db, "SELECT document FROM missions WHERE id=?1", mission)?;
+    let tasks: Vec<Task> = crate::journal::store::query(
+        db,
+        "SELECT document FROM tasks WHERE json_extract(document,'$.mission')=?1",
+        [&mission.id],
+    )?;
+    let tasks: Vec<&Task> = tasks.iter().collect();
+    if coverage(&mission, &tasks)(&super::next_create::normalize(condition)) {
+        return Err("The goal condition is already covered by a task".into());
+    }
+    Ok(())
+}
+
 fn goal_question<C>(mission: &str, threads: &[Thread<C>], questions: &[QuestionView]) -> bool {
     let goal = Target::Mission {
         id: mission.to_owned(),
     };
     questions.iter().any(|q| {
-        q.state != board_generated::Asking::Answered
+        board_generated::unsettled(q.state)
             && (q.question.affects.contains(&goal)
                 || threads
                     .iter()
@@ -168,6 +198,18 @@ pub fn uncovered<C>(
             )
             .optional()?;
         let Some(thread) = thread else { continue };
+        // `work` needs `create` on the goal and on the target of the thread it is opened from.
+        if let Some(viewer) = viewer
+            && authority::find(
+                db,
+                viewer,
+                Some(&super::super::threads::target(db, &thread)?.key()),
+                Capability::Create,
+            )?
+            .is_none()
+        {
+            continue;
+        }
         let basis = serde_json::to_value(super::super::threads::basis(db, &thread)?)?;
         let digest = crate::storage::digest(
             format!("{}:{}:{condition}", mission.id, revision.revision).as_bytes(),
@@ -206,7 +248,7 @@ pub fn board_line_of(view: &serde_json::Value) -> Vec<String> {
     let open = &view["uncovered"];
     if open.is_object() {
         lines.push(format!(
-            "uncovered {} revision {} (a free cron member with create on the goal opens it as work): {}",
+            "uncovered {} revision {} (opened as work by main or a free cron member holding create on it): {}",
             text(open, "mission"),
             open["revision"],
             text(open, "condition")

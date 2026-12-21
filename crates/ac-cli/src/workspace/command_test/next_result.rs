@@ -564,6 +564,22 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         !second.status.success(),
         "the fixed key refuses a second opening"
     );
+    // A reader whose board predates that opening, under another key, is refused at commit.
+    let stale = w
+        .command(
+            "next-stale-reader",
+            "cron-host",
+            json!({"operation":"work","thread":thread,"basis":basis_of(&w),"mission":mission,
+            "mission_revision":1,"title":condition,"requirements":format!("1. {condition}"),
+            "consumer":"commander","session":null,"repository":null}),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&stale.stderr).contains("already covered"),
+        "{}",
+        String::from_utf8_lossy(&stale.stderr)
+    );
     assert_eq!(
         tasks_of(&w).len(),
         1,
