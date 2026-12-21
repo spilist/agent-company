@@ -99,8 +99,6 @@ fn an_unbound_rule_change_does_not_start_a_build() {
                 .unwrap()
                 .contains("자료가 없습니다")
     }));
-    // No lookup outside the permission-checked question transaction: an authenticated
-    // session gets no route that returns an unpublished report's comparison body.
     let credential = std::fs::read_to_string(w.credential("worker-a")).unwrap();
     let response = w
         .http
