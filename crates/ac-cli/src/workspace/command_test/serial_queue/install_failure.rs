@@ -1,18 +1,8 @@
 use super::{Workspace, wait};
-use crate::upgrade_test::fixture_link;
 use std::{fs, path::Path};
 
-pub(super) fn arm(w: &Workspace, root: &Path) {
+pub(super) fn arm(w: &Workspace) {
     fs::write(w.store.join("fail-upgrade"), "").unwrap();
-    fs::write(
-        root.join("journalctl.out"),
-        "No such file or directory (os error 2)\n./install.sh failed; inspect the install and its backup before retrying\n",
-    )
-    .unwrap();
-    if !root.join("journalctl").exists() {
-        fixture_link(&root.join("journalctl"));
-    }
-    fs::write(root.join("journalctl.fixture"), "unit-replay-journalctl").unwrap();
 }
 
 fn unit(root: &Path, invocation: char) {
@@ -65,18 +55,32 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     });
     let pending = w.store.join("runtime/upgrade-pending");
     assert!(pending.exists());
+    for id in ["a".repeat(32), "c".repeat(32)] {
+        fs::write(
+            w.store
+                .join(format!("runtime/landing-install-diagnostic-{id}")),
+            "npm ERR! token=SYNTHETIC",
+        )
+        .unwrap();
+        fs::write(
+            w.store
+                .join(format!("runtime/landing-install-summary-{id}")),
+            "npm ci --ignore-scripts\t1\n",
+        )
+        .unwrap();
+    }
     unit(root, 'a');
     fs::write(root.join("unit-status.fixture"), "unit-replay-unit-status").unwrap();
     wait(root, "first rerun", || restarts(root) >= 1);
     wait(root, "first rerun logged", || {
-        log().contains("No such file or directory (os error 2)") && log().contains("Rerun 1/2")
+        log().contains("npm ci --ignore-scripts (exit status 1)") && log().contains("Rerun 1/2")
     });
     wait(root, "failure notice", || {
         notices(w, task, "failed").len() == 1
     });
     let first = notices(w, task, "failed").remove(0);
     assert!(
-        first.contains(merged) && first.contains("No such file or directory (os error 2)"),
+        first.contains(merged) && first.contains("npm ci --ignore-scripts (exit status 1)"),
         "{first}"
     );
     unit(root, 'b');
@@ -86,6 +90,15 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
         notices(w, task, "held").len() == 1
     });
     assert!(log().contains("failed after 2 reruns"));
+    let held = notices(w, task, "held").remove(0);
+    assert!(held.contains("the reserved checkout"));
+    for (body, id) in [(first, "a"), (held, "c")] {
+        assert!(body.contains(&format!(
+            "journalctl --user _SYSTEMD_INVOCATION_ID={}",
+            id.repeat(32)
+        )));
+        assert!(!body.contains("SYNTHETIC") && !body.contains(root.to_str().unwrap()));
+    }
     let reruns = restarts(root);
     assert_eq!(reruns, 2);
     assert_eq!(notices(w, task, "failed").len(), 1);

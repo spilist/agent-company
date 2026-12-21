@@ -7,6 +7,7 @@ pub(super) fn build(program: &str, args: &[&str]) {
     let outcome = env::var("OUTCOME").unwrap_or_default();
     let fail_after_output = |step: &str| {
         if outcome == step {
+            eprintln!("npm ERR! token=SYNTHETIC");
             exit(1);
         }
     };

@@ -216,82 +216,66 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let mut state = serde_json::json!({"status":status, "unit":unit, "commit":commit});
     if failed && status == "failed" {
         state["result"] = field("Result=").unwrap_or("").into();
-        if let Some(id) = field("InvocationID=")
-            .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
+        if let Some(id) = field("InvocationID=").filter(valid_id) {
             state["invocation"] = id.into();
         }
     }
     Ok(state)
 }
 
-fn cause(store: &Path, journalctl: &Path, unit: &str, invocation: Option<&str>) -> String {
-    let fallback = format!("cause unavailable; read journalctl --user -u {unit}");
-    let Some(invocation) = invocation else {
-        return fallback;
-    };
-    let fallback =
-        format!("cause unavailable; read journalctl --user _SYSTEMD_INVOCATION_ID={invocation}");
+fn summary(line: &str) -> Option<String> {
+    let (step, code) = line.split_once('\t')?;
+    match step {
+        "resolve npm"
+        | "git archive"
+        | "tar -xf"
+        | "cargo xtask bootstrap-tools"
+        | "cargo xtask context-hook-build"
+        | "npm ci --ignore-scripts"
+        | "formal verification"
+        | "cargo build"
+        | "npm run workspace"
+        | "workspace upgrade" => (),
+        _ => return None,
+    }
+    if code == "unknown" {
+        return Some(format!("{step} (exit status unavailable)"));
+    }
+    Some(format!("{step} (exit status {})", code.parse::<u8>().ok()?))
+}
+
+fn cause(store: &Path, invocation: &str) -> String {
     use std::io::Read;
     let path = store
         .join("runtime")
-        .join(format!("landing-install-diagnostic-{invocation}"));
-    let mut bytes = Vec::new();
+        .join(format!("landing-install-summary-{invocation}"));
+    let mut text = String::new();
+    let mut steps = Vec::new();
     if std::fs::File::open(path)
-        .and_then(|file| file.take(4096).read_to_end(&mut bytes))
+        .and_then(|file| file.take(512).read_to_string(&mut text))
         .is_ok()
-        && let Ok(text) = String::from_utf8(bytes)
-        && !text.trim().is_empty()
     {
-        return format!(
-            "{} / Full invocation log: journalctl --user _SYSTEMD_INVOCATION_ID={invocation}",
-            text.trim().chars().take(450).collect::<String>()
+        steps.extend(
+            text.split_inclusive('\n')
+                .filter_map(|line| summary(line.strip_suffix('\n')?))
+                .take(2),
         );
     }
-    let mut command = Command::new(journalctl);
-    command.args([
-        "--user",
-        &format!("_SYSTEMD_INVOCATION_ID={invocation}"),
-        "--lines=3",
-        "--output=cat",
-        "--no-pager",
-    ]);
-    let text = super::bounded(command, b"")
-        .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .unwrap_or_default();
-    let lines: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    if lines.is_empty() {
-        return fallback;
-    }
-    format!(
-        "{} / Full invocation log: journalctl --user _SYSTEMD_INVOCATION_ID={invocation}",
-        lines.join(" / ").chars().take(350).collect::<String>()
-    )
+    let detail = if steps.is_empty() {
+        "step and exit status unavailable".into()
+    } else {
+        steps.join(", ")
+    };
+    format!("{detail}. Read journalctl --user _SYSTEMD_INVOCATION_ID={invocation}")
 }
 
-pub fn failures(store: &Path) -> Result<Vec<(String, String)>> {
-    let (record, _, _) = reservation(store)?;
-    Ok(record["retries"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|row| {
-            Some((
-                row["invocation"].as_str()?.to_owned(),
-                row["cause"].as_str().unwrap_or("").to_owned(),
-            ))
-        })
-        .collect())
+fn valid_id(id: &&str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 const REQUESTS: u64 = 3;
 
-pub fn supervise(store: &Path, systemctl: &Path, journalctl: &Path) -> Result<serde_json::Value> {
+pub fn supervise(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let mut state = status(store, systemctl)?;
     if state["status"] != "failed" {
         return Ok(state);
@@ -301,24 +285,22 @@ pub fn supervise(store: &Path, systemctl: &Path, journalctl: &Path) -> Result<se
     let mut rows = record["retries"].as_array().cloned().unwrap_or_default();
     state["retries"] = rows.len().into();
     let Some(invocation) = invocation else {
-        state["cause"] = cause(store, journalctl, &unit, None).into();
+        state["cause"] = format!("cause unavailable; read journalctl --user -u {unit}").into();
         state["status"] = "held".into();
         return Ok(state);
     };
+    state["cause"] = cause(store, &invocation).into();
     let index = match rows.iter().position(|row| row["invocation"] == invocation) {
         Some(index) => index,
         None if rows.len() >= RETRIES => {
-            state["cause"] = cause(store, journalctl, &unit, Some(&invocation)).into();
             state["status"] = "held".into();
             return Ok(state);
         }
         None => {
-            let cause = cause(store, journalctl, &unit, Some(&invocation));
-            rows.push(serde_json::json!({"invocation":invocation, "cause":cause, "requests":0}));
+            rows.push(serde_json::json!({"invocation":invocation, "requests":0}));
             rows.len() - 1
         }
     };
-    state["cause"] = rows[index]["cause"].clone();
     state["retries"] = rows.len().into();
     let requests = rows[index]["requests"].as_u64().unwrap_or(0);
     if requests >= REQUESTS {
@@ -355,18 +337,16 @@ pub(super) fn notices(
     };
     let unit = status["unit"].as_str().unwrap_or("the installer unit");
     let (record, _, _) = reservation(store)?;
-    let checkout = record["checkout"]
-        .as_str()
-        .unwrap_or("the reserved checkout");
     let mut notices = Vec::new();
-    if let Some((invocation, cause)) = failures(store)?.into_iter().next() {
+    if let Some(invocation) = record["retries"][0]["invocation"].as_str().filter(valid_id) {
+        let cause = cause(store, invocation);
         notices.push(serde_json::json!({"key":key("failed"),"text":format!(
             "Automatic install of {sha} for report {} failed (unit {unit}, run {invocation}): {cause}. The queue reruns the same merge for up to {RETRIES} failed runs and posts again only if it stays held. Do not start a manual install while a rerun runs.",
             work.report)}));
     }
     if status["status"] == "held" {
         notices.push(serde_json::json!({"key":key("held"),"text":format!(
-            "Automatic install of {sha} for report {} is held ({}, unit {unit}): {}. Run AC_UPGRADE_REVISION={sha} ./install.sh in {checkout} at {sha}, as the install step of docs/Landing.md (Install the held merge), without its cleanup. Once runtime/current/revision is {sha} and runtime/upgrade-pending is gone, the queue confirms the install, removes its own holds and moves to the next report.",
+            "Automatic install of {sha} for report {} is held ({}, unit {unit}): {}. Run AC_UPGRADE_REVISION={sha} ./install.sh in the reserved checkout at {sha}, as the install step of docs/Landing.md (Install the held merge), without its cleanup. Once runtime/current/revision is {sha} and runtime/upgrade-pending is gone, the queue confirms the install, removes its own holds and moves to the next report.",
             work.report, held_reason(status), status["cause"].as_str().unwrap_or(""))}));
     }
     Ok(notices.into())

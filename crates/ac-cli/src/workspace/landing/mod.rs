@@ -432,9 +432,7 @@ pub fn pass_observed(
                     json!({"action":"wait", "task":work.task, "report":work.report, "merged":true, "queue":queue}),
                 );
             }
-            let journalctl =
-                std::env::var_os("AC_LANDING_JOURNALCTL").unwrap_or_else(|| "journalctl".into());
-            let state = installer::supervise(store, Path::new(&systemctl), Path::new(&journalctl))?;
+            let state = installer::supervise(store, Path::new(&systemctl))?;
             install_notices = installer::notices(store, work, merged, &state)?;
             if state["status"] == "installed" {
                 if invoke(

@@ -289,8 +289,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
             return Err("Another installation owns the reservation".into());
         }
         let ctl = env::var_os("AC_LANDING_SYSTEMCTL").unwrap_or_else(|| "systemctl".into());
-        let journal = env::var_os("AC_LANDING_JOURNALCTL").unwrap_or_else(|| "journalctl".into());
-        let status = installer::supervise(root, Path::new(&ctl), Path::new(&journal))?;
+        let status = installer::supervise(root, Path::new(&ctl))?;
         let notices = installer::notices(root, work, sha, &status)?;
         if status["status"] == "installed" {
             // Older launch records used the original merge receipt exclusively.

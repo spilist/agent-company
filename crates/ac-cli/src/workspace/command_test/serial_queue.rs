@@ -366,7 +366,7 @@ fn exercise_queue(close_first: bool) {
         }
         let failing = turn == 2 && !close_first;
         if failing {
-            install_failure::arm(&w, &root);
+            install_failure::arm(&w);
         }
         green(&merged);
         if failing {

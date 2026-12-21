@@ -144,13 +144,6 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     fs::write(root.join("revisions"), json!([head, merged]).to_string()).unwrap();
     fs::write(root.join("managed-landing"), "").unwrap();
     fs::write(w.store.join("fail-upgrade"), "").unwrap();
-    super::upgrade_test::fixture_link(&root.join("journalctl"));
-    fs::write(root.join("journalctl.fixture"), "unit-replay-journalctl").unwrap();
-    fs::write(
-        root.join("journalctl.out"),
-        "No such file or directory (os error 2)\n",
-    )
-    .unwrap();
     start_provider(&mut w, "case-managed", "install-pickup");
     w.apply("install-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-install-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let fence_deadline = Instant::now() + Duration::from_secs(45);
@@ -196,10 +189,10 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
             .filter(|c| {
                 c["thread"] == "ws-request-task"
                     && c["id"].as_str().unwrap().starts_with("install-failed-")
-                    && c["body"]
-                        .as_str()
-                        .unwrap()
-                        .contains("No such file or directory (os error 2)")
+                    && c["body"].as_str().unwrap().contains(&format!(
+                        "journalctl --user _SYSTEMD_INVOCATION_ID={}",
+                        "a".repeat(32)
+                    ))
             })
             .count()
     };

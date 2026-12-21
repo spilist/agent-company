@@ -90,7 +90,7 @@ fn run(program: &str, args: &[&str]) -> Result {
     crate::run(crate::command(program).args(args))
 }
 
-fn diagnostic(store: &Path, step: &str, detail: &str) {
+fn diagnostic(store: &Path, step: &str, code: Option<i32>, detail: &str) {
     use std::sync::Mutex;
     static LOCK: Mutex<()> = Mutex::new(());
     if let Ok(id) = env::var("INVOCATION_ID")
@@ -98,6 +98,18 @@ fn diagnostic(store: &Path, step: &str, detail: &str) {
         && id.bytes().all(|c| c.is_ascii_hexdigit())
     {
         let _guard = LOCK.lock().unwrap();
+        let summary = store
+            .join("runtime")
+            .join(format!("landing-install-summary-{id}"));
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(summary)
+        {
+            let status = code.map_or_else(|| "unknown".into(), |n| n.to_string());
+            let _ = writeln!(file, "{step}\t{status}");
+            let _ = file.sync_all();
+        }
         let path = store
             .join("runtime")
             .join(format!("landing-install-diagnostic-{id}"));
@@ -115,7 +127,7 @@ fn diagnostic(store: &Path, step: &str, detail: &str) {
 fn diagnosed(cmd: &mut Command, step: &str, store: &Path) -> Result {
     cmd.stderr(Stdio::piped()).stdout(Stdio::piped());
     let mut child = cmd.spawn().inspect_err(|error| {
-        diagnostic(store, step, &error.to_string());
+        diagnostic(store, step, None, &error.to_string());
     })?;
     let stderr = child.stderr.take().ok_or("missing stderr")?;
     let stdout = child.stdout.take().ok_or("missing stdout")?;
@@ -135,23 +147,19 @@ fn diagnosed(cmd: &mut Command, step: &str, store: &Path) -> Result {
         } else {
             detail.to_string()
         };
-        diagnostic(store, step, &detail);
+        diagnostic(store, step, status.code(), &detail);
         return Err(format!("{step} failed with {status}").into());
     }
     Ok(())
 }
 
-fn install_run(store: &Path, program: &str, args: &[&str]) -> Result {
-    diagnosed(
-        crate::command(program).args(args),
-        &format!("{program} {}", args.first().unwrap_or(&"")),
-        store,
-    )
+fn install_run(store: &Path, step: &str, program: &str, args: &[&str]) -> Result {
+    diagnosed(crate::command(program).args(args), step, store)
 }
 
 fn install_npm(store: &Path, args: &[&str]) -> Result {
     let npm = crate::web::pinned_npm().inspect_err(|error| {
-        diagnostic(store, "resolve npm", &error.to_string());
+        diagnostic(store, "resolve npm", None, &error.to_string());
     })?;
     diagnosed(
         crate::command(npm).args(["--prefix", WEB]).args(args),
@@ -293,6 +301,7 @@ const WEB: &str = ".tools/upgrade-stage/web";
 fn install(store: &Path, revision: &str) -> Result {
     install_run(
         store,
+        "git archive",
         "git",
         &[
             "archive",
@@ -304,10 +313,16 @@ fn install(store: &Path, revision: &str) -> Result {
     )?;
     install_run(
         store,
+        "tar -xf",
         "tar",
         &["-xf", ".tools/upgrade-stage/source.tar", "-C", STAGE],
     )?;
-    install_run(store, "cargo", &["xtask", "bootstrap-tools"])?;
+    install_run(
+        store,
+        "cargo xtask bootstrap-tools",
+        "cargo",
+        &["xtask", "bootstrap-tools"],
+    )?;
     together(
         || install_npm(store, &["ci", "--ignore-scripts"]),
         || {
@@ -318,7 +333,12 @@ fn install(store: &Path, revision: &str) -> Result {
             )
         },
     )?;
-    install_run(store, "cargo", &["xtask", "context-hook-build"])?;
+    install_run(
+        store,
+        "cargo xtask context-hook-build",
+        "cargo",
+        &["xtask", "context-hook-build"],
+    )?;
     together(
         || {
             diagnosed(
@@ -333,6 +353,7 @@ fn install(store: &Path, revision: &str) -> Result {
     let settings = location("AC_SETTINGS", ".config/agent-company/workspace.env")?;
     install_run(
         store,
+        "workspace upgrade",
         "target/release/ac",
         &[
             "workspace",

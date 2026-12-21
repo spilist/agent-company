@@ -41,14 +41,8 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
         serde_json::json!({"report":"r","commit":commit,"unit":unit_name,"review":{"reference":"kept"}}).to_string(),
     )
     .unwrap();
-    let (ctl, journal) = (dir.join("systemctl"), dir.join("journalctl"));
+    let ctl = dir.join("systemctl");
     crate::process_support::fixture(&ctl, "unit-replay-systemctl");
-    crate::process_support::fixture(&journal, "unit-replay-journalctl");
-    fs::write(
-        dir.join("journalctl.out"),
-        "No such file or directory (os error 2)\nError: \"upgrade\" failed with exit status: 2\n./install.sh failed; inspect the install and its backup before retrying\n",
-    )
-    .unwrap();
     let (a, b, c) = ("a".repeat(32), "b".repeat(32), "c".repeat(32));
     unit(dir, "failed", Some(&a));
     let state = status(dir, &ctl).unwrap();
@@ -56,7 +50,7 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
         (state["status"].as_str(), state["invocation"].as_str()),
         (Some("failed"), Some(a.as_str()))
     );
-    let first = supervise(dir, &ctl, &journal).unwrap();
+    let first = supervise(dir, &ctl).unwrap();
     assert_eq!(
         (first["status"].as_str(), first["retries"].as_u64()),
         (Some("retrying"), Some(1))
@@ -65,28 +59,29 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
         first["cause"]
             .as_str()
             .unwrap()
-            .starts_with("No such file or directory (os error 2) / Error:")
-    );
-    assert!(
-        fs::read_to_string(dir.join("journalctl.args"))
-            .unwrap()
             .contains(&format!("_SYSTEMD_INVOCATION_ID={a}"))
     );
+    let path = dir.join("landing-install.json");
+    let mut legacy: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    legacy["retries"][0]["cause"] = "token=SYNTHETIC".into();
+    legacy["checkout"] = "/private/SYNTHETIC".into();
+    fs::write(path, legacy.to_string()).unwrap();
     assert_eq!(restarts(dir), 1);
-    let again = supervise(dir, &ctl, &journal).unwrap();
+    let again = supervise(dir, &ctl).unwrap();
     assert_eq!(
         (again["status"].as_str(), again["retries"].as_u64()),
         (Some("retrying"), Some(1))
     );
+    assert_eq!(again["cause"], first["cause"]);
     assert_eq!(restarts(dir), 2);
     fs::write(dir.join("systemctl.reject"), "").unwrap();
-    let rejected = supervise(dir, &ctl, &journal).unwrap();
+    let rejected = supervise(dir, &ctl).unwrap();
     assert_eq!(
         (rejected["status"].as_str(), rejected["request"].as_str()),
         (Some("retrying"), Some("unknown"))
     );
     assert_eq!(restarts(dir), 3);
-    let stalled = supervise(dir, &ctl, &journal).unwrap();
+    let stalled = supervise(dir, &ctl).unwrap();
     assert_eq!(stalled["status"], "held");
     assert_eq!(
         held_reason(&stalled),
@@ -95,10 +90,10 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
     assert_eq!(restarts(dir), 3);
     fs::remove_file(dir.join("systemctl.reject")).unwrap();
     unit(dir, "failed", Some(&b));
-    assert_eq!(supervise(dir, &ctl, &journal).unwrap()["retries"], 2);
+    assert_eq!(supervise(dir, &ctl).unwrap()["retries"], 2);
     assert_eq!(restarts(dir), 4);
     unit(dir, "failed", Some(&c));
-    let held = supervise(dir, &ctl, &journal).unwrap();
+    let held = supervise(dir, &ctl).unwrap();
     assert_eq!(
         (held["status"].as_str(), held["retries"].as_u64()),
         (Some("held"), Some(2))
@@ -111,6 +106,7 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
         commit: "c".into(),
     };
     let told = notices(dir, &work, &commit, &held).unwrap();
+    assert!(!told.to_string().contains("SYNTHETIC"));
     let rows = told.as_array().unwrap();
     assert_eq!(rows.len(), 2);
     assert!(
@@ -123,7 +119,7 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
         rows[0]["text"]
             .as_str()
             .unwrap()
-            .contains(&format!("run {a}): No such file"))
+            .contains(&format!("run {a}): step and exit status unavailable"))
     );
     assert!(
         rows[1]["key"]
@@ -144,34 +140,27 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.join("landing-install.json")).unwrap()).unwrap();
     assert_eq!(record["review"]["reference"], "kept");
-    let ids: Vec<String> = failures(dir)
-        .unwrap()
-        .into_iter()
-        .map(|row| row.0)
-        .collect();
-    assert_eq!(ids, [a.clone(), b]);
+    assert_eq!(record["retries"][0]["invocation"], a);
+    assert_eq!(record["retries"][1]["invocation"], b);
     fs::create_dir_all(dir.join("runtime/current")).unwrap();
     fs::write(dir.join("runtime/current/revision"), "5".repeat(40)).unwrap();
-    assert_eq!(supervise(dir, &ctl, &journal).unwrap()["status"], "held");
+    assert_eq!(supervise(dir, &ctl).unwrap()["status"], "held");
     fs::write(dir.join("runtime/current/revision"), format!("{commit}\n")).unwrap();
     fs::write(dir.join("runtime/upgrade-pending"), format!("t {commit}\n")).unwrap();
-    assert_eq!(supervise(dir, &ctl, &journal).unwrap()["status"], "held");
+    assert_eq!(supervise(dir, &ctl).unwrap()["status"], "held");
     fs::remove_file(dir.join("runtime/upgrade-pending")).unwrap();
-    assert_eq!(
-        supervise(dir, &ctl, &journal).unwrap()["status"],
-        "installed"
-    );
+    assert_eq!(supervise(dir, &ctl).unwrap()["status"], "installed");
     assert_eq!(restarts(dir), 4);
     for state in ["running", "activating"] {
         unit(dir, state, Some(&a));
         assert_eq!(
-            supervise(dir, &ctl, &journal).unwrap()["status"],
+            supervise(dir, &ctl).unwrap()["status"],
             "running",
             "{state}"
         );
     }
     fs::remove_file(&ctl).unwrap();
-    assert_eq!(supervise(dir, &ctl, &journal).unwrap()["status"], "unknown");
+    assert_eq!(supervise(dir, &ctl).unwrap()["status"], "unknown");
 }
 
 #[test]
@@ -186,7 +175,7 @@ fn a_failure_without_an_invocation_is_held_without_a_rerun() {
     let ctl = dir.join("systemctl");
     crate::process_support::fixture(&ctl, "unit-replay-systemctl");
     unit(dir, "failed", None);
-    let held = supervise(dir, &ctl, &dir.join("missing-journalctl")).unwrap();
+    let held = supervise(dir, &ctl).unwrap();
     assert_eq!(held["status"], "held");
     assert!(
         held["cause"]
@@ -337,7 +326,7 @@ fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
 }
 
 #[test]
-fn source_diagnostic_wins_over_later_journal_output_and_is_scoped_to_invocation() {
+fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let runtime = dir.join("runtime");
@@ -345,19 +334,30 @@ fn source_diagnostic_wins_over_later_journal_output_and_is_scoped_to_invocation(
     let invocation = "a".repeat(32);
     fs::write(
         runtime.join(format!("landing-install-diagnostic-{invocation}")),
-        "npm ci: npm ERR! network ECONNRESET",
+        "npm ci: npm ERR! network ECONNRESET token=SYNTHETIC",
     )
     .unwrap();
-    let journal = dir.join("journalctl");
-    crate::process_support::fixture(&journal, "unit-replay-journalctl");
+    let path = runtime.join(format!("landing-install-summary-{invocation}"));
+    let line = "npm ci --ignore-scripts\t1\n";
+    for size in [512, 513] {
+        let prefix = "x".repeat(size - line.len() - 1);
+        fs::write(&path, format!("{prefix}\n{line}")).unwrap();
+        let result = cause(dir, &invocation);
+        assert!(!result.contains("token=SYNTHETIC"));
+        assert_eq!(
+            result.contains("npm ci --ignore-scripts (exit status 1)"),
+            size == 512
+        );
+    }
     fs::write(
-        dir.join("journalctl.out"),
-        "formal ok 1\nformal ok 2\nformal ok 3\nformal ok 4\nwrapper failed\n",
+        path,
+        format!("SYNTHETIC\t2\n{line}formal verification\tunknown\ncargo build\t2"),
     )
     .unwrap();
-    assert!(
-        cause(dir, &journal, "ac-landing-test", Some(&invocation))
-            .starts_with("npm ci: npm ERR! network ECONNRESET")
-    );
-    assert!(!cause(dir, &journal, "ac-landing-test", Some(&"b".repeat(32))).contains("ECONNRESET"));
+    let result = cause(dir, &invocation);
+    assert!(result.starts_with(
+        "npm ci --ignore-scripts (exit status 1), formal verification (exit status unavailable)."
+    ));
+    assert!(!result.contains("SYNTHETIC"));
+    assert!(!cause(dir, &"b".repeat(32)).contains("npm"));
 }

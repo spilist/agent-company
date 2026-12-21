@@ -158,7 +158,25 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
         } else {
             install.env_remove("AC_UPGRADE_REVISION");
         }
+        let id = "a".repeat(32);
+        if outcome == "dependency" {
+            install.env("INVOCATION_ID", &id);
+        } else {
+            install.env_remove("INVOCATION_ID");
+        }
         let result = install.env("OUTCOME", outcome).output().unwrap();
+        if outcome == "dependency" {
+            let runtime = w.store.join("runtime");
+            assert_eq!(
+                fs::read_to_string(runtime.join(format!("landing-install-summary-{id}"))).unwrap(),
+                "npm ci --ignore-scripts\t1\n"
+            );
+            assert!(
+                fs::read_to_string(runtime.join(format!("landing-install-diagnostic-{id}")))
+                    .unwrap()
+                    .contains("SYNTHETIC")
+            );
+        }
         assert!(!result.status.success());
         assert!(!String::from_utf8_lossy(&result.stdout).contains("Installed "));
         assert!(pending(&w));

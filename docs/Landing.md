@@ -214,7 +214,8 @@ Keep the original merge hold in place.
 The installer reservation records the receipt used for launch, so later replies cannot change the installation evidence or trigger another launch.
 Watch Verify on the actual merge and then `$STORE/landing-install.json` for the unit name.
 Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
-When the unit fails, the queue reports it as failed and posts one notice on the task with the cause, taken from the last lines that run wrote to the journal.
+When the unit fails, the queue reports it as failed and posts one notice on the task with the failing step and exit status when available.
+Use the journalctl command in the notice on the install host to read the diagnostic. Raw output and checkout paths stay on that host.
 It starts the same unit again for the same merge, for at most two failed runs.
 Before each start request it records the failed run and the request in the reservation, so a lost reply or a service restart never spends a second rerun on one failure, and a repeated request leaves a rerun that already began alone.
 After the last rerun, or three requests that never started the unit, the report stays held and the queue posts a second notice; nothing clears that hold by hand.
