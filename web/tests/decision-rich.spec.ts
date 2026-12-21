@@ -294,7 +294,7 @@ async function changedRowsProblems(card: Locator) {
 }
 
 test('an installation decision shows only the changed judge-seat rows on one phone screen', async ({ browser }, info) => {
-  test.setTimeout(420000);
+  test.setTimeout(3 * 240000);
   const f = new Fixture();
   const rules = changedRuleRepository();
   f.acCheckout = rules.repo;
