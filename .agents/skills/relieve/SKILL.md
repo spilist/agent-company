@@ -100,13 +100,13 @@ Preserve an existing positive hold and verify the result.
   For the standard service run `systemctl --user restart agent-company-workspace.service`, reload the settings, verify service health and repeat the authenticated board and routing checks.
   Inspect the service journal after a queue tick for credential errors.
   Report any unresolved queue problem separately and keep manual landings paused.
-- Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`.
-  Report receiver readiness separately from authority and distinguish sent from seen.
+- Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`, and `main_brief.main_receiver` and `main_brief.waiting_delivery`.
+  Report receiver readiness separately from authority and distinguish sent from seen; `delivery.receivers[].action` names the action now needed and `main_brief.waiting_delivery[].messages` carries main's pending IDs, latest text, latest digest and amendment time at handoff.
   A missing observation is unknown and `approximate` cannot receive typed input.
   For exact pane identification this version of Overlord needs both `--no-daemon` and the [configured title](../../../web/Workspace.md#deliver-input-through-overlord).
   Changing only the title cannot qualify a default launch.
-  While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read pending commander messages and corrections.
-  For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, `comment` (its ID) and `digest` (`amended.digest` if present, otherwise `source.snapshot` from that same read).
+  While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read `delivery.pending[].messages` (each pending ID, actor, latest original text, latest digest and `amended_at`) and `main_brief`; the board's home status and `ac workspace look` repeat the main receiver reason and action for a person.
+  For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, the row's `id` and latest `digest` from that same `delivery.pending[].messages` row (a stale digest leaves the latest correction pending).
   Recheck for corrections and handle owed replies with `in_reply_to`.
   Never bulk-acknowledge history or discard messages by age.
   Do not post a test comment.
@@ -130,6 +130,30 @@ For screen work also view [installed captures](../../../docs/Development.md#look
 Read `main_brief` from **`ac workspace show ENDPOINT KEY`** as the bound main.
 The commander view omits possible answers.
 Check `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
+Before repeating an experiment, use the outgoing commission holder’s registered session ID as HOLDER in the [work index](../../../crates/ac-cli/src/workspace/work_index.rs).
+For compaction, use the confirmed provider session and engine from recovery instead.
+From the ac root, pass the same authorized snapshot to one of these filters.
+
+```sh
+ac workspace show ENDPOINT KEY | ac workspace work-index 0 HOLDER
+ac workspace show ENDPOINT KEY | ac workspace work-index 0 ENGINE SESSION
+```
+
+Each page lists one record per kind, newest first, with shortened task titles where space permits.
+Change `0` to `1` for the next page and increment on the same snapshot.
+Missing, omitted or failed reads leave earlier work unknown.
+For a chosen ID and KIND use the command below, replacing `task ENDPOINT KEY TASK` with `show ENDPOINT KEY` for a non-task thread.
+
+```sh
+ac workspace task ENDPOINT KEY TASK | jq -e --arg id ID --arg kind KIND '
+  (if $kind == "promise" then .promises[]
+   elif $kind == "comment" then .comments[]
+   else .journal.tasks[].reports[] | select(.outcome == $kind) end)
+  | select(.id == $id)'
+```
+
+Check the evidence, revision, latest corrections and remaining owner before relying on a claim.
+Machine-only results, reruns and baseline changes may be missing.
 Check what the outgoing main asked the commander to decide in active conversations, including waits and handoff notes.
 Read the exchange and compare it with the current questions, recorded answers and standing decisions.
 If a choice is still needed and appears only in prose, [ask on the original thread](../../../web/Workspace.md#reply-from-a-delegated-cli) with `ac workspace ask THREAD TEXT`.

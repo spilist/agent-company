@@ -37,6 +37,7 @@ mod readings;
 mod reply_config;
 mod report_commit;
 mod repository_rules;
+mod work_index;
 pub(crate) use repository_rules::return_rules;
 mod repositories;
 mod retro;
@@ -105,7 +106,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
-       ac workspace mcp-check ADDRESS TOKEN_FILE THREAD
+       ac workspace mcp-check TARGET TOKEN_FILE THREAD [read|write [SESSION]]
        ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write
        ac workspace reply [--request] THREAD TEXT
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
@@ -128,6 +129,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace source-inventory STORE [grants|commissions:ROWID]
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
+       ac workspace work-index PAGE (HOLDER | ENGINE PROVIDER_SESSION) < SNAPSHOT
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
        ac workspace reach ENDPOINT CREDENTIAL_FILE [HOST]
 
@@ -279,14 +281,14 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             )?)?;
         }
-        ["mcp-check", address, token, thread] => {
-            if let Err(fault) = mcp::http::check::run(address, Path::new(token), thread) {
-                println!("{}", fault.message());
-                std::process::exit(fault.code());
+        ["mcp-check", target, token, thread, tail @ ..] => {
+            match mcp::http::check::run_args(target, token, thread, tail) {
+                Ok(message) => println!("{message}"),
+                Err(fault) => {
+                    println!("{}", fault.message());
+                    std::process::exit(fault.code());
+                }
             }
-            println!(
-                "Local MCP initialize, tools/list and status confirmed on installed executable. Remote client unverified."
-            );
         }
         ["mcp", endpoint, credential, thread] => mcp::run(endpoint, Path::new(credential), thread)?,
         [
@@ -363,12 +365,11 @@ pub fn run(args: &[String]) -> Result<()> {
                 format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
             })?;
         }
-        [mode @ ("show" | "waits"), endpoint, credential] => {
-            let mut view = client::call(endpoint, Path::new(credential), "state", None)?;
-            if *mode == "waits" {
-                view = brief::waits(&view)?;
-            }
-            print(&view)?;
+        ["work-index", page, who @ ..] => work_index::run(page.parse()?, who)?,
+        ["show", e, k] => print(&client::call(e, Path::new(k), "state", None)?)?,
+        ["waits", endpoint, credential] => {
+            let view = client::call(endpoint, Path::new(credential), "state", None)?;
+            print(&brief::waits(&view)?)?;
         }
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => {
