@@ -89,7 +89,7 @@ For friction first seen after reporting, the author or main adds the same kind o
 Use only for a public ac change when the task view shows `seat.automatic_queue` true or main explicitly directs this handoff for an unknown route.
 Workers still use a local [handoff branch](#worker-publication), a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
-A gate-failed ac report with one `ac:queue` row shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. Pull requests, merge and external review remain with the queue.
+A gate-failed ac report with one `ac:queue` row shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. A failed integration Verify run first reruns its failed jobs once on the same tree; the queue remembers the run and attempt it asked for, waits while CI still shows that attempt and never asks twice, even after an error, gives a rebuilt integration its own rerun, counts a rerun unseen after half an hour as spent, and posts the repair only then, saying what became of the rerun. A repair that no worker resumes within five minutes reopens the task for any member: the supervisor returns its conversation to main and records main's rejection naming the request and the checkpoint commit. Pull requests, merge and external review remain with the queue.
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the integration push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
@@ -110,9 +110,11 @@ Use the `ac:outside-queue` row for intended manual, private or unapproved delive
 The receipt's `result.handoff.status` says `handoff_recorded`, `outside_queue`, `not_queued` or `not_applicable`.
 Main's report notice names the same state before the summary.
 For every `not_queued` report, read `result.handoff.next` or the same instruction in the notice.
-A missing commit, omitted gate, unrun gate or missing handoff row requires main to return the task for verification and resubmission.
+A report with a commit whose gate is omitted or unrun and that has no handoff row requires main to return the task for verification and resubmission.
+A report without a commit and without an `ac:queue` row, such as a [workspace delivery](#workspace-delivery), is `not_applicable` or keeps its declared `outside_queue` hold and asks for no verification; main returns it only if the task required a repository change.
+An `ac:queue` row without a commit is `not_queued`.
 For a failed gate with a commit and a single queue row, check for the same-commit retry before returning the task.
-An unpassed report with one `ac:outside-queue` row keeps the declared reason and adds `unpassed` and `next`.
+An unpassed report with a commit and one `ac:outside-queue` row keeps the declared reason and adds `unpassed` and `next`.
 Main can return the task or decide manual delivery while respecting the hold.
 With duplicate `ac:queue` rows, an unpassed report is accepted as `not_queued`. The receipt and notice name both problems and explain that main must return the task for correction because automatic retry requires a single row.
 A recorded handoff is not yet a queue result; follow the task for it.
@@ -251,7 +253,7 @@ Use the new head for any required decision.
 Only a Git conflict or outstanding review blocker before reservation uses the existing bounded repair path.
 A conflict can precede creation of a PR.
 When automatic worker resume is enabled, watch for the repair comment and restart from the reported commit.
-Otherwise main rejects with the evidence and full local checkpoint, then starts the replacement worker with the exported queue settings.
+Otherwise the supervisor reopens the task five minutes after the request by main's rejection with the evidence and full checkpoint, and the next member starts from that commit.
 Resolve against current main from that checkpoint, verify and repeat the queue handoff.
 Leave an uncertain merge with main even if a later review blocks it.
 Main investigates failed checks and missing evidence on the integrated PR.

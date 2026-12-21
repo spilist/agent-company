@@ -41,6 +41,7 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
     if queued && !declared.is_empty() {
         return Err(refusal("both ac:queue and ac:outside-queue"));
     }
+    // A workspace delivery has no commit: nothing to queue or verify unless a row asks for it.
     let unpassed = match (gate, commit) {
         (_, None) => Some("no commit"),
         (None, _) => Some("gate not supplied"),
@@ -78,13 +79,19 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
     let valid = landing::generated::serial_entry(true, mode.is_some(), &mode);
     if let [why] = declared[..] {
         let mut held = json!({"status":"outside_queue","reason":why});
-        if let Some(reason) = unpassed {
+        if let (Some(reason), Some(_)) = (unpassed, commit) {
             held["unpassed"] = json!(reason);
             held["next"] = json!(
                 "There is no automatic retry or publication. Main must return the task for verification or decide manual delivery."
             );
         }
         return Ok(Some(held));
+    }
+    if bare && commit.is_none() {
+        return Ok(Some(json!({
+            "status":"not_applicable",
+            "reason":"the report has no repository commit, so there is nothing to queue; if the task required a repository change, main returns it",
+        })));
     }
     if let (Some(reason), true) = (unpassed, declared.is_empty()) {
         let mut held = json!({"status":"not_queued","reason":reason});
@@ -95,10 +102,11 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         } else if !valid {
             held["reason"] = json!(format!("{reason} and invalid ac:queue mode"));
         }
-        held["next"] = if commit.is_some()
-            && gate.as_ref().is_some_and(|g| g.status == GateStatus::Fail)
-            && mode.is_some()
-        {
+        held["next"] = if commit.is_none() {
+            json!(
+                "No automatic retry or publication follows. If the result changes the repository, main must return the task so the worker can commit, verify and resubmit with a passing gate and exactly one authorized ac:queue row or one ac:outside-queue reason. A workspace-only delivery needs no queue action."
+            )
+        } else if gate.as_ref().is_some_and(|g| g.status == GateStatus::Fail) && mode.is_some() {
             json!(
                 "Check for one automatic retry per task and commit. Main must return the task if no retry follows. Verify and resubmit with a passing gate and a valid handoff choice."
             )
@@ -113,7 +121,8 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         return Ok(Some(json!({"status":"handoff_recorded","mode":mode})));
     }
     Err(refusal(match (queued, declared.len()) {
-        (true, _) => "duplicate or invalid ac:queue",
+        (true, _) if mode.is_none() => "more than one ac:queue row",
+        (true, _) => "the ac:queue value is not exactly decision or routine",
         (false, 0) => "neither ac:queue nor ac:outside-queue",
         _ => "more than one ac:outside-queue row",
     }))

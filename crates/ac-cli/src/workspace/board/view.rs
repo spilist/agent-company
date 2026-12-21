@@ -99,7 +99,7 @@ pub struct GoalWork {
 
 /// A ready task a new start would refuse: the holder `resume::already_held` finds in the slot or
 /// peer ledgers, or ledgers that could not be read. Every reader shows the same grounds and next action.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct StartHold {
     /// `slot`, `peer` or `unread`.
     pub kind: &'static str,

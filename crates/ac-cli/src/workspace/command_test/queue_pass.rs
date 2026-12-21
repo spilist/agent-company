@@ -228,6 +228,9 @@ fn unpassed_reports_are_accepted_and_a_queue_row_is_named_not_queued() {
         ("fail", "gate failed"),
     ] {
         for row in [true, false] {
+            if status == "no-commit" && !row {
+                continue;
+            }
             let c = open(true, false);
             let mut r = c.report(if row { &["routine"] } else { &[] });
             match status {
@@ -249,7 +252,8 @@ fn unpassed_reports_are_accepted_and_a_queue_row_is_named_not_queued() {
             if row && status == "fail" {
                 assert!(next.contains("one automatic retry") && next.contains("if no retry"));
             } else {
-                assert!(next.contains("No automatic retry") && next.contains("Main must return"));
+                assert!(next.contains("No automatic retry"));
+                assert!(next.to_lowercase().contains("main must return"));
                 assert!(next.contains("verify") && next.contains("resubmit"));
             }
             if row {
@@ -292,21 +296,59 @@ fn duplicate_queue_rows_explain_why_a_failed_gate_will_not_retry() {
     }
 }
 #[test]
+fn workspace_delivery_without_a_commit_asks_for_no_verification() {
+    for declared in [false, true] {
+        let c = open(true, false);
+        let mut r = if declared { c.outside() } else { c.report(&[]) };
+        r.as_object_mut().unwrap().remove("commit");
+        r["gate"] = json!({"status":"not_run","observation":"workspace delivery"});
+        let h = handoff(c.submit(r));
+        if declared {
+            assert_eq!(h, json!({"status":"outside_queue","reason":DECLARED}));
+        } else {
+            assert_eq!(h["status"], "not_applicable", "{h}");
+            assert!(
+                h["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("no repository commit")
+            );
+            assert!(h.get("next").is_none());
+        }
+        let note = c.note();
+        assert!(!note.contains("Main must return the task"), "{note}");
+        assert!(!note.contains("verify the commit"), "{note}");
+        assert!(!note.contains("Main must read the external review"));
+    }
+}
+#[test]
+fn each_queue_row_mistake_is_refused_with_its_own_reason() {
+    for (rows, problem) in [
+        (&[][..], "neither ac:queue nor ac:outside-queue"),
+        (
+            &["routine, verified"][..],
+            "not exactly decision or routine",
+        ),
+        (&["routine", "routine"][..], "more than one ac:queue row"),
+    ] {
+        let c = open(true, false);
+        let err = c.refused(&c.submit(c.report(rows)));
+        assert!(err.contains(problem), "{rows:?}: {err}");
+        assert!(err.contains("resend with the same key"), "{err}");
+    }
+}
+#[test]
 fn unpassed_report_with_a_declared_hold_keeps_the_declaration_and_names_the_next_step() {
     for (status, reason) in [
         ("fail", "gate failed"),
         ("not_run", "gate not run"),
         ("omitted", "gate not supplied"),
-        ("no-commit", "no commit"),
     ] {
         let c = open(true, false);
         let mut r = c.outside();
         match status {
             "omitted" => {
                 r.as_object_mut().unwrap().remove("gate");
-            }
-            "no-commit" => {
-                r.as_object_mut().unwrap().remove("commit");
             }
             _ => r["gate"]["status"] = json!(status),
         }

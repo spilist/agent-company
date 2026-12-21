@@ -20,6 +20,13 @@ Work piles up and becomes late because placement ignores machine load, gate-fail
 
 Only adding load to the machine board or a `gate_fail` text line was dropped: neither changes a start decision nor clears a gate failure, so the counterexample still passes.
 
+## Next unmet condition
+
+`worker/next.rs` reads goals and the generated pulse in the same read transaction as `show`. `next` selects one unfinished task's latest numbered condition, routes `take`, `assess` (to the reviewer the pulse uses), `resume` or `work`, skips blocked candidates for later actionable ones, and otherwise names an uncovered condition, an open goal without work, a fresh state-build degradation or the closed-goal summary, in that order. `uncovered` names the first condition of a goal whose work is exhausted that no task covers and the viewer may open, with the goal thread, basis and fixed request key a `work` request needs. A cron wake that finds every ready and stopped task covered opens it with its own credential and reads the board again, so the new task wakes a member in the same wake ([Cron Wake](<Cron Wake.md>)); the seat loop, which is off and scheduled for deletion, is not extended.
+The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md>) defines the coverage check for each condition.
+When earlier work uses different wording, the member checks its evidence before doing any missing work.
+The [coverage review](<reviews/Goal Condition Coverage.md>) records the failure and the concurrent reopening check.
+
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
