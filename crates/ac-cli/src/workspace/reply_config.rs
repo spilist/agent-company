@@ -13,6 +13,17 @@ pub(super) fn folder(name: &str) -> Option<PathBuf> {
     Some(PathBuf::from(runtime).join("agent-company").join(name))
 }
 
+pub(super) fn retire_session(session: &str) {
+    if validate_key(session).is_ok() {
+        for name in ["reply-fault", "reply-error", "reply-stop", "reply-hint"] {
+            if let Some(dir) = folder(name) {
+                let _ = fs::remove_file(dir.join(session));
+            }
+        }
+    }
+    crate::conversations::retire_session_state(session);
+}
+
 fn open_directory(dir: &Path) -> Result<fs::File> {
     if !dir.symlink_metadata()?.is_dir() {
         return Err("Expected a reply directory".into());
@@ -73,6 +84,7 @@ pub(super) fn publish(
     storage::create_directory(&directory)?;
     let name = storage::digest(endpoint.as_bytes());
     let mut wanted = BTreeMap::new();
+    let mut held: Option<Box<dyn std::error::Error>> = None;
     if let Some(main) = main {
         let credential = credentials::file(root, main)?;
         let assigned = db
@@ -83,8 +95,10 @@ pub(super) fn publish(
         let requests = owed.iter().filter(|r| r.session == main).map(|r| &r.thread);
         let route = format!("{endpoint}\n{}\n", credential.display());
         for thread in assigned.iter().chain(requests) {
-            validate_key(thread)?;
-            wanted.insert(thread.clone(), route.clone());
+            match validate_key(thread) {
+                Ok(_) => drop(wanted.insert(thread.clone(), route.clone())),
+                Err(error) => drop(held.get_or_insert(error)),
+            }
         }
     }
     for entry in fs::read_dir(&directory)? {
@@ -93,49 +107,69 @@ pub(super) fn publish(
             continue;
         }
         let thread = entry.file_name().to_string_lossy().into_owned();
-        if !wanted.contains_key(&thread) {
-            let path = entry.path().join(&name);
-            if !owned_route(root, &path) {
-                continue;
-            }
-            let guard = open_directory(&entry.path())?;
-            guard.try_lock()?;
-            if owned_route(root, &path) {
-                fs::remove_file(path)?;
-                let _ = fs::remove_dir(entry.path());
-            }
+        if !wanted.contains_key(&thread)
+            && let Err(error) = retire_thread(root, &entry.path(), &name)
+        {
+            held.get_or_insert(error);
         }
     }
     for (thread, content) in wanted {
-        let dir = directory.join(thread);
-        let path = dir.join(&name);
-        let current = read_regular(&path).is_ok_and(|text| text == content);
-        if current && !startup {
-            continue;
+        if let Err(error) = publish_thread(root, &directory, &name, &thread, &content, startup) {
+            held.get_or_insert(error);
         }
-        storage::create_directory(&dir)?;
-        let guard = open_directory(&dir)?;
-        if current && fs::read_dir(&dir)?.nth(1).is_none() {
-            continue;
-        }
-        guard.try_lock()?;
-        // Keep both claims across a crash. A lone foreign route could accept
-        // the next answer. On startup finish even an unchanged publication.
-        if !current {
-            // The kernel can give us a different store's former port.
-            match path.symlink_metadata() {
-                Ok(_) if !owned_route(root, &path) => {
-                    return Err(
-                        "Cannot replace a reply route of unknown or different ownership".into(),
-                    );
-                }
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-                _ => (),
-            }
-            write(&directory, &path, &content)?;
-        }
-        retire_previous(root, &dir, &name)?;
     }
+    held.map_or(Ok(()), Err)
+}
+
+fn retire_thread(root: &Path, dir: &Path, name: &str) -> Result<()> {
+    let path = dir.join(name);
+    if owned_route(root, &path) {
+        let guard = open_directory(dir)?;
+        guard.try_lock()?;
+        if owned_route(root, &path) {
+            fs::remove_file(path)?;
+            let _ = fs::remove_dir(dir);
+        }
+    }
+    Ok(())
+}
+
+fn publish_thread(
+    root: &Path,
+    directory: &Path,
+    name: &str,
+    thread: &str,
+    content: &str,
+    startup: bool,
+) -> Result<()> {
+    let dir = directory.join(thread);
+    let path = dir.join(name);
+    let current = read_regular(&path).is_ok_and(|text| text == content);
+    if current && !startup {
+        return Ok(());
+    }
+    storage::create_directory(&dir)?;
+    let guard = open_directory(&dir)?;
+    if current && fs::read_dir(&dir)?.nth(1).is_none() {
+        return Ok(());
+    }
+    guard.try_lock()?;
+    // Keep both claims across a crash. A lone foreign route could accept
+    // the next answer. On startup finish even an unchanged publication.
+    if !current {
+        // The kernel can give us a different store's former port.
+        match path.symlink_metadata() {
+            Ok(_) if !owned_route(root, &path) => {
+                return Err(
+                    "Cannot replace a reply route of unknown or different ownership".into(),
+                );
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => (),
+        }
+        write(directory, &path, content)?;
+    }
+    retire_previous(root, &dir, name)?;
     Ok(())
 }
 
