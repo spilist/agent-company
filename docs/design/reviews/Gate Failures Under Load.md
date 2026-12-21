@@ -74,6 +74,8 @@ Two full runs on 2026-12-18 reported these failures: the first reported the thre
 - `web/tests/phone-layout.spec.ts:745` waited four fixed 120 ms periods after advancing the paused clock, then tapped Reconnect while a poll started by the final 9000 ms jump could still be pending.
   A 500 ms delay before each route answer failed the old test at the stale notice; the test now wraps `/api/state` fetch and JSON consumption in a page probe and waits for the product continuation to finish before each next advance, including the final 9000 ms jump.
   The same 500 ms delay passes, and the probe records both banner and stale flashes through the isolated cancellation and its recovery; removing first-miss suppression or the successful-read reset fails at that assertion.
+- `web/tests/mobile-conversation.spec.ts:72` failed once in a full gate at 42ed4b20: after the first touch previewed `ㅎ`, the second touch began before the first tap had committed, so the next preview contained `ㅏ` and the expected `하` sequence shifted.
+  The test now waits for each tap's committed field value before the next touch, keeping every first-frame and final-value assertion; repeated normal, slow-motion and loaded runs passed.
 - `web/tests/decisions.spec.ts:400` holds the intercepted board request until the exact `['board']` read assertion has run, so a delayed request event cannot make the read list look empty.
 
 ## What each test still catches

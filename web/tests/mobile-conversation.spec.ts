@@ -101,15 +101,17 @@ test('the first frame of each touch shows its letter and caret, including live H
     });
     const names = ['ㅎ', 'ㅏ', 'ㄴ', 'ㄱ', 'ㅡ', 'ㄹ'];
     const expected = ['ㅎ', '하', '한', '한ㄱ', '한그', '한글'];
-    const tap = async (name: string) => {
+    const tap = async (name: string, committed: string) => {
       await key(name).tap();
+      await expect(field).toHaveValue(committed);
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
     };
-    for (const name of names) await tap(name);
-    await tap('Switch language · hold or swipe up for Emoji / Math');
+    for (const [index, name] of names.entries()) await tap(name, expected[index]!);
+    await tap('Switch language · hold or swipe up for Emoji / Math', expected.at(-1)!);
     for (const name of 'keyboard') {
-      await tap(name);
-      expected.push(expected.at(-1) + name);
+      const next = expected.at(-1) + name;
+      expected.push(next);
+      await tap(name, next);
     }
     await key('a').click({ delay: 90 });
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
