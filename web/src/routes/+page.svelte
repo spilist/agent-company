@@ -224,8 +224,8 @@
   }
   async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
-    token = ''; sessionStorage.removeItem(workspaceAccessKey);
-    if (readingPage) data = null;
+    token = ''; tag = ''; sessionStorage.removeItem(workspaceAccessKey);
+    if (data) data = readingPage ? null : { ...data, comment_cursors: {}, amendment_cursors: {} };
   }
   async function disconnect() {
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
