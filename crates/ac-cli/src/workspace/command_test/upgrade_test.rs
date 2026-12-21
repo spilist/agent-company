@@ -269,6 +269,28 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     // A file diverged by an older upgrade (bare line still at the deleted
     // release) converges at the next upgrade, which owns both lines.
     std::fs::remove_file(root.join("down")).unwrap();
+    std::fs::write(&units, "both").unwrap();
+    let rerun = upgrade("fedcba9876543210");
+    assert!(
+        rerun.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rerun.stderr)
+    );
+    assert_eq!(
+        names("runtime/releases"),
+        ["0123456789abcdef", "fedcba9876543210"]
+    );
+    let rerun_backup = store.join("backups").join(
+        names("backups")
+            .iter()
+            .rfind(|n| n.ends_with("-before-fedcba987654"))
+            .unwrap(),
+    );
+    assert!(
+        std::fs::read_to_string(rerun_backup.join("previous-release"))
+            .unwrap()
+            .contains("0123456789abcdef")
+    );
     let first_assets = store
         .join("runtime/releases/0123456789abcdef/workspace")
         .display()

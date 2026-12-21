@@ -214,6 +214,12 @@ Keep the original merge hold in place.
 The installer reservation records the receipt used for launch, so later replies cannot change the installation evidence or trigger another launch.
 Watch Verify on the actual merge and then `$STORE/landing-install.json` for the unit name.
 Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
+When the unit fails, the queue reports it as failed and posts one notice on the task with the cause, taken from the last lines that run wrote to the journal.
+It starts the same unit again for the same merge, for at most two failed runs.
+Before each start request it records the failed run and the request in the reservation, so a lost reply or a service restart never spends a second rerun on one failure, and a repeated request leaves a rerun that already began alone.
+After the last rerun, or three requests that never started the unit, the report stays held and the queue posts a second notice; nothing clears that hold by hand.
+Then run only the install block of [Install the held merge](#install-the-held-merge) for the same merge, not its cleanup, and do not start it while a rerun is running.
+The queue confirms that install once `runtime/current/revision` names the merge, `runtime/upgrade-pending` is gone and the unit is not running, then removes its own holds, finishes the report and moves to the next.
 Inspect installed captures and assess as under **Install the held merge**.
 The queue removes its own holds on confirmation and may start the next report before assessment.
 Only after assessment remove the local worker branch and comparison folder.
@@ -241,7 +247,7 @@ Leave an uncertain merge with main even if a later review blocks it.
 Main investigates failed checks and missing evidence on the integrated PR.
 For an uncertain PR creation inspect the corresponding `landing-github-pr-create-*` file in the store and the remote branch before any retry.
 On a lost merge reply the queue only reads back the held PR.
-A mismatched merge, older push, red marker or unknown unit cannot release the queue.
+A mismatched merge, older push, red marker, unknown unit or failed unit cannot release the queue; only the reserved merge installed by the unit or by hand can.
 Follow **Installation and recovery** for investigation.
 Preserve the holds across service restarts.
 GitHub can only condition the request on the head, so an outside writer during the request can require manual reconciliation.
@@ -642,7 +648,7 @@ It installs the locked web dependencies in a private stage while rebuilding the 
 Both must succeed before the context hook rebuild.
 It then builds the locked Rust release alongside the staged web application and checks the checkout again before switching.
 The staged web build leaves modules linked from active workers in place.
-One operator runs upgrades serially.
+Where `flock` exists, `./install.sh` holds `runtime/upgrade.lock` for the whole run, so a second upgrade, manual or a queue rerun, stops before it rewrites the pending marker or the stage.
 The next attempt removes any interrupted stage.
 The installer saves the affected units in `runtime/upgrade-units` before stopping them and includes them on retries even when they are no longer active.
 The installer requires `agent-company-workspace.service` in the active list or the saved retry list before switching releases.
@@ -655,7 +661,7 @@ An older controller first gains this board indication on installing a build that
 On any failure preserve the hold and inspect the [upgrade and rollback instructions](../web/Workspace.md).
 If the controller itself is down, restore service first and inspect `$STORE/runtime/upgrade-pending` locally.
 Resolve missing units or dependencies and repeat the block for the held merge.
-Never infer installation from a moved release link or a passed PR alone.
+Never infer installation from a moved release link or a passed PR alone; the queue accepts the link only together with the cleared pending marker and a unit that is not running.
 
 ### First switch from Make
 
@@ -710,6 +716,7 @@ Only the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace 
 To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.
 Check its substance against the originals even when the wording matches.
 After recording the confirmed installation and resolving any stop, run `rm .git/ac-landing-pending` and follow [branch and temporary file cleanup](Development.md#working).
+Skip that removal when the automatic queue owns the hold: the queue removes its own holds, and the file may already name the next report.
 
 ### Recover the first switch
 

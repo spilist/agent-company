@@ -1,5 +1,5 @@
 //! One landing pass for one report: reserve, observe, publish, record and finalize.
-use super::repair::{bump, comment, freeze, retry_body, review_comment, rounds};
+use super::repair::{bump, comment, freeze, install_notices, retry_body, review_comment, rounds};
 use super::{
     Result, Work, checks, serial,
     supervisor::{builtin_scope, task_repository},
@@ -202,6 +202,7 @@ pub(super) fn step(
             observed.clone(),
         )?
     };
+    install_notices(&tx, work, &result)?;
     tx.execute(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
         params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],

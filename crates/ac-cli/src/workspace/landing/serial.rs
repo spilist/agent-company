@@ -289,14 +289,21 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
             return Err("Another installation owns the reservation".into());
         }
         let ctl = env::var_os("AC_LANDING_SYSTEMCTL").unwrap_or_else(|| "systemctl".into());
-        let status = installer::status(root, Path::new(&ctl))?;
-        if status["status"] != "installed" {
-            return Err(format!("Waiting for installer {status}").into());
+        let journal = env::var_os("AC_LANDING_JOURNALCTL").unwrap_or_else(|| "journalctl".into());
+        let status = installer::supervise(root, Path::new(&ctl), Path::new(&journal))?;
+        let notices = installer::notices(root, work, sha, &status)?;
+        if status["status"] == "installed" {
+            // Older launch records used the original merge receipt exclusively.
+            let review = record.get("review").unwrap_or(&hold["review"]);
+            return Ok(
+                json!({"merged_commit":sha,"fenced":true,"installed":true,"hold":hold,
+                "receipt":review,"install_notices":notices}),
+            );
         }
-        // Older launch records used the original merge receipt exclusively.
-        let review = record.get("review").unwrap_or(&hold["review"]);
+        let reason = installer::reason(&status, sha);
         return Ok(
-            json!({"merged_commit":sha,"fenced":true,"installed":true,"hold":hold,"receipt":review}),
+            json!({"hold_reason":format!("Queue report {} held. {reason}", work.report),
+            "install_notices":notices}),
         );
     }
     let head = hold["head"].as_str().ok_or("Missing integration head")?;
@@ -429,7 +436,8 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
                 let receipt = &facts["receipt"];
                 return Ok(
                     json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":receipt.to_string(),
-                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",receipt["reference"],receipt["observation"],hold["screens"]["outcome"])}),
+                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",receipt["reference"],receipt["observation"],hold["screens"]["outcome"]),
+                    "install_notices":facts["install_notices"]}),
                 );
             }
             _ => return Err("Unexpected ac queue action".into()),

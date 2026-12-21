@@ -6,9 +6,158 @@ use std::{
 };
 
 use crate::{Result, git, together, web::npm};
+use std::io::Write;
+mod diagnostic {
+    use std::io::{Read, Write};
+    pub(crate) fn collect_diagnostic(
+        mut stream: impl Read,
+        mut output: impl Write,
+    ) -> (String, bool) {
+        let mut buffer = [0u8; 4096];
+        let mut line = Vec::new();
+        let mut selected = String::new();
+        let mut last = String::new();
+        while let Ok(n) = stream.read(&mut buffer) {
+            if n == 0 {
+                break;
+            }
+            let _ = output.write_all(&buffer[..n]);
+            for byte in &buffer[..n] {
+                if *byte == b'\n' {
+                    let text = String::from_utf8_lossy(&line).trim().to_owned();
+                    if !text.is_empty() {
+                        let lower = text.to_ascii_lowercase();
+                        if selected.is_empty()
+                            && ["error", "err!", "failed", "fatal", "enoent"]
+                                .iter()
+                                .any(|word| lower.contains(word))
+                        {
+                            selected = text.clone();
+                        }
+                        last = text;
+                    }
+                    line.clear();
+                } else if line.len() < 2048 {
+                    line.push(*byte);
+                }
+            }
+        }
+        if !line.is_empty() {
+            let text = String::from_utf8_lossy(&line).trim().to_owned();
+            let lower = text.to_ascii_lowercase();
+            if selected.is_empty()
+                && ["error", "err!", "failed", "fatal", "enoent"]
+                    .iter()
+                    .any(|word| lower.contains(word))
+            {
+                selected = text.clone();
+            }
+            if !text.is_empty() {
+                last = text;
+            }
+        }
+        if selected.is_empty() {
+            (last, false)
+        } else {
+            (selected, true)
+        }
+    }
+
+    #[cfg(test)]
+    mod diagnostic_tests {
+        use super::*;
+        use std::io::{self, Cursor};
+
+        #[test]
+        fn error_survives_warnings_and_later_parallel_output() {
+            let stderr = format!(
+                "{}npm ERR! network ECONNRESET\n",
+                "warning-warning-warning\n".repeat(100)
+            );
+            let stdout = "ok1\nok2\nok3\nok4\n";
+            assert_eq!(
+                collect_diagnostic(Cursor::new(stderr), io::sink()),
+                ("npm ERR! network ECONNRESET".into(), true)
+            );
+            assert!(!collect_diagnostic(Cursor::new(stdout), io::sink()).1);
+        }
+    }
+}
+use diagnostic::collect_diagnostic;
+use std::process::{Command, Stdio};
 
 fn run(program: &str, args: &[&str]) -> Result {
     crate::run(crate::command(program).args(args))
+}
+
+fn diagnostic(store: &Path, step: &str, detail: &str) {
+    use std::sync::Mutex;
+    static LOCK: Mutex<()> = Mutex::new(());
+    if let Ok(id) = env::var("INVOCATION_ID")
+        && id.len() == 32
+        && id.bytes().all(|c| c.is_ascii_hexdigit())
+    {
+        let _guard = LOCK.lock().unwrap();
+        let path = store
+            .join("runtime")
+            .join(format!("landing-install-diagnostic-{id}"));
+        if let Ok(mut file) = fs::OpenOptions::new().append(true).create(true).open(path) {
+            let _ = writeln!(
+                file,
+                "{step}: {}",
+                detail.chars().take(150).collect::<String>()
+            );
+            let _ = file.sync_all();
+        }
+    }
+}
+
+fn diagnosed(cmd: &mut Command, step: &str, store: &Path) -> Result {
+    cmd.stderr(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = cmd.spawn().inspect_err(|error| {
+        diagnostic(store, step, &error.to_string());
+    })?;
+    let stderr = child.stderr.take().ok_or("missing stderr")?;
+    let stdout = child.stdout.take().ok_or("missing stdout")?;
+    let err_reader = std::thread::spawn(move || collect_diagnostic(stderr, io::stderr()));
+    let out_reader = std::thread::spawn(move || collect_diagnostic(stdout, io::stdout()));
+    let status = child.wait()?;
+    let err = err_reader.join().map_err(|_| "stderr reader failed")?;
+    let out = out_reader.join().map_err(|_| "stdout reader failed")?;
+    if !status.success() {
+        let detail = if err.1 || !out.1 && !err.0.is_empty() {
+            &err.0
+        } else {
+            &out.0
+        };
+        let detail = if detail.is_empty() {
+            format!("failed with {status}; no output")
+        } else {
+            detail.to_string()
+        };
+        diagnostic(store, step, &detail);
+        return Err(format!("{step} failed with {status}").into());
+    }
+    Ok(())
+}
+
+fn install_run(store: &Path, program: &str, args: &[&str]) -> Result {
+    diagnosed(
+        crate::command(program).args(args),
+        &format!("{program} {}", args.first().unwrap_or(&"")),
+        store,
+    )
+}
+
+fn install_npm(store: &Path, args: &[&str]) -> Result {
+    let npm = crate::web::pinned_npm().inspect_err(|error| {
+        diagnostic(store, "resolve npm", &error.to_string());
+    })?;
+    diagnosed(
+        crate::command(npm).args(["--prefix", WEB]).args(args),
+        &format!("npm {}", args.join(" ")),
+        store,
+    )
 }
 
 pub fn own_tools() -> Result {
@@ -142,7 +291,8 @@ const STAGE: &str = ".tools/upgrade-stage";
 const WEB: &str = ".tools/upgrade-stage/web";
 
 fn install(store: &Path, revision: &str) -> Result {
-    run(
+    install_run(
+        store,
         "git",
         &[
             "archive",
@@ -152,23 +302,37 @@ fn install(store: &Path, revision: &str) -> Result {
             "vendor/overlord/web",
         ],
     )?;
-    run(
+    install_run(
+        store,
         "tar",
         &["-xf", ".tools/upgrade-stage/source.tar", "-C", STAGE],
     )?;
-    run("cargo", &["xtask", "bootstrap-tools"])?;
+    install_run(store, "cargo", &["xtask", "bootstrap-tools"])?;
     together(
-        || npm(WEB, &["ci", "--ignore-scripts"]),
-        || run("cargo", &["xtask", "formal"]),
+        || install_npm(store, &["ci", "--ignore-scripts"]),
+        || {
+            diagnosed(
+                crate::command("cargo").args(["xtask", "formal"]),
+                "formal verification",
+                store,
+            )
+        },
     )?;
-    run("cargo", &["xtask", "context-hook-build"])?;
+    install_run(store, "cargo", &["xtask", "context-hook-build"])?;
     together(
-        || run("cargo", &["build", "--release", "--locked", "-p", "ac-cli"]),
-        || npm(WEB, &["run", "workspace"]),
+        || {
+            diagnosed(
+                crate::command("cargo").args(["build", "--release", "--locked", "-p", "ac-cli"]),
+                "cargo build",
+                store,
+            )
+        },
+        || install_npm(store, &["run", "workspace"]),
     )?;
     clean(revision)?;
     let settings = location("AC_SETTINGS", ".config/agent-company/workspace.env")?;
-    run(
+    install_run(
+        store,
         "target/release/ac",
         &[
             "workspace",

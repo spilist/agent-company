@@ -21,7 +21,9 @@ It then times one full workspace snapshot and appends `{rev, at, ms, build?, loc
 `evidence/perf-series.jsonl` (30 days, 500 lines, flock). The optional build timings stay private to
 the series. It then removes every release except this one and the one it replaced, and every such
 backup except the three newest.
-Write-once evidence (including the state-build series), append-only source containers, releases and earlier backups are not copied. If a unit
+Write-once evidence (including the state-build series), append-only source containers, releases and earlier backups are not copied.
+A failed backup copy names its path. A rerun of a release that is already current keeps, as the previous release, the
+one its earlier attempt replaced, as that attempt's backup records. If a unit
 does not come back, it reports the backup and the previous release, removes nothing and fails.
 A state-build measurement failure is printed and never fails the install.
 The disposable `ac workspace look` capture excludes evidence, so its photographs show `unknown` for the state-build line;
@@ -62,6 +64,23 @@ pub(super) fn copy(from: &Path, to: &Path) -> Result<()> {
         fs::copy(from, to)?;
     }
     Ok(())
+}
+
+fn back_up(from: &Path, to: &Path) -> Result<()> {
+    copy(from, to).map_err(|error| format!("Backup of {} failed: {error}", from.display()).into())
+}
+
+fn replaced(store: &Path, revision: &str, release: &Path) -> Result<Option<PathBuf>> {
+    let suffix = format!("-before-{}", &revision[..12]);
+    Ok(entries(&store.join("backups"))?
+        .into_iter()
+        .rev()
+        .filter(|backup| named(backup).ends_with(&suffix))
+        .find_map(|backup| {
+            let text = fs::read_to_string(backup.join("previous-release")).ok()?;
+            let path = PathBuf::from(text.trim());
+            (!text.trim().is_empty() && path != release).then_some(path)
+        }))
 }
 
 fn entries(directory: &Path) -> Result<Vec<PathBuf>> {
@@ -198,7 +217,10 @@ pub fn run(args: &[&str]) -> Result<()> {
     if fs::read_to_string(release.join("revision"))?.trim() != *revision {
         return Err("Staged workspace revision differs from the upgrade target".into());
     }
-    let previous = fs::read_link(runtime.join("current")).ok();
+    let mut previous = fs::read_link(runtime.join("current")).ok();
+    if previous.as_deref() == Some(release.as_path()) {
+        previous = replaced(store, revision, &release)?;
+    }
     let saved = tempfile::NamedTempFile::new_in(&runtime)?;
     serde_json::to_writer(saved.as_file(), &units)?;
     saved.as_file().sync_all()?;
@@ -219,7 +241,7 @@ pub fn run(args: &[&str]) -> Result<()> {
     fs::create_dir_all(backup.join("store"))?;
     for entry in entries(store)? {
         if !UNCOPIED.contains(&named(&entry)) {
-            copy(&entry, &backup.join("store").join(named(&entry)))?;
+            back_up(&entry, &backup.join("store").join(named(&entry)))?;
         }
     }
     let before = previous.as_deref().map(Path::to_string_lossy);
@@ -317,4 +339,27 @@ pub fn run(args: &[&str]) -> Result<()> {
     fs::remove_file(required)?;
     println!("Backup at {}.", backup.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_entry_that_vanishes_after_the_listing_names_its_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let backup = temp.path().join("backup");
+        fs::create_dir_all(&backup).unwrap();
+        let journal = temp.path().join("store/worker-resume.sqlite-journal");
+        let bare = copy(&journal, &backup.join(named(&journal))).unwrap_err();
+        assert_eq!(bare.to_string(), "No such file or directory (os error 2)");
+        let error = back_up(&journal, &backup.join(named(&journal))).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Backup of {} failed: No such file or directory (os error 2)",
+                journal.display()
+            )
+        );
+    }
 }
