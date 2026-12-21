@@ -80,7 +80,6 @@ fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
         json!({"ac":repo}).to_string(),
     )
     .unwrap();
-    // Compare publication order among eligible reports, independent of parallel arrival reviews.
     fs::write(root.join("arrival-fixture"), "none").unwrap();
     for file in ["serial-queue", "builtin-landing"] {
         fs::write(root.join(file), "").unwrap();
