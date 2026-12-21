@@ -4,6 +4,8 @@ mod contention;
 use crate::{delivery::until, upgrade_test::fixture_link};
 #[path = "performance/delay.rs"]
 mod delay;
+#[path = "performance/unresolved.rs"]
+mod unresolved;
 use std::{
     fs,
     path::Path,
