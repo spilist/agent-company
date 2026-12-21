@@ -32,7 +32,8 @@ Dropped because it still starts a window and reads it, which is the cost the com
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| A wake runs for ready work or an owned stopped sortie, the latter only while no cron slot is `live` or `unknown`; which CLI runs next; when a turn is stopped | Handwritten | Reads the clock, the PATH and child processes | `cron.rs` unit tests for ready selection, continuation behind a live or unknown slot, rotation, wall and stall limits and no surviving child |
+| Whether slot observations permit continuation (`AcWorker.cron_quiet_exact`) | Lean | `cronQuiet` generates the Rust predicate and the concept map condition | `cron.rs` checks the observation inputs and prompt |
+| Which work is available, which CLI runs next and when a turn is stopped | Handwritten | Reads the clock, the PATH and child processes | `cron.rs` unit tests for ready selection, continuation behind a live or unknown slot, rotation, wall and stall limits and no surviving child |
 | A recorded cron slot not proven idle stays held as `unknown` and is never released or signalled | Handwritten | Its input is an operating-system process observation | `cron_recovery` test with an injected failing, partly failing and corrupt-marker observer, runnable on every host |
 | A standing session may take a ready task routed to main | Handwritten | The grant check is outside any model: it is the `Company` scope of a `work` grant, which the workspace already enforces and audits by session name | A real run by a `cron-HOST` session; its take of an unrelated task is refused without the grant |
 
