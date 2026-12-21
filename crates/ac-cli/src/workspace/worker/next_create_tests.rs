@@ -5,10 +5,6 @@ use crate::journal::Source;
 use crate::journal::generated::{Phase, State};
 use crate::journal::types::{Mission, MissionRevision, Task, TaskRevision};
 use crate::workspace::board::{Goal, GoalCondition, GoalWork};
-use crate::workspace::lifecycle;
-use crate::workspace::perf;
-use crate::workspace::worker::next::project;
-use rusqlite::Connection;
 
 fn event() -> Event {
     Event {
@@ -119,57 +115,90 @@ fn revised(first: &str, latest: &str) -> Mission {
     mission
 }
 
-fn next_of(journal: &Journal) -> crate::workspace::worker::next::NextWork {
-    let db = Connection::open_in_memory().unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let perf = perf::projection(dir.path()).0;
-    project::<()>(
-        &db,
-        journal,
-        &[closed_goal()],
-        &[],
-        &[],
-        &perf,
-        &lifecycle::Mains::default(),
-    )
-    .unwrap()
-    .unwrap()
+fn first(journal: &Journal, goal: &Goal) -> Option<(u64, String)> {
+    super::super::next::uncovered_conditions::<()>(journal, std::slice::from_ref(goal), &[], &[])
+        .into_iter()
+        .next()
+        .map(|(_, revision, condition)| (revision.revision, condition))
 }
 
-fn journal(missions: Vec<Mission>) -> Journal {
+fn journal(missions: Vec<Mission>, tasks: Vec<Task>) -> Journal {
     Journal {
         schema: "ac.journal.v1",
         store: "store".into(),
         observed_at: "2026-12-20T00:00:00Z".into(),
         missions,
-        tasks: vec![task("1. Old condition worded by main")],
+        tasks,
         entries: vec![],
     }
 }
 
+fn worded_by_main() -> Task {
+    task("1. Old condition worded by main")
+}
+
+const TWO: &str =
+    "1. old condition\n2. Counterexample: remaining condition.\nRuled out by creating it.";
+const REMAINING: &str = "Counterexample: remaining condition. Ruled out by creating it.";
+
 #[test]
-fn a_condition_a_revision_adds_after_the_work_is_exhausted_is_created() {
-    let next = next_of(&journal(vec![revised(
-        "1. old condition",
-        "1. old condition\n2. Counterexample: remaining condition.\nRuled out by creating it.",
-    )]));
-    assert_eq!(next.action, "create");
-    assert_eq!(
-        next.condition.as_deref(),
-        Some("Counterexample: remaining condition. Ruled out by creating it."),
-    );
-    assert_eq!(next.revision, Some(2));
+fn a_condition_the_finished_work_never_quoted_is_found() {
+    let j = journal(vec![mission(TWO)], vec![task("1. old condition")]);
+    assert_eq!(first(&j, &closed_goal()), Some((1, REMAINING.to_owned())));
 }
 
 #[test]
 fn a_condition_the_planner_already_saw_is_not_reopened_however_it_was_worded() {
     // Main wrote the task in its own words against revision 1, which held both conditions: the
     // live board had four such closed goals that a text match alone would have reopened.
-    let next = next_of(&journal(vec![mission(
-        "1. old condition\n2. Counterexample: remaining condition.\nRuled out by creating it.",
-    )]));
-    assert_eq!(next.action, "stop");
-    assert!(next.reason.starts_with("achieved:"), "{}", next.reason);
+    let j = journal(vec![mission(TWO)], vec![worded_by_main()]);
+    assert_eq!(first(&j, &closed_goal()), None);
+}
+
+#[test]
+fn a_goal_revision_reassesses_reopened_work_instead_of_opening_new_work() {
+    // Revising a goal reopens its tasks against the new revision (journal `revise_mission`), so a
+    // task in main's words adopting revision 2 is the work for its added condition.
+    let mut adopted = worded_by_main();
+    let mut adoption = adopted.revisions[0].clone();
+    adoption.revision = 2;
+    adoption.mission_revision = 2;
+    adopted.revisions.push(adoption);
+    let j = journal(vec![revised("1. old condition", TWO)], vec![adopted]);
+    assert_eq!(first(&j, &closed_goal()), None);
+}
+
+#[test]
+fn a_task_opened_for_one_condition_hides_no_other_condition_of_its_revision() {
+    let three = format!("{TWO}\n3. Counterexample: a third condition.\nRuled out by its own task.");
+    let mut opened = task(&format!("1. {REMAINING}"));
+    opened.id = "t2".into();
+    let j = journal(
+        vec![mission(&three)],
+        vec![task("1. old condition"), opened],
+    );
+    assert_eq!(
+        first(&j, &closed_goal()),
+        Some((
+            1,
+            "Counterexample: a third condition. Ruled out by its own task.".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn open_undecided_or_amended_goals_stay_with_main() {
+    let j = journal(vec![mission(TWO)], vec![task("1. old condition")]);
+    let mut open = closed_goal();
+    open.closed = false;
+    assert_eq!(first(&j, &open), None, "work still open: main plans");
+    let mut undecided = closed_goal();
+    undecided.work[0].undecided = true;
+    assert_eq!(first(&j, &undecided), None, "a decision is pending");
+    let mut amended = mission(TWO);
+    amended.revisions[0].amended = Some(serde_json::json!({"body": "withdrawn"}));
+    let j = journal(vec![amended], vec![task("1. old condition")]);
+    assert_eq!(first(&j, &closed_goal()), None, "the cited message changed");
 }
 
 #[test]

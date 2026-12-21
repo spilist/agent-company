@@ -414,7 +414,18 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         .find(|t| t["id"] == thread)
         .unwrap()["basis"]
         .clone();
-    let intent = "1. Counterexample: an open goal condition has no task.\nRuled out by opening the next condition.";
+    let basis_of = |w: &Workspace| {
+        w.show()["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == thread)
+            .unwrap()["basis"]
+            .clone()
+    };
+    let first =
+        "Counterexample: the first goal condition is missing. Ruled out by the first result.";
+    let intent = "1. Counterexample: the first goal condition is missing.\nRuled out by the first result.\n2. Counterexample: an open goal condition has no task.\nRuled out by opening the next condition.";
     let mission = w.apply(
         "open-revision-goal",
         "commander",
@@ -425,6 +436,42 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         .as_str()
         .unwrap()
         .to_owned();
+    assert!(
+        w.show()["uncovered"].is_null(),
+        "a goal without work is main's to plan"
+    );
+    // Main opens work for the first condition only; it is finished and accepted.
+    let planned = w.apply(
+        "plan-first",
+        "commander",
+        json!({"operation":"work","thread":thread,"basis":basis_of(&w),"mission":mission,
+            "mission_revision":1,"title":"First result","requirements":format!("1. {first}"),
+            "consumer":"commander","session":null,"repository":null}),
+    )["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    grant(
+        &w,
+        "grant-a-company",
+        "worker-a",
+        json!({"kind":"company"}),
+        "work",
+    );
+    let taken = take(&w, "take-first", "worker-a", &planned);
+    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
+    assert!(
+        w.show()["uncovered"].is_null(),
+        "work still open: main plans"
+    );
+    report(&w, "report-first", "worker-a", &planned, &sortie);
+    accept(
+        &w,
+        "accept-first",
+        "commander",
+        &planned,
+        "the first goal condition is missing. Ruled out by the first result.",
+    );
     let condition = "Counterexample: an open goal condition has no task. Ruled out by opening the next condition.";
     let shown = w.show();
     assert_eq!(
@@ -433,6 +480,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         shown["uncovered"]
     );
     assert_eq!(shown["uncovered"]["condition"], condition);
+    assert_eq!(shown["uncovered"]["revision"], 1);
     assert_eq!(shown["uncovered"]["thread"], thread);
     assert_eq!(shown["next"]["action"], "create", "{}", shown["next"]);
     let digest: String = sha2::Sha256::digest(format!("{mission}:1:{condition}").as_bytes())
@@ -445,12 +493,13 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
             .as_array()
             .unwrap()
             .iter()
-            .filter(|t| t["mission"] == mission)
+            .filter(|t| t["mission"] == mission && t["id"] != planned)
             .cloned()
             .collect()
     };
 
-    // A member credential with only `work` is refused and the condition stays on the board.
+    // A member credential with only `work` is not shown the condition and opens nothing, while
+    // main's board still shows it.
     register(&w, "cron-host");
     grant(
         &w,
@@ -459,9 +508,10 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         json!({"kind":"company"}),
         "work",
     );
-    let refused = wake(&w, wakes.path(), "cron-host");
-    assert_eq!(refused["act"], "idle", "{refused}");
-    assert!(refused["opened"]["refused"].is_string(), "{refused}");
+    assert!(w.show_as("cron-host")["uncovered"].is_null());
+    let idle = wake(&w, wakes.path(), "cron-host");
+    assert_eq!(idle["act"], "idle", "{idle}");
+    assert!(idle["opened"].is_null(), "{idle}");
     assert!(tasks_of(&w).is_empty());
     assert_eq!(w.show()["uncovered"]["mission"], mission);
 
@@ -489,8 +539,7 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     assert!(prompts.contains(&task), "{prompts}");
     assert!(w.show()["uncovered"].is_null(), "{}", w.show()["uncovered"]);
 
-    // Another observer's request with the same key opens nothing new, and a later wake with
-    // the task still ready opens nothing either.
+    // A later wake with the task still ready opens nothing more.
     let again = wake(&w, wakes.path(), "cron-host");
     assert!(again["opened"].is_null(), "{again}");
     let basis = w.show()["threads"]
@@ -500,16 +549,21 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         .find(|t| t["id"] == thread)
         .unwrap()["basis"]
         .clone();
-    let _ = w
+    // A second observer holding `create` sends the same key from its own later board.
+    let second = w
         .command(
             shown["uncovered"]["key"].as_str().unwrap(),
-            "worker-a",
+            "commander",
             json!({"operation":"work","thread":thread,"basis":basis,"mission":mission,
             "mission_revision":1,"title":condition,"requirements":format!("1. {condition}"),
             "consumer":"commander","session":null,"repository":null}),
         )
         .output()
         .unwrap();
+    assert!(
+        !second.status.success(),
+        "the fixed key refuses a second opening"
+    );
     assert_eq!(
         tasks_of(&w).len(),
         1,

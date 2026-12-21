@@ -5,6 +5,16 @@ use crate::workspace::board::{GoalCondition, GoalWork};
 use crate::workspace::perf;
 use crate::workspace::types::Thread;
 
+/// The snapshot's reviewer map for these fixtures: the commander judges what it consumes.
+fn reviewers(journal: &Journal) -> std::collections::HashMap<String, String> {
+    journal
+        .tasks
+        .iter()
+        .filter(|task| task.requirements().consumer == "commander")
+        .map(|task| (task.id.clone(), "commander".to_owned()))
+        .collect()
+}
+
 fn task(id: &str, phase: Phase, consumer: &str, requirements: &str) -> Task {
     Task {
         id: id.into(),
@@ -150,7 +160,6 @@ fn hold_or_queue_is_skipped_for_a_later_actionable_condition() {
         0,
     )];
     let db = empty_db();
-    let mains = lifecycle::Mains::default();
     let next = project::<()>(
         &db,
         &j,
@@ -158,7 +167,8 @@ fn hold_or_queue_is_skipped_for_a_later_actionable_condition() {
         &[thread("t1", None), thread("t2", None), thread("t3", None)],
         &[],
         &ok_perf(),
-        &mains,
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -181,7 +191,6 @@ fn all_blocked_returns_the_first_blocked_reason_and_scopes_goals() {
     queued.standing = "Queued".into();
     let goals = vec![goal("m1", false, vec![held, queued], 0, 0)];
     let db = empty_db();
-    let mains = lifecycle::Mains::default();
     let next = project::<()>(
         &db,
         &j,
@@ -189,7 +198,8 @@ fn all_blocked_returns_the_first_blocked_reason_and_scopes_goals() {
         &[thread("t1", None), thread("t2", None)],
         &[],
         &ok_perf(),
-        &mains,
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -213,7 +223,8 @@ fn all_blocked_returns_the_first_blocked_reason_and_scopes_goals() {
         &[thread("t1", None), thread("t2", None)],
         &[],
         &ok_perf(),
-        &mains,
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -248,7 +259,8 @@ fn ready_and_task_level_condition_label_route_to_take() {
         &[thread("t1", None)],
         &[],
         &ok_perf(),
-        &lifecycle::Mains::default(),
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -273,7 +285,8 @@ fn waiting_and_running_route_to_their_owner() {
         &[thread("w1", Some("worker-a"))],
         &[],
         &ok_perf(),
-        &lifecycle::Mains::default(),
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -289,7 +302,8 @@ fn waiting_and_running_route_to_their_owner() {
         &[thread("r1", Some("worker-b"))],
         &[],
         &ok_perf(),
-        &lifecycle::Mains::default(),
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -327,7 +341,8 @@ fn assess_requires_the_reported_consumer_and_its_authority() {
         &[thread("t1", None)],
         &[],
         &ok_perf(),
-        &lifecycle::Mains::default(),
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -359,7 +374,8 @@ fn cost_limit_blocks_running_task_and_its_goal_does_not_hide_later_goal() {
         &[thread("r1", Some("worker-a"))],
         &[],
         &ok_perf(),
-        &lifecycle::Mains::default(),
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -377,7 +393,8 @@ fn cost_limit_blocks_running_task_and_its_goal_does_not_hide_later_goal() {
         &[thread("r1", Some("worker-a")), thread("t2", None)],
         &[],
         &ok_perf(),
-        &lifecycle::Mains::default(),
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
@@ -388,19 +405,36 @@ fn cost_limit_blocks_running_task_and_its_goal_does_not_hide_later_goal() {
 #[test]
 fn closed_goals_and_open_empty_goal_have_distinct_stop_reasons() {
     let db = empty_db();
-    let mains = lifecycle::Mains::default();
     let j = journal(vec![]);
     let accepted = goal("m1", true, vec![work("a1", Phase::Accepted)], 1, 0);
-    let next = project::<()>(&db, &j, &[accepted], &[], &[], &ok_perf(), &mains)
-        .unwrap()
-        .unwrap();
+    let next = project::<()>(
+        &db,
+        &j,
+        &[accepted],
+        &[],
+        &[],
+        &ok_perf(),
+        &reviewers(&j),
+        None,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(next.action, "stop");
     assert!(next.reason.starts_with("achieved:"), "{}", next.reason);
 
     let stopped = goal("m1", true, vec![work("a1", Phase::Cancelled)], 0, 1);
-    let next = project::<()>(&db, &j, &[stopped], &[], &[], &ok_perf(), &mains)
-        .unwrap()
-        .unwrap();
+    let next = project::<()>(
+        &db,
+        &j,
+        &[stopped],
+        &[],
+        &[],
+        &ok_perf(),
+        &reviewers(&j),
+        None,
+    )
+    .unwrap()
+    .unwrap();
     assert!(next.reason.starts_with("stopped:"), "{}", next.reason);
 
     let mixed = goal(
@@ -410,52 +444,101 @@ fn closed_goals_and_open_empty_goal_have_distinct_stop_reasons() {
         1,
         1,
     );
-    let next = project::<()>(&db, &j, &[mixed], &[], &[], &ok_perf(), &mains)
-        .unwrap()
-        .unwrap();
+    let next = project::<()>(
+        &db,
+        &j,
+        &[mixed],
+        &[],
+        &[],
+        &ok_perf(),
+        &reviewers(&j),
+        None,
+    )
+    .unwrap()
+    .unwrap();
     assert!(next.reason.starts_with("closed:"), "{}", next.reason);
 
     let empty = goal("m2", false, vec![], 0, 0);
-    let next = project::<()>(&db, &j, &[empty], &[], &[], &ok_perf(), &mains)
-        .unwrap()
-        .unwrap();
+    let next = project::<()>(
+        &db,
+        &j,
+        &[empty],
+        &[],
+        &[],
+        &ok_perf(),
+        &reviewers(&j),
+        None,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(next.reason, "open_without_work:m2");
 }
 
 #[test]
-fn degradation_is_only_used_without_goals_and_only_when_fresh() {
+fn a_fresh_degradation_is_next_once_nothing_is_left_to_take_even_beside_closed_goals() {
     let db = empty_db();
-    let mains = lifecycle::Mains::default();
     let j = journal(vec![]);
     assert!(
-        project::<()>(&db, &j, &[], &[], &[], &ok_perf(), &mains)
+        project::<()>(&db, &j, &[], &[], &[], &ok_perf(), &reviewers(&j), None)
             .unwrap()
             .is_none()
     );
-    let next = project::<()>(&db, &j, &[], &[], &[], &regression_perf(false), &mains)
-        .unwrap()
-        .unwrap();
+    let next = project::<()>(
+        &db,
+        &j,
+        &[],
+        &[],
+        &[],
+        &regression_perf(false),
+        &reviewers(&j),
+        None,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(next.action, "degradation");
     assert_eq!(next.actor.as_deref(), Some("main"));
     assert!(next.reason.contains("regression"), "{}", next.reason);
     assert!(
-        project::<()>(&db, &j, &[], &[], &[], &regression_perf(true), &mains)
-            .unwrap()
-            .is_none()
+        project::<()>(
+            &db,
+            &j,
+            &[],
+            &[],
+            &[],
+            &regression_perf(true),
+            &reviewers(&j),
+            None
+        )
+        .unwrap()
+        .is_none()
     );
     let achieved = goal("m1", true, vec![work("a1", Phase::Accepted)], 1, 0);
-    let next = project::<()>(
+    let fresh = project::<()>(
+        &db,
+        &j,
+        std::slice::from_ref(&achieved),
+        &[],
+        &[],
+        &regression_perf(false),
+        &reviewers(&j),
+        None,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(fresh.action, "degradation", "{fresh:?}");
+    let stale = project::<()>(
         &db,
         &j,
         &[achieved],
         &[],
         &[],
-        &regression_perf(false),
-        &mains,
+        &regression_perf(true),
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();
-    assert!(next.reason.starts_with("achieved:"), "{}", next.reason);
+    assert!(stale.reason.starts_with("achieved:"), "{}", stale.reason);
 }
 
 #[test]
@@ -469,7 +552,6 @@ fn selection_is_deterministic_by_mission_and_task_id() {
         goal("m1", false, vec![work("t1", Phase::Reported)], 0, 0),
     ];
     let db = empty_db();
-    let mains = lifecycle::Mains::default();
     let next = project::<()>(
         &db,
         &j,
@@ -477,7 +559,8 @@ fn selection_is_deterministic_by_mission_and_task_id() {
         &[thread("t1", None), thread("t2", None)],
         &[],
         &ok_perf(),
-        &mains,
+        &reviewers(&j),
+        None,
     )
     .unwrap()
     .unwrap();

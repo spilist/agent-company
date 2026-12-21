@@ -3,7 +3,6 @@ use super::super::{
     board::{Goal, GoalWork, generated as board_generated},
     lifecycle,
     perf::Perf,
-    store,
     types::{Capability, QuestionView, Target, Thread},
 };
 use crate::journal::{
@@ -41,6 +40,7 @@ pub struct NextWork {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Uncovered {
     pub mission: String,
+    pub title: String,
     pub revision: u64,
     pub condition: String,
     pub thread: String,
@@ -51,55 +51,68 @@ pub struct Uncovered {
     pub key: String,
 }
 
-/// The goals' latest-revision conditions that no task covers, in mission order. A condition is
-/// covered when its text is in a task's title or requirements, or when a task was planned against
-/// a goal revision that already held it: main words requirements its own way, so a condition the
-/// planner saw is not reopened, and only a goal without tasks or a revision that adds a condition
-/// yields one.
-pub(super) fn uncovered_conditions<'a>(
+/// The latest-revision conditions of goals whose work is exhausted that no task covers, in
+/// mission order. A goal qualifies once it has work and all of it is accepted or cancelled, with no
+/// undecided work, no unanswered question on the goal and no later amendment of the message its
+/// latest revision cites; a goal without work, or with work still open, stays main's to plan.
+/// A task whose text holds a condition covers that condition; a task worded otherwise covers every
+/// condition of each goal revision it was planned against, so a condition main already planned in
+/// its own words is not reopened while a task opened for one condition hides no other.
+pub(super) fn uncovered_conditions<'a, C>(
     journal: &'a Journal,
     goals: &[Goal],
+    threads: &[Thread<C>],
+    questions: &[QuestionView],
 ) -> Vec<(&'a Mission, &'a MissionRevision, String)> {
+    use super::next_create::{normalize, numbered_conditions};
     let mut ordered: Vec<&Goal> = goals.iter().collect();
     ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
     let mut found = Vec::new();
     for goal in ordered {
+        if !goal.closed
+            || goal.work.iter().any(|work| work.undecided)
+            || goal_question(&goal.mission, threads, questions)
+        {
+            continue;
+        }
         let Some(mission) = journal.missions.iter().find(|m| m.id == goal.mission) else {
             continue;
         };
         let latest = mission.current();
-        let tasks: Vec<&Task> = journal
-            .tasks
-            .iter()
-            .filter(|task| task.mission == goal.mission)
-            .collect();
-        let texts: Vec<String> = tasks
-            .iter()
-            .map(|task| {
-                let revision = task.requirements();
-                super::next_create::normalize(&format!(
-                    "{} {}",
-                    revision.title, revision.requirements
-                ))
-            })
-            .collect();
-        let planned: std::collections::HashSet<String> = mission
-            .revisions
-            .iter()
-            .filter(|revision| {
-                tasks.iter().any(|task| {
-                    task.revisions
-                        .iter()
-                        .any(|r| r.mission_revision == revision.revision)
-                })
-            })
-            .flat_map(|revision| super::next_create::numbered_conditions(&revision.intent))
-            .map(|condition| super::next_create::normalize(&condition))
-            .collect();
-        if let Some(condition) = super::next_create::numbered_conditions(&latest.intent)
+        if latest.amended.is_some() {
+            continue;
+        }
+        let conditions_of = |number: u64| -> Vec<String> {
+            mission
+                .revisions
+                .iter()
+                .filter(|revision| revision.revision == number)
+                .flat_map(|revision| numbered_conditions(&revision.intent))
+                .map(|condition| normalize(&condition))
+                .collect()
+        };
+        let mut texts = Vec::new();
+        let mut planned = std::collections::HashSet::new();
+        for task in journal.tasks.iter().filter(|t| t.mission == goal.mission) {
+            let latest_task = task.requirements();
+            let text = normalize(&format!(
+                "{} {}",
+                latest_task.title, latest_task.requirements
+            ));
+            let mut numbers: Vec<u64> = task.revisions.iter().map(|r| r.mission_revision).collect();
+            numbers.dedup();
+            for number in numbers {
+                let held = conditions_of(number);
+                if !held.iter().any(|condition| text.contains(condition)) {
+                    planned.extend(held);
+                }
+            }
+            texts.push(text);
+        }
+        if let Some(condition) = numbered_conditions(&latest.intent)
             .into_iter()
             .find(|condition| {
-                let normal = super::next_create::normalize(condition);
+                let normal = normalize(condition);
                 !planned.contains(&normal) && !texts.iter().any(|text| text.contains(&normal))
             })
         {
@@ -109,14 +122,41 @@ pub(super) fn uncovered_conditions<'a>(
     found
 }
 
-/// The first uncovered condition whose goal has an interpretation thread to open work on.
-pub fn uncovered(
+fn goal_question<C>(mission: &str, threads: &[Thread<C>], questions: &[QuestionView]) -> bool {
+    let goal = Target::Mission {
+        id: mission.to_owned(),
+    };
+    questions.iter().any(|q| {
+        q.state != board_generated::Asking::Answered
+            && (q.question.affects.contains(&goal)
+                || threads
+                    .iter()
+                    .any(|t| t.id == q.question.thread && t.target == goal))
+    })
+}
+
+/// The first uncovered condition the viewer may open as work (`create` on the goal; every
+/// condition for an unnamed viewer) whose goal has an interpretation thread to open it on.
+pub fn uncovered<C>(
     db: &Connection,
     journal: &Journal,
     goals: &[Goal],
+    (threads, questions): (&[Thread<C>], &[QuestionView]),
     mains: &lifecycle::Mains,
+    viewer: Option<&str>,
 ) -> Result<Option<Uncovered>> {
-    for (mission, revision, condition) in uncovered_conditions(journal, goals) {
+    for (mission, revision, condition) in uncovered_conditions(journal, goals, threads, questions) {
+        if let Some(viewer) = viewer
+            && authority::find(
+                db,
+                viewer,
+                Some(&format!("mission:{}", mission.id)),
+                Capability::Create,
+            )?
+            .is_none()
+        {
+            continue;
+        }
         let thread: Option<String> = db
             .query_row(
                 "SELECT thread FROM workspace_interpretations
@@ -134,6 +174,7 @@ pub fn uncovered(
         );
         return Ok(Some(Uncovered {
             mission: mission.id.clone(),
+            title: revision.title.clone(),
             revision: revision.revision,
             condition,
             thread,
@@ -165,7 +206,7 @@ pub fn board_line_of(view: &serde_json::Value) -> Vec<String> {
     let open = &view["uncovered"];
     if open.is_object() {
         lines.push(format!(
-            "uncovered {} revision {} (a free cron member opens it as work): {}",
+            "uncovered {} revision {} (a free cron member with create on the goal opens it as work): {}",
             text(open, "mission"),
             open["revision"],
             text(open, "condition")
@@ -195,39 +236,6 @@ fn pending_question<'a, C>(
         board_generated::undecided(task, &target, &affects, q.state)
             && q.state != crate::workspace::board::generated::Asking::Answered
     })
-}
-
-fn assess_allowed(
-    db: &Connection,
-    mains: &lifecycle::Mains,
-    task_id: &str,
-    task: &Task,
-    judge: &str,
-) -> bool {
-    let consumer = &task.requirements().consumer;
-    let reporter = task
-        .latest_report
-        .as_deref()
-        .and_then(|id| task.reports.iter().find(|r| r.id == id))
-        .map(|r| r.actor.as_str());
-    if !mains.judges(judge, consumer, reporter) {
-        return false;
-    }
-    if judge == "commander" {
-        return true;
-    }
-    if store::load_session(db, judge).is_err() {
-        return false;
-    }
-    authority::find(
-        db,
-        judge,
-        Some(&format!("task:{task_id}")),
-        Capability::Assess,
-    )
-    .ok()
-    .flatten()
-    .is_some()
 }
 
 fn cost_limited(db: &Connection, task: &Task) -> bool {
@@ -281,7 +289,8 @@ pub fn project<C>(
     threads: &[Thread<C>],
     questions: &[QuestionView],
     perf: &Perf,
-    mains: &lifecycle::Mains,
+    reviewers: &std::collections::HashMap<String, String>,
+    uncovered: Option<&Uncovered>,
 ) -> Result<Option<NextWork>> {
     let tasks: Vec<&Task> = journal.tasks.iter().collect();
     let task_by_id = |id: &str| tasks.iter().find(|t| t.id == id).copied();
@@ -293,20 +302,18 @@ pub fn project<C>(
     let mut ordered: Vec<&Goal> = goals.iter().collect();
     ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
     let mut blocked_candidate: Option<NextWork> = None;
-    let create_candidate = uncovered_conditions(journal, goals).into_iter().next().map(
-        |(mission, revision, condition)| NextWork {
-            action: "create",
-            mission: Some(mission.id.clone()),
-            task: None,
-            title: Some(revision.title.clone()),
-            reason: format!("goal revision condition has no task: {condition}"),
-            condition: Some(condition),
-            phase: None,
-            actor: Some("main".into()),
-            why: Some(format!("revision {}", revision.revision)),
-            revision: Some(revision.revision),
-        },
-    );
+    let create_candidate = uncovered.map(|open| NextWork {
+        action: "create",
+        mission: Some(open.mission.clone()),
+        task: None,
+        title: Some(open.title.clone()),
+        condition: Some(open.condition.clone()),
+        phase: None,
+        actor: Some("main".into()),
+        why: Some(format!("revision {}", open.revision)),
+        revision: Some(open.revision),
+        reason: format!("goal revision condition has no task: {}", open.condition),
+    });
     let mut open_without_work: Option<&Goal> = None;
     for goal in &ordered {
         if goal.closed {
@@ -388,15 +395,15 @@ pub fn project<C>(
                         "take",
                         who,
                         None,
-                        "ready for pickup by the existing seat start/pass path".into(),
+                        "ready for a member with work authority to take".into(),
                     )));
                 }
                 board_generated::Next::Assess => {
-                    let judge = who.clone().unwrap_or_else(|| work.judge.clone());
-                    if assess_allowed(db, mains, &work.task, task, &judge) {
+                    // The same authority-aware reviewer the goal's pulse names, or none.
+                    if let Some(judge) = reviewers.get(&work.task) {
                         return Ok(Some(make(
                             "assess",
-                            Some(judge),
+                            Some(judge.clone()),
                             None,
                             "report waits for its independent consumer assessment".into(),
                         )));
@@ -405,7 +412,7 @@ pub fn project<C>(
                         "stop",
                         goal,
                         work,
-                        format!("assess_unavailable:{}@{}", judge, work.task),
+                        format!("assess_unavailable:{}@{}", work.judge, work.task),
                     ));
                 }
                 board_generated::Next::Resume => {
@@ -488,6 +495,24 @@ pub fn project<C>(
             reason: format!("open_without_work:{}", goal.mission),
         }));
     }
+    // With nothing to take, resume or open, a fresh measured degradation is the next work.
+    if !perf.stale
+        && perf.level == super::super::types::Level::Attention
+        && !perf.summary.trim().is_empty()
+    {
+        return Ok(Some(NextWork {
+            action: "degradation",
+            mission: None,
+            task: None,
+            title: None,
+            condition: None,
+            phase: None,
+            actor: Some("main".into()),
+            why: perf.rev.clone(),
+            revision: None,
+            reason: perf.summary.trim().to_owned(),
+        }));
+    }
     let closed: Vec<&Goal> = goals.iter().filter(|goal| goal.closed).collect();
     if !closed.is_empty() {
         let met: u64 = closed.iter().map(|goal| goal.met).sum();
@@ -515,23 +540,6 @@ pub fn project<C>(
             why: None,
             revision: None,
             reason,
-        }));
-    }
-    if !perf.stale
-        && perf.level == super::super::types::Level::Attention
-        && !perf.summary.trim().is_empty()
-    {
-        return Ok(Some(NextWork {
-            action: "degradation",
-            mission: None,
-            task: None,
-            title: None,
-            condition: None,
-            phase: None,
-            actor: Some("main".into()),
-            why: perf.rev.clone(),
-            revision: None,
-            reason: perf.summary.trim().to_owned(),
         }));
     }
     Ok(None)

@@ -214,7 +214,7 @@ pub(super) fn tick(
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
         return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early}),
+            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early, "opened": opened}),
         );
     };
     let ac = std::env::current_exe()?;
@@ -224,7 +224,7 @@ pub(super) fn tick(
         Err(error) => {
             return Ok(json!({
                 "act": "unobservable", "ready": tasks.len(), "recovered": recovery.released,
-                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early,
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early, "opened": opened,
             }));
         }
     };
@@ -238,7 +238,7 @@ pub(super) fn tick(
         {
             return Ok(json!({
                 "act": "no_slot", "ready": tasks.len(), "recovered": recovery.released,
-                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(),
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "opened": opened,
             }));
         }
         Err(error) => return Err(error),

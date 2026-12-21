@@ -47,18 +47,22 @@ pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(us
 
 /// Opens the board's uncovered goal condition as work and reads the board again, so the new task
 /// is ready work this same wake can hand a member. Returns what happened for the wake's record and
-/// the fresh board when a task was opened; a refusal (a credential without `create` on the goal)
-/// leaves the condition on the board for main.
+/// the fresh board when a task was opened. The board shows a condition only to a reader with
+/// `create` on its goal, so an error here is a race or a lost reply; the fixed key makes the next
+/// wake's retry replay rather than open a second task.
 pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Value, Option<Value>) {
-    let shown = &board["uncovered"];
+    let mission = &board["uncovered"]["mission"];
     match super::next_create::open(endpoint, key, board) {
         Ok(None) => (Value::Null, None),
-        Ok(Some(task)) => {
-            let after = client::json_call(endpoint, key, "state", None).ok();
-            (json!({"task": task, "mission": shown["mission"]}), after)
-        }
+        Ok(Some(task)) => match client::json_call(endpoint, key, "state", None) {
+            Ok(after) => (json!({"task": task, "mission": mission}), Some(after)),
+            Err(error) => (
+                json!({"task": task, "mission": mission, "board": error.to_string()}),
+                None,
+            ),
+        },
         Err(error) => (
-            json!({"mission": shown["mission"], "refused": error.to_string()}),
+            json!({"mission": mission, "error": error.to_string()}),
             None,
         ),
     }
