@@ -4,20 +4,26 @@ Green concepts cite Lean definitions whose names the compiler resolves, which sh
 An arrow is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.
 Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.
-Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.
+Not covered yet: the product apps, the session concept, and vocabulary entries for mission, area, landing and cron wake.
 
 ## Map
 
 ```mermaid
 flowchart TD
+    mission["Mission"]:::named
+    area["Area"]:::named
     task["Task"]:::named
     report["Report"]:::named
     verdict["Verdict"]:::named
     landing["Landing"]:::named
     wake["Cron wake"]:::named
     conversation["Conversation"]:::named
+    task -->|"accepted-work"| mission
+    task -->|"dropped-work"| mission
+    mission -->|"goal-placement"| area
+    mission -->|"lasting-area"| area
     report -->|"report-names-latest"| verdict
     verdict -->|"accept-completes"| task
     verdict -->|"reject-reopens"| task
@@ -60,6 +66,10 @@ Rules open from many phases are not drawn:
 
 | Name | When | Then | Meaning | Evidence | Status |
 |---|---|---|---|---|---|
+| accepted-work | task.accept | mission.check | Accepted work contributes to closure alongside any dropped work. | Lean `AcBoard.goalClosed` | Lean name resolves |
+| dropped-work | task.cancel | mission.check | A cancellation can close the mission when it finishes the last outstanding task. | Lean `AcBoard.finished` | Lean name resolves |
+| goal-placement | mission.group | area.lookup | A task inherits its goal’s recorded area. Missing placement stays visible. | Lean `AcBoard.areaOf` | Lean name resolves |
+| lasting-area | mission.check | area.place | Closing a mission leaves its area available for future goals. | Design [docs/design/Areas.md](<../docs/design/Areas.md>) | cited, unchecked |
 | report-names-latest | report.report | verdict.accept | A verdict must name the latest delivered report of the current sortie. | Lean `AcJournal.Guard.report` | Lean name resolves |
 | accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | reject-reopens | verdict.reject | task.claim | Rejecting returns the task to ready and clears the sortie, so the next claim starts a new generation. | Lean `AcJournal.Action.rule` | Lean name resolves |
@@ -71,6 +81,62 @@ Rules open from many phases are not drawn:
 | wake-returns-route | wake.release | conversation.return | After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
 | message-wakes | conversation.comment | wake.select | A new or amended unread message lets a waiting task be considered when the wake permits continuation. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
 | ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states. | File `.agents/skills/member/SKILL.md` | cited, unchecked |
+
+## Mission
+
+Purpose: Give one consumer outcome a finish even when tasks in several repositories contribute.
+Code names: goal, mission.
+Vocabulary entry: none yet.
+Status: cites Lean names that resolve.
+
+### State
+
+- revision: The current statement of the goal.
+- work: The tasks belonging to this mission and their phases.
+
+### Actions
+
+- group: Keep contributions to the same outcome under one goal.
+- check: Recompute closure from all current task phases.
+
+### Operational principle
+
+With no tasks the mission is open. With work it closes when every task is in one of these phases: accepted, cancelled. One cancelled task alone leaves it closed. Cancellation drops work without establishing success. The [roadmap](Roadmap.md) asks us to count the outcome once across repositories. This is a planning rule.
+
+### Evidence
+
+- Lean `AcBoard.goalClosed`
+- Lean `AcBoard.finishedPhases`
+- Lean `AcBoard.a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work`
+- Code [crates/ac-cli/src/workspace/board/mod.rs](<../crates/ac-cli/src/workspace/board/mod.rs>)
+
+## Area
+
+Purpose: Keep responsibility for a product concern visible across successive missions.
+Code names: area, goal placement.
+Vocabulary entry: none yet.
+Status: cites Lean names that resolve.
+
+### State
+
+- standard: What good means for this concern and what evidence shows its current quality.
+- placements: The goals assigned to the area.
+
+### Actions
+
+- place: Use the first matching question in the [area catalogue](Areas.yaml) to choose one area for a goal.
+- lookup: Read the recorded placement through the goal. Work without a goal has no area.
+
+### Operational principle
+
+The area persists after its missions close. For example, placing the launch goal in correctness gives its work the area correctness. With only the other goal placed it is unplaced.
+
+### Evidence
+
+- Lean `AcBoard.areaOf`
+- Lean `AcBoard.a_conversation_outside_a_goal_has_no_area`
+- Lean `AcBoard.no_area_is_found_where_no_goal_names_one`
+- Design [docs/design/Areas.md](<../docs/design/Areas.md>)
 
 ## Task
 
