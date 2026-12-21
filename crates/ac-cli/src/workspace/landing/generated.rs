@@ -95,8 +95,8 @@ pub fn screen_path(web: bool, markdown: bool, workspace_test: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn screens_ready(web: bool, changed: Option<bool>) -> bool {
-    !web || changed.is_some()
+pub fn screens_ready(web: bool, recorded: bool) -> bool {
+    !web || recorded
 }
 
 #[rustfmt::skip]
