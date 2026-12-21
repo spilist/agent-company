@@ -307,6 +307,7 @@ fn project(
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let next = worker::next::project(tx, &journal, &goals, &every, all_asked, &perf, &mains)?;
+    let uncovered = worker::next::uncovered(tx, &journal, &goals, &mains)?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
@@ -377,6 +378,7 @@ fn project(
         interpretations,
         goals,
         next,
+        uncovered,
         boards,
         links,
         repositories,

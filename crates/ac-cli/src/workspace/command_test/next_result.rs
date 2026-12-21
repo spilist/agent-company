@@ -1,7 +1,4 @@
 use super::Workspace;
-use super::delivery::worker::{STARTER, register_starter};
-use super::delivery::{Overlord, until};
-use super::seat_loop;
 use serde_json::{Value, json};
 use sha2::Digest;
 use std::process::Command;
@@ -313,52 +310,87 @@ fn a_reported_condition_names_its_independent_consumer_to_assess() {
     );
 }
 
-#[test]
-fn seat_no_work_names_the_next_assess_instead_of_no_work() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    seat_loop::project(&root);
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    seat_loop::ready_task(&w);
-    let task = "ws-request-task";
-    let taken = w.apply(
-        "take-main",
-        STARTER,
-        json!({"operation":"take","task":task,"expected":w.basis()}),
+/// One `ac worker cron` wake against the fixture's server with a fake `codex` that records the
+/// line it was started with and exits.
+#[cfg(target_os = "linux")]
+fn wake(w: &Workspace, root: &std::path::Path, actor: &str) -> Value {
+    let path = format!(
+        "{}:{}",
+        root.join("bin").display(),
+        std::env::var("PATH").unwrap()
     );
-    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
-    w.apply(
-        "report-main",
-        STARTER,
-        json!({"operation":"report","task":task,"expected":w.basis(),"sortie":sortie,
-            "summary":"Ready for the consumer.","evidence":[{"reference":"fixture","observation":"Delivered."}]}),
-    );
-    seat_loop::enable(&w);
-    let reason = until("next assess reason", || {
-        let reason = w.show()["seat"]["reason"].as_str()?.to_owned();
-        reason.starts_with("next_assess:").then_some(reason)
-    });
-    assert!(reason.contains(task), "{reason}");
+    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "cron"])
+        .arg(root.join("state"))
+        .arg(&w.endpoint)
+        .arg(w.credential(actor))
+        .arg(root.join("repo"))
+        .arg("codex")
+        .env("PATH", path)
+        .env("AC_SLOTS", root.join("slots"))
+        .env("AC_SLOT_COUNT", "2")
+        .output()
+        .unwrap();
     assert!(
-        stand.posts(201).is_empty(),
-        "no window is opened for a reported task"
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
     );
-    w.stop();
+    serde_json::from_slice(&out.stdout).unwrap()
 }
 
+#[cfg(target_os = "linux")]
+fn wake_fixture(root: &std::path::Path) {
+    let (repo, bin) = (root.join("repo"), root.join("bin"));
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=fixture",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ][..],
+    ] {
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let fake = bin.join("codex");
+    std::fs::write(
+        &fake,
+        format!(
+            concat!(
+                "#!",
+                "/bin/sh\n",
+                "for line; do :; done\nprintf '%s\\n' \"$line\" >> {}\n"
+            ),
+            root.join("prompts").display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(target_os = "linux")]
 #[test]
-fn an_open_goal_revision_condition_is_materialized_once_and_taken() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    seat_loop::project(&root);
-    let _stand = Overlord::start(&w, vec![]);
-    w.start();
-    w.apply(
-        "register-a",
-        "commander",
-        json!({"operation":"register","session":"worker-a","engine":"codex","provider_session":"fixture-worker-a","label":"worker-a"}),
-    );
+fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_takes_it() {
+    let w = Workspace::new();
+    let wakes = tempfile::tempdir().unwrap();
+    wake_fixture(wakes.path());
     let thread = w.apply(
         "condition-discussion",
         "commander",
@@ -382,7 +414,7 @@ fn an_open_goal_revision_condition_is_materialized_once_and_taken() {
         .find(|t| t["id"] == thread)
         .unwrap()["basis"]
         .clone();
-    let intent = "1. Counterexample: an open goal condition has no task.\nRuled out by materializing the next condition.";
+    let intent = "1. Counterexample: an open goal condition has no task.\nRuled out by opening the next condition.";
     let mission = w.apply(
         "open-revision-goal",
         "commander",
@@ -393,42 +425,74 @@ fn an_open_goal_revision_condition_is_materialized_once_and_taken() {
         .as_str()
         .unwrap()
         .to_owned();
-    register_starter(&w);
-    seat_loop::bind_main(&w, source.clone());
-    grant(
-        &w,
-        "grant-main-create",
-        STARTER,
-        json!({"kind":"company"}),
-        "create",
-    );
-    grant(
-        &w,
-        "grant-main-assess",
-        STARTER,
-        json!({"kind":"company"}),
-        "assess",
-    );
-    seat_loop::enable(&w);
-    let created = until("condition task created", || {
-        let view = w.show();
-        view["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["mission"] == mission)
-            .cloned()
-    });
+    let condition = "Counterexample: an open goal condition has no task. Ruled out by opening the next condition.";
+    let shown = w.show();
     assert_eq!(
-        created["revisions"].as_array().unwrap().last().unwrap()["title"],
-        "Counterexample: an open goal condition has no task. Ruled out by materializing the next condition."
+        shown["uncovered"]["mission"], mission,
+        "{}",
+        shown["uncovered"]
     );
-    let condition = "Counterexample: an open goal condition has no task. Ruled out by materializing the next condition.";
+    assert_eq!(shown["uncovered"]["condition"], condition);
+    assert_eq!(shown["uncovered"]["thread"], thread);
+    assert_eq!(shown["next"]["action"], "create", "{}", shown["next"]);
     let digest: String = sha2::Sha256::digest(format!("{mission}:1:{condition}").as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    let request_key = format!("next-{}", &digest[..48]);
+    assert_eq!(shown["uncovered"]["key"], format!("next-{}", &digest[..48]));
+    let tasks_of = |w: &Workspace| -> Vec<Value> {
+        w.show()["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["mission"] == mission)
+            .cloned()
+            .collect()
+    };
+
+    // A member credential with only `work` is refused and the condition stays on the board.
+    register(&w, "cron-host");
+    grant(
+        &w,
+        "grant-cron-work",
+        "cron-host",
+        json!({"kind":"company"}),
+        "work",
+    );
+    let refused = wake(&w, wakes.path(), "cron-host");
+    assert_eq!(refused["act"], "idle", "{refused}");
+    assert!(refused["opened"]["refused"].is_string(), "{refused}");
+    assert!(tasks_of(&w).is_empty());
+    assert_eq!(w.show()["uncovered"]["mission"], mission);
+
+    // With `create` the wake opens it once and hands it to the member it starts.
+    grant(
+        &w,
+        "grant-cron-create",
+        "cron-host",
+        json!({"kind":"company"}),
+        "create",
+    );
+    let ran = wake(&w, wakes.path(), "cron-host");
+    assert_eq!(ran["act"], "ran", "{ran}");
+    assert_eq!(ran["released"], true, "{ran}");
+    let created = tasks_of(&w);
+    assert_eq!(created.len(), 1, "{created:?}");
+    let task = created[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(ran["opened"]["task"], task, "{ran}");
+    assert_eq!(created[0]["state"]["phase"], "ready");
+    assert_eq!(
+        created[0]["revisions"][0]["requirements"],
+        format!("1. {condition}")
+    );
+    let prompts = std::fs::read_to_string(wakes.path().join("prompts")).unwrap();
+    assert!(prompts.contains(&task), "{prompts}");
+    assert!(w.show()["uncovered"].is_null(), "{}", w.show()["uncovered"]);
+
+    // Another observer's request with the same key opens nothing new, and a later wake with
+    // the task still ready opens nothing either.
+    let again = wake(&w, wakes.path(), "cron-host");
+    assert!(again["opened"].is_null(), "{again}");
     let basis = w.show()["threads"]
         .as_array()
         .unwrap()
@@ -436,63 +500,40 @@ fn an_open_goal_revision_condition_is_materialized_once_and_taken() {
         .find(|t| t["id"] == thread)
         .unwrap()["basis"]
         .clone();
-    let replay = w.apply(
-        &request_key,
-        STARTER,
-        json!({"operation":"work","thread":thread,"basis":basis,"mission":mission,
-            "mission_revision":1,"title":"Counterexample: an open goal condition has no task. Ruled out by materializing the next condition.",
-            "requirements":format!("1. {condition}"),"consumer":STARTER,"session":null,"repository":null}),
+    let _ = w
+        .command(
+            shown["uncovered"]["key"].as_str().unwrap(),
+            "worker-a",
+            json!({"operation":"work","thread":thread,"basis":basis,"mission":mission,
+            "mission_revision":1,"title":condition,"requirements":format!("1. {condition}"),
+            "consumer":"commander","session":null,"repository":null}),
+        )
+        .output()
+        .unwrap();
+    assert_eq!(
+        tasks_of(&w).len(),
+        1,
+        "the same condition opens one task only"
     );
-    assert_eq!(replay["result"]["object"], created["id"]);
-    let tasks: Vec<Value> = w.show()["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|t| t["mission"] == mission)
-        .cloned()
-        .collect();
-    assert_eq!(tasks.len(), 1, "the same condition creates one task only");
-    let task = created["id"].as_str().unwrap().to_owned();
-    register(&w, "worker-c");
-    grant(
-        &w,
-        "grant-c-work",
-        "worker-c",
-        json!({"kind":"target","key":format!("task:{task}")}),
-        "work",
-    );
-    let task_thread = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["target"] == json!({"kind":"task","id":task}))
-        .unwrap()
-        .clone();
-    w.apply(
-        "assign-c",
-        STARTER,
-        json!({"operation":"assign","thread":task_thread["id"],"generation":task_thread["generation"],
-            "expected":task_thread["basis"]["task"]["expected"],"session":"worker-c","reason":"Fresh worker takes next condition"}),
-    );
-    let taken = take(&w, "take-c", "worker-c", &task);
+
+    // The member woken for it takes it with its standing grant; the consumer accepts.
+    let taken = take(&w, "take-cron", "cron-host", &task);
     let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
-    report(&w, "report-c", "worker-c", &task, &sortie);
-    let next = w.show()["next"].clone();
-    assert_eq!(next["action"], "assess", "{next}");
-    assert_eq!(next["actor"], STARTER, "{next}");
+    report(&w, "report-cron", "cron-host", &task, &sortie);
     accept(
         &w,
-        "accept-c",
-        STARTER,
+        "accept-cron",
+        "commander",
         &task,
-        "an open goal condition has no task. Ruled out by materializing the next condition.",
+        "an open goal condition has no task. Ruled out by opening the next condition.",
     );
+    let after = w.show();
+    assert!(after["uncovered"].is_null(), "{}", after["uncovered"]);
     assert!(
-        w.show()["next"]["reason"]
+        after["next"]["reason"]
             .as_str()
             .is_some_and(|r| r.starts_with("achieved:")),
         "{}",
-        w.show()["next"]
+        after["next"]
     );
-    w.stop();
 }

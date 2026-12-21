@@ -428,6 +428,9 @@ pub struct View {
     pub repositories: Vec<super::repositories::Shown>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<super::worker::next::NextWork>,
+    /// A goal condition no task covers yet, which a free cron member opens as work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uncovered: Option<super::worker::next::Uncovered>,
     /// Worker statistics from the journal records, for the company index.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stats: Option<super::stats::Stats>,

@@ -45,6 +45,25 @@ pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(us
     Ok((threads.len() - refused.len(), refused))
 }
 
+/// Opens the board's uncovered goal condition as work and reads the board again, so the new task
+/// is ready work this same wake can hand a member. Returns what happened for the wake's record and
+/// the fresh board when a task was opened; a refusal (a credential without `create` on the goal)
+/// leaves the condition on the board for main.
+pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Value, Option<Value>) {
+    let shown = &board["uncovered"];
+    match super::next_create::open(endpoint, key, board) {
+        Ok(None) => (Value::Null, None),
+        Ok(Some(task)) => {
+            let after = client::json_call(endpoint, key, "state", None).ok();
+            (json!({"task": task, "mission": shown["mission"]}), after)
+        }
+        Err(error) => (
+            json!({"mission": shown["mission"], "refused": error.to_string()}),
+            None,
+        ),
+    }
+}
+
 pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();

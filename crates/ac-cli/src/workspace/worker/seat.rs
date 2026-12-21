@@ -367,11 +367,11 @@ fn tick(
         set_reason(store, "overloaded");
         return Ok(Some(Duration::from_secs(2)));
     }
+    // No task can be a candidate at this journal snapshot, so the state would start nothing.
     if let Some(idle) = seat_idle::idle(&db) {
         seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
-        let reason = super::next::idle_reason(endpoint, &key, &db, &main, idle)?;
-        set_reason(store, &reason);
+        set_reason(store, &idle.reason());
         return Ok(Some(Duration::from_secs(2)));
     }
     let view = client::json_call(endpoint, &key, STATE, None)

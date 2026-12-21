@@ -1,6 +1,6 @@
 use super::super::Result;
-use crate::journal::types::Mission;
-use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Value, json};
+use std::path::Path;
 
 pub(super) fn normalize(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -21,75 +21,42 @@ pub(super) fn numbered_conditions(intent: &str) -> Vec<String> {
     found
 }
 
-pub(super) fn materialize(
-    endpoint: &str,
-    key_path: &std::path::Path,
-    db: &Connection,
-    main: Option<&str>,
-    next: &serde_json::Value,
-) -> String {
-    match materialize_inner(endpoint, key_path, db, main, next) {
-        Ok(reason) => reason,
-        Err(error) => format!("stop:next_create_failed:{error}"),
-    }
+/// The `work` request that opens the board's uncovered goal condition, or none when the board
+/// shows none. Every field comes from the snapshot that projected it, so a stale board is refused
+/// by the thread basis and the fixed key opens the condition at most once.
+pub(super) fn request(board: &Value) -> Option<Value> {
+    let open = board["uncovered"].as_object()?;
+    let condition = open.get("condition")?.as_str()?;
+    let title: String = condition.chars().take(120).collect();
+    Some(json!({"key": open.get("key")?, "acting": null, "command": {
+        "operation": "work",
+        "thread": open.get("thread")?,
+        "basis": open.get("basis")?,
+        "mission": open.get("mission")?,
+        "mission_revision": open.get("revision")?,
+        "title": title,
+        "requirements": format!("1. {condition}"),
+        "consumer": open.get("consumer")?,
+        "session": null,
+        "repository": open.get("repository").cloned().unwrap_or(Value::Null),
+    }}))
 }
 
-fn materialize_inner(
-    endpoint: &str,
-    key_path: &std::path::Path,
-    db: &Connection,
-    main: Option<&str>,
-    next: &serde_json::Value,
-) -> Result<String> {
-    let mission_id = next["mission"].as_str().ok_or("Missing mission")?;
-    let condition = next["condition"].as_str().ok_or("Missing condition")?;
-    let mission: Mission =
-        crate::journal::store::load(db, "SELECT document FROM missions WHERE id=?1", mission_id)?;
-    let revision = mission.current().revision;
-    if next["revision"]
-        .as_u64()
-        .is_some_and(|seen| seen != revision)
-    {
-        return Ok("stop:condition_stale".into());
-    }
-    let thread: Option<String> = db
-        .query_row(
-            "SELECT thread FROM workspace_interpretations
-             WHERE json_extract(document,'$.kind')='mission'
-               AND json_extract(document,'$.object')=?1
-             ORDER BY rowid DESC LIMIT 1",
-            [mission_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(thread) = thread else {
-        return Ok(format!("stop:missing_mission_thread:{mission_id}"));
+/// Opens the board's uncovered goal condition as work with this member's credential. `Ok(None)`
+/// means the board shows none; a refusal (for a credential without `create` on the goal) is the
+/// error the caller reports.
+pub(super) fn open(endpoint: &str, key: &Path, board: &Value) -> Result<Option<String>> {
+    let Some(request) = request(board) else {
+        return Ok(None);
     };
-    let basis = serde_json::to_value(super::super::threads::basis(db, &thread)?)?;
-    let title: String = condition.chars().take(120).collect();
-    let consumer = main.unwrap_or("commander");
-    let digest = crate::storage::digest(format!("{mission_id}:{revision}:{condition}").as_bytes());
-    let key = format!("next-{}", &digest[..48]);
-    let command = serde_json::json!({
-        "operation":"work",
-        "thread":thread,
-        "basis":basis,
-        "mission":mission_id,
-        "mission_revision":revision,
-        "title":title,
-        "requirements":format!("1. {condition}"),
-        "consumer":consumer,
-        "session":null,
-        "repository":mission.repository.clone()
-    });
-    let request = serde_json::json!({"key":key,"command":command});
-    let response =
-        super::super::client::session_call(endpoint, key_path, "commands", Some(&request))?;
-    let created = response["result"]["object"]
-        .as_str()
-        .or_else(|| response["result"]["key"].as_str())
-        .unwrap_or(condition);
-    Ok(format!("next_created:{created}"))
+    let receipt =
+        super::super::client::acting_call(endpoint, key, None, "commands", Some(&request))?;
+    Ok(Some(
+        receipt["result"]["object"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    ))
 }
 
 #[cfg(test)]

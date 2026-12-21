@@ -8,6 +8,7 @@ use crate::workspace::board::{Goal, GoalCondition, GoalWork};
 use crate::workspace::lifecycle;
 use crate::workspace::perf;
 use crate::workspace::worker::next::project;
+use rusqlite::Connection;
 
 fn event() -> Event {
     Event {
@@ -21,26 +22,30 @@ fn event() -> Event {
     }
 }
 
+fn revision(revision: u64, intent: &str) -> MissionRevision {
+    MissionRevision {
+        revision,
+        title: "Goal".into(),
+        intent: intent.into(),
+        source: Source {
+            session: "s".into(),
+            event: "e".into(),
+            snapshot: "d".into(),
+        },
+        original: event(),
+        before: vec![],
+        after: vec![],
+        actor: "main".into(),
+        recorded_at: "2026-12-20T00:00:00Z".into(),
+        amended: None,
+    }
+}
+
 fn mission(intent: &str) -> Mission {
     Mission {
         id: "m1".into(),
         repository: Some("ac".into()),
-        revisions: vec![MissionRevision {
-            revision: 1,
-            title: "Goal".into(),
-            intent: intent.into(),
-            source: Source {
-                session: "s".into(),
-                event: "e".into(),
-                snapshot: "d".into(),
-            },
-            original: event(),
-            before: vec![],
-            after: vec![],
-            actor: "main".into(),
-            recorded_at: "2026-12-20T00:00:00Z".into(),
-            amended: None,
-        }],
+        revisions: vec![revision(1, intent)],
     }
 }
 
@@ -108,24 +113,19 @@ fn closed_goal() -> Goal {
     }
 }
 
-#[test]
-fn exhausted_closed_goal_with_uncovered_latest_revision_condition_creates() {
+fn revised(first: &str, latest: &str) -> Mission {
+    let mut mission = mission(first);
+    mission.revisions.push(revision(2, latest));
+    mission
+}
+
+fn next_of(journal: &Journal) -> crate::workspace::worker::next::NextWork {
     let db = Connection::open_in_memory().unwrap();
-    let journal = Journal {
-        schema: "ac.journal.v1",
-        store: "store".into(),
-        observed_at: "2026-12-20T00:00:00Z".into(),
-        missions: vec![mission(
-            "1. old condition\n2. Counterexample: remaining condition.\nRuled out by creating it.",
-        )],
-        tasks: vec![task("1. old condition")],
-        entries: vec![],
-    };
     let dir = tempfile::tempdir().unwrap();
     let perf = perf::projection(dir.path()).0;
-    let next = project::<()>(
+    project::<()>(
         &db,
-        &journal,
+        journal,
         &[closed_goal()],
         &[],
         &[],
@@ -133,29 +133,63 @@ fn exhausted_closed_goal_with_uncovered_latest_revision_condition_creates() {
         &lifecycle::Mains::default(),
     )
     .unwrap()
-    .unwrap();
+    .unwrap()
+}
+
+fn journal(missions: Vec<Mission>) -> Journal {
+    Journal {
+        schema: "ac.journal.v1",
+        store: "store".into(),
+        observed_at: "2026-12-20T00:00:00Z".into(),
+        missions,
+        tasks: vec![task("1. Old condition worded by main")],
+        entries: vec![],
+    }
+}
+
+#[test]
+fn a_condition_a_revision_adds_after_the_work_is_exhausted_is_created() {
+    let next = next_of(&journal(vec![revised(
+        "1. old condition",
+        "1. old condition\n2. Counterexample: remaining condition.\nRuled out by creating it.",
+    )]));
     assert_eq!(next.action, "create");
     assert_eq!(
         next.condition.as_deref(),
         Some("Counterexample: remaining condition. Ruled out by creating it."),
     );
-    assert_eq!(next.revision, Some(1));
-    let journal = Journal {
-        missions: vec![mission("1. old condition")],
-        tasks: vec![task("1. old condition")],
-        ..journal
-    };
-    let next = project::<()>(
-        &db,
-        &journal,
-        &[closed_goal()],
-        &[],
-        &[],
-        &perf,
-        &lifecycle::Mains::default(),
-    )
-    .unwrap()
-    .unwrap();
+    assert_eq!(next.revision, Some(2));
+}
+
+#[test]
+fn a_condition_the_planner_already_saw_is_not_reopened_however_it_was_worded() {
+    // Main wrote the task in its own words against revision 1, which held both conditions: the
+    // live board had four such closed goals that a text match alone would have reopened.
+    let next = next_of(&journal(vec![mission(
+        "1. old condition\n2. Counterexample: remaining condition.\nRuled out by creating it.",
+    )]));
     assert_eq!(next.action, "stop");
     assert!(next.reason.starts_with("achieved:"), "{}", next.reason);
+}
+
+#[test]
+fn the_work_request_carries_the_projected_goal_thread_basis_and_fixed_key() {
+    assert_eq!(request(&json!({"uncovered": null})), None);
+    let condition = "x".repeat(130);
+    let board = json!({"uncovered": {
+        "mission": "m1", "revision": 2, "condition": condition, "thread": "th",
+        "basis": {"context_revision": 3}, "consumer": "main-a", "key": "next-k"
+    }});
+    let request = request(&board).unwrap();
+    assert_eq!(request["key"], "next-k");
+    let command = &request["command"];
+    assert_eq!(command["operation"], "work");
+    assert_eq!(command["thread"], "th");
+    assert_eq!(command["basis"], json!({"context_revision": 3}));
+    assert_eq!(command["mission_revision"], 2);
+    assert_eq!(command["consumer"], "main-a");
+    assert_eq!(command["session"], Value::Null);
+    assert_eq!(command["repository"], Value::Null);
+    assert_eq!(command["title"].as_str().unwrap().chars().count(), 120);
+    assert_eq!(command["requirements"], format!("1. {condition}"));
 }

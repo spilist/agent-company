@@ -6,8 +6,12 @@ use super::super::{
     store,
     types::{Capability, QuestionView, Target, Thread},
 };
-use crate::journal::{Journal, generated::Phase, types::Task};
-use rusqlite::Connection;
+use crate::journal::{
+    Journal,
+    generated::Phase,
+    types::{Mission, MissionRevision, Task},
+};
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -31,65 +35,143 @@ pub struct NextWork {
     pub revision: Option<u64>,
     pub reason: String,
 }
-impl NextWork {
-    pub fn seat_reason(&self) -> String {
-        match self.action {
-            "stop" => format!("stop:{}", self.reason),
-            "degradation" => format!("next_degradation:{}", self.reason),
-            _ => format!(
-                "next_{}:{}@{}",
-                self.action,
-                self.task
-                    .as_deref()
-                    .or(self.mission.as_deref())
-                    .unwrap_or("-"),
-                self.actor.as_deref().unwrap_or("free")
-            ),
+/// One numbered condition of a goal's latest revision that no task covers, with what opening it as
+/// work needs: the goal's interpretation thread and its current basis, read in the same snapshot.
+/// The request key is fixed by goal, revision and condition, so every observer opens it once.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Uncovered {
+    pub mission: String,
+    pub revision: u64,
+    pub condition: String,
+    pub thread: String,
+    pub basis: serde_json::Value,
+    pub consumer: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    pub key: String,
+}
+
+/// The goals' latest-revision conditions that no task covers, in mission order. A condition is
+/// covered when its text is in a task's title or requirements, or when a task was planned against
+/// a goal revision that already held it: main words requirements its own way, so a condition the
+/// planner saw is not reopened, and only a goal without tasks or a revision that adds a condition
+/// yields one.
+pub(super) fn uncovered_conditions<'a>(
+    journal: &'a Journal,
+    goals: &[Goal],
+) -> Vec<(&'a Mission, &'a MissionRevision, String)> {
+    let mut ordered: Vec<&Goal> = goals.iter().collect();
+    ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
+    let mut found = Vec::new();
+    for goal in ordered {
+        let Some(mission) = journal.missions.iter().find(|m| m.id == goal.mission) else {
+            continue;
+        };
+        let latest = mission.current();
+        let tasks: Vec<&Task> = journal
+            .tasks
+            .iter()
+            .filter(|task| task.mission == goal.mission)
+            .collect();
+        let texts: Vec<String> = tasks
+            .iter()
+            .map(|task| {
+                let revision = task.requirements();
+                super::next_create::normalize(&format!(
+                    "{} {}",
+                    revision.title, revision.requirements
+                ))
+            })
+            .collect();
+        let planned: std::collections::HashSet<String> = mission
+            .revisions
+            .iter()
+            .filter(|revision| {
+                tasks.iter().any(|task| {
+                    task.revisions
+                        .iter()
+                        .any(|r| r.mission_revision == revision.revision)
+                })
+            })
+            .flat_map(|revision| super::next_create::numbered_conditions(&revision.intent))
+            .map(|condition| super::next_create::normalize(&condition))
+            .collect();
+        if let Some(condition) = super::next_create::numbered_conditions(&latest.intent)
+            .into_iter()
+            .find(|condition| {
+                let normal = super::next_create::normalize(condition);
+                !planned.contains(&normal) && !texts.iter().any(|text| text.contains(&normal))
+            })
+        {
+            found.push((mission, latest, condition));
         }
     }
+    found
 }
 
-pub(super) fn idle_reason(
-    endpoint: &str,
-    key: &std::path::Path,
+/// The first uncovered condition whose goal has an interpretation thread to open work on.
+pub fn uncovered(
     db: &Connection,
-    main: &str,
-    idle: super::seat_idle::Idle,
-) -> Result<String> {
-    if !matches!(idle, super::seat_idle::Idle::NoReady) {
-        return Ok(idle.reason());
+    journal: &Journal,
+    goals: &[Goal],
+    mains: &lifecycle::Mains,
+) -> Result<Option<Uncovered>> {
+    for (mission, revision, condition) in uncovered_conditions(journal, goals) {
+        let thread: Option<String> = db
+            .query_row(
+                "SELECT thread FROM workspace_interpretations
+                 WHERE json_extract(document,'$.kind')='mission'
+                   AND json_extract(document,'$.object')=?1
+                 ORDER BY rowid DESC LIMIT 1",
+                [&mission.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(thread) = thread else { continue };
+        let basis = serde_json::to_value(super::super::threads::basis(db, &thread)?)?;
+        let digest = crate::storage::digest(
+            format!("{}:{}:{condition}", mission.id, revision.revision).as_bytes(),
+        );
+        return Ok(Some(Uncovered {
+            mission: mission.id.clone(),
+            revision: revision.revision,
+            condition,
+            thread,
+            basis,
+            consumer: mains.live.clone().unwrap_or_else(|| "commander".into()),
+            repository: mission.repository.clone(),
+            key: format!("next-{}", &digest[..48]),
+        }));
     }
-    let view = match super::super::client::json_call(endpoint, key, super::seat::STATE, None) {
-        Ok(view) => view,
-        Err(error) => return Ok(format!("stop:state_unreadable:{error}")),
-    };
-    if view["next"]["action"] == "create" {
-        return Ok(super::next_create::materialize(
-            endpoint,
-            key,
-            db,
-            Some(main),
-            &view["next"],
+    Ok(None)
+}
+
+/// The board's text lines for the next step and for a goal condition no task covers yet.
+pub fn board_line_of(view: &serde_json::Value) -> Vec<String> {
+    let text =
+        |value: &serde_json::Value, name: &str| value[name].as_str().unwrap_or("-").to_owned();
+    let mut lines = Vec::new();
+    let next = &view["next"];
+    if next.is_object() {
+        lines.push(format!(
+            "next {} {} {} {} {}",
+            text(next, "action"),
+            text(next, "task"),
+            text(next, "mission"),
+            text(next, "actor"),
+            text(next, "reason")
         ));
     }
-    Ok(seat_reason_of(&view).unwrap_or_else(|| idle.reason()))
-}
-
-pub fn board_line_of(view: &serde_json::Value) -> Option<String> {
-    let next = view["next"].as_object()?;
-    let field = |name: &str| {
-        next.get(name)
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("-")
-    };
-    Some(format!(
-        "next {} {} {} {} {}",
-        field("action"),
-        field("task"),
-        field("mission"),
-        field("actor"),
-        field("reason")
-    ))
+    let open = &view["uncovered"];
+    if open.is_object() {
+        lines.push(format!(
+            "uncovered {} revision {} (a free cron member opens it as work): {}",
+            text(open, "mission"),
+            open["revision"],
+            text(open, "condition")
+        ));
+    }
+    lines
 }
 
 fn object(target: &Target) -> Option<String> {
@@ -211,43 +293,22 @@ pub fn project<C>(
     let mut ordered: Vec<&Goal> = goals.iter().collect();
     ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
     let mut blocked_candidate: Option<NextWork> = None;
-    let mut create_candidate: Option<NextWork> = None;
+    let create_candidate = uncovered_conditions(journal, goals).into_iter().next().map(
+        |(mission, revision, condition)| NextWork {
+            action: "create",
+            mission: Some(mission.id.clone()),
+            task: None,
+            title: Some(revision.title.clone()),
+            reason: format!("goal revision condition has no task: {condition}"),
+            condition: Some(condition),
+            phase: None,
+            actor: Some("main".into()),
+            why: Some(format!("revision {}", revision.revision)),
+            revision: Some(revision.revision),
+        },
+    );
     let mut open_without_work: Option<&Goal> = None;
     for goal in &ordered {
-        if let Some(mission) = journal.missions.iter().find(|m| m.id == goal.mission) {
-            let revision = mission.current();
-            let tasks: Vec<&Task> = tasks
-                .iter()
-                .filter(|task| task.mission == goal.mission)
-                .copied()
-                .collect();
-            let covered = |condition: &str| {
-                let condition = super::next_create::normalize(condition);
-                tasks.iter().any(|task| {
-                    let revision = task.requirements();
-                    let text = format!("{} {}", revision.title, revision.requirements);
-                    let text = super::next_create::normalize(&text);
-                    text.contains(&condition)
-                })
-            };
-            if let Some(condition) = super::next_create::numbered_conditions(&revision.intent)
-                .into_iter()
-                .find(|condition| !covered(condition))
-            {
-                create_candidate.get_or_insert(NextWork {
-                    action: "create",
-                    mission: Some(goal.mission.clone()),
-                    task: None,
-                    title: Some(revision.title.clone()),
-                    condition: Some(condition.clone()),
-                    phase: None,
-                    actor: Some("main".into()),
-                    why: Some(format!("revision {}", revision.revision)),
-                    revision: Some(revision.revision),
-                    reason: format!("goal revision condition has no task: {condition}"),
-                });
-            }
-        }
         if goal.closed {
             continue;
         }
@@ -474,25 +535,6 @@ pub fn project<C>(
         }));
     }
     Ok(None)
-}
-
-pub(crate) fn seat_reason_of(view: &serde_json::Value) -> Option<String> {
-    let next = &view["next"];
-    let action = next["action"].as_str()?;
-    let reason = next["reason"].as_str().unwrap_or("");
-    Some(match action {
-        "stop" => format!("stop:{reason}"),
-        "degradation" => format!("next_degradation:{reason}"),
-        _ => format!(
-            "next_{}:{}@{}",
-            action,
-            next["task"]
-                .as_str()
-                .or(next["mission"].as_str())
-                .unwrap_or("-"),
-            next["actor"].as_str().unwrap_or("free")
-        ),
-    })
 }
 
 #[cfg(test)]

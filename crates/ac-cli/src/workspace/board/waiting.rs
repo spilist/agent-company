@@ -267,11 +267,11 @@ pub(in crate::workspace) fn queue_steps(
 /// dates the turn (`turnSince`, `reopenedAt`), oldest first (`pulseBefore`) up to `pulseShown`,
 /// and the goal’s first acceptance. Only an actual binding establishes a main tenure. A report's
 /// hold reads every question (`asked`); only the pending answers keep to the reader's `questions`.
-pub fn pulse<C>(
+pub fn pulse(
     installed: Option<&str>,
     (questions, asked): (&[super::QuestionView], &[super::QuestionView]),
     goals: &mut [Goal],
-    threads: &[Thread<C>],
+    threads: &[Thread],
     journal: &Journal,
     db: &rusqlite::Connection,
     reviewers: &HashMap<String, String>,
