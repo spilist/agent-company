@@ -6,7 +6,6 @@ import type { Question, Workspace } from './workspace.ts';
 export const readThread = (root: string, id: string) => root + '?read=thread&id=' + encodeURIComponent(id);
 export const readDecision = (root: string, id: string) => root + '?read=decision&id=' + encodeURIComponent(id);
 type Link = { href: string; title: string };
-// The place a reader address names, without the passage or cited version it opens at.
 const target = (href = '') => href.split(/&(?:source|section)=/)[0];
 type File = { repo: string; path: string };
 const documentPath = /\.(?:md|markdown|ya?ml)$/i;
@@ -35,7 +34,6 @@ export function readerLinks(data: Workspace | null, root: string) {
   const repositories = data?.actor === 'commander' ? data.repositories.filter(r => r.checkout) : [];
   const files = new Map<string, Link>();
   const titles = new Map<string, Link | null>();
-  // A document path is unique across checkouts on its own; a wiki title never makes it ambiguous.
   const paths = new Map<string, Link | null>();
   const exact = new Map<string, Link>();
   const pages = data?.wiki.publications.filter(p => p.state === 'published') ?? [];
@@ -86,7 +84,6 @@ export function readerLinks(data: Workspace | null, root: string) {
     if (base) return file(base.repo, path);
     return paths.get(path) ?? undefined;
   }
-  // A same-app reader address keeps the section it points into, and a cited version only when it resolves back here.
   function located(link: Link | undefined, query: URLSearchParams, cited = false): Link | undefined {
     if (!link) return;
     const source = cited ? query.get('source') : null;
