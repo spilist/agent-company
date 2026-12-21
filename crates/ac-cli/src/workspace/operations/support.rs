@@ -1,4 +1,4 @@
-use super::decision_authority;
+use crate::workspace::authority::decision_authority;
 use crate::workspace::{
     Result, images, store, threads,
     types::{Command, Request},
@@ -13,7 +13,7 @@ pub(crate) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
+pub(crate) fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
     match &request.command {
         Command::Discuss { target, .. } => Ok(Some(target.key())),
         _ => request
@@ -177,6 +177,17 @@ pub(crate) fn event_with_kind(
         json!({"provider":"ac.workspace","actor":request.actor,"parent":thread,"body":body});
     if let Some(ids) = omitted {
         record["retro_omitted"] = ids;
+    }
+    if matches!(
+        request.command,
+        Command::Comment {
+            request_reply: Some(true),
+            ..
+        }
+    ) && request.key.starts_with("mcp-")
+        && crate::workspace::mcp::relay(thread, &request.key, body).is_some()
+    {
+        record["relay"] = json!(true);
     }
     record["main"] = json!(is_main_author(db, &request.actor));
     let event = Event {

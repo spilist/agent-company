@@ -7,6 +7,7 @@ use std::path::Path;
 
 mod questions;
 mod recognition;
+pub(crate) use questions::question_reuse;
 pub(super) use questions::{latest_question, question, questions};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
@@ -71,7 +72,13 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     Ok(())
 }
 
-pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
+pub fn execute(
+    db: &Connection,
+    root: &Path,
+    request: &Request,
+    at: &str,
+    issue_baseline: Option<Result<super::issue_watch::Baseline>>,
+) -> Result<Value> {
     use operations::nonblank;
     let run = |command: JournalCommand| -> Result<journal::Receipt> {
         journal::store::apply_in(
@@ -126,7 +133,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             )?;
             Ok(doc)
         }
-        Command::Question { .. } => questions::create(db, request, at),
+        Command::Question { .. } => questions::create(db, request, at, issue_baseline),
         Command::Answer {
             thread,
             question,

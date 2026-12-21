@@ -67,6 +67,15 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
     let questions = kept(&view["questions"], "id", &questions);
 
     let mut threads: BTreeSet<String> = ids(&decisions, "thread").filter_map(text).collect();
+    let proposals: Vec<_> = view["owed_replies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|reply| {
+            threads.extend(text(&reply["thread"]));
+            only(reply, &["thread", "comment", "session", "goal_proposal"])
+        })
+        .collect();
     for thread in view["threads"].as_array().into_iter().flatten() {
         let status = &thread["status"];
         if status["needs_me"] == true || status["also_needs_me"] == true {
@@ -264,6 +273,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         "actor": view["actor"],
         "decisions": decisions,
         "commander_pending": view["commander_pending"],
+        "goal_proposals": proposals,
         "questions": questions,
         "threads": threads,
         "goals": goals,

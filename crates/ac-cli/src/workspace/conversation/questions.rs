@@ -10,6 +10,64 @@ use crate::workspace::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
+pub(crate) fn question_reuse(db: &Connection, request: &Request) -> Result<bool> {
+    let Command::Question {
+        thread,
+        body,
+        options,
+        respondent,
+        affects,
+        supersedes,
+        about,
+        grounds,
+        images,
+        evidence_html,
+        tailscale,
+        steps,
+        secret,
+        ..
+    } = &request.command
+    else {
+        return Ok(false);
+    };
+    if supersedes.is_some() {
+        return Ok(false);
+    }
+    let Some(id) = latest_question(db, thread)? else {
+        return Ok(false);
+    };
+    let stored: Question = journal::store::load(
+        db,
+        "SELECT document FROM workspace_questions WHERE id=?1",
+        &id,
+    )?;
+    let about = match about {
+        Some(QuestionSubject::Issue(url)) => {
+            let reference = crate::workspace::issue_watch::parse_issue_url(url)?;
+            Some(QuestionSubject::Issue(
+                crate::workspace::issue_watch::canonical_issue_url(&reference),
+            ))
+        }
+        other => other.clone(),
+    };
+    let grounds_text = grounds.clone().unwrap_or_default();
+    let image_ids = images.clone().unwrap_or_default();
+    let evidence_text = evidence_html.clone().unwrap_or_default();
+    let same = stored.body == *body
+        && stored.respondent == *respondent
+        && stored.options == *options
+        && stored.affects == *affects
+        && stored.about == about
+        && stored.grounds == grounds_text
+        && stored.images == image_ids
+        && stored.evidence_html == evidence_text
+        && stored.steps == steps.clone().unwrap_or_default()
+        && stored.secret == *secret
+        && stored.tailscale.as_ref() == tailscale.as_deref();
+    let existing = question(db, &id, None)?;
+    Ok(board::replacement(false, false, same, existing.state) == Replacement::Reuse)
+}
+
 pub(in crate::workspace) fn latest_question(
     db: &Connection,
     thread: &str,
@@ -116,7 +174,12 @@ pub(in crate::workspace) fn questions<C>(
         .collect()
 }
 
-pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+pub(in crate::workspace) fn create(
+    db: &Connection,
+    request: &Request,
+    at: &str,
+    issue_baseline: Option<Result<super::super::issue_watch::Baseline>>,
+) -> Result<Value> {
     let Command::Question {
         thread,
         basis,
@@ -156,14 +219,23 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
         operations::nonblank(step, "Step")?;
     }
     validate_links(db, affects)?;
-    match about {
+    let about = match about {
+        Some(QuestionSubject::Issue(url)) => {
+            let reference = crate::workspace::issue_watch::parse_issue_url(url)?;
+            Some(QuestionSubject::Issue(
+                crate::workspace::issue_watch::canonical_issue_url(&reference),
+            ))
+        }
+        other => other.clone(),
+    };
+    match &about {
         Some(QuestionSubject::Wiki(id)) => {
             wiki::published(db, id)?;
         }
         Some(QuestionSubject::Thread(id)) => {
             threads::target(db, id)?;
         }
-        None => {}
+        Some(QuestionSubject::Issue(_)) | None => {}
     }
     let grounds_text = grounds.clone().unwrap_or_default();
     let image_ids = images.clone().unwrap_or_default();
@@ -205,7 +277,7 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
             && stored.respondent == *respondent
             && stored.options == *options
             && stored.affects == *affects
-            && stored.about == *about
+            && stored.about == about
             && stored.grounds == grounds_text
             && stored.images == image_ids
             && stored.evidence_html == evidence_text
@@ -311,6 +383,23 @@ pub(in crate::workspace) fn create(db: &Connection, request: &Request, at: &str)
         "INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",
         params![request.key, thread, replaces, doc.to_string()],
     )?;
+    if let Some(QuestionSubject::Issue(url)) = &about {
+        let reference = super::super::issue_watch::parse_issue_url(url)?;
+        let baseline = issue_baseline
+            .ok_or("The linked GitHub issue comment baseline was not read")?
+            .map_err(|error| {
+                format!("Cannot read linked GitHub issue to record its comment baseline: {error}")
+            })?;
+        if baseline.reference != reference {
+            return Err("Linked GitHub issue baseline does not match the question".into());
+        }
+        let stopped = baseline.stop_reason.as_ref().map(|_| at);
+        let reason = baseline.stop_reason.as_deref();
+        db.execute(
+                    "INSERT INTO workspace_issue_watches(question,repository,number,baseline,stopped_at,stop_reason) VALUES (?1,?2,?3,?4,?5,?6)",
+                    params![request.key, reference.repository, i64::try_from(reference.number)?, super::super::issue_watch::baseline_from_document(&baseline), stopped, reason],
+                )?;
+    }
     super::super::tailscale::record_plan(db, &request.key, tailscale.as_deref())?;
     Ok(doc)
 }
