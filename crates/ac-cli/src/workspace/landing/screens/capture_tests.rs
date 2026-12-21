@@ -168,3 +168,50 @@ fn unwritable_local_log_does_not_publish_the_diagnostic() {
         "checkout, local log unavailable"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_setup_error_keeps_host_paths_in_the_local_log() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let repo = root.path();
+    let work = repo.join(".git/ac-screen-work");
+    fs::create_dir_all(&work).unwrap();
+    fs::set_permissions(&work, fs::Permissions::from_mode(0o500)).unwrap();
+    let (base, merge) = ("1".repeat(40), "3".repeat(40));
+    let pair = Pair {
+        base: &base,
+        head: &base,
+        merge: &merge,
+        tree: &base,
+    };
+    let Err(CaptureFailure::Unavailable(reason)) = compare(repo, &pair, true) else {
+        panic!("an unwritable work directory leaves capture unavailable");
+    };
+    fs::set_permissions(&work, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(!reason.contains(repo.to_str().unwrap()), "{reason}");
+    let (_, id) = reason.split_once("local log ").expect(&reason);
+    let detail = fs::read_to_string(repo.join(".git/ac-screen-logs").join(id)).unwrap();
+    assert!(detail.contains(work.to_str().unwrap()), "{detail}");
+}
+
+#[test]
+fn a_full_set_of_comparisons_writes_no_lasting_record() {
+    let root = tempfile::tempdir().unwrap();
+    let captures = root.path().join(".git/ac-screens");
+    for name in ["a", "b", "c", "d"] {
+        fs::create_dir_all(captures.join(name)).unwrap();
+    }
+    let (base, merge) = ("1".repeat(40), "3".repeat(40));
+    let pair = Pair {
+        base: &base,
+        head: &base,
+        merge: &merge,
+        tree: &base,
+    };
+    assert!(matches!(
+        compare(root.path(), &pair, true),
+        Err(CaptureFailure::Busy(_))
+    ));
+}

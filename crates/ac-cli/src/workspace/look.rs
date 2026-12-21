@@ -358,7 +358,7 @@ pub(super) fn serve_and_capture_evidence(
                 ));
                 return Err(message.into());
             }
-            if !complete.is_file() {
+            if !complete.is_file() && !measurements.is_file() {
                 return Err(message.into());
             }
         }
@@ -381,11 +381,21 @@ pub(super) fn serve_and_capture_evidence(
         }
         Ok(())
     })();
+    let exit = match outcome {
+        Err(_) if !validating => server::exited(&mut child),
+        _ => None,
+    };
     stop_child(&mut child);
     match outcome {
         Ok(()) => Ok(()),
         Err(error) if validating => Err(CaptureFailure::invalid(error)),
-        Err(error) => Err(CaptureFailure::unavailable(error)),
+        Err(error) => Err(match exit {
+            Some(status) => CaptureFailure::ServerExit(format!(
+                "The disposable server exited: {status}; {error}; server stderr: {}",
+                server_error.text()
+            )),
+            None => CaptureFailure::unavailable(error),
+        }),
     }
 }
 

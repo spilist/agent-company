@@ -64,3 +64,13 @@ pub(in crate::workspace::landing) fn validate_reserved(
     }
     validate_saved(&dir, &pair, reserved).map(|_| ())
 }
+
+/// The screen outcome as the installed comment words it.
+pub(in crate::workspace::landing) fn summary(screens: &Value) -> String {
+    let reason = screens["reason"]
+        .as_str()
+        .filter(|reason| !reason.trim().is_empty())
+        .map(|reason| format!(" ({reason})"))
+        .unwrap_or_default();
+    format!("Screens {}{reason}", screens["outcome"])
+}

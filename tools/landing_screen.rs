@@ -30,7 +30,8 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             let candidate = Path::new("web/second").is_file();
             let mode = fs::read_to_string(root.join("output-mode")).unwrap_or_default();
             let source = match (candidate, mode.as_str()) {
-                (true, "candidate-exit") | (false, "baseline-exit") => env::current_exe().unwrap(),
+                (false, "baseline-exit") => env::current_exe().unwrap(),
+                (true, mode) if mode.starts_with("candidate-exit") => env::current_exe().unwrap(),
                 _ => root.join("screen-ac"),
             };
             fs::copy(source, binary).unwrap();
@@ -63,6 +64,12 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 }
             }
             fs::write("dist/workspace/index.html", "<head></head>").unwrap();
+            if Path::new("second").is_file()
+                && fs::read_to_string(root.join("output-mode"))
+                    .is_ok_and(|mode| mode.starts_with("candidate-exit-"))
+            {
+                fs::write("dist/workspace/exit-after-ready", "").unwrap();
+            }
         }
         ("node", [driver]) => {
             assert_eq!(
@@ -77,6 +84,16 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 )
                 .unwrap();
                 eprintln!("fixture product observation");
+                exit(1);
+            }
+            let mode = fs::read_to_string(root.join("output-mode")).unwrap_or_default();
+            if out.ends_with("after") && mode == "candidate-exit-ready" {
+                eprintln!("fixture connection refused");
+                exit(1);
+            }
+            if out.ends_with("after") && mode == "candidate-partial" {
+                fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), "[{").unwrap();
+                eprintln!("fixture stopped before the complete mark");
                 exit(1);
             }
             if root.join("pause-driver").exists() {

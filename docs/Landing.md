@@ -225,7 +225,7 @@ The service logs the current set of holds when it changes.
 Polling continues and a restart logs the current hold again.
 A capture build or browser failure records `capture unavailable` and lets the report continue. A stale merge, damaged record, product observation or mismatched retained side still stops that attempt.
 Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
-An unavailable capture is recorded and does not hold the report. Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
+An unavailable capture is recorded and does not hold the report. A temporary shortage of comparison slots records nothing and holds the report until a slot is free. Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.
 
@@ -498,7 +498,7 @@ The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a si
 When the browser or build environment prevents capture, `worker screens` records `capture unavailable` and the error reason instead. A missing, damaged or differently bound record still stops because it establishes neither captured evidence nor why capture was unavailable. The record may contain `"retained":"before"` only when that complete, bound side is present; a directory without the field is likewise inconsistent. Installed-workspace checks fully decode every PNG rather than trusting its dimensions header. The browser captures run in an owned process group recorded by the capture wrapper, so a timed-out driver cannot leave Chromium behind.
 For that outcome, explain the reason in `GROUNDS`, use `MODE=decision`, and do not add screenshot arguments; the ordinary choice below still decides whether installation continues.
 For a completed photographic comparison, inspect the photographs and both rule reports.
-A confirmed candidate server exit before readiness blocks installation.
+A confirmed candidate server exit blocks installation, whether it happens before readiness or before the driver finishes.
 A baseline exit, a launcher failure or an unconfirmed readiness timeout leaves capture unavailable.
 A driver that exits successfully without starting capture, leaving neither a completion marker nor measurements, is environment downtime and records `capture unavailable`; one that marks completion or writes measurements and yields no usable result is invalid. A failed candidate rule blocks installation and names the rule even when baseline capture fails. A baseline rule failure alone is recorded and allows comparison. [measure](<../crates/ac-cli/src/workspace/landing/screens.rs#measure>) applies the candidate check both when saving and when reading back saved evidence, so a failed candidate cannot be recorded or reused. A fixture capture reports its failed rules without printing its staging folder as a final `Captured into` directory; a standalone look still prints its capture folder.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.

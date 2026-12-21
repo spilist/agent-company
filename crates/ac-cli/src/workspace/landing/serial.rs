@@ -438,15 +438,9 @@ pub(super) fn advance(
                 let sha = merged.ok_or("Missing installed merge")?;
                 let hold = &facts["hold"];
                 let receipt = &facts["receipt"];
-                let screens = &hold["screens"];
-                let reason = screens["reason"]
-                    .as_str()
-                    .filter(|reason| !reason.trim().is_empty())
-                    .map(|reason| format!(" ({reason})"))
-                    .unwrap_or_default();
                 return Ok(
                     json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":receipt.to_string(),
-                    "review_detail":format!("Installed {sha}. {} {}. Screens {}{reason}",receipt["reference"],receipt["observation"],screens["outcome"])}),
+                    "review_detail":format!("Installed {sha}. {} {}. {}",receipt["reference"],receipt["observation"],super::screens::summary(&hold["screens"]))}),
                 );
             }
             _ => return Err("Unexpected ac queue action".into()),

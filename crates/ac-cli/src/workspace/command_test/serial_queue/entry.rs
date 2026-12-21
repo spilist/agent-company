@@ -41,6 +41,18 @@ fn candidate_server_exit_holds_after_baseline_capture() {
     probe("candidate-exit");
 }
 #[test]
+fn candidate_server_exit_after_readiness_holds() {
+    probe("candidate-exit-ready");
+}
+#[test]
+fn candidate_server_exit_before_the_key_read_holds() {
+    probe("candidate-exit-key");
+}
+#[test]
+fn candidate_partial_measurements_hold() {
+    probe("candidate-partial");
+}
+#[test]
 fn baseline_server_exit_allows_decision() {
     probe("baseline-exit");
 }
@@ -151,7 +163,7 @@ fn probe(case: &str) {
     if invalid.exists() {
         let reason: Value = serde_json::from_slice(&fs::read(&invalid).unwrap()).unwrap();
         assert!(!sent.exists() && !hold.exists() && !saved.exists());
-        if case == "candidate-exit" {
+        if case.starts_with("candidate-exit") {
             assert!(root.join("baseline-driver").exists());
             let reason = reason["reason"].as_str().unwrap();
             assert!(
@@ -165,6 +177,12 @@ fn probe(case: &str) {
                     .as_str()
                     .unwrap()
                     .contains("level0 390x844-touch: no-horizontal-overflow"),
+                "{reason}"
+            );
+        } else if case == "candidate-partial" {
+            let reason = reason["reason"].as_str().unwrap();
+            assert!(
+                screen::diagnostic(&repo, reason).contains("EOF"),
                 "{reason}"
             );
         } else if case != "baseline-empty-candidate-invalid" {
@@ -181,6 +199,9 @@ fn probe(case: &str) {
         assert!(matches!(
             case,
             "candidate-exit"
+                | "candidate-exit-ready"
+                | "candidate-exit-key"
+                | "candidate-partial"
                 | "noop"
                 | "missing"
                 | "malformed"

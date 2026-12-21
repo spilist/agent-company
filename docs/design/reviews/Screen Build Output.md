@@ -17,7 +17,11 @@ The launcher reports its own failures separately.
 A live process that closes its output gives no proof of exit.
 The candidate exit probe checks the private status, invalid record, absent merge and installation fence, and publication of an independent report.
 The baseline exit and denied launch probes preserve ordinary approval.
-These checks cover startup through readiness only.
+
+External review then showed that a candidate which exited just after its readiness line was still recorded as capture downtime, as was a driver that wrote part of its measurements and stopped.
+After a failed key read or driver run the capture path now asks the server child for its exit before stopping it, and a written measurements file is judged even without the completion mark.
+A live server with a failed connection stays unavailable.
+The queue probes cover an exit before the key read, an exit before the driver and partial measurements.
 The queue owns further independent review under the existing limit on worker review rounds.
 
 ## Ordering in the verification fixtures

@@ -14,8 +14,8 @@ pub use capture::capture;
 mod evidence;
 mod invalid;
 pub(super) use capture::prepare;
-pub(in crate::workspace::landing) use evidence::validate_reserved;
 use evidence::validate_saved;
+pub(in crate::workspace::landing) use evidence::{summary, validate_reserved};
 
 pub(super) struct Pair<'a> {
     pub base: &'a str,

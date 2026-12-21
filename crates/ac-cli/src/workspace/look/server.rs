@@ -64,14 +64,19 @@ pub(super) fn wait_listening(
             "The disposable server did not start listening within 15 seconds"
         }
     };
+    Err(match exited(child) {
+        Some(status) => CaptureFailure::ServerExit(format!("{reason}: {status}")),
+        None => CaptureFailure::ServerUnavailable(reason.into()),
+    })
+}
+
+// A crashing server can drop its pipes and connections just before it can be reaped.
+pub(super) fn exited(child: &mut std::process::Child) -> Option<std::process::ExitStatus> {
     let until = Instant::now() + Duration::from_millis(500);
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                return Err(CaptureFailure::ServerExit(format!("{reason}: {status}")));
-            }
             Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(10)),
-            _ => return Err(CaptureFailure::ServerUnavailable(reason.into())),
+            status => return status.ok().flatten(),
         }
     }
 }

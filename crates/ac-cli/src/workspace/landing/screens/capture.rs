@@ -3,12 +3,24 @@ use crate::workspace::{Result as WorkspaceResult, look, store};
 use std::process::Command;
 
 enum CaptureFailure {
+    // Its text reaches the board and the installed comment, so it carries no host detail.
     Unavailable(String),
+    // Every comparison slot is taken for now. Nothing is recorded, so a later pass captures.
+    Busy(String),
     Invalid(Box<dyn std::error::Error>),
 }
 
 impl CaptureFailure {
-    fn unavailable(error: impl std::fmt::Display) -> Self {
+    fn unavailable(repo: &Path, error: impl std::fmt::Display) -> Self {
+        Self::Unavailable(failure(
+            repo,
+            "Screen capture setup failed (environment unavailable)",
+            error,
+        ))
+    }
+
+    // For text that `failure` already wrote.
+    fn logged(error: impl std::fmt::Display) -> Self {
         Self::Unavailable(error.to_string())
     }
 
@@ -111,7 +123,7 @@ fn build(
         cli.join().map_err(|_| "Screen build worker panicked")??;
         web
     })
-    .map_err(CaptureFailure::unavailable)?;
+    .map_err(CaptureFailure::logged)?;
     let html = fs::read_to_string(root.join("web/dist/workspace/index.html"))
         .map_err(|error| {
             use std::io::ErrorKind::{InvalidData, IsADirectory, NotADirectory, NotFound};
@@ -119,7 +131,7 @@ fn build(
             if side == "after" && matches!(error.kind(), NotFound | NotADirectory | IsADirectory | InvalidData) {
                 CaptureFailure::invalid(reason)
             } else {
-                CaptureFailure::unavailable(reason)
+                CaptureFailure::logged(reason)
             }
         })?;
     if !html.contains("</head>") {
@@ -128,10 +140,10 @@ fn build(
         return Err(if side == "after" {
             CaptureFailure::invalid(reason)
         } else {
-            CaptureFailure::unavailable(reason)
+            CaptureFailure::logged(reason)
         });
     }
-    stage(root, out, &html).map_err(CaptureFailure::unavailable)
+    stage(root, out, &html).map_err(|error| CaptureFailure::unavailable(repo, error))
 }
 
 fn stage(root: &Path, out: &Path, html: &str) -> WorkspaceResult<()> {
@@ -184,6 +196,7 @@ pub fn capture(merge: &str) -> Result<Value> {
         }
         Err(CaptureFailure::Unavailable(_)) if recorded.is_some() => Err(recorded.unwrap().into()),
         Err(CaptureFailure::Unavailable(reason)) => super::unavailable_locked(&git, &pair, &reason),
+        Err(CaptureFailure::Busy(reason)) => Err(reason.into()),
         Err(CaptureFailure::Invalid(error)) => {
             super::invalid::write(&git, &pair, &error.to_string())?;
             Err(error)
@@ -212,6 +225,7 @@ pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pai
         Err(CaptureFailure::Unavailable(reason)) => {
             super::unavailable_locked(git, pair, &reason)?;
         }
+        Err(CaptureFailure::Busy(reason)) => return Err(reason.into()),
         Err(CaptureFailure::Invalid(error)) => {
             super::invalid::write(git, pair, &error.to_string())?;
             return Err(error);
@@ -220,8 +234,23 @@ pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pai
     Ok(())
 }
 
+#[derive(Debug)]
+struct NoSlot(String);
+
+impl std::fmt::Display for NoSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "No comparison slot under .git/ac-screens. Wait or inspect unfinished directories: {}",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NoSlot {}
+
 // Lock only admission. A completed rename frees a place without discarding evidence.
-fn admit(parent: &Path, merge: &str) -> Result<tempfile::TempDir> {
+fn admit(parent: &Path, merge: &str) -> WorkspaceResult<tempfile::TempDir> {
     let lock = fs::File::open(parent)?;
     lock.lock()?;
     let dir = parent.join(merge);
@@ -243,11 +272,7 @@ fn admit(parent: &Path, merge: &str) -> Result<tempfile::TempDir> {
         busy.push(name.to_string_lossy().into_owned());
     }
     if !super::generated::capture_room(busy.len() as u64) {
-        return Err(format!(
-            "No comparison slot under .git/ac-screens. Wait or inspect unfinished directories: {}",
-            busy.join(", ")
-        )
-        .into());
+        return Err(NoSlot(busy.join(", ")).into());
     }
     Ok(tempfile::Builder::new()
         .prefix(&format!("{merge}."))
@@ -260,72 +285,79 @@ fn compare(
     automatic: bool,
 ) -> std::result::Result<Value, CaptureFailure> {
     let parent = repo.join(".git/ac-screens");
-    fs::create_dir_all(&parent).map_err(CaptureFailure::unavailable)?;
+    fs::create_dir_all(&parent).map_err(|e| CaptureFailure::unavailable(repo, e))?;
     let dir = parent.join(pair.merge);
-    let out = admit(&parent, pair.merge).map_err(CaptureFailure::unavailable)?;
+    let out = admit(&parent, pair.merge).map_err(|error| {
+        if error.is::<NoSlot>() {
+            CaptureFailure::Busy(error.to_string())
+        } else {
+            CaptureFailure::unavailable(repo, error)
+        }
+    })?;
     let out_path = out
         .path()
         .canonicalize()
-        .map_err(CaptureFailure::unavailable)?;
+        .map_err(|e| CaptureFailure::unavailable(repo, e))?;
     let work = repo.join(".git/ac-screen-work");
-    fs::create_dir_all(&work).map_err(CaptureFailure::unavailable)?;
-    let tmp = tempfile::tempdir_in(&work).map_err(CaptureFailure::unavailable)?;
+    fs::create_dir_all(&work).map_err(|e| CaptureFailure::unavailable(repo, e))?;
+    let tmp = tempfile::tempdir_in(&work).map_err(|e| CaptureFailure::unavailable(repo, e))?;
     let root = tmp
         .path()
         .canonicalize()
-        .map_err(CaptureFailure::unavailable)?;
+        .map_err(|e| CaptureFailure::unavailable(repo, e))?;
     let store = root.join("seed");
 
     let repository = root.join("repository");
-    fs::create_dir(&repository).map_err(CaptureFailure::unavailable)?;
-    fs::write(repository.join("README.md"), "First use\n").map_err(CaptureFailure::unavailable)?;
+    fs::create_dir(&repository).map_err(|e| CaptureFailure::unavailable(repo, e))?;
+    fs::write(repository.join("README.md"), "First use\n")
+        .map_err(|e| CaptureFailure::unavailable(repo, e))?;
     let repositories = root.join("repositories.json");
     fs::write(&repositories, json!({"ac":repository}).to_string())
-        .map_err(CaptureFailure::unavailable)?;
+        .map_err(|e| CaptureFailure::unavailable(repo, e))?;
     let source = root.join("source");
     let origin = repo
         .to_str()
         .ok_or("The checkout path must be UTF-8")
-        .map_err(CaptureFailure::unavailable)?;
+        .map_err(|e| CaptureFailure::unavailable(repo, e))?;
     bounded_line(
         repo,
         &root,
         &["clone", "-q", "-n", "--shared", origin, "source"],
     )
-    .map_err(CaptureFailure::unavailable)?;
+    .map_err(CaptureFailure::logged)?;
     let mut baseline_failure = None;
     for (side, revision) in [("before", pair.base), ("after", pair.merge)] {
         let output = source.join("web/dist/workspace");
         if output.exists() {
-            fs::remove_dir_all(&output).map_err(CaptureFailure::unavailable)?;
+            fs::remove_dir_all(&output).map_err(|e| CaptureFailure::unavailable(repo, e))?;
         }
         let result = bounded_line(
             repo,
             &source,
             &["checkout", "-q", "-f", "--detach", revision],
         )
-        .map_err(CaptureFailure::unavailable)
+        .map_err(CaptureFailure::logged)
         .and_then(|_| build(repo, &source, &root.join(side), side));
         if let Err(failure) = result {
             if side == "after" {
                 return Err(failure);
             }
             baseline_failure = Some(match failure {
-                CaptureFailure::Unavailable(reason) => reason,
+                CaptureFailure::Unavailable(reason) | CaptureFailure::Busy(reason) => reason,
                 CaptureFailure::Invalid(error) => error.to_string(),
             });
         }
     }
-    seed(&store).map_err(CaptureFailure::unavailable)?;
+    seed(&store).map_err(|e| CaptureFailure::unavailable(repo, e))?;
     let prepared = root.join("prepared");
-    fs::create_dir(&prepared).map_err(CaptureFailure::unavailable)?;
+    fs::create_dir(&prepared).map_err(|e| CaptureFailure::unavailable(repo, e))?;
     for side in ["before", "after"] {
         if side == "before" && baseline_failure.is_some() {
             continue;
         }
         let checkout = root.join(side);
         let captured = tempfile::tempdir_in(&root)
-            .map_err(CaptureFailure::unavailable)
+            .map_err(|e| CaptureFailure::unavailable(repo, e))
             .and_then(|scratch| {
                 look::serve_and_capture_evidence(
                     &store,
@@ -343,7 +375,7 @@ fn compare(
                     look::CaptureFailure::ServerExit(error) if side == "after" => {
                         CaptureFailure::invalid(failure(
                             repo,
-                            "Screen server exited before readiness (candidate defect)",
+                            "Screen server exited (candidate defect)",
                             error,
                         ))
                     }
@@ -385,7 +417,7 @@ fn compare(
         if let Err(failure) = captured {
             if side == "before" {
                 baseline_failure = Some(match failure {
-                    CaptureFailure::Unavailable(reason) => reason,
+                    CaptureFailure::Unavailable(reason) | CaptureFailure::Busy(reason) => reason,
                     CaptureFailure::Invalid(error) => error.to_string(),
                 });
                 continue;
@@ -424,7 +456,7 @@ fn compare(
     let _ = tmp.close();
     fs::rename(out.path(), &dir).map_err(CaptureFailure::invalid)?;
     Ok(json!({
-        "directory": dir.strip_prefix(repo).map_err(CaptureFailure::unavailable)?,
+        "directory": dir.strip_prefix(repo).map_err(|e| CaptureFailure::unavailable(repo, e))?,
         "screens":evidence
     }))
 }

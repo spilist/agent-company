@@ -263,8 +263,23 @@ fn main() {
     }
     match name {
         "ac" if args.starts_with(&["workspace", "serve"]) => {
+            if args
+                .get(3)
+                .is_some_and(|assets| Path::new(assets).join("exit-after-ready").is_file())
+            {
+                println!("Workspace listening on fixture");
+            }
             eprintln!("cannot open store");
             exit(23);
+        }
+        "ac" if args.starts_with(&["workspace", "key"]) => {
+            let root = env::var_os("SERIAL_FIXTURE").unwrap();
+            let mode = fs::read_to_string(Path::new(&root).join("output-mode")).unwrap();
+            if mode == "candidate-exit-key" {
+                eprintln!("fixture key unreadable");
+                exit(1);
+            }
+            println!("fixture-token");
         }
         "arrival" => landing_cases::arrival(&args),
         program @ ("cargo" | "npm" | "node")
