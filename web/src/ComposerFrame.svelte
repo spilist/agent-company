@@ -26,6 +26,7 @@
 
 <style>
   .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
+  :global(.board-stack:where(.stage)) > .composer { order: 2; flex: none; position: sticky; bottom: 0; background: var(--bg); }
   .composer.inactive { display: none; }
   :global(:is(.board-stack, .pane)) > .composer .row { gap: var(--g0); align-items: end; }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button) { padding: 0; min-height: var(--tap); }

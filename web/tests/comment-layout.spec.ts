@@ -260,6 +260,20 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(0.5);
       expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(0.5);
 
+      if (!touch) {
+        // A laptop can receive touch events while its primary pointer remains fine.
+        expect(await page.evaluate(() => matchMedia('(pointer: fine)').matches)).toBe(true);
+        const input = request.getByRole('textbox');
+        await input.dispatchEvent('pointerdown', { pointerType: 'touch' });
+        await input.dispatchEvent('click');
+        await expect(request.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
+        expect(await bottom(request, stage), 'touch keeps the request docked on a fine-pointer laptop').toBeLessThanOrEqual(1);
+        expect(await onScreen(page, input)).toBe(true);
+        expect(await onScreen(page, request.locator('.send'))).toBe(true);
+        await request.getByRole('button', { name: 'Hide keyboard' }).click();
+        expect(await bottom(request, stage)).toBeLessThanOrEqual(1);
+      }
+
       await page.locator(`[data-decision="${decision}"]`).getByRole('link', { name: 'Open decision', exact: true }).click();
       const answering = pane(page).getByRole('form', { name: 'Decision answer composer', exact: true });
       await expect(answering).toBeVisible();
