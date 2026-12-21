@@ -112,7 +112,6 @@ impl Holdings {
         self.held
     }
 
-    /// Each holder with the unix second its slot started or its reservation was made, when known.
     pub(super) fn into_held_since(self) -> Vec<(String, Option<String>, Option<i64>)> {
         let slots = self.slots;
         let peers = self.peers;

@@ -34,7 +34,6 @@ fn progressing(db: &Connection, work: &Work) -> Result<bool> {
     )?)
 }
 
-/// Each holder, the task its slot or reservation names and the unix second it began, when known.
 pub(super) type Holders = [(String, Option<String>, Option<i64>)];
 
 fn starting(id: &str, holders: Option<&Holders>) -> bool {
@@ -45,8 +44,6 @@ fn starting(id: &str, holders: Option<&Holders>) -> bool {
     })
 }
 
-/// An automatic restart for the task began under five minutes ago, so it may be about to assign
-/// itself. An unread holder list or an unrecorded start is not evidence of one.
 fn restarting(id: &str, holders: Option<&Holders>) -> bool {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -55,8 +52,6 @@ fn restarting(id: &str, holders: Option<&Holders>) -> bool {
         holders.iter().any(|(holder, _, began)| {
             holder.starts_with(&resume::prefix(id))
                 && began.is_some_and(|began| {
-                    // `started` is unix seconds. A start more than the window ahead of this
-                    // clock is a bad record, not a restart in progress.
                     let began = u128::from(began.max(0).unsigned_abs()) * 1000;
                     let window = u128::from(generated::restarting_ms());
                     began <= now + window

@@ -357,7 +357,6 @@ fn a_restart_that_just_began_is_not_displaced_however_old_the_request() {
         .as_secs() as i64;
     let name = format!("{}9", resume::prefix(TASK));
     let began = |ago: i64| [(name.clone(), Some(TASK.to_owned()), Some(now - ago))];
-    // The restart took a slot one second before the three hours ended.
     f.age(10801);
     let fresh = began(1);
     assert!(f.sweep(Some(&fresh)).is_empty());
@@ -365,7 +364,6 @@ fn a_restart_that_just_began_is_not_displaced_however_old_the_request() {
     let edge = began(290);
     f.sweep(Some(&edge));
     assert_eq!(f.phase(), "reported", "started 290 s ago");
-    // Past five minutes, or with no recorded start, the abandoned holder no longer defers it.
     let unrecorded = [(name.clone(), None, None)];
     let stale = began(310);
     f.sweep(Some(&stale));
