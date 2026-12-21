@@ -69,7 +69,6 @@ fn mirror(store: &Path, skip: &[String], path: &Path) -> Result<()> {
         let account = entry["account"].as_str().ok_or("Missing worker account")?;
         let worker_name = entry["name"].as_str().unwrap_or(agent);
         let old_key = serde_json::to_string(&(&path, agent, account))?;
-        // A profile or a name identifies the entry; only a bare entry falls back to account.
         let scoped = entry.get("name").is_some() || entry.get("profile").is_some();
         let key = if scoped {
             let profile = entry["profile"].as_str().unwrap_or("");
