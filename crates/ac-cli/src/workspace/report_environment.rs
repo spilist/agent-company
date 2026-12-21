@@ -75,9 +75,6 @@ fn fill(request: &mut crate::workspace::types::ClientRequest) -> Result<()> {
     Ok(())
 }
 
-/// The descriptor a report carries. This process's own observation stands whenever a receipt was
-/// recorded here for it, so another worktree that verified the same tree and rewrote the shared
-/// marker cannot move the report; only when no such receipt exists is the marker consulted.
 fn choose(
     fresh: &str,
     marker: Option<&str>,
@@ -96,11 +93,6 @@ fn choose(
         .unwrap_or_else(|| fresh.to_owned())
 }
 
-/// This process's observation with the `env` digest that `cargo xtask verify` recorded for this
-/// tree in the local reuse marker, when every other field the recorded scope binds still agrees.
-/// Only `env` is taken on the producer's word: it digests the variables of the verifying process,
-/// which Cargo and rustup start with settings (`RUSTUP_TOOLCHAIN`, Cargo's `[env]` table, a
-/// wrapper's exports) that this process never sees.
 fn produced(marker: &str, tree: &str, fresh: &str) -> Option<String> {
     use crate::workspace::verify_environment::{EnvironmentFields, Scope};
     let lines: Vec<&str> = marker.lines().collect();

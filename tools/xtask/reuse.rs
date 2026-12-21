@@ -18,14 +18,9 @@ pub(super) fn fixture(argv: &[String]) -> bool {
     false
 }
 
-fn directory() -> Result<PathBuf> {
+fn directory(name: &str) -> Result<PathBuf> {
     let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
-    Ok(common.join("ac-verify").join("reuse"))
-}
-
-fn receipt_directory() -> Result<PathBuf> {
-    let common = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?);
-    Ok(common.join("ac-verify").join("receipts"))
+    Ok(common.join("ac-verify").join(name))
 }
 
 fn write_marker(dir: &Path, name: &str, text: &str) -> Result<()> {
@@ -196,10 +191,10 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> 
     if !not_forced {
         return Ok(false);
     }
-    let Some(marker) = read_marker(&directory()?, tree) else {
+    let Some(marker) = read_marker(&directory("reuse")?, tree) else {
         return Ok(false);
     };
-    if !matching_receipt(&receipt_directory()?, tree, &marker) {
+    if !matching_receipt(&directory("receipts")?, tree, &marker) {
         return Ok(false);
     }
     let Some(current) = before(slot, scope) else {
@@ -248,8 +243,8 @@ pub(super) fn record(
         return Ok(());
     }
     record_in(
-        &directory()?,
-        &receipt_directory()?,
+        &directory("reuse")?,
+        &directory("receipts")?,
         tree,
         &before.fingerprint,
         millis,

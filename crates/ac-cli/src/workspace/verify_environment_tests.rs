@@ -94,8 +94,6 @@ fn real_tool_outputs_yield_canonical_version_tokens() {
     ).is_ok());
 }
 
-/// Names rustup and Cargo add for a child process, measured by running one probe binary from the
-/// shell, through `cargo run` and through `cargo test`.
 fn launcher_added(name: &str) -> bool {
     matches!(
         name,
@@ -140,7 +138,6 @@ fn producer_under_cargo_and_standalone_cli_share_the_environment_digest() {
     let digest = env_digest(shell.clone().into_iter());
     assert_eq!(env_digest(producer.into_iter()), digest);
 
-    // What can change a result still changes the address.
     for (name, value) in [
         ("RUSTFLAGS", "-Cdebug-assertions=off"),
         ("CARGO_ENCODED_RUSTFLAGS", "-Copt-level=3"),
@@ -155,7 +152,6 @@ fn producer_under_cargo_and_standalone_cli_share_the_environment_digest() {
         assert_ne!(env_digest(changed.into_iter()), digest, "{name}");
     }
 
-    // The real variables of this test process, which Cargo started.
     let real: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
         .collect();
@@ -170,7 +166,6 @@ fn tools_resolve_alike_with_and_without_the_launcher_path() {
     let root = Path::new("/checkout");
     let home = Some(PathBuf::from("/fixture/worker"));
     let paths = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
-    // Standalone CLI: no CARGO_HOME, and a PATH that rustup never touched.
     assert_eq!(
         observation_paths(root, home.clone(), None, "/usr/bin".into()),
         paths(&[
@@ -180,8 +175,6 @@ fn tools_resolve_alike_with_and_without_the_launcher_path() {
             "/fixture/worker/.cargo/bin"
         ])
     );
-    // Producer: rustup set CARGO_HOME and prepended its bin directory. What PATH resolves keeps
-    // the order verification ran with; only the first directory holding a tool matters.
     assert_eq!(
         observation_paths(
             root,
@@ -197,7 +190,6 @@ fn tools_resolve_alike_with_and_without_the_launcher_path() {
             "/fixture/worker/.cargo/bin"
         ])
     );
-    // An empty CARGO_HOME is unset, and a set one wins over the default.
     assert_eq!(
         observation_paths(root, home.clone(), Some("".into()), "".into()).last(),
         Some(&PathBuf::from("/fixture/worker/.cargo/bin"))
@@ -208,8 +200,6 @@ fn tools_resolve_alike_with_and_without_the_launcher_path() {
     );
 }
 
-/// The documentation scope runs Nose in its structural checks, so another Nose build is another
-/// environment there too.
 #[test]
 fn every_scope_binds_the_nose_build_it_runs() {
     let text = [
@@ -242,7 +232,6 @@ fn every_scope_binds_the_nose_build_it_runs() {
         assert_ne!(first.scope_digest(scope), second.scope_digest(scope));
         assert!(!first.same_for(&second, scope));
     }
-    // Unrun inputs stay outside the documentation scope.
     let mut browser = first.clone();
     browser.chromium = "missing".into();
     assert_eq!(

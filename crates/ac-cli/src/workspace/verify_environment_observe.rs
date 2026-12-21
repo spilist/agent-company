@@ -24,9 +24,6 @@ pub(crate) struct Observed {
     pub(crate) env_digest: String,
 }
 
-/// Where tools are looked up. Rustup puts its Cargo bin directory on `PATH` only for the producer
-/// it starts, so that directory is the last resort here: a tool `PATH` already resolves is found
-/// where verification ran it, and a standalone CLI still finds the ones rustup supplied.
 pub(super) fn observation_paths(
     root: &Path,
     home: Option<PathBuf>,
@@ -85,11 +82,6 @@ fn relevant_env_digest() -> String {
     )
 }
 
-/// Digest of the variables that can change a verification result. It leaves out what rustup and
-/// Cargo always add for their children (`RUSTUP_TOOLCHAIN`, `CARGO`, `CARGO_HOME`,
-/// `CARGO_MANIFEST_*`, `CARGO_PKG_*`), so the producer under `cargo xtask` and a standalone CLI
-/// agree; the toolchain actually used is recorded by the `rustc` and `cargo` fields and compared
-/// with the tree pin.
 pub(super) fn env_digest(variables: impl Iterator<Item = (String, String)>) -> String {
     let mut variables: Vec<(String, String)> = variables
         .filter(|(k, _)| {
@@ -254,7 +246,6 @@ pub(crate) fn playwright_inputs(
     Ok((version, key))
 }
 
-/// The compiler Cargo runs: `RUSTC` when set, so an override is recorded and meets the tree pin.
 pub(super) fn compiler(rustc: Option<std::ffi::OsString>) -> String {
     rustc
         .and_then(|value| value.into_string().ok())
