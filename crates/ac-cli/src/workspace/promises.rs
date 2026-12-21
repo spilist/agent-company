@@ -31,6 +31,12 @@ pub struct Promise {
     alert: bool,
 }
 
+impl Promise {
+    pub(crate) fn source(&self) -> &str {
+        &self.source
+    }
+}
+
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     super::owed::check_request(db, request, facts.session)?;
     if let Command::ResolvePromise {
@@ -283,16 +289,22 @@ fn visible<T>(rows: Vec<T>, threads: &[Thread], thread: impl Fn(&T) -> &String) 
 
 #[derive(Serialize)]
 pub struct MessageOutcome {
-    thread: String,
-    source: String,
-    kind: String,
-    reference: String,
-    reason: Option<String>,
+    pub(crate) thread: String,
+    pub(crate) source: String,
+    pub(crate) kind: String,
+    pub(crate) reference: String,
+    pub(crate) reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) digest: Option<String>,
 }
 
 pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcome>> {
     let mut stmt = db.prepare(
-        "SELECT thread,source,kind,reference,reason FROM workspace_message_outcomes ORDER BY rowid",
+        "SELECT o.thread,o.source,o.kind,o.reference,o.reason,
+         COALESCE(json_extract(r.request,'$.command.reply_digest'),json_extract(r.request,'$.command.digest'),
+                  (SELECT p.source_digest FROM workspace_promises p WHERE p.id=o.id))
+         FROM workspace_message_outcomes o LEFT JOIN workspace_requests r ON r.key=o.id
+         ORDER BY o.rowid",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(MessageOutcome {
@@ -301,6 +313,7 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
             kind: r.get(2)?,
             reference: r.get(3)?,
             reason: r.get(4)?,
+            digest: r.get(5)?,
         })
     })?;
     Ok(visible(

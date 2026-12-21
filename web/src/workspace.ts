@@ -14,10 +14,6 @@ export function outcomeLabel(kind: string): OutcomeLabel {
 export function messageOutcomes(data: Pick<Workspace, 'message_outcomes'>, id: string) {
   return (data.message_outcomes ?? []).filter(o => o.source === id);
 }
-export function outcomeSummary(data: Pick<Workspace, 'message_outcomes'>, id: string) {
-  const outcomes = messageOutcomes(data, id);
-  return outcomes.length ? [...new Set(outcomes.map(o => outcomeLabel(o.kind)))].join(' · ') : outcomeLabel('none');
-}
 export function outcomeText(data: Workspace, kind: string, reference: string) {
   return kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
 }
@@ -27,7 +23,7 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
+export interface Comment { opens_task?: string; sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -71,7 +67,7 @@ export interface TerminalOutcome { kind: 'work' | 'commissioned' | 'authority' |
 export interface TerminalStatement { session: string; event: string; recorded_at: string; text: string; outcomes: TerminalOutcome[] }
 export interface TerminalReach { session: string; read_through: string | null; captured_later: number | null; log: 'matches' | 'changed' | 'unverified' | 'unlocated' }
 export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
-export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
+export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null; digest?: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
 export interface TerminalOpening { key: string; thread: string; actor: string; recorded_at: string; status: 'opened' | 'uncertain'; host: string | null; pane: string | null }

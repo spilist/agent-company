@@ -197,6 +197,7 @@ fn project(
         .collect();
     let promises = promises::project(tx, &threads)?;
     measured(Phase::Board);
+    let outcomes = promises::outcomes(tx, &threads)?;
     let mut history = match kind {
         SnapshotKind::First => None,
         SnapshotKind::Look => Some(history::look(tx, session)?),
@@ -246,6 +247,7 @@ fn project(
         tx,
         threads,
         &board::Sources {
+            completion: &board::Completion::new(&outcomes, &journal.tasks, &promises),
             actor: viewer,
             reviewers: &reviewers,
             goals: &goals,
@@ -262,6 +264,7 @@ fn project(
     if kind == SnapshotKind::Full
         && let Some(history) = history.as_mut()
     {
+        history.message_outcomes = outcomes;
         let commander = viewer == Some("commander") && session.is_none() && task.is_none();
         history.terminal = history::terminal::read(
             tx,

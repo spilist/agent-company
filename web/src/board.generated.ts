@@ -5,6 +5,14 @@ export type Tally = typeof tallies[keyof typeof tallies];
 export function tallyOf(phase: string): Tally | undefined {
   return (tallies as Record<string, Tally>)[phase];
 }
+export const phaseLabels = { ready: 'Ready for pickup', running: 'In progress', waiting: 'Waiting on a condition', reported: 'Needs consumer assessment', accepted: 'Complete', cancelled: 'Cancelled' } as const;
+export function phaseLabel(phase: string): string {
+  return (phaseLabels as Record<string, string>)[phase] ?? phase;
+}
+export const finishedPhaseNames = ['accepted', 'cancelled'] as const;
+export function phaseFinished(phase: string): boolean {
+  return (finishedPhaseNames as readonly string[]).includes(phase);
+}
 /** Whether a goal has left the goal overview, by [closed][undecided]: a closed goal with undecided work has not. */
 const settles = [[false, false], [true, false]] as const;
 export function settled(closed: boolean, undecided: boolean): boolean {

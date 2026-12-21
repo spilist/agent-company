@@ -1,12 +1,12 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, isControllerNotice, isLandingRecord, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
+  import { decisionOf, firstLine, messageHandling, messageOutcomeSummary, type HandlingView } from './outcomes.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
-  const firstLine = (body: string, limit = 140) => body.trim().replace(/\s+/g, ' ').slice(0, limit) || 'Attached image';
   const contextOf = (thread: Thread, message: Comment) => {
-    const question = data.questions.find(q => q.answer === message.id || q.recognition?.reviewed?.includes(message.id) || (q.id === message.id && q.recognition));
+    const question = decisionOf(data, message);
     return question ? `Decision · ${firstLine(question.body, 90)}` : `Reply · ${threadTitle(data, thread)}`;
   };
   const terminalRows = $derived((data.terminal?.statements ?? []).toSorted((a, b) => Date.parse(b.recorded_at) - Date.parse(a.recorded_at)));
@@ -46,7 +46,6 @@
       const thread = threads.get(id)!;
       const comments = data.comments.filter(c => c.thread === id && !isLandingRecord(c) && !(thread.opened_by_commander && isControllerNotice(c)));
       const latest = comments.at(-1);
-      const reply = comments.filter(c => c.actor !== data.actor).at(-1);
       const first = comments.find(c => c.actor !== 'controller' && !isLandingRecord(c));
       const opened = thread.opened_by_commander ?? first?.actor === data.actor;
       return [{
@@ -55,7 +54,6 @@
         said: said.toReversed(),
         opened,
         latest,
-        reply,
         latestAt: latest?.recorded_at ?? said.at(-1)?.recorded_at ?? '',
         finished: thread.done === true && !thread.status.needs_me && thread.commander_share !== true,
       }];
@@ -68,11 +66,26 @@
   });
 </script>
 
+{#snippet handlingRow(view: HandlingView, compact = false)}
+  <p class="handling" data-handling={view.kind} data-tone={view.tone} data-handled={view.handled}>
+    <span class="outcome-badge" data-outcome={view.kind} data-tone={view.tone}>{view.label}</span>
+    {#if view.detail}<span class="handling-text">{#if view.actor}<strong>{actorName(data, view.actor)}</strong> · {/if}{firstLine(view.detail, compact ? 90 : 140)}</span>{/if}
+  </p>
+{/snippet}
+
 {#snippet said(item: (typeof groups.opened)[number], compact = false)}
   {#each compact ? item.said.slice(0, 1) : item.said as message (message.id)}
-    <div class="said" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>
-      <p>{firstLine(message.body, compact ? 100 : 180)}</p>
-      <span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>
+    {@const handling = messageHandling(data, message)}
+    <div class="said" data-said={message.id} data-outcome={handling.current.map(o => o.kind).join(' ') || 'none'} data-handled={handling.handled}>
+      <div class="said-line">
+        <p>{firstLine(message.body, compact ? 100 : 180)}</p>
+        {#if message.amended}<span class="edited">Edited</span>{/if}
+      </div>
+      {#each handling.current as view (view.key)}{@render handlingRow(view, compact)}{/each}
+      {#if !handling.current.length}
+        <p class="handling" data-handling="none" data-tone="open" data-handled="false"><span class="outcome-badge" data-outcome="none" data-tone="open">{messageOutcomeSummary(data, message)}</span></p>
+      {/if}
+      {#each handling.earlier as view (view.key)}{@render handlingRow(view, compact)}{/each}
     </div>
   {/each}
 {/snippet}
@@ -86,7 +99,6 @@
       </span>
       {#if !compact}
         {#if item.thread.status.label && item.thread.status.label !== 'Conversation'}<span class="standing" data-standing={item.thread.status.state}>{item.thread.status.label}</span>{/if}
-        {#if item.opened && item.reply}<span class="response"><strong>{actorName(data, item.reply.actor)}</strong> · {firstLine(item.reply.body, 120)}</span>{/if}
         {#if kind === 'reply'}<span class="parent">{threadTitle(data, item.thread)}</span>{/if}
         {@render said(item)}
       {:else}
@@ -134,12 +146,18 @@
   .context { font-size: var(--fs-ui); color: var(--fg-muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
   .parent { font-size: var(--fs-meta); color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .standing { font-size: var(--fs-meta); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .response { font-size: var(--fs-ui); color: var(--fg-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .said { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g2); min-width: 0; }
-  .said p { margin: 0; font-size: var(--fs-ui); line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
-  .outcome-badge { flex: none; padding: 0 var(--g2); border-radius: var(--r-l); background: var(--row); font-size: var(--fs-meta); font-weight: 700; color: var(--fg); white-space: nowrap; }
-  .outcome-badge[data-outcome='none'] { color: var(--dim); font-weight: 400; background: transparent; }
-  .outcome-badge[data-outcome='declined'] { color: var(--need); background: var(--need-bg); }
+  .said { display: grid; gap: var(--g1); min-width: 0; }
+  .said-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--g1) var(--g2); min-width: 0; }
+  .said-line p { margin: 0; font-size: var(--fs-ui); line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; min-width: 0; flex: 1 1 180px; }
+  .edited { font-size: var(--fs-meta); color: var(--dim); font-weight: 600; }
+  .handling { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--g1) var(--g2); min-width: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
+  .handling-text { min-width: 0; flex: 1 1 160px; overflow-wrap: anywhere; line-height: 1.4; }
+  .outcome-badge { flex: none; padding: 0 var(--g2); border-radius: var(--r-l); background: var(--row); font-size: var(--fs-meta); font-weight: 700; color: var(--fg); white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+  .outcome-badge[data-outcome='none'], .outcome-badge[data-tone='earlier'] { color: var(--dim); font-weight: 400; background: transparent; }
+  .outcome-badge[data-tone='earlier'] { text-decoration: line-through; }
+  .outcome-badge[data-outcome='declined'], .outcome-badge[data-tone='declined'] { color: var(--need); background: var(--need-bg); }
+  .outcome-badge[data-tone='decision'] { background: var(--row); color: var(--fg); }
+  .handling[data-tone='earlier'] { color: var(--dim); }
   details.finished { margin: 0; }
   details.finished summary { padding: var(--g2) var(--g4); min-height: var(--tap); display: flex; align-items: center; cursor: pointer; color: var(--dim); font-size: var(--fs-ui); }
   details.finished .recent { padding-top: 0; }

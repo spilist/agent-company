@@ -22,7 +22,11 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
     let mut statement = tx.prepare(&format!(
         "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
          SELECT {},
-                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
+                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit,
+                CASE WHEN c.actor='commander' THEN
+                  (SELECT json_extract(r.receipt,'$.result.object') FROM workspace_requests r
+                   WHERE r.key=c.id AND json_extract(r.request,'$.command.operation')='open')
+                END AS opens_task
          FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
          LEFT JOIN workspace_amendments a ON a.sequence=latest.seq
          WHERE c.sequence IN (SELECT sequence FROM workspace_comments
@@ -56,6 +60,7 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
             images: crate::workspace::images::from_content(source.content),
             landing_review: source.kind == "landing_review",
             source_kind: source.kind,
+            opens_task: row.get("opens_task")?,
             report: row.get("report")?,
             report_commit: row.get("report_commit")?,
             amended,

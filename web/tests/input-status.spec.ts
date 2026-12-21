@@ -283,8 +283,13 @@ test('a new comment on accepted work is tracked separately from completion', asy
     await check('Not delivered: AC_OVERLORD is not set');
     await f.read('fixture-codex', (await f.state()).comments.at(-1)!);
     await check('Seen by fixture-codex');
-    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
-    await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
+    const question = (await f.state()).comments.find(c => c.thread === thread && c.body === 'A new question after completion')!;
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Checking the new question' });
+    await expect(pane.getByText('Checking the new question')).toBeVisible();
+    expect((await f.thread(thread)).finished).toBe(false);
+    expect((await f.thread(thread)).done).toBe(false);
+    await f.apply('fixture-codex', { operation: 'comment', thread, in_reply_to: question.id, body: 'A separate answer to the new question' });
+    await expect(pane.getByText('A separate answer to the new question', { exact: true })).toBeVisible();
     // The answer is read while the completed conversation is open, so it refolds without changing completion.
     expect((await f.thread(thread)).status.label).toBe('Work · Complete');
     await expect.poll(async () => (await f.thread(thread)).done).toBe(true);
