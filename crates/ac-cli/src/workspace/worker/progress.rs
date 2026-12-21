@@ -288,7 +288,12 @@ impl State {
         if self.head.is_some() && now.head.is_some() && now.head != self.head {
             kinds.push(Kind::Head);
         }
-        if (self.turn.is_some() || self.baseline) && now.turn.is_some() && now.turn != self.turn {
+        if now.turn.is_some()
+            && now.turn != self.turn
+            // With no earlier turn, only one that began after the last sample is new; an old
+            // one merely became visible.
+            && (self.turn.is_some() || now.turn.is_some_and(|t| t > self.sampled_at))
+        {
             kinds.push(Kind::Turn);
         }
         let reference = self

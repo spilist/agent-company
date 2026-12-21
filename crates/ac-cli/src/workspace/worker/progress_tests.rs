@@ -528,7 +528,7 @@ fn evidence_first_read_after_a_blind_sample_is_a_baseline_for_turn_and_processes
     let mut state = State::begin("1.1");
     assert!(state.fold(&blind, MIN));
     let seen = Evidence {
-        turn: Some(90_000),
+        turn: Some(30_000),
         ..sample(10, "a", &[((7, 1), 5_000)])
     };
     assert!(state.fold(&seen, 2 * MIN));
@@ -538,9 +538,25 @@ fn evidence_first_read_after_a_blind_sample_is_a_baseline_for_turn_and_processes
         state.kinds
     );
     let more = Evidence {
-        turn: Some(90_000),
+        turn: Some(30_000),
         ..sample(10, "a", &[((7, 1), 5_200)])
     };
     assert!(state.fold(&more, 3 * MIN));
     assert!(state.kinds.contains(&Kind::Cpu), "later ticks still count");
+}
+
+#[test]
+fn an_old_turn_that_only_became_visible_is_no_progress_but_a_new_one_is() {
+    let seen = |turn| Evidence {
+        turn,
+        ..sample(10, "a", &[])
+    };
+    let mut state = State::begin("1.1");
+    assert!(state.fold(&seen(None), 10 * MIN));
+    assert!(state.fold(&seen(Some(2 * MIN)), 11 * MIN));
+    assert!(state.kinds.is_empty(), "a turn from before the last sample");
+    let mut fresh = State::begin("1.1");
+    assert!(fresh.fold(&seen(None), 10 * MIN));
+    assert!(fresh.fold(&seen(Some(10 * MIN + 30_000)), 11 * MIN));
+    assert_eq!(fresh.kinds, vec![Kind::Turn], "a turn begun since it");
 }
