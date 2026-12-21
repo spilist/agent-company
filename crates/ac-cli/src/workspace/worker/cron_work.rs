@@ -63,63 +63,81 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
     }
 }
 
+fn rows(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+/// The sortie `actor` holds on `task` and the conversations routed to it, as one view shows them.
+fn held<'a>(view: &'a Value, task: &'a Value, actor: &str) -> Option<(&'a str, Vec<&'a Value>)> {
+    let sortie = task["current_sortie"].as_str()?;
+    let owned = rows(&task["sorties"]).any(|s| s["id"] == sortie && s["owner"] == actor);
+    let threads: Vec<_> = rows(&view["threads"])
+        .filter(|t| t["target"]["kind"] == "task" && t["target"]["id"] == task["id"])
+        .filter(|t| t["session"] == actor)
+        .map(|t| &t["id"])
+        .collect();
+    (owned && !threads.is_empty()).then_some((sortie, threads))
+}
+
+/// The sortie that a waiting task's own view lets `actor` resume. The board is older than this
+/// view, so who holds the task is judged again beside the messages.
+fn answered(view: &Value, id: &str, actor: &str) -> Option<String> {
+    let task = rows(&view["journal"]["tasks"]).find(|t| t["id"] == id)?;
+    let (sortie, threads) = held(view, task, actor)?;
+    let unread = |c: &Value| {
+        threads.contains(&&c["thread"])
+            && c["actor"] != actor
+            && c["acknowledged_by"]
+                .as_array()
+                .is_some_and(|seen| !seen.iter().any(|s| s == actor))
+    };
+    match task["state"]["phase"].as_str() {
+        Some("running") => Some(sortie.to_owned()),
+        Some("waiting") if rows(&view["comments"]).any(unread) => Some(sortie.to_owned()),
+        _ => None,
+    }
+}
+
 /// The board carries no messages. A waiting task is stopped only when someone wrote since, so
 /// `task_view` reads the conversation of each waiting task this session owns, and of no other.
 /// A conversation that cannot be read is named beside the rest and holds back only its own task;
 /// after two such reads the controller is not answering, and the rest are named without waiting.
+/// The reads begin at `start`, which differs between wakes, so no task is always behind those two.
 pub(super) fn stopped(
     board: &Value,
+    start: usize,
     task_view: impl Fn(&str) -> Result<Value>,
 ) -> (Vec<(String, String)>, Vec<String>) {
-    let Some(actor) = board["actor"].as_str() else {
-        return Default::default();
-    };
-    let rows = |value: &Value| value.as_array().cloned().unwrap_or_default();
-    let (mut found, mut unread_tasks) = (Vec::new(), Vec::new());
-    for task in rows(&board["journal"]["tasks"]) {
-        let phase = task["state"]["phase"].as_str();
-        let (Some(id), Some(sortie), Some("running" | "waiting")) =
-            (task["id"].as_str(), task["current_sortie"].as_str(), phase)
-        else {
+    let actor = board["actor"].as_str().unwrap_or_default();
+    let (mut found, mut waiting) = (Vec::new(), Vec::new());
+    for (at, task) in rows(&board["journal"]["tasks"]).enumerate() {
+        let (Some(id), Some((sortie, _))) = (task["id"].as_str(), held(board, task, actor)) else {
             continue;
         };
-        let owned = rows(&task["sorties"])
-            .iter()
-            .any(|s| s["id"] == sortie && s["owner"] == actor);
-        let threads: Vec<Value> = rows(&board["threads"])
-            .into_iter()
-            .filter(|t| {
-                t["target"]["kind"] == "task" && t["target"]["id"] == id && t["session"] == actor
-            })
-            .map(|t| t["id"].clone())
-            .collect();
-        if !owned || threads.is_empty() {
-            continue;
-        }
-        let unread = |c: &Value| {
-            threads.contains(&c["thread"])
-                && c["actor"] != actor
-                && c["acknowledged_by"]
-                    .as_array()
-                    .is_some_and(|seen| !seen.iter().any(|s| s == actor))
-        };
-        let resumes = phase == Some("running")
-            || match if unread_tasks.len() < 2 {
-                task_view(id)
-            } else {
-                Err("not read after two failed reads".into())
-            } {
-                Ok(view) => rows(&view["comments"]).iter().any(unread),
-                Err(error) => {
-                    unread_tasks.push(format!("{id}: {error}"));
-                    false
-                }
-            };
-        if resumes {
-            found.push((id.to_owned(), sortie.to_owned()));
+        match task["state"]["phase"].as_str() {
+            Some("running") => found.push((at, id.to_owned(), sortie.to_owned())),
+            Some("waiting") => waiting.push((at, id)),
+            _ => {}
         }
     }
-    (found, unread_tasks)
+    let mut unread = Vec::new();
+    let first = start % waiting.len().max(1);
+    waiting.rotate_left(first);
+    for (at, id) in waiting {
+        if unread.len() >= 2 {
+            unread.push(format!("{id}: not read after two failed reads"));
+            continue;
+        }
+        match task_view(id) {
+            Ok(view) => {
+                found.extend(answered(&view, id, actor).map(|sortie| (at, id.to_owned(), sortie)));
+            }
+            Err(error) => unread.push(format!("{id}: {error}")),
+        }
+    }
+    found.sort();
+    let found = found.into_iter().map(|(_, id, sortie)| (id, sortie));
+    (found.collect(), unread)
 }
 
 #[cfg(test)]
@@ -148,10 +166,9 @@ mod tests {
     #[test]
     fn only_owned_current_running_or_newly_corrected_waiting_work_resumes() {
         let read = |board: &Value| {
-            let messages = board["comments"].clone();
-            stopped(board, |id| {
+            stopped(board, 0, |id| {
                 assert_eq!(id, "w", "only an owned waiting conversation is read");
-                Ok(json!({"comments": messages}))
+                Ok(board.clone())
             })
             .0
         };
@@ -169,8 +186,46 @@ mod tests {
         b["threads"][0]["session"] = json!("other");
         assert_eq!(read(&b), [("w".into(), "t".into())]);
         b["threads"][0]["session"] = json!("cron");
-        let (found, unread) = stopped(&b, |_| Err("timed out".into()));
+        let (found, unread) = stopped(&b, 0, |_| Err("timed out".into()));
         assert_eq!(found, [("r".into(), "s".into())]);
         assert_eq!(unread, ["w: timed out"]);
+    }
+
+    #[test]
+    fn a_waiting_task_another_member_took_between_the_two_reads_is_not_resumed() {
+        let view = |phase: &str, owner: &str, session: &str| {
+            json!({"actor":"cron","journal":{"tasks":[
+                {"id":"w","state":{"phase":phase},"current_sortie":owner,"sorties":[{"id":"cron","owner":"cron"},{"id":"other","owner":"other"}]}
+            ]},"threads":[{"id":"tw","target":{"kind":"task","id":"w"},"session":session}],
+            "comments":[{"thread":"tw","actor":"main","acknowledged_by":[]}]})
+        };
+        let board = view("waiting", "cron", "cron");
+        let after = |now: Value| stopped(&board, 0, |_| Ok(now.clone())).0;
+        assert_eq!(after(board.clone()), [("w".into(), "cron".into())]);
+        assert!(after(view("waiting", "other", "other")).is_empty());
+        assert!(after(view("waiting", "cron", "other")).is_empty());
+        assert!(after(view("ready", "cron", "cron")).is_empty());
+    }
+
+    #[test]
+    fn two_tasks_that_never_read_do_not_hide_a_third_from_every_wake() {
+        let ids = ["a", "b", "c"];
+        let tasks = ids.map(|id| json!({"id":id,"state":{"phase":"waiting"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}));
+        let threads =
+            ids.map(|id| json!({"id":id,"target":{"kind":"task","id":id},"session":"cron"}));
+        let board = json!({"actor":"cron","journal":{"tasks":tasks},"threads":threads,"comments":[{"thread":"c","actor":"main","acknowledged_by":[]}]});
+        let wake = |start| {
+            stopped(&board, start, |id| {
+                if id == "c" {
+                    Ok(board.clone())
+                } else {
+                    Err("timed out".into())
+                }
+            })
+        };
+        assert_eq!(wake(0).0, []);
+        assert_eq!(wake(0).1.len(), 3, "a task left unread is still named");
+        assert_eq!(wake(1).0, [("c".into(), "s".into())]);
+        assert_eq!(wake(2).0, [("c".into(), "s".into())]);
     }
 }

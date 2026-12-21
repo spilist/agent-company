@@ -113,13 +113,14 @@ pub(super) fn run_bounded(
 pub(super) fn continuable(
     recovery: &super::cron_recovery::Recovery,
     board: &Value,
+    start: usize,
     task_view: impl Fn(&str) -> Result<Value>,
 ) -> (Vec<(String, String, String)>, Vec<String>) {
     if !recovery.quiet() {
         return Default::default();
     }
     let actor = board["actor"].as_str().unwrap_or_default();
-    let (stopped, unread) = super::cron_work::stopped(board, task_view);
+    let (stopped, unread) = super::cron_work::stopped(board, start, task_view);
     let stopped = stopped
         .into_iter()
         .map(|(task, sortie)| {
@@ -199,7 +200,11 @@ pub(super) fn tick(
         Err(error) => vec![error.to_string()],
     };
     let mut tasks = ready(&board);
-    let (stopped, unread) = continuable(&recovery, &board, |task| {
+    // Not the wake count or the minute: a regular timer could keep either in step with the list.
+    let start = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .subsec_micros() as usize;
+    let (stopped, unread) = continuable(&recovery, &board, start, |task| {
         client::task_call(endpoint, key, task)
     });
     let mut opened = Value::Null;
@@ -351,7 +356,10 @@ mod tests {
             pending: 0,
         };
         let next = |recovery: &super::super::cron_recovery::Recovery| {
-            continuable(recovery, &board, |_| panic!("running work needs no read")).0
+            continuable(recovery, &board, 0, |_| {
+                panic!("running work needs no read")
+            })
+            .0
         };
         assert_eq!(
             next(&recovery(0, 0)),
