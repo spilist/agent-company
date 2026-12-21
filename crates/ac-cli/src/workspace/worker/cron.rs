@@ -250,11 +250,12 @@ pub(super) fn tick(
                 log: Some(log.clone()),
                 turn: None,
                 started: None,
+                sortie: None,
             };
             super::progress::confirm_stop(
                 super::progress::observe(&claim, None, now).ok(),
-                || super::progress::observe_now(&claim, now).ok(),
-                now,
+                || super::progress::observe_now(&claim, now + 1).ok(),
+                now + 1,
                 bound,
             )
         },
@@ -388,6 +389,7 @@ mod tests {
                 log: Some(log.clone()),
                 turn: None,
                 started: None,
+                sortie: None,
             };
             let sample = super::super::progress::evidence(&processes, &claim);
             state.fold(&sample, now);

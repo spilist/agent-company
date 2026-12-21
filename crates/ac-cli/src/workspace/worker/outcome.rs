@@ -218,7 +218,8 @@ impl Check<'_> {
             working,
             limit.is_some(),
             generated::idle_time(millis(taken)?, finished_at, now, Idle::Alert),
-            slot.as_ref().is_none_or(|s| s.quiet(now)),
+            slot.as_ref().is_some_and(|s| s.quiet(now)),
+            slot.as_ref().is_some_and(|s| s.moved_recently(now)),
             last.finished == finished_at && last.stage == Some(Idle::Alert),
         );
         let idle = WorkerIdle {
@@ -251,6 +252,7 @@ impl Check<'_> {
             log: None,
             turn: super::progress::turn(pane, now),
             started: None,
+            sortie: self.sortie["id"].as_str().map(str::to_owned),
         };
         super::progress::observe(&claim, None, now).ok()
     }

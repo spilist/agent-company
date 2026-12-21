@@ -6,8 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const WORK_TICKS: u64 = 60;
-const WORK_TICKS_PER_MINUTE: u64 = 20;
+const WINDOW_MS: u64 = 300_000;
+const WINDOW_TICKS: u64 = 100;
 pub(super) const SAMPLE_MS: u64 = 60_000;
 pub(super) const RECORD: &str = "progress.json";
 
@@ -53,13 +53,23 @@ impl Processes {
         let uid = rustix::process::geteuid().as_raw();
         let mut list = Vec::new();
         let mut complete = true;
-        for entry in entries.flatten() {
+        for entry in entries {
             use std::os::unix::fs::MetadataExt;
+            let Ok(entry) = entry else {
+                complete = false;
+                continue;
+            };
             let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
                 continue;
             };
-            if entry.metadata().map_or(true, |m| m.uid() != uid) {
-                continue;
+            match entry.metadata() {
+                Ok(m) if m.uid() == uid => (),
+                Ok(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    complete = false;
+                    continue;
+                }
             }
             let stat = match fs::read(entry.path().join("stat")) {
                 Ok(bytes) => bytes,
@@ -75,7 +85,11 @@ impl Processes {
             let Some(mut process) = parse_stat(pid, &String::from_utf8_lossy(&stat)) else {
                 continue;
             };
-            process.cwd = fs::read_link(entry.path().join("cwd")).ok();
+            process.cwd = match fs::read_link(entry.path().join("cwd")) {
+                Ok(cwd) => Some(cwd),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => None,
+            };
             list.push(process);
         }
         Self {
@@ -83,6 +97,27 @@ impl Processes {
             readable: true,
             complete,
         }
+    }
+
+    pub(super) fn complete_for(
+        &self,
+        tree: &Path,
+        launcher: Option<i32>,
+        excluded: &[i32],
+    ) -> bool {
+        let Some(since) = self
+            .list
+            .iter()
+            .find(|p| Some(p.pid) == launcher)
+            .map(|p| p.start)
+        else {
+            return self.complete;
+        };
+        let counted = self.members(tree, launcher, excluded);
+        self.complete
+            && !self.list.iter().any(|p| {
+                p.cwd.is_none() && p.start >= since && !counted.contains_key(&(p.pid, p.start))
+            })
     }
 
     pub(super) fn members(
@@ -168,7 +203,9 @@ pub(super) fn evidence(processes: &Processes, claim: &Claim) -> Evidence {
         .and_then(|s| s.parse::<u64>().ok())
         .map(|s| s.saturating_mul(1000));
     let head = crate::slots::line(claim.tree, &["rev-parse", "HEAD"]).ok();
-    let readable = processes.complete && head.is_some() && (claim.log.is_none() || meta.is_some());
+    let readable = processes.complete_for(claim.tree, claim.launcher, &claim.excluded)
+        && head.is_some()
+        && (claim.log.is_none() || meta.is_some());
     Evidence {
         log: meta.map(|m| m.len()),
         head,
@@ -206,6 +243,12 @@ pub(super) struct State {
     turn: Option<u64>,
     #[serde(default)]
     cpu: Vec<(i32, u64, u64)>,
+    #[serde(default)]
+    pub sortie: Option<String>,
+    #[serde(default)]
+    gained: u64,
+    #[serde(default)]
+    history: Vec<(u64, u64)>,
 }
 
 impl State {
@@ -216,7 +259,19 @@ impl State {
         }
     }
 
-    fn moved(&self, now: &Evidence, elapsed: u64) -> Vec<Kind> {
+    fn gained(&self, now: &Evidence) -> u64 {
+        let before: BTreeMap<(i32, u64), u64> = self
+            .cpu
+            .iter()
+            .map(|&(pid, start, ticks)| ((pid, start), ticks))
+            .collect();
+        now.cpu
+            .iter()
+            .map(|(id, &ticks)| ticks.saturating_sub(before.get(id).copied().unwrap_or(0)))
+            .sum()
+    }
+
+    fn moved(&self, now: &Evidence, gained: u64, time: u64) -> Vec<Kind> {
         let mut kinds = Vec::new();
         if now.log.is_some() && now.log != self.log {
             kinds.push(Kind::Log);
@@ -227,19 +282,14 @@ impl State {
         if now.turn.is_some() && now.turn != self.turn {
             kinds.push(Kind::Turn);
         }
-        let before: BTreeMap<(i32, u64), u64> = self
-            .cpu
+        let reference = self
+            .history
             .iter()
-            .map(|&(pid, start, ticks)| ((pid, start), ticks))
-            .collect();
-        let gained: u64 = now
-            .cpu
-            .iter()
-            .map(|(id, &ticks)| ticks.saturating_sub(before.get(id).copied().unwrap_or(0)))
-            .sum();
-        if gained >= WORK_TICKS
-            && gained.saturating_mul(60_000) >= WORK_TICKS_PER_MINUTE.saturating_mul(elapsed.max(1))
-        {
+            .rev()
+            .find(|(at, _)| at.saturating_add(WINDOW_MS) <= time)
+            .or(self.history.first())
+            .map_or(gained, |&(_, total)| total);
+        if gained.saturating_sub(reference) >= WINDOW_TICKS {
             kinds.push(Kind::Cpu);
         }
         kinds
@@ -247,11 +297,16 @@ impl State {
 
     pub(super) fn fold(&mut self, now: &Evidence, time: u64) -> bool {
         let first = self.sampled_at == 0;
+        let gained = if first {
+            0
+        } else {
+            self.gained.saturating_add(self.gained(now))
+        };
         let kinds = if first {
             self.advanced_at = now.since.unwrap_or(0).min(time);
             Vec::new()
         } else {
-            self.moved(now, time.saturating_sub(self.sampled_at))
+            self.moved(now, gained, time)
         };
         let was = self.class(time) == generated::Progress::Candidate;
         let Some(advanced) =
@@ -272,6 +327,14 @@ impl State {
         self.turn = now.turn;
         self.cpu = now.cpu.iter().map(|(&(p, s), &t)| (p, s, t)).collect();
         self.alive = !now.cpu.is_empty();
+        self.gained = gained;
+        self.history.push((time, gained));
+        let keep = self
+            .history
+            .iter()
+            .rposition(|(at, _)| at.saturating_add(WINDOW_MS) <= time)
+            .unwrap_or(0);
+        self.history.drain(..keep);
         true
     }
 
@@ -287,6 +350,13 @@ impl State {
 
     pub(super) fn quiet(&self, now: u64) -> bool {
         !self.supported || self.class(now) == generated::Progress::Candidate
+    }
+
+    pub(super) fn moved_recently(&self, now: u64) -> bool {
+        matches!(
+            self.class(now),
+            generated::Progress::Running | generated::Progress::Recovered
+        )
     }
 
     pub(super) fn stop(&self, now: u64, bound: u64) -> bool {
@@ -305,6 +375,7 @@ pub(super) struct Claim<'a> {
     pub log: Option<PathBuf>,
     pub turn: Option<u64>,
     pub started: Option<u64>,
+    pub sortie: Option<String>,
 }
 
 pub(super) fn observe(claim: &Claim, processes: Option<&Processes>, now: u64) -> Result<State> {
@@ -324,12 +395,18 @@ pub(super) fn confirm_stop(
     cached.is_some_and(|s| s.stop(now, bound)) && fresh().is_some_and(|s| s.stop(now, bound))
 }
 
+pub(super) fn fits(state: &State, sortie: &Option<String>) -> bool {
+    sortie.is_none() || state.sortie == *sortie
+}
+
 fn due(state: &State, now: u64) -> bool {
     now >= state.sampled_at.saturating_add(SAMPLE_MS)
 }
 
 fn sample(claim: &Claim, processes: Option<&Processes>, now: u64, fresh: bool) -> Result<State> {
-    if let Some(state) = load(&claim.record, claim.token).filter(|s| !fresh && !due(s, now)) {
+    if let Some(state) = load(&claim.record, claim.token)
+        .filter(|s| !fresh && fits(s, &claim.sortie) && !due(s, now))
+    {
         return Ok(state);
     }
     let owned;
@@ -342,8 +419,12 @@ fn sample(claim: &Claim, processes: Option<&Processes>, now: u64, fresh: bool) -
     };
     let taken = evidence(processes, claim);
     crate::slots::with_claim(claim.token, |_| -> Result<State> {
-        let mut state =
-            load(&claim.record, claim.token).unwrap_or_else(|| State::begin(claim.token));
+        let mut state = load(&claim.record, claim.token)
+            .filter(|s| fits(s, &claim.sortie))
+            .unwrap_or_else(|| State::begin(claim.token));
+        if claim.sortie.is_some() {
+            state.sortie.clone_from(&claim.sortie);
+        }
         if (fresh || due(&state, now)) && state.fold(&taken, now) {
             save(&claim.record, &state)?;
         }

@@ -54,7 +54,7 @@ inductive Progress where
 the same age the idle alert waits; progress after a candidate stays visible as recovered. -/
 def progress (readable : Bool) (advanced now : Nat) (prev : Progress) : Progress :=
   if !readable then .unknown
-  else if decide (advanced + 1200000 ≤ now) then .candidate
+  else if decide (advanced ≤ now) && decide (1200000 ≤ now - advanced) then .candidate
   else if prev == .candidate || prev == .recovered then .recovered
   else .running
 
@@ -64,7 +64,7 @@ theorem progress_unknown_iff (r : Bool) (a n : Nat) (p : Progress) :
 
 theorem progress_candidate_iff (r : Bool) (a n : Nat) (p : Progress) :
     progress r a n p = .candidate ↔ r = true ∧ a + 1200000 ≤ n := by
-  cases r <;> simp [progress] <;> split <;> (try split) <;> simp_all
+  cases r <;> simp [progress] <;> split <;> (try split) <;> simp_all <;> omega
 
 theorem progress_recovered_only_after_candidate (r : Bool) (a n : Nat) (p : Progress)
     (h : progress r a n p = .recovered) : p = .candidate ∨ p = .recovered := by
@@ -86,7 +86,7 @@ theorem progress_time_never_goes_back (s a t x : Nat) (c : Bool) (h : a ≤ s)
 (30 minutes in the installed wake) and none of its own processes is alive besides the agent;
 silence alone never stops it. -/
 def turnStop (advanced now bound : Nat) (alive : Bool) : Bool :=
-  !alive && decide (advanced + bound ≤ now)
+  !alive && decide (advanced ≤ now) && decide (bound ≤ now - advanced)
 
 theorem a_stopped_turn_was_a_quiet_stall_candidate (a n b : Nat) (alive : Bool) (p : Progress)
     (bound : 1200000 ≤ b) (h : turnStop a n b alive = true) :
@@ -99,25 +99,31 @@ theorem a_live_process_is_never_stopped_by_the_stall_bound (a n b : Nat) :
 /-- A repeated quota still covers its latest completion. A question cannot raise a new alert.
 Slot evidence that advanced within 20 minutes withholds the alert without closing it, and closes
 an alert already sent for this completion. -/
-def observation (s : Standing) (active quota old quiet alerted : Bool) : Idle :=
-  if quota || (s == .working && active) || (alerted && !quiet) then .closed
+def observation (s : Standing) (active quota old quiet moved alerted : Bool) : Idle :=
+  if quota || (s == .working && active) || (alerted && moved) then .closed
   else if s == .stalled && old && quiet then .alert
   else .observed
 
-theorem alert_iff (s : Standing) (a b active quota old quiet alerted : Bool) :
-    (observable s a b = true ∧ observation s active quota old quiet alerted = .alert) ↔
-      s = .stalled ∧ a ∧ b ∧ quota = false ∧ old ∧ quiet := by
-  cases s <;> cases quiet <;> cases alerted <;> simp [observable, observation, and_assoc] <;> split <;> simp_all
+theorem alert_iff (s : Standing) (a b active quota old quiet moved alerted : Bool) :
+    (observable s a b = true ∧ observation s active quota old quiet moved alerted = .alert) ↔
+      s = .stalled ∧ a ∧ b ∧ quota = false ∧ (alerted = true → moved = false) ∧ old ∧ quiet := by
+  cases s <;> cases quiet <;> cases moved <;> cases alerted <;>
+    simp [observable, observation, and_assoc] <;> split <;> simp_all
 
-theorem slot_progress_closes_a_sent_alert (s : Standing) (active quota old : Bool) :
-    observation s active quota old false true = .closed := by simp [observation]
+theorem slot_progress_closes_a_sent_alert (s : Standing) (active quota old quiet : Bool) :
+    observation s active quota old quiet true true = .closed := by simp [observation]
+
+theorem missing_slot_evidence_neither_alerts_nor_closes (active quota old alerted : Bool) :
+    observation .stalled active quota old false false alerted ≠ .alert ∧
+      (quota = false → observation .stalled active quota old false false alerted ≠ .closed) := by
+  cases quota <;> cases alerted <;> simp [observation]
 
 /-- A confirmed sample can alert at any eligible age while its completion is open and the slot is quiet. -/
-theorem confirmed_alert_iff (s : Standing) (a b active quota quiet alerted : Bool) (t p f n : Nat) (prev : Idle) :
+theorem confirmed_alert_iff (s : Standing) (a b active quota quiet moved alerted : Bool) (t p f n : Nat) (prev : Idle) :
     (observable s a b = true ∧
-      firstStage p f (observation s active quota (idleTime t f n .alert) quiet alerted) false = .alert ∧
+      firstStage p f (observation s active quota (idleTime t f n .alert) quiet moved alerted) false = .alert ∧
       advance p f prev .alert = true) ↔
-      p = f ∧ prev = .observed ∧ s = .stalled ∧ a ∧ b ∧ quota = false ∧
+      p = f ∧ prev = .observed ∧ s = .stalled ∧ a ∧ b ∧ quota = false ∧ (alerted = true → moved = false) ∧
         (t ≤ f ∧ f + 1200000 ≤ n) ∧ quiet := by
   rw [alert_after_observation]
   by_cases h : p = f
@@ -125,8 +131,8 @@ theorem confirmed_alert_iff (s : Standing) (a b active quota quiet alerted : Boo
     simp [firstStage]
     rw [← and_assoc, alert_iff, idle_time_iff]
     constructor
-    · rintro ⟨⟨h1, h2, h3, h4, h5, h6⟩, h7⟩; exact ⟨h7, h1, h2, h3, h4, h5, h6⟩
-    · rintro ⟨h7, h1, h2, h3, h4, h5, h6⟩; exact ⟨⟨h1, h2, h3, h4, h5, h6⟩, h7⟩
+    · rintro ⟨⟨h1, h2, h3, h4, h5, h6, h8⟩, h7⟩; exact ⟨h7, h1, h2, h3, h4, h5, h6, h8⟩
+    · rintro ⟨h7, h1, h2, h3, h4, h5, h6, h8⟩; exact ⟨⟨h1, h2, h3, h4, h5, h6, h8⟩, h7⟩
   · simp [h]
 
 theorem monotone (p f : Nat) (a b : Idle) (h : advance p f a b = true) :

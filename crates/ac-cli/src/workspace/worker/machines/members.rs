@@ -65,7 +65,8 @@ fn member_view(
 
 pub(in crate::workspace::worker) fn reported(base: &str) -> Result<Survey> {
     let (mut survey, _) = survey(base)?;
-    survey.members = crate::workspace::worker::progress::members(base, now());
+    survey.members = crate::workspace::worker::progress::members(base, now())
+        .ok_or("Cannot read this machine's slots")?;
     Ok(survey)
 }
 

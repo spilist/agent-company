@@ -39,11 +39,11 @@ pub(in crate::workspace::worker) fn turn(
     pane: &crate::workspace::delivery::overlord::Pane,
     now: u64,
 ) -> Option<u64> {
-    if pane.state == "working" {
-        Some(now)
-    } else {
-        pane.task["finished_at"].as_u64()
-    }
+    let _ = now;
+    [&pane.task["started_at"], &pane.task["finished_at"]]
+        .into_iter()
+        .filter_map(serde_json::Value::as_u64)
+        .max()
 }
 
 fn describe<'a>(
@@ -88,6 +88,7 @@ fn describe<'a>(
             log: marker["log"].as_str().map(PathBuf::from),
             turn: None,
             started: written(&cron_file(tree, "cron-wake.json")?),
+            sortie: row.sortie.clone(),
         };
         return Some((claim, row));
     }
@@ -120,14 +121,13 @@ fn describe<'a>(
         log: None,
         turn: pane.and_then(|p| turn(p, now)),
         started: written(&files.join("worker.json")),
+        sortie: None,
     };
     Some((claim, row))
 }
 
-pub(in crate::workspace::worker) fn members(base: &str, now: u64) -> Vec<Member> {
-    let Ok(list) = crate::slots::list() else {
-        return Vec::new();
-    };
+pub(in crate::workspace::worker) fn members(base: &str, now: u64) -> Option<Vec<Member>> {
+    let list = crate::slots::list().ok()?;
     let processes = Processes::read();
     let panes = crate::workspace::delivery::overlord::sessions(base).unwrap_or_default();
     let mut found = Vec::new();
@@ -139,10 +139,28 @@ pub(in crate::workspace::worker) fn members(base: &str, now: u64) -> Vec<Member>
         ) else {
             continue;
         };
+        let unknown = Member {
+            slot: crate::slots::parse_token(token).map_or(0, |(slot, _)| slot as u64),
+            agent: None,
+            name: (!owner.starts_with("cron2-")).then(|| owner.to_owned()),
+            task: None,
+            sortie: None,
+            kinds: Vec::new(),
+            sampled_at: now,
+            advanced_at: 0,
+            readable: false,
+            candidate: false,
+        };
         let Some((claim, mut row)) = describe(owner, token, Path::new(tree), &panes, now) else {
+            found.push(unknown);
             continue;
         };
         let Ok(state) = observe(&claim, Some(&processes), now) else {
+            found.push(Member {
+                task: row.task,
+                agent: row.agent,
+                ..unknown
+            });
             continue;
         };
         row.kinds = state.kinds.clone();
@@ -150,9 +168,12 @@ pub(in crate::workspace::worker) fn members(base: &str, now: u64) -> Vec<Member>
         row.advanced_at = state.advanced_at;
         row.readable = state.readable;
         row.candidate = state.candidate;
+        if row.sortie.is_none() {
+            row.sortie = state.sortie;
+        }
         found.push(row);
     }
-    found
+    Some(found)
 }
 
 pub(crate) fn bind_turn(request: &serde_json::Value, receipt: &serde_json::Value) {

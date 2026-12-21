@@ -267,3 +267,100 @@ fn a_turn_binding_is_written_only_beside_a_cron_marker_for_its_claim() {
         serde_json::json!({"claim":"3.7","task":"task","sortie":"sortie"})
     );
 }
+
+#[test]
+fn processes_are_judged_over_the_same_five_minutes_whatever_the_cadence() {
+    let steady = |every: u64| {
+        let mut s = started(MIN);
+        let mut ticks = 500;
+        let mut at = MIN;
+        while at < 11 * MIN {
+            at += every;
+            ticks += 30 * every / MIN;
+            assert!(s.fold(&sample(10, "a", &[((7, 1), ticks)]), at));
+        }
+        s.advanced_at >= 6 * MIN
+    };
+    assert!(
+        steady(MIN),
+        "30 ticks a minute is work at one-minute samples"
+    );
+    assert!(steady(5 * MIN), "and at five-minute samples");
+    let burst = |every: u64| {
+        let mut s = started(MIN);
+        assert!(s.fold(&sample(10, "a", &[((7, 1), 560)]), MIN + every));
+        assert!(s.fold(&sample(10, "a", &[((7, 1), 560)]), MIN + 2 * every));
+        s.advanced_at
+    };
+    assert_eq!(
+        burst(MIN),
+        1_000,
+        "a 60-tick burst is work at neither cadence"
+    );
+    assert_eq!(burst(5 * MIN), 1_000);
+}
+
+#[test]
+fn incomplete_evidence_neither_raises_nor_clears_the_idle_alert() {
+    let mut state = started(MIN);
+    assert!(state.fold(&sample(20, "a", &[]), 2 * MIN));
+    let missing = Evidence {
+        readable: false,
+        ..sample(20, "a", &[])
+    };
+    assert!(state.fold(&missing, 30 * MIN));
+    assert!(!state.quiet(30 * MIN));
+    assert!(!state.moved_recently(30 * MIN));
+    assert!(state.fold(&sample(30, "a", &[]), 31 * MIN));
+    assert!(
+        state.moved_recently(31 * MIN),
+        "real progress after it closes the alert"
+    );
+}
+
+#[test]
+fn a_stuck_working_turn_is_not_progress_and_a_new_turn_is() {
+    let pane = |state: &str, started: u64| -> crate::workspace::delivery::overlord::Pane {
+        serde_json::from_value(
+            serde_json::json!({"pane":"%1","state":state,"state_approx":false,
+            "pending_questions":0,"session_id":null,"latest_request":null,
+            "task":{"started_at":started,"finished_at":started - 10}}),
+        )
+        .unwrap()
+    };
+    assert_eq!(turn(&pane("working", 5 * MIN), 9 * MIN), Some(5 * MIN));
+    assert_eq!(turn(&pane("working", 5 * MIN), 30 * MIN), Some(5 * MIN));
+    assert_eq!(turn(&pane("idle", 7 * MIN), 30 * MIN), Some(7 * MIN));
+}
+
+#[test]
+fn a_record_of_an_earlier_sortie_is_not_this_sorties() {
+    let mut state = started(MIN);
+    state.sortie = Some("a".into());
+    assert!(fits(&state, &None));
+    assert!(fits(&state, &Some("a".into())));
+    assert!(
+        !fits(&state, &Some("b".into())),
+        "a re-take starts a fresh record"
+    );
+}
+
+#[test]
+fn a_process_of_unknown_place_started_after_the_launcher_makes_the_sample_incomplete() {
+    let mut late = process(50, 1, "/x");
+    late.cwd = None;
+    let mut old = process(5, 1, "/x");
+    old.cwd = None;
+    let make = |extra: Process| Processes {
+        complete: true,
+        readable: true,
+        list: vec![
+            process(10, 1, "/elsewhere"),
+            process(11, 10, "/slot/tree"),
+            extra,
+        ],
+    };
+    let tree = Path::new("/slot/tree");
+    assert!(make(old).complete_for(tree, Some(10), &[]));
+    assert!(!make(late).complete_for(tree, Some(10), &[]));
+}

@@ -134,7 +134,7 @@
     return minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min';
   }
   function progress(member: MachineMember): string {
-    const kinds = member.kinds.map(k => kindName[k]).join(', ') || 'no evidence yet';
+    const kinds = member.kinds.map(k => kindName[k]).join(', ') || 'start of this claim';
     const last = 'last advanced ' + stamp(member.advanced_at) + ' (' + kinds + ')';
     const read = 'read ' + stamp(member.sampled_at);
     if (member.class === 'unknown') return member.sampled_at ? [last, read].join(' · ') : 'not read yet';
@@ -160,7 +160,7 @@
 {#snippet member(m: MachineMember)}
   {@const task = data.journal.tasks.find(t => t.id === m.task)}
   {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === m.task)}
-  <li class:warn={m.class === 'candidate'}>
+  <li class:warn={m.class === 'candidate' && m.sortie}>
     <strong>{classes[m.class]}</strong>
     · slot {m.slot} · {m.agent ?? 'CLI unknown'}{m.name ? ' · ' + m.name : ' · cron turn'}
     {#if m.task}· {#if thread}<button class="link" onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? m.task}</button>{:else}{m.task}{/if}{#if !m.sortie} (no current take){/if}{/if}

@@ -242,8 +242,10 @@ pub(crate) fn start(root: &Path, base: Option<&str>) {
             let mut after = 300;
             if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now())) {
                 after = next;
-                if let Some(((survey, _), _)) = &mut last {
-                    survey.members = super::progress::members(&base, now());
+                if let Some(((survey, _), _)) = &mut last
+                    && let Some(members) = super::progress::members(&base, now())
+                {
+                    survey.members = members;
                 }
                 if let Some((reading, _)) = &last
                     && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)

@@ -450,8 +450,8 @@ pub fn observable(s: Standing, assigned: bool, same: bool) -> bool {
 /// an alert already sent for this completion.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn observation(s: Standing, active: bool, quota: bool, old: bool, quiet: bool, alerted: bool) -> Idle {
-    if (quota || ((s == Standing::Working) && active)) || (alerted && !quiet) {
+pub fn observation(s: Standing, active: bool, quota: bool, old: bool, quiet: bool, moved: bool, alerted: bool) -> Idle {
+    if (quota || ((s == Standing::Working) && active)) || (alerted && moved) {
         Idle::Closed
     } else if ((s == Standing::Stalled) && old) && quiet {
         Idle::Alert
@@ -477,7 +477,7 @@ pub enum Progress {
 pub fn progress(readable: bool, advanced: u64, now: u64, prev: Progress) -> Progress {
     if !readable {
         Progress::Unknown
-    } else if advanced.checked_add(1200000).expect("a number past a u64") <= now {
+    } else if (advanced <= now) && (1200000 <= now.saturating_sub(advanced)) {
         Progress::Candidate
     } else if (prev == Progress::Candidate) || (prev == Progress::Recovered) {
         Progress::Recovered
@@ -507,7 +507,7 @@ pub fn sampled(stored: u64, advanced: u64, time: u64, changed: bool) -> Option<u
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn turn_stop(advanced: u64, now: u64, bound: u64, alive: bool) -> bool {
-    !alive && (advanced.checked_add(bound).expect("a number past a u64") <= now)
+    (!alive && (advanced <= now)) && (bound <= now.saturating_sub(advanced))
 }
 
 /// Only the exact running assignment can attribute a terminal limit to this worker.
@@ -800,7 +800,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "first_stage" => first_stage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "idle_time" => idle_time(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "observable" => observable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "observation" => observation(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "observation" => observation(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "progress" => progress(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "sampled" => sampled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "turn_stop" => turn_stop(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
