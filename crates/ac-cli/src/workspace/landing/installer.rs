@@ -152,7 +152,6 @@ pub(super) fn launch_reviewed(
     Ok(unit)
 }
 
-/// Automatic reruns of a failed install unit for the same merge, after its first run.
 pub const RETRIES: usize = 2;
 
 fn reservation(store: &Path) -> Result<(serde_json::Value, String, String)> {
@@ -174,9 +173,6 @@ fn reservation(store: &Path) -> Result<(serde_json::Value, String, String)> {
 }
 
 /// A missing or reset unit is unknown, never evidence that a launch did not run.
-/// A failed run is `failed` with its invocation. The reserved revision in `runtime/current`
-/// without the pending marker, which only a successful upgrade removes, confirms an install
-/// of the same merge by any run once the unit is not running.
 pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let (_, unit, commit) = reservation(store)?;
     let mut command = Command::new(systemctl);
@@ -197,11 +193,6 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let text = String::from_utf8(bytes)?;
     let field = |name: &str| text.lines().find_map(|line| line.strip_prefix(name));
     let active = field("ActiveState=");
-    let done = field("LoadState=") == Some("loaded")
-        && active == Some("active")
-        && field("SubState=") == Some("exited")
-        && field("Result=") == Some("success")
-        && field("ExecMainStatus=") == Some("0");
     let installed = std::fs::read_to_string(store.join("runtime/current/revision"))
         .ok()
         .is_some_and(|value| value.trim() == commit);
@@ -213,9 +204,7 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
             .try_exists()
             .unwrap_or(true);
     let failed = field("LoadState=") == Some("loaded") && active == Some("failed");
-    let status = if done && installed {
-        "installed"
-    } else if busy {
+    let status = if busy {
         "running"
     } else if confirmed {
         "installed"
@@ -236,7 +225,6 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     Ok(state)
 }
 
-/// The last lines the failed run wrote, or where to read them.
 fn cause(journalctl: &Path, unit: &str, invocation: Option<&str>) -> String {
     let fallback = format!("cause unavailable; read journalctl --user -u {unit}");
     let Some(invocation) = invocation else {
@@ -265,7 +253,6 @@ fn cause(journalctl: &Path, unit: &str, invocation: Option<&str>) -> String {
     lines.join(" / ").chars().take(600).collect()
 }
 
-/// The failed runs already rerun for this reservation, oldest first, as (invocation, cause).
 pub fn failures(store: &Path) -> Result<Vec<(String, String)>> {
     let (record, _, _) = reservation(store)?;
     Ok(record["retries"]
@@ -281,16 +268,8 @@ pub fn failures(store: &Path) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
-/// Start requests for one failed run before it is held as a rerun that never started.
 const REQUESTS: u64 = 3;
 
-/// Observe the reserved install and rerun a failed unit for up to [`RETRIES`] failed runs. Each
-/// failed invocation, its cause and every start request are recorded in the reservation before
-/// the request, so a lost reply or a restart of this service never spends a second retry on the
-/// same failure. `start` leaves a unit that already runs alone, so repeating a request for the
-/// same failure cannot interrupt a rerun. A failure without an invocation, after the last retry,
-/// or whose rerun never started after [`REQUESTS`] requests is `held`: only the reserved merge
-/// installed by any run releases it.
 pub fn supervise(store: &Path, systemctl: &Path, journalctl: &Path) -> Result<serde_json::Value> {
     let mut state = status(store, systemctl)?;
     if state["status"] != "failed" {
@@ -343,9 +322,6 @@ pub fn supervise(store: &Path, systemctl: &Path, journalctl: &Path) -> Result<se
     Ok(state)
 }
 
-/// One notice per report and merge when the first failed run is rerun, and one when it is held.
-/// Both derive from the durable reservation, so a pass that only sees the rerun succeed still
-/// tells main about the failure.
 pub(super) fn notices(
     store: &Path,
     work: &super::Work,
@@ -357,6 +333,10 @@ pub(super) fn notices(
         format!("install-{kind}-{}", &digest[..32])
     };
     let unit = status["unit"].as_str().unwrap_or("the installer unit");
+    let (record, _, _) = reservation(store)?;
+    let checkout = record["checkout"]
+        .as_str()
+        .unwrap_or("the reserved checkout");
     let mut notices = Vec::new();
     if let Some((invocation, cause)) = failures(store)?.into_iter().next() {
         notices.push(serde_json::json!({"key":key("failed"),"text":format!(
@@ -365,13 +345,32 @@ pub(super) fn notices(
     }
     if status["status"] == "held" {
         notices.push(serde_json::json!({"key":key("held"),"text":format!(
-            "Automatic install of {sha} for report {} is held ({}, unit {unit}): {}. Run the install block of docs/Landing.md (Install the held merge) for the same merge, without its cleanup. Once runtime/current/revision is {sha} and runtime/upgrade-pending is gone, the queue confirms the install, removes its own holds and moves to the next report.",
+            "Automatic install of {sha} for report {} is held ({}, unit {unit}): {}. Run AC_UPGRADE_REVISION={sha} ./install.sh in {checkout} at {sha}, as the install step of docs/Landing.md (Install the held merge), without its cleanup. Once runtime/current/revision is {sha} and runtime/upgrade-pending is gone, the queue confirms the install, removes its own holds and moves to the next report.",
             work.report, held_reason(status), status["cause"].as_str().unwrap_or(""))}));
     }
     Ok(notices.into())
 }
 
-/// Why a failed install is held, in words for main.
+pub(super) fn reason(status: &serde_json::Value, sha: &str) -> String {
+    let unit = status["unit"].as_str().unwrap_or("the installer unit");
+    let cause = status["cause"].as_str().unwrap_or("");
+    match status["status"].as_str() {
+        Some("retrying") if status["request"] == "unknown" => format!(
+            "Installer {unit} failed: {cause}. Rerun {}/{RETRIES} of the same merge requested; the request outcome is unknown and is observed again",
+            status["retries"]
+        ),
+        Some("retrying") => format!(
+            "Installer {unit} failed: {cause}. Rerun {}/{RETRIES} of the same merge requested",
+            status["retries"]
+        ),
+        Some("held") => format!(
+            "Installer {unit} {}: {cause}. Install {sha} per docs/Landing.md (Install the held merge); the queue confirms it from runtime/current/revision",
+            held_reason(status)
+        ),
+        _ => format!("Waiting for installer {status}"),
+    }
+}
+
 pub(super) fn held_reason(status: &serde_json::Value) -> String {
     if status["stalled"] == true {
         format!("{REQUESTS} rerun requests did not start the unit")
@@ -383,338 +382,5 @@ pub(super) fn held_reason(status: &serde_json::Value) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{fs, os::unix::fs::symlink};
-
-    fn fixture(path: &Path) {
-        symlink(crate::process_support::fixture_binary(), path).unwrap();
-    }
-
-    fn unit(dir: &Path, state: &str, invocation: Option<&str>) {
-        let id = invocation.map_or(String::new(), |id| format!("InvocationID={id}\n"));
-        let text = match state {
-            "failed" => {
-                "LoadState=loaded\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainStatus=2\n"
-            }
-            "running" => {
-                "LoadState=loaded\nActiveState=active\nSubState=running\nResult=success\nExecMainStatus=0\n"
-            }
-            "activating" => {
-                "LoadState=loaded\nActiveState=activating\nSubState=start\nResult=success\nExecMainStatus=0\n"
-            }
-            _ => panic!("unknown unit state"),
-        };
-        fs::write(dir.join("systemctl.out"), format!("{text}{id}")).unwrap();
-    }
-
-    fn restarts(dir: &Path) -> usize {
-        fs::read_to_string(dir.join("systemctl.args"))
-            .unwrap_or_default()
-            .lines()
-            .filter(|line| line.contains("--no-block start ac-landing-"))
-            .count()
-    }
-
-    /// 2026-12-21: the failed unit was read as unknown for 45 minutes and only a restart of the
-    /// same unit, not the manual install that had already succeeded, released the queue.
-    #[test]
-    fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
-        let commit = "3".repeat(40);
-        let unit_name = format!("ac-landing-{}", "a".repeat(32));
-        fs::write(
-            dir.join("landing-install.json"),
-            serde_json::json!({"report":"r","commit":commit,"unit":unit_name,"review":{"reference":"kept"}}).to_string(),
-        )
-        .unwrap();
-        let (ctl, journal) = (dir.join("systemctl"), dir.join("journalctl"));
-        crate::process_support::fixture(&ctl, "unit-replay-systemctl");
-        crate::process_support::fixture(&journal, "unit-replay-journalctl");
-        fs::write(
-            dir.join("journalctl.out"),
-            "No such file or directory (os error 2)\nError: \"upgrade\" failed with exit status: 2\n./install.sh failed; inspect the install and its backup before retrying\n",
-        )
-        .unwrap();
-        let (a, b, c) = ("a".repeat(32), "b".repeat(32), "c".repeat(32));
-        unit(dir, "failed", Some(&a));
-        let state = status(dir, &ctl).unwrap();
-        assert_eq!(
-            (state["status"].as_str(), state["invocation"].as_str()),
-            (Some("failed"), Some(a.as_str()))
-        );
-        let first = supervise(dir, &ctl, &journal).unwrap();
-        assert_eq!(
-            (first["status"].as_str(), first["retries"].as_u64()),
-            (Some("retrying"), Some(1))
-        );
-        assert!(
-            first["cause"]
-                .as_str()
-                .unwrap()
-                .starts_with("No such file or directory (os error 2) / Error:")
-        );
-        assert!(
-            fs::read_to_string(dir.join("journalctl.args"))
-                .unwrap()
-                .contains(&format!("_SYSTEMD_INVOCATION_ID={a}"))
-        );
-        assert_eq!(restarts(dir), 1);
-        // A pass that recorded the failure but never reached its request asks again without
-        // counting a retry; `start` leaves a rerun that already began alone.
-        let again = supervise(dir, &ctl, &journal).unwrap();
-        assert_eq!(
-            (again["status"].as_str(), again["retries"].as_u64()),
-            (Some("retrying"), Some(1))
-        );
-        assert_eq!(restarts(dir), 2);
-        // A rejected request is not an error: the pass still reports the failure for its notice.
-        fs::write(dir.join("systemctl.reject"), "").unwrap();
-        let rejected = supervise(dir, &ctl, &journal).unwrap();
-        assert_eq!(
-            (rejected["status"].as_str(), rejected["request"].as_str()),
-            (Some("retrying"), Some("unknown"))
-        );
-        assert_eq!(restarts(dir), 3);
-        // Requests that never start the unit end in a hold instead of asking forever.
-        let stalled = supervise(dir, &ctl, &journal).unwrap();
-        assert_eq!(stalled["status"], "held");
-        assert_eq!(
-            held_reason(&stalled),
-            "3 rerun requests did not start the unit"
-        );
-        assert_eq!(restarts(dir), 3);
-        fs::remove_file(dir.join("systemctl.reject")).unwrap();
-        unit(dir, "failed", Some(&b));
-        assert_eq!(supervise(dir, &ctl, &journal).unwrap()["retries"], 2);
-        assert_eq!(restarts(dir), 4);
-        unit(dir, "failed", Some(&c));
-        let held = supervise(dir, &ctl, &journal).unwrap();
-        assert_eq!(
-            (held["status"].as_str(), held["retries"].as_u64()),
-            (Some("held"), Some(2))
-        );
-        assert_eq!(held_reason(&held), "failed after 2 reruns");
-        assert_eq!(restarts(dir), 4);
-        let work = super::super::Work {
-            task: "t".into(),
-            report: "r".into(),
-            commit: "c".into(),
-        };
-        let told = notices(dir, &work, &commit, &held).unwrap();
-        let rows = told.as_array().unwrap();
-        assert_eq!(rows.len(), 2);
-        assert!(
-            rows[0]["key"]
-                .as_str()
-                .unwrap()
-                .starts_with("install-failed-")
-        );
-        assert!(
-            rows[0]["text"]
-                .as_str()
-                .unwrap()
-                .contains(&format!("run {a}): No such file"))
-        );
-        assert!(
-            rows[1]["key"]
-                .as_str()
-                .unwrap()
-                .starts_with("install-held-")
-        );
-        assert!(
-            rows[1]["text"]
-                .as_str()
-                .unwrap()
-                .contains("without its cleanup")
-        );
-        assert_eq!(
-            notices(dir, &work, &commit, &first).unwrap()[0]["key"],
-            rows[0]["key"]
-        );
-        let record: serde_json::Value =
-            serde_json::from_slice(&fs::read(dir.join("landing-install.json")).unwrap()).unwrap();
-        assert_eq!(record["review"]["reference"], "kept");
-        let ids: Vec<String> = failures(dir)
-            .unwrap()
-            .into_iter()
-            .map(|row| row.0)
-            .collect();
-        assert_eq!(ids, [a.clone(), b]);
-        // A moved release link alone is not an install: the pending marker says the run did not end.
-        fs::create_dir_all(dir.join("runtime/current")).unwrap();
-        fs::write(dir.join("runtime/current/revision"), "5".repeat(40)).unwrap();
-        assert_eq!(supervise(dir, &ctl, &journal).unwrap()["status"], "held");
-        fs::write(dir.join("runtime/current/revision"), format!("{commit}\n")).unwrap();
-        fs::write(dir.join("runtime/upgrade-pending"), format!("t {commit}\n")).unwrap();
-        assert_eq!(supervise(dir, &ctl, &journal).unwrap()["status"], "held");
-        fs::remove_file(dir.join("runtime/upgrade-pending")).unwrap();
-        assert_eq!(
-            supervise(dir, &ctl, &journal).unwrap()["status"],
-            "installed"
-        );
-        assert_eq!(restarts(dir), 4);
-        // A running unit is never confirmed early, whatever the link says.
-        for state in ["running", "activating"] {
-            unit(dir, state, Some(&a));
-            assert_eq!(
-                supervise(dir, &ctl, &journal).unwrap()["status"],
-                "running",
-                "{state}"
-            );
-        }
-        fs::remove_file(&ctl).unwrap();
-        assert_eq!(supervise(dir, &ctl, &journal).unwrap()["status"], "unknown");
-    }
-
-    #[test]
-    fn a_failure_without_an_invocation_is_held_without_a_rerun() {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path();
-        fs::write(
-            dir.join("landing-install.json"),
-            serde_json::json!({"report":"r","commit":"4".repeat(40),"unit":format!("ac-landing-{}", "b".repeat(32))}).to_string(),
-        )
-        .unwrap();
-        let ctl = dir.join("systemctl");
-        crate::process_support::fixture(&ctl, "unit-replay-systemctl");
-        unit(dir, "failed", None);
-        let held = supervise(dir, &ctl, &dir.join("missing-journalctl")).unwrap();
-        assert_eq!(held["status"], "held");
-        assert!(
-            held["cause"]
-                .as_str()
-                .unwrap()
-                .starts_with("cause unavailable")
-        );
-        assert_eq!(restarts(dir), 0);
-    }
-
-    #[test]
-    fn private_install_slot_detaches_only_the_worker_links() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join(".tools");
-        let main = temp.path().join("main");
-        fs::create_dir_all(root.join("lib")).unwrap();
-        fs::create_dir(&main).unwrap();
-        fs::write(main.join("bin"), "kept").unwrap();
-        symlink(main.join("bin"), root.join("bin")).unwrap();
-        private_tools(temp.path()).unwrap();
-        assert!(!root.join("bin").is_symlink());
-        assert!(root.join("lib").is_dir());
-        assert_eq!(fs::read_to_string(main.join("bin")).unwrap(), "kept");
-    }
-
-    #[test]
-    fn timed_out_unit_command_keeps_the_reservation_and_returns() {
-        let temp = tempfile::tempdir().unwrap();
-        let runner = temp.path().join("slow-systemd");
-        fixture(&runner);
-        let start = std::time::Instant::now();
-        assert!(
-            launch(
-                temp.path(),
-                "slow",
-                temp.path(),
-                &"1".repeat(40),
-                Path::new("/fake/ac"),
-                &runner
-            )
-            .is_err()
-        );
-        assert!(start.elapsed() < std::time::Duration::from_secs(5));
-        assert!(temp.path().join("landing-install.json").exists());
-        let start = std::time::Instant::now();
-        assert_eq!(status(temp.path(), &runner).unwrap()["status"], "unknown");
-        assert!(start.elapsed() < std::time::Duration::from_secs(5));
-    }
-
-    #[test]
-    fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
-        let temp = tempfile::tempdir().unwrap();
-        let repo = temp.path().join("repo");
-        fs::create_dir(&repo).unwrap();
-        assert!(
-            Command::new("git")
-                .args(["init", "-q"])
-                .current_dir(&repo)
-                .status()
-                .unwrap()
-                .success()
-        );
-        fs::write(repo.join("input"), "one").unwrap();
-        fixture(&repo.join("install.sh"));
-        assert!(
-            Command::new("git")
-                .args(["add", "input", "install.sh"])
-                .current_dir(&repo)
-                .status()
-                .unwrap()
-                .success()
-        );
-        assert!(
-            Command::new("git")
-                .args([
-                    "-c",
-                    "user.name=Fixture",
-                    "-c",
-                    "user.email=f@example.test",
-                    "commit",
-                    "-qm",
-                    "initial"
-                ])
-                .current_dir(&repo)
-                .status()
-                .unwrap()
-                .success()
-        );
-        let rev = Command::new("git")
-            .args(["rev-parse", "HEAD"])
-            .current_dir(&repo)
-            .output()
-            .unwrap();
-        let rev = String::from_utf8(rev.stdout).unwrap().trim().to_owned();
-        job(&repo, &rev).unwrap();
-        assert_eq!(fs::read_to_string(temp.path().join("ran")).unwrap(), rev);
-        fs::write(repo.join("input"), "changed").unwrap();
-        assert!(job(&repo, &rev).is_err());
-        let fake = temp.path().join("systemd-run");
-        let args = temp.path().join("args");
-        fixture(&fake);
-        let unit = launch(
-            temp.path(),
-            "report",
-            &repo,
-            &rev,
-            Path::new("/fake/ac"),
-            &fake,
-        )
-        .unwrap();
-        let recorded = fs::read_to_string(args).unwrap();
-        assert!(
-            recorded.contains(&format!("--unit={unit}"))
-                && recorded.contains("landing-install-job")
-        );
-        assert!(!unit.starts_with("agent-company-"));
-        assert!(
-            launch(
-                temp.path(),
-                "report",
-                &repo,
-                &rev,
-                Path::new("/fake/ac"),
-                &fake
-            )
-            .is_err()
-        );
-        let ctl = temp.path().join("unit-status");
-        fixture(&ctl);
-        assert_eq!(status(temp.path(), &ctl).unwrap()["status"], "unknown");
-        fs::create_dir_all(temp.path().join("runtime/current")).unwrap();
-        fs::write(temp.path().join("runtime/current/revision"), &rev).unwrap();
-        assert_eq!(status(temp.path(), &ctl).unwrap()["status"], "installed");
-        fs::remove_file(&ctl).unwrap();
-        assert_eq!(status(temp.path(), &ctl).unwrap()["status"], "unknown");
-    }
-}
+#[path = "installer_tests.rs"]
+mod tests;

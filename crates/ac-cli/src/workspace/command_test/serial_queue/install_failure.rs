@@ -1,10 +1,7 @@
-//! 2026-12-21: an installer unit failed and the queue logged `status:unknown` for 45 minutes.
-//! The manual install that had already succeeded did not release it either.
 use super::{Workspace, wait};
 use crate::upgrade_test::fixture_link;
 use std::{fs, path::Path};
 
-/// Make the next launched upgrade fail like the incident did.
 pub(super) fn arm(w: &Workspace, root: &Path) {
     fs::write(w.store.join("fail-upgrade"), "").unwrap();
     fs::write(
@@ -61,8 +58,6 @@ fn restarts(root: &Path) -> usize {
         .count()
 }
 
-/// Failure is named once and rerun twice, then held with a second notice; a manual install of
-/// the same merge, and nothing else, lets the queue finish this report and take the next.
 pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     wait(root, "the launched upgrade fails", || {
@@ -94,7 +89,6 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     let reruns = restarts(root);
     assert_eq!(reruns, 2);
     assert_eq!(notices(w, task, "failed").len(), 1);
-    // The hold stays while the failure stands: more passes neither rerun nor notify again.
     let seen = observations(root);
     wait(root, "held across passes", || {
         observations(root) >= seen + 2
@@ -107,7 +101,6 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
         ),
         (1, 1)
     );
-    // Main installs the same merge by hand, as docs/Landing.md describes.
     fs::remove_file(w.store.join("fail-upgrade")).unwrap();
     fs::create_dir_all(w.store.join("runtime/current")).unwrap();
     fs::write(w.store.join("runtime/current/revision"), merged).unwrap();

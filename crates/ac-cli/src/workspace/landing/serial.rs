@@ -292,33 +292,15 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
         let journal = env::var_os("AC_LANDING_JOURNALCTL").unwrap_or_else(|| "journalctl".into());
         let status = installer::supervise(root, Path::new(&ctl), Path::new(&journal))?;
         let notices = installer::notices(root, work, sha, &status)?;
-        let unit = status["unit"].as_str().unwrap_or("the installer unit");
-        let cause = status["cause"].as_str().unwrap_or("");
-        let reason = match status["status"].as_str() {
-            Some("installed") => {
-                // Older launch records used the original merge receipt exclusively.
-                let review = record.get("review").unwrap_or(&hold["review"]);
-                return Ok(
-                    json!({"merged_commit":sha,"fenced":true,"installed":true,"hold":hold,
-                    "receipt":review,"install_notices":notices}),
-                );
-            }
-            Some("retrying") => format!(
-                "Installer {unit} failed: {cause}. Rerun {}/{} of the same merge requested{}",
-                status["retries"],
-                installer::RETRIES,
-                if status["request"] == "unknown" {
-                    "; the request outcome is unknown and is observed again"
-                } else {
-                    ""
-                }
-            ),
-            Some("held") => format!(
-                "Installer {unit} {}: {cause}. Install {sha} per docs/Landing.md (Install the held merge); the queue confirms it from runtime/current/revision",
-                installer::held_reason(&status)
-            ),
-            _ => format!("Waiting for installer {status}"),
-        };
+        if status["status"] == "installed" {
+            // Older launch records used the original merge receipt exclusively.
+            let review = record.get("review").unwrap_or(&hold["review"]);
+            return Ok(
+                json!({"merged_commit":sha,"fenced":true,"installed":true,"hold":hold,
+                "receipt":review,"install_notices":notices}),
+            );
+        }
+        let reason = installer::reason(&status, sha);
         return Ok(
             json!({"hold_reason":format!("Queue report {} held. {reason}", work.report),
             "install_notices":notices}),

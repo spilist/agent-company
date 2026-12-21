@@ -143,7 +143,6 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     let state = root.join("landing-state");
     fs::write(root.join("revisions"), json!([head, merged]).to_string()).unwrap();
     fs::write(root.join("managed-landing"), "").unwrap();
-    // The first run fails like 2026-12-21; this path reruns it and tells main too.
     fs::write(w.store.join("fail-upgrade"), "").unwrap();
     super::upgrade_test::fixture_link(&root.join("journalctl"));
     fs::write(root.join("journalctl.fixture"), "unit-replay-journalctl").unwrap();
@@ -213,7 +212,6 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
             .unwrap()
             .contains("--no-block start ac-landing-")
     );
-    // Main installs the same merge by hand; the failed unit no longer decides.
     fs::remove_file(w.store.join("fail-upgrade")).unwrap();
     fs::create_dir_all(w.store.join("runtime/current")).unwrap();
     fs::write(w.store.join("runtime/current/revision"), &merged).unwrap();

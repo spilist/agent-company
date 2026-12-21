@@ -70,7 +70,6 @@ pub(super) fn comment(
     submit(db, root, &request)
 }
 
-/// Post each installer notice the queue observed once; its key is the comment identity.
 pub(super) fn install_notices(db: &Connection, work: &Work, observed: &Value) -> Result<()> {
     for row in observed["install_notices"].as_array().into_iter().flatten() {
         let (Some(key), Some(text)) = (row["key"].as_str(), row["text"].as_str()) else {
