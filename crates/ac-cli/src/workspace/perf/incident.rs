@@ -26,6 +26,8 @@ pub(crate) fn automatic(task: &str) -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Baseline {
+    #[serde(default)]
+    median: bool,
     origin: Option<String>,
     id: String,
     rev: String,
@@ -245,6 +247,7 @@ impl State {
                 })
             }),
             SampleBasis::Previous => previous.map(|p| Baseline {
+                median: p.first_ms.is_some(),
                 origin: origin.map(str::to_owned),
                 id: current.id.clone(),
                 rev: p.rev.clone(),
@@ -253,7 +256,10 @@ impl State {
             }),
         };
         let Some(base) = baseline else { return };
-        let ratio = ratio(current.ms, base.ms);
+        let Some(ms) = current.incident_ms(base.median, base.ms, self.active.is_some()) else {
+            return;
+        };
+        let ratio = ratio(ms, base.ms);
         if invalid && self.active.is_none() {
             if defer_invalid(installed, slow(ratio)) {
                 self.deferred = Some(base);
@@ -289,7 +295,7 @@ impl State {
             id: current.id.clone(),
             rev: current.rev.clone(),
             at: current.at,
-            ms: current.ms,
+            ms,
             baseline: base,
             recovered: matches!(action, SampleAction::Recover),
         });

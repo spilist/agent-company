@@ -59,15 +59,16 @@ fn run_queue_ns() -> Option<u64> {
     None
 }
 
-pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
+pub(super) fn measure(root: &Path) -> Result<(f64, (f64, Build))> {
     median(|| snapshot(root))
 }
 
-fn median<T>(mut read: impl FnMut() -> Result<(f64, T)>) -> Result<(f64, T)> {
+fn median<T>(mut read: impl FnMut() -> Result<(f64, T)>) -> Result<(f64, (f64, T))> {
     let mut samples = [read()?, read()?, read()?, read()?, read()?];
+    let first = samples[0].0;
     samples.sort_by(|a, b| a.0.total_cmp(&b.0));
     let [_, _, middle, _, _] = samples;
-    Ok(middle)
+    Ok((middle.0, (first, middle.1)))
 }
 
 fn snapshot(root: &Path) -> Result<(f64, Build)> {

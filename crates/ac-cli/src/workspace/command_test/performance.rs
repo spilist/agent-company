@@ -67,6 +67,11 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
 
 fn check_installation(key: &str, legacy: bool) {
     let (mut w, mission, origin, series) = prepare(key);
+    if !legacy {
+        let mut baseline = latest(&series);
+        baseline["first_ms"] = json!(550);
+        fs::write(&series, baseline.to_string()).unwrap();
+    }
     install(&w, 5, &origin);
 
     let mut slow = latest(&series);
@@ -99,6 +104,10 @@ fn check_installation(key: &str, legacy: bool) {
     let mut replay = slow.clone();
     if legacy {
         slow.as_object_mut().unwrap().remove("build");
+        replay["state"]["active"]
+            .as_object_mut()
+            .unwrap()
+            .remove("median");
         // An older uncommitted opening and its dependent comment precede real work.
         let pending = slow["state"]["pending"].as_array_mut().unwrap();
         let mut orphan = pending[0].clone();
@@ -164,6 +173,7 @@ fn check_installation(key: &str, legacy: bool) {
     let latest_public = &opened["perf"]["history"][0];
     assert_eq!(latest_public["rev"], slow["rev"]);
     assert!(latest_public.get("build").is_none());
+    assert!(latest_public.get("first_ms").is_none());
     let notice = pickup(&opened, "worker-a");
     let turn = |view: &Value, id: &str| {
         view["goals"]
@@ -203,7 +213,12 @@ fn check_installation(key: &str, legacy: bool) {
         assert_eq!(event["recovered"], recovered, "{row}");
         row["id"].as_str().unwrap().to_owned()
     };
-    let repeated = followup(5, 1, false);
+    let repeated = followup(if legacy { 1 } else { 5 }, 1, false);
+    if legacy {
+        let row = latest(&series);
+        assert!(row["ms"].as_f64().unwrap() < 825.0);
+        assert_eq!(row["state"]["pending"][1]["ms"], row["first_ms"]);
+    }
     let recovery = followup(0, 2, true);
     let root = w.directory.path();
     fs::write(root.join("agents.json"), "[]").unwrap();

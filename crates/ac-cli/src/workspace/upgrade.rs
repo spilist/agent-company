@@ -17,7 +17,7 @@ upgrade installs the running executable and ASSETS_DIR as release REVISION for t
 STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
 the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS.
-It then takes the median of five full workspace snapshot times and appends `{rev, at, ms, build?, local_ms?, ci?}` to
+It then takes the median of five full workspace snapshot times and appends `{rev, at, ms, first_ms?, build?, local_ms?, ci?}` to
 `evidence/perf-series.jsonl` (30 days, 500 lines, flock). The optional build timings stay private to
 the series. It then removes every release except this one and the one it replaced, and every such
 backup except the three newest.

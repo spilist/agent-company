@@ -85,6 +85,7 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
         local_ms: None,
         ci: None,
         build: None,
+        first_ms: None,
         rev: "same".into(),
         at: now_secs(),
         ms: 850.,

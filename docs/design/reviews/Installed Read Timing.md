@@ -91,3 +91,9 @@ Historical rows alone cannot establish the result of reads never taken.
 The lock check exercises one snapshot separately because one delayed open should disappear from an install median.
 The [installation fixture](../../../crates/ac-cli/src/workspace/command_test/performance/delay.rs) holds the upgrade marker read in the inputs phase for 850 ms twice or throughout the install.
 Only the sustained delay should open work, and a later fast install should record recovery against the original baseline.
+
+A transition check starts with an active incident lacking a measurement method and delays only the first read of the next install.
+The median is fast but the first read still exceeds the original threshold.
+Using that median for the old incident would send a false recovery.
+The recorder selects the compatible elapsed time before invoking the existing incident decision and retains that time in the event.
+The installation check requires a persistence comment, then a single recovery after an undelayed install.

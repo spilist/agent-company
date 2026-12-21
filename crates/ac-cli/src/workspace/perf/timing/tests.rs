@@ -85,7 +85,7 @@ fn noisy_installs() -> super::Result<()> {
             Ok((f64::from(value), id))
         })?;
         if index >= 10 {
-            assert_eq!(chosen, (2900.0, 4));
+            assert_eq!(chosen, (2900.0, (f64::from(ms), 4)));
         }
         append(root, &rev, chosen.0, Some("origin"))?;
         let rows = read_rows(&series_file(root))?;
