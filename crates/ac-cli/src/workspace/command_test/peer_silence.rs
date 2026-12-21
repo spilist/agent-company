@@ -260,3 +260,28 @@ fn a_short_configured_threshold_keeps_a_live_cron_turn_and_still_expires_silence
     assert_eq!(thread(&view, TASK)["session"], MAIN);
     assert!(said(&view, TASK)[0].contains("cron-far has been silent"), "{:?}", said(&view, TASK));
 }
+
+#[test]
+fn a_peer_fenced_by_an_interrupted_pass_is_finished_although_its_host_is_heard_again() {
+    let w = silent_controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    switch(&w, "on", true, &[], 0);
+    peer.stand.set(vec![peer.shell()]);
+    let name = peer.step(&w)["reserve"]["name"].as_str().unwrap().to_owned();
+    fs::write(peer.slot().join("tree/.worker/.ac/agent"), "123").unwrap();
+    peer.stand.set(vec![super::pane("%5", "codex", "native-a", "running", json!({"pid":123,"started":6,"cwd":peer.slot(),"task":{"finished_at":1}}))]);
+    assert_eq!(peer.follow(&w)["act"], "register");
+    w.apply("take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    let now = time();
+    set(&w, "silence_since", now - 120 * MINUTE);
+    set(&w, "heard_host_fixture", now);
+    set(&w, &format!("heard_session_{name}"), now);
+    // The pass revoked the worker and stopped before its revision; the host is heard again since.
+    w.apply("fence", "commander", json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"fixture went silent"}));
+    until("the fenced reservation to end", || ledger(&w).iter().any(|(n, _, s)| *n == name && s == "finished").then_some(()));
+    let view = w.show();
+    assert_eq!(task(&view, TASK)["state"]["phase"], "ready");
+    assert_eq!(thread(&view, TASK)["session"], MAIN);
+    let words = said(&view, TASK);
+    assert!(words.len() == 1 && words[0].contains("since before this controller fenced it"), "{words:?}");
+}

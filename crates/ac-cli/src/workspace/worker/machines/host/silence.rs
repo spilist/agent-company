@@ -2,7 +2,8 @@ use super::{super::now, Reservation, Result, ledger, named_row, open, rules};
 use crate::{
     storage,
     workspace::{
-        client, credentials, lifecycle, report_commit::handoff_branch, repositories,
+        client, credentials, lifecycle,
+        report_commit::handoff_branch,
         worker::{cron_work, reclaim, resume},
     },
 };
@@ -12,7 +13,6 @@ use std::{
     collections::HashMap,
     fs,
     path::Path,
-    process::Command,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -185,46 +185,6 @@ fn check_due(journal: &Connection, session: &str) -> Result<bool> {
     }))
 }
 
-/// BRANCHES are the handoff refs report accepts, in its order of preference.
-fn checkpoint(view: &Value, task: &str, branches: &[String]) -> String {
-    let unverified = |why: String| format!("Checkpoint unverified: {why}.");
-    let slug = match reclaim::repository(view, &json!(task)) {
-        Ok(slug) => slug,
-        Err(error) => return unverified(error.to_string()),
-    };
-    let Some(path) = repositories::checkout(&slug) else {
-        return unverified(format!("this controller has no checkout of {slug}"));
-    };
-    let mut command = Command::new("git");
-    command
-        .current_dir(&path)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["ls-remote", "origin"])
-        .args(branches.iter().map(|name| format!("refs/heads/{name}")));
-    let names = branches.join(" or ");
-    match crate::workspace::landing::bounded_for(command, &[], Duration::from_secs(30)) {
-        Ok(out) => {
-            let out = String::from_utf8_lossy(&out);
-            let found = branches.iter().find_map(|name| {
-                let wanted = format!("refs/heads/{name}");
-                out.lines().find_map(|line| {
-                    let (commit, reference) = line.split_once('\t')?;
-                    (reference == wanted).then(|| (name, commit.to_owned()))
-                })
-            });
-            match found {
-                Some((name, commit)) => format!(
-                    "Continue from origin {name} at {commit} (`git fetch origin {name}`)."
-                ),
-                None => format!(
-                    "No pushed checkpoint: origin has no {names}, so work after the last report stays on the silent machine."
-                ),
-            }
-        }
-        Err(error) => unverified(format!("origin could not be read: {error}")),
-    }
-}
-
 struct Main<'a> {
     root: &'a Path,
     endpoint: &'a str,
@@ -265,15 +225,19 @@ impl Main<'_> {
     ) -> Result<()> {
         let name = &row.name;
         let before = client::json_call(self.endpoint, &self.key, "state", None)?;
-        let Some(heard) = silent()? else {
-            return Ok(());
-        };
         let grant = reclaim::named(&before["grants"], "id", &json!(format!("{name}-grant")));
         let live = grant.is_some_and(|grant| grant["revoked_at"].is_null());
+        // A pass that fenced the worker and stopped finishes the return even after the host is heard again.
+        let fenced = grant.is_some_and(|g| !live && g["revocation_reason"] == fence(&row.host));
+        let heard = match silent()? {
+            Some(heard) => heard,
+            None if fenced => "before this controller fenced it".to_owned(),
+            None => return Ok(()),
+        };
         if live {
             self.administer(
                 key("silence-revoke", name),
-                json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":format!("{} went silent", row.host)}),
+                json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":fence(&row.host)}),
             )?;
         }
         let view = client::json_call(self.endpoint, &self.key, "state", None)?;
@@ -286,26 +250,30 @@ impl Main<'_> {
                 && reclaim::named(&task["reports"], "sortie", current).is_none())
             .then(|| current.clone())
         });
-        let mut returned = None;
-        if let Some(sortie) = &lost {
+        let mut returned = false;
+        if let Some(sortie) = lost.as_ref().and_then(Value::as_str) {
             let branches = [handoff_branch(name, &row.task), format!("worker/{name}")];
-            let found = checkpoint(&view, &row.task, &branches);
-            let ready = reclaim::return_to_ready(
+            let body = format!(
+                "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the conversation is back with main and the task is ready again. {}",
+                row.host,
+                notice::checkpoint(&view, &row.task, &branches)
+            );
+            let hold = |request: &Value| {
+                notice::hold(self.root, name, sortie, request, &body).map(|_| true)
+            };
+            returned = reclaim::return_to_ready(
                 self.endpoint,
                 &self.key,
                 name,
                 &json!(row.task),
-                Some(sortie),
+                Some(&json!(sortie)),
                 false,
-                None,
+                Some(&hold),
             )?;
-            returned = ready.then_some(found);
         }
         reclaim::return_threads(self.endpoint, &self.key, name)?;
-        if let Some(found) = returned {
-            self.say(&row.task, format!(
-                "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the conversation is back with main and the task is ready again. {found}",
-                row.host))?;
+        if returned {
+            notice::post(self, &row.task)?;
         } else if live {
             self.say(&row.task, format!(
                 "{} has been silent since {heard}, so worker {name}'s grant is revoked and its conversation is back with main; the task keeps its state.",
@@ -329,7 +297,16 @@ impl Main<'_> {
         };
         view["actor"] = json!(session);
         for (task, sortie) in cron_work::stopped(&view) {
-            let found = checkpoint(&view, &task, &[handoff_branch(session, &task)]);
+            let body = format!(
+                "{session} has been silent since {heard}, so its turn on this task ended: the task is ready again and its conversation goes back to main. {}",
+                notice::checkpoint(&view, &task, &[handoff_branch(session, &task)])
+            );
+            let hold = |request: &Value| {
+                if silent()?.is_none() {
+                    return Ok(false);
+                }
+                notice::hold(self.root, session, &sortie, request, &body).map(|_| true)
+            };
             let ready = reclaim::return_to_ready(
                 self.endpoint,
                 &self.key,
@@ -337,12 +314,10 @@ impl Main<'_> {
                 &json!(task),
                 Some(&json!(sortie)),
                 true,
-                Some(&|| Ok(silent()?.is_some())),
+                Some(&hold),
             )?;
             if ready {
-                self.say(&task, format!(
-                    "{session} has been silent since {heard}, so its turn on this task ended: the task is ready again and its conversation goes back to main. {found}"
-                ))?;
+                notice::post(self, &task)?;
             }
         }
         let mut view = client::json_call(self.endpoint, &self.key, "state", None)?;
@@ -358,6 +333,19 @@ impl Main<'_> {
         }
         Ok(())
     }
+}
+
+fn fence(host: &str) -> String {
+    format!("{host} went silent")
+}
+
+/// The silence pass revoked this reservation's worker, so its return is due whatever the host does now.
+fn fenced(journal: &Connection, row: &Reservation) -> rusqlite::Result<bool> {
+    journal.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_grants WHERE id=?1 AND revoked_at IS NOT NULL AND revocation_reason=?2)",
+        [format!("{}-grant", row.name), fence(&row.host)],
+        |r| r.get(0),
+    )
 }
 
 fn key(kind: &str, identity: &str) -> String {
@@ -406,7 +394,7 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
     };
     let mut peers = Vec::new();
     for row in open(root)? {
-        if clock.silent(&db, &peer_keys(&row))? {
+        if clock.silent(&db, &peer_keys(&row))? || fenced(&journal, &row)? {
             peers.push(row.name);
         }
     }
@@ -418,7 +406,7 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
             members.push(session);
         }
     }
-    if peers.is_empty() && members.is_empty() {
+    if peers.is_empty() && members.is_empty() && !notice::pending(root)? {
         return Ok(None);
     }
     let key = credentials::path(root, Some(&main))?;
@@ -470,6 +458,9 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
             problems.push(format!("{session}: {error}"));
         }
     }
+    if let Err(error) = notice::settle(&main) {
+        problems.push(format!("held notices: {error}"));
+    }
     if problems.is_empty() {
         Ok(None)
     } else {
@@ -477,5 +468,6 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
     }
 }
 
+mod notice;
 #[cfg(test)]
 mod notice_tests;
