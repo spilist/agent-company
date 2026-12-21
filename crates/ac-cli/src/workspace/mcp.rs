@@ -78,6 +78,14 @@ const TOOLS: &[Tool] = &[
     },
 ];
 
+pub(super) fn tool_names(read: bool) -> Vec<&'static str> {
+    TOOLS
+        .iter()
+        .filter(|tool| !read || tool.reads())
+        .map(|tool| tool.name)
+        .collect()
+}
+
 impl Tool {
     fn reads(&self) -> bool {
         self.fields.is_empty()

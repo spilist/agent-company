@@ -109,3 +109,5 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     assert!(String::from_utf8_lossy(&unread.stderr).contains("roster was not read"), "{unread:?}");
     assert!(stand.posts(200).is_empty() && remote.posts(200).is_empty());
 }
+
+#[path="delivery_pending.rs"] mod delivery_pending;

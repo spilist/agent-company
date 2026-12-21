@@ -300,7 +300,7 @@ fn recover(
     let executable = executable
         .to_str()
         .ok_or("Hook executable path is not UTF-8")?;
-    out.push_str(&format!("Find corrections across this checkout with ac conversations recent or by label with ac conversations goal GOAL. Inspect captured input history with {} conversations inputs {} and follow next_after. Store: {}.\n", quote(executable), quote(session), env.state.join(STORE).display()));
+    out.push_str(&format!("Find corrections across this checkout with ac conversations recent or by label with ac conversations goal GOAL. Inspect captured input history with {} conversations inputs {} and follow next_after. Store: {}. Before repeating work, confirm the session from conversations inputs. From ac, use authorized ac workspace show ENDPOINT KEY | ac workspace work-index 0 {name} SESSION (see relief skill for selective reads). Failure leaves work unknown.\n", quote(executable), quote(session), env.state.join(STORE).display()));
     let locate = || adapter.locate(&env.vars, session, source).path;
     let tail = match checked_source(&locate, |path| read_tail(adapter, path)) {
         Ok((path, tail)) => {

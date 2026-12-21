@@ -149,3 +149,84 @@ fn failed_envelope_write_keeps_prior_key_and_document_usable() {
     run("verify", ENV, 0);
     only(&home.join(".config/agent-company/vault"));
 }
+
+#[test]
+fn worker_delivery_checks_the_receiver_without_replaying_a_replacement() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let scope = "worker-codex";
+    let receiver = |op, input: &[u8], status| vault(b.path(), &[op, "ac", scope], input, status);
+    let verify = |status| {
+        let output = vault(
+            a.path(),
+            &[
+                "deliver",
+                "ac",
+                scope,
+                "--",
+                "env",
+                &format!("HOME={}", b.path().display()),
+                env!("CARGO_BIN_EXE_ac"),
+                "vault",
+                "verify",
+                "ac",
+                scope,
+            ],
+            b"",
+            status,
+        );
+        assert!(output.stdout.is_empty());
+    };
+    let document = b"KEY=fictional-value # note\nOTHER='two\nlines'";
+    let source = vault(a.path(), &["import", "ac", scope], document, 0);
+    let flags = serde_json::from_slice::<serde_json::Value>(&source.stdout).unwrap();
+    assert_eq!(
+        flags["settings"],
+        serde_json::json!({"KEY":true,"OTHER":false})
+    );
+    receiver("list", b"", 2);
+    receiver("import", b"KEY=old", 0);
+    verify(2);
+    let lost = vault(
+        a.path(),
+        &[
+            "deliver",
+            "ac",
+            scope,
+            "--",
+            "env",
+            &format!("AC_TEST_RECEIVER={}", b.path().display()),
+            std::env::current_exe().unwrap().to_str().unwrap(),
+            "--exact",
+            "receiver_loses_acknowledgement",
+            "--ignored",
+        ],
+        b"",
+        2,
+    );
+    assert!(lost.stdout.is_empty());
+    verify(0);
+    assert_eq!(receiver("list", b"", 0).stdout, source.stdout);
+    vault(b.path(), &["list", "ac", "worker-other"], b"", 2);
+    receiver("import", b"KEY='fictional-value", 2);
+    verify(0);
+    receiver("delete", b"", 0);
+    verify(2);
+    receiver("list", b"", 2);
+    vault(a.path(), &["verify", "ac", scope], document, 0);
+}
+
+#[test]
+#[ignore = "receiver subprocess for worker delivery"]
+fn receiver_loses_acknowledgement() {
+    let mut document = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::stdin(), &mut document).unwrap();
+    assert_eq!(document, b"KEY=fictional-value # note\nOTHER='two\nlines'");
+    vault(
+        Path::new(&std::env::var_os("AC_TEST_RECEIVER").unwrap()),
+        &["import", "ac", "worker-codex"],
+        &document,
+        0,
+    );
+    std::process::exit(77);
+}

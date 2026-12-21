@@ -95,7 +95,7 @@ fn home_lines_read_one_projection_without_message_body_or_installed_hash() {
         "recent": {"mission":"m1","task":"task0","title":"Latest accepted change","thread":"t1","at":"2026-12-11T00:00:00Z","by":"s1"},
         "goals": [{"mission":"m1","repository":"ac","title":"Open goal","closed":false,"met":2,"total":3,"last":{"mission":"m1","task":"task0","title":"Latest accepted change","thread":"t1","at":"2026-12-11T00:00:00Z","by":"s1"},"latest_known":true,"open":4,"working":1,"ready":1,"reported":1,"waiting":1,"held":0,"queued":0,"more":0}],
         "blocked": [{"mission":"m1","goal_title":"Open goal","task":"task9","title":"Blocked task","thread":"t1","state":"on_hold","reason":"Gate failed · not queued · verify again · fail","who":"judge-a","main":false,"former":false,"since":"2026-12-11T00:00:00Z"}],
-        "stalled": {"main_missing":false,"wip_full":true,"wip_open":5,"wip_limit":5,"conditions_attention":1,"conditions_unknown":0,"conditions_board":"area:ac:company"},
+        "stalled": {"main_missing":false,"main_receiver":{"session":"main","receiver":"approximate","label":"Waiting: overlord is not certain which session the pane runs","detail":"","action":"Reopen this session exactly","pending":3,"observed_at":"2026-12-11T00:00:00Z"},"wip_full":true,"wip_open":5,"wip_limit":5,"conditions_attention":1,"conditions_unknown":0,"conditions_board":"area:ac:company"},
         "installed": {"rev":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","confirmed":true}
     });
     let all = board_lines(&view, "E", "K").join("\n");
@@ -107,6 +107,7 @@ fn home_lines_read_one_projection_without_message_body_or_installed_hash() {
     assert!(all.contains(
         "blocked on_hold task9 Blocked task thread t1 since 2026-12-11T00:00:00Z who judge-a main false former false reason Gate failed · not queued · verify again · fail"
     ));
+    assert!(all.contains("stalled main receiver approximate pending 3 reason Waiting: overlord is not certain which session the pane runs detail  action Reopen this session exactly '.home.stalled.main_receiver'"));
     assert!(all.contains("stalled wip full 5/5"));
     assert!(all.contains("stalled conditions attention 1 unknown 0"));
     assert!(!all.contains("a promise body that board text must not print"));
