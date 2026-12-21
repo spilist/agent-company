@@ -110,6 +110,23 @@ pub(super) fn run_bounded(
     }
 }
 
+pub(super) fn continuable(
+    recovery: &super::cron_recovery::Recovery,
+    board: &Value,
+) -> Vec<(String, String, String)> {
+    if !recovery.quiet() {
+        return Vec::new();
+    }
+    let actor = board["actor"].as_str().unwrap_or_default();
+    super::cron_work::stopped(board)
+        .into_iter()
+        .map(|(task, sortie)| {
+            let handoff = super::super::report_commit::handoff_branch(actor, &task);
+            (task, sortie, handoff)
+        })
+        .collect()
+}
+
 fn cursor_path(state: &Path) -> std::path::PathBuf {
     state.join("cron-cursor")
 }
@@ -142,22 +159,11 @@ pub(super) fn tick(
         Err(error) => vec![error.to_string()],
     };
     let tasks = ready(&board);
-    let stopped: Vec<(String, String, String)> = if recovery.live == 0 {
-        let actor = board["actor"].as_str().unwrap_or_default();
-        super::cron_work::stopped(&board)
-            .into_iter()
-            .map(|(task, sortie)| {
-                let handoff = super::super::report_commit::handoff_branch(actor, &task);
-                (task, sortie, handoff)
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let stopped = continuable(&recovery, &board);
     if tasks.len() + stopped.len() <= recovery.pending {
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
-            "live": recovery.live, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
+            "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
             "route_return": early,
         }));
     }
@@ -169,7 +175,15 @@ pub(super) fn tick(
     };
     let ac = std::env::current_exe()?;
     let key = fs::canonicalize(key)?;
-    let owner = super::cron_recovery::owner(cli)?;
+    let owner = match super::cron_recovery::owner(cli) {
+        Ok(owner) => owner,
+        Err(error) => {
+            return Ok(json!({
+                "act": "unobservable", "ready": tasks.len(), "recovered": recovery.released,
+                "held": recovery.held, "reason": error.to_string(), "route_return": early,
+            }));
+        }
+    };
     let claim = match slots::claim(repository, &owner, "HEAD") {
         Ok(claim) => claim,
         Err(error)
@@ -242,6 +256,7 @@ pub(super) fn tick(
             Ok(Disposition::Released) => None,
             Ok(Disposition::Live { .. }) => Some("the turn's slot still has a live process".to_owned()),
             Ok(Disposition::Kept(reason)) => Some(reason),
+            Ok(Disposition::Unknown(reason)) => Some(format!("the turn's slot state is unknown: {reason}")),
             Err(error) => Some(error.to_string()),
         },
     }))
@@ -272,6 +287,30 @@ mod tests {
                 .lines()
                 .any(|line| line == "Unit=agent-company-member@%i.service")
         );
+    }
+
+    #[test]
+    fn an_owned_sortie_is_continued_only_while_no_cron_slot_is_live_or_unknown() {
+        let board = json!({"actor":"cron","journal":{"tasks":[
+            {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}
+        ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
+        let recovery = |live, unknown| super::super::cron_recovery::Recovery {
+            released: Vec::new(),
+            held: Vec::new(),
+            live,
+            unknown,
+            pending: 0,
+        };
+        assert_eq!(
+            continuable(&recovery(0, 0), &board),
+            [(
+                "r".to_owned(),
+                "s".to_owned(),
+                super::super::super::report_commit::handoff_branch("cron", "r")
+            )]
+        );
+        assert!(continuable(&recovery(1, 0), &board).is_empty());
+        assert!(continuable(&recovery(0, 1), &board).is_empty());
     }
 
     #[test]
