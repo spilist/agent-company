@@ -4,20 +4,20 @@ Green concepts cite Lean definitions whose names the compiler resolves, which sh
 An arrow is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, and the list of cited names.
-Written by hand: every purpose, principle and synchronization sentence, and the state and actions of the other concepts, which are not checked against code.
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker.lean, and the list of cited names.
+Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.
 Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.
 
 ## Map
 
 ```mermaid
 flowchart TD
-    task["Task"]
-    report["Report"]
-    verdict["Verdict"]
-    landing["Landing"]
-    wake["Cron wake"]
-    conversation["Conversation"]
+    task["Task"]:::named
+    report["Report"]:::named
+    verdict["Verdict"]:::named
+    landing["Landing"]:::named
+    wake["Cron wake"]:::named
+    conversation["Conversation"]:::named
     report -->|"report-names-latest"| verdict
     verdict -->|"accept-completes"| task
     verdict -->|"reject-reopens"| task
@@ -31,8 +31,6 @@ flowchart TD
     conversation -->|"ack-before-report"| report
     classDef named fill:#d8f0dc,stroke:#2f7d3f
     classDef prose fill:#eeeeee,stroke:#777777
-    class task,report,verdict,landing,conversation named
-    class wake prose
 ```
 
 ## Task phases
@@ -68,10 +66,10 @@ Rules open from many phases are not drawn:
 | revision-voids-report | task.revise | verdict.accept | A command naming an older revision or generation is refused. | Lean `AcJournal.tokensMatch` | Lean name resolves |
 | report-names-head | report.report | landing.merge | The report pins the source commit; the queue merges a verified integration commit built from that commit and the current base, and checks its head and tested tree. | Lean `AcLanding.headMatches` | Lean name resolves |
 | install-asks | landing.install | conversation.comment | A change that needs a choice is not clear to install until the commander or main has chosen on the conversation. | Lean `AcLanding.installClear` | Lean name resolves |
-| wake-claims | wake.run | task.claim | The woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
+| wake-claims | wake.run | task.claim | For new work the woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
-| wake-returns-route | wake.release | conversation.return | After a turn the wake returns each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
-| message-wakes | conversation.comment | wake.select | A waiting task is chosen again when its conversation has a new or amended unread message. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
+| wake-returns-route | wake.release | conversation.return | After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
+| message-wakes | conversation.comment | wake.select | A new or amended unread message lets a waiting task be considered when the wake permits continuation. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
 | ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states. | File `.agents/skills/member/SKILL.md` | cited, unchecked |
 
 ## Task
@@ -205,32 +203,34 @@ A report names its head; CI tests the merge of that head and the base; the merge
 
 ## Cron wake
 
-Purpose: Advance the team without a controller assigning work: a timer starts one CLI that continues the next task.
+Purpose: Advance the team without a controller assigning work: a timer checks for work.
 Code names: wake, cron, seat.
 Vocabulary entry: none yet.
-Status: described; cites no Lean definition.
+Status: cites Lean names that resolve.
 
 ### State
 
 - wake lock: Serializes wakes on one machine.
-- slot: A claimed work copy, released only after its process group ends.
-- task choice: An owned stopped task first, then ready work.
+- slot: A claimed work copy. Even after process exit, dirty or unreachable work can keep it held.
+- task choice: Eligible stopped work owned by the session takes priority over ready work.
 - CLI rotation: Which installed CLI runs next.
 
 ### Actions
 
-- reconcile: Release slots whose processes ended; hold the others and say why.
-- select: Choose an owned stopped task or ready work.
+- reconcile: Check abandoned slots and record why any stay held.
+- select: Look for eligible work.
 - run: Run the next CLI non-interactively in one slot.
-- release: Return the slot and any task conversation still routed to the standing session.
+- release: Attempt safe slot cleanup and return eligible conversation routes.
 
 ### Operational principle
 
-Each wake reconciles abandoned slots, chooses one task, runs one CLI in one slot and releases the slot after the process group ends.
+After checking slots, a wake can resume owned stopped work only when no cron slot is live or unknown. Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI.
 
 ### Evidence
 
+- Lean `AcWorker.cronQuiet`
 - Code [crates/ac-cli/src/workspace/worker/cron.rs](<../crates/ac-cli/src/workspace/worker/cron.rs>)
+- Code [crates/ac-cli/src/workspace/worker/cron_recovery.rs](<../crates/ac-cli/src/workspace/worker/cron_recovery.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_work.rs](<../crates/ac-cli/src/workspace/worker/cron_work.rs>)
 - Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>)
 

@@ -1,6 +1,7 @@
 import Emit
 import Workspace
 import Landing
+import Worker
 import Lean
 
 /-! The company's core concepts in the five elements of Concept Design plus synchronizations.
@@ -72,6 +73,15 @@ def taskState : List Part :=
 
 def taskActions : List Part := actions.map fun a => ⟨a.name, actionSays a⟩
 
+def continuationCondition : String :=
+  let cases := [(false, false, "no cron slot is live or unknown"),
+                (true, false, "some slot is live and none is unknown"),
+                (false, true, "some slot is unknown and none is live"),
+                (true, true, "both live and unknown slots exist")]
+  let allowed := cases.filterMap fun (live, unknown, label) =>
+    if AcWorker.cronQuiet live unknown then some label else none
+  String.intercalate " or " allowed
+
 def concepts : List Concept := [
   { id := "task", name := "Task", alias := "work, sortie, claim", vocabulary := some "work",
     purpose := "Let one worker at a time advance a bounded contribution to a mission until a consumer accepts it."
@@ -114,17 +124,19 @@ def concepts : List Concept := [
       .lean ``AcLanding.mergeProven, .lean ``AcLanding.installClear,
       .design "docs/Landing.md"] },
   { id := "wake", name := "Cron wake", alias := "wake, cron, seat", vocabulary := none,
-    purpose := "Advance the team without a controller assigning work: a timer starts one CLI that continues the next task."
+    purpose := "Advance the team without a controller assigning work: a timer checks for work."
     state := [⟨"wake lock", "Serializes wakes on one machine."⟩,
-      ⟨"slot", "A claimed work copy, released only after its process group ends."⟩,
-      ⟨"task choice", "An owned stopped task first, then ready work."⟩,
+      ⟨"slot", "A claimed work copy. Even after process exit, dirty or unreachable work can keep it held."⟩,
+      ⟨"task choice", "Eligible stopped work owned by the session takes priority over ready work."⟩,
       ⟨"CLI rotation", "Which installed CLI runs next."⟩]
-    actions := [⟨"reconcile", "Release slots whose processes ended; hold the others and say why."⟩,
-      ⟨"select", "Choose an owned stopped task or ready work."⟩,
+    actions := [⟨"reconcile", "Check abandoned slots and record why any stay held."⟩,
+      ⟨"select", "Look for eligible work."⟩,
       ⟨"run", "Run the next CLI non-interactively in one slot."⟩,
-      ⟨"release", "Return the slot and any task conversation still routed to the standing session."⟩]
-    principle := "Each wake reconciles abandoned slots, chooses one task, runs one CLI in one slot and releases the slot after the process group ends."
-    evidence := [.code "crates/ac-cli/src/workspace/worker/cron.rs",
+      ⟨"release", "Attempt safe slot cleanup and return eligible conversation routes."⟩]
+    principle := "After checking slots, a wake can resume owned stopped work only when " ++
+      continuationCondition ++ ". Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI."
+    evidence := [.lean ``AcWorker.cronQuiet, .code "crates/ac-cli/src/workspace/worker/cron.rs",
+      .code "crates/ac-cli/src/workspace/worker/cron_recovery.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_work.rs",
       .design "docs/design/Cron Wake.md"] },
   { id := "conversation", name := "Conversation", alias := "thread, comment, inbox", vocabulary := some "thread",
@@ -165,16 +177,16 @@ def syncs : List Sync := [
     "A change that needs a choice is not clear to install until the commander or main has chosen on the conversation.",
     .lean ``AcLanding.installClear⟩,
   ⟨"wake-claims", "wake.run", "task.claim",
-    "The woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused.",
+    "For new work the woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused.",
     .lean ``AcJournal.Action.rule⟩,
   ⟨"merge-never-completes", "landing.merge", "verdict.accept",
     "A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task.",
     .lean ``AcJournal.Action.rule⟩,
   ⟨"wake-returns-route", "wake.release", "conversation.return",
-    "After a turn the wake returns each task conversation still routed to the standing session, unless its task is running or waiting.",
+    "After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting.",
     .design "docs/design/Cron Wake.md"⟩,
   ⟨"message-wakes", "conversation.comment", "wake.select",
-    "A waiting task is chosen again when its conversation has a new or amended unread message.",
+    "A new or amended unread message lets a waiting task be considered when the wake permits continuation.",
     .design "docs/design/Cron Wake.md"⟩,
   ⟨"ack-before-report", "conversation.acknowledge", "report.report",
     "The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states.",
@@ -204,13 +216,12 @@ def node (ref : String) : String := (ref.splitOn ".").headD ref
 
 def mermaid : String :=
   "flowchart TD\n" ++
-  String.join (concepts.map fun c => "    " ++ c.id ++ "[\"" ++ c.name ++ "\"]\n") ++
+  String.join (concepts.map fun c =>
+    "    " ++ c.id ++ "[\"" ++ c.name ++ "\"]:::" ++ (if c.leanNamed then "named" else "prose") ++ "\n") ++
   String.join (syncs.map fun s =>
     "    " ++ node s.source ++ " -->|\"" ++ s.id ++ "\"| " ++ node s.target ++ "\n") ++
   "    classDef named fill:#d8f0dc,stroke:#2f7d3f\n" ++
-  "    classDef prose fill:#eeeeee,stroke:#777777\n" ++
-  "    class " ++ String.intercalate "," ((concepts.filter (·.leanNamed)).map (·.id)) ++ " named\n" ++
-  "    class " ++ String.intercalate "," ((concepts.filter (!·.leanNamed)).map (·.id)) ++ " prose\n"
+  "    classDef prose fill:#eeeeee,stroke:#777777\n"
 
 /-- Rules open to this many phases or more are listed under the diagram instead of drawn. -/
 def broad : Nat := 4
@@ -259,8 +270,8 @@ def mapSource : String :=
   "Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
   "An arrow is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
   "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
-  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, and the list of cited names.\n" ++
-  "Written by hand: every purpose, principle and synchronization sentence, and the state and actions of the other concepts, which are not checked against code.\n" ++
+  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker.lean, and the list of cited names.\n" ++
+  "Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.\n" ++
   "Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.\n\n" ++
   "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++
   "## Task phases\n\nThe transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.\n\n```mermaid\n" ++ phaseMermaid ++ "```\n\n" ++

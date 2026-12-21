@@ -5,6 +5,12 @@ import Worker.Observation
 
 namespace AcWorker
 
+def cronQuiet (live unknown : Bool) : Bool := !live && !unknown
+
+theorem cron_quiet_exact (live unknown : Bool) :
+    cronQuiet live unknown = true ↔ live = false ∧ unknown = false := by
+  cases live <;> cases unknown <;> decide
+
 /-- Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
 is never owned by ac, and revocation removes only an entry ac previously added. -/
 def trustAdd (consented present : Bool) : Bool := consented && !present
@@ -443,6 +449,7 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
         f.registered = true ∧ f.rested = false) := by facts
 
 rust_module rules where
+  emit_fn cronQuiet
   emit_fn trustAdd
   emit_fn trustRemove
   emit_fn resume
