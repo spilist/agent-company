@@ -144,7 +144,9 @@ impl Pass {
                 check["head"].as_str().ok_or("Missing review head")?,
             )?;
             let safe_choice = (choice.clear || choice.needs_main) && !choice.open_offer;
-            let clear = matches!(verdict.as_str(), "pass" | "blocker") && safe_choice;
+            let decided = matches!(verdict.as_str(), "pass" | "blocker");
+            let renewed = receipt.renewed(view, &work.task, &work.report, [head, base]);
+            let clear = (decided || renewed) && safe_choice;
             let needs_main = undecided && safe_choice;
             let base = if needs_main {
                 self.base(check)?
@@ -153,7 +155,7 @@ impl Pass {
             };
             return Ok(Some(Status {
                 clear,
-                approved: clear,
+                approved: clear && decided,
                 needs_main,
                 open_offer: false,
                 reviewed: true,

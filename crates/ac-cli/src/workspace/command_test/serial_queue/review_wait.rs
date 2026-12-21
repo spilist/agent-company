@@ -125,6 +125,11 @@ fn review_wait_survives_restart_and_sends_next_report_to_repair() {
 }
 
 #[test]
+fn a_pass_on_a_later_discussion_recorded_first_reopens_a_waiting_review() {
+    exercise("renewed");
+}
+
+#[test]
 fn other_reports_are_reviewed_while_one_holds_the_publication_lane() {
     exercise("off-lane");
 }
@@ -137,6 +142,21 @@ fn cancelled_confirmed_publication_frees_the_lane_after_restart() {
 #[test]
 fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
     exercise("moved");
+}
+
+fn discussed(prior: &Value, comments: &[Value]) -> Value {
+    use sha2::{Digest, Sha256};
+    let records: Vec<_> = comments
+        .iter()
+        .map(|c| json!([c["id"], c["user"]["login"], c["updated_at"], c["body"]]))
+        .collect();
+    let digest: String = Sha256::digest(serde_json::to_vec(&records).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let text = prior["observation"].as_str().unwrap();
+    let (kept, _) = text.split_once("discussion SHA256 ").unwrap();
+    json!({"reference":prior["reference"],"observation":format!("{kept}discussion SHA256 {digest}")})
 }
 
 fn exercise(mode: &str) {
@@ -350,6 +370,17 @@ fn exercise(mode: &str) {
     w.stop();
     expose(&first, "first", true);
     verify(&first);
+    if mode == "renewed" {
+        let comments: Vec<Value> =
+            serde_json::from_slice(&fs::read(root.join("comments")).unwrap()).unwrap();
+        w.start();
+        let fresh = discussed(&prior, &comments);
+        assert_ne!(fresh, prior);
+        helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
+        wait(&root, "merge after the first fresh pass", || sent.exists());
+        assert_eq!(posts().len(), 2);
+        return;
+    }
     fs::remove_file(root.join(first["head"]["ref"].as_str().unwrap())).unwrap();
     fs::write(root.join("missing-pr"), "").unwrap();
     w.start();

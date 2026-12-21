@@ -460,3 +460,41 @@ fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect(
         assert_eq!(snapshot(&db, &work).unwrap(), before);
     }
 }
+
+#[test]
+fn only_a_valid_later_decision_reopens_a_waiting_review() {
+    let (mut view, mut check) = manual::tests::parked_choice(false);
+    check["review_wait"] = json!(true);
+    let work = Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: "a".repeat(40),
+    };
+    let row = view["comments"][0].clone();
+    let saved = check["review"]["observation"].as_str().unwrap().to_owned();
+    let (kept, _) = saved.rsplit_once(' ').unwrap();
+    let later = format!("{kept} {}", "c".repeat(64));
+    let elsewhere = later.replace(check["base"].as_str().unwrap(), &"d".repeat(40));
+    let mut parked = |observation: &str, verdict: &str, amended: Value| {
+        let mut comment = row.clone();
+        let review = json!({"reference":check["review"]["reference"],"observation":observation});
+        comment["body"] = json!(json!({"review":review,"verdict":verdict}).to_string());
+        comment["amended"] = amended;
+        view["comments"] = json!([comment]);
+        let pass = Pass::default();
+        pass.main
+            .set(Ok(check["base"].as_str().unwrap().into()))
+            .unwrap();
+        pass.view.set(Ok(view.clone())).unwrap();
+        let rank = pass
+            .priority(None, Path::new(""), "main", &work, &check)
+            .unwrap();
+        matches!(rank, Priority::Parked(_))
+    };
+    assert!(!parked(&later, "pass", Value::Null));
+    assert!(!parked(&later, "blocker", Value::Null));
+    assert!(parked(&later, "unknown", Value::Null));
+    assert!(parked(&later, "pass", json!({"digest":"edited"})));
+    assert!(parked(&elsewhere, "pass", Value::Null));
+    assert!(parked("unreadable", "pass", Value::Null));
+}

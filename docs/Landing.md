@@ -170,6 +170,7 @@ Waiting for the installation notice can yield the turn and cost a new integratio
 The queue checks the changed files and the current review again after Verify succeeds. A new reply invalidates the earlier judgment.
 A report waiting on an installation choice or repair yields the publication lane to the next report.
 A [completed external review](<design/reviews/Review Wait Investigation.md>) also yields after successful verification when its discussion is stable and main has made no decision.
+If main then records a pass or blocker on a later discussion of the same head and base, the queue reads the review again and decides from that reading.
 An explicit unknown verdict, an incomplete external review, an uncertain publication or a run, merge or installation in flight keeps the lane.
 A publication whose bound base main has moved past yields once its own Verify run and external review have finished, and its report is integrated again on the current base; each such move costs at most one new publication of the lane holder.
 Main's verdict on the superseded integration is not awaited, since no earlier approval carries over to the new one, and a bound PR that is no longer open keeps the lane for reconciliation.

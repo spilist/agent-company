@@ -132,29 +132,42 @@ impl Receipt {
                 .is_some_and(|(review, discussion)| digest(review) && digest(discussion))
     }
 
+    // Report-bound comments are in journal order. Never search past a superseding decision.
+    fn latest<'a>(view: &'a Value, task: &str, report: &str) -> Option<&'a Value> {
+        view["comments"].as_array()?.iter().rev().find(|c| {
+            generated::review_slot(
+                c["thread"] == task,
+                c["report"] == report,
+                c["landing_review"] == true && c["main_at_write"] == true,
+            )
+        })
+    }
+
     pub(super) fn undecided(&self, view: &Value, task: &str, report: &str) -> bool {
-        view["comments"].as_array().is_some_and(|rows| {
-            !rows.iter().any(|c| {
-                generated::review_slot(
-                    c["thread"] == task,
-                    c["report"] == report,
-                    c["landing_review"] == true && c["main_at_write"] == true,
-                )
-            })
+        view["comments"].is_array() && Self::latest(view, task, report).is_none()
+    }
+
+    pub(super) fn renewed(&self, view: &Value, task: &str, report: &str, at: [&str; 2]) -> bool {
+        let [head, base] = at;
+        Self::latest(view, task, report).is_some_and(|c| {
+            let Some(decision) = c["body"]
+                .as_str()
+                .and_then(|body| serde_json::from_str::<Decision>(body).ok())
+            else {
+                return false;
+            };
+            let named = Self {
+                evidence: json!(&decision.review),
+            };
+            let choice = decision.choice(c["amended"].is_null(), true, false);
+            named.evidence != self.evidence
+                && named.names_external(head, base)
+                && (generated::review_blocked(&choice) || generated::review_passed(&choice))
         })
     }
 
     pub fn verdict(&self, view: &Value, task: &str, report: &str) -> (String, String) {
-        // Report-bound comments are in journal order. Never search past a superseding decision.
-        let latest = view["comments"].as_array().and_then(|rows| {
-            rows.iter().rev().find(|c| {
-                generated::review_slot(
-                    c["thread"] == task,
-                    c["report"] == report,
-                    c["landing_review"] == true && c["main_at_write"] == true,
-                )
-            })
-        });
+        let latest = Self::latest(view, task, report);
         let choice = latest.and_then(|c| {
             let decision: Decision = serde_json::from_str(c["body"].as_str()?).ok()?;
             let same = self.matches(&json!(&decision.review));
