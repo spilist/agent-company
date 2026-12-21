@@ -64,7 +64,6 @@ pub(in crate::workspace::worker::machines) fn heard_host(root: &Path, host: &str
 }
 
 static RECORDED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
-
 pub(in crate::workspace) fn heard_due(session: &str) -> bool {
     RECORDED.lock().is_ok_and(|recorded| {
         recorded
@@ -252,9 +251,8 @@ impl Main<'_> {
     }
 
     fn say(&self, task: &str, body: String) -> Result<()> {
-        let digest = storage::digest(format!("{task}\n{body}").as_bytes());
         self.command(
-            format!("silence-comment-{}", &digest[..24]),
+            key("silence-comment", &format!("{task}\n{body}")),
             json!({"operation":"comment","thread":task,"body":body}),
         )?;
         Ok(())
@@ -266,12 +264,19 @@ impl Main<'_> {
         silent: &dyn Fn() -> Result<Option<String>>,
     ) -> Result<()> {
         let name = &row.name;
-        let view = client::json_call(self.endpoint, &self.key, "state", None)?;
+        let before = client::json_call(self.endpoint, &self.key, "state", None)?;
         let Some(heard) = silent()? else {
             return Ok(());
         };
-        let grant = reclaim::named(&view["grants"], "id", &json!(format!("{name}-grant")));
+        let grant = reclaim::named(&before["grants"], "id", &json!(format!("{name}-grant")));
         let live = grant.is_some_and(|grant| grant["revoked_at"].is_null());
+        if live {
+            self.administer(
+                key("silence-revoke", name),
+                json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":format!("{} went silent", row.host)}),
+            )?;
+        }
+        let view = client::json_call(self.endpoint, &self.key, "state", None)?;
         let task = reclaim::named(&view["journal"]["tasks"], "id", &json!(row.task));
         let lost = task.and_then(|task| {
             let current = &task["current_sortie"];
@@ -291,13 +296,6 @@ impl Main<'_> {
                 "{} has been silent since {heard}, so worker {name}'s grant is revoked and its conversation is back with main; the task keeps its state.",
                 row.host))?;
         }
-        reclaim::return_threads(self.endpoint, &self.key, name)?;
-        if live {
-            self.administer(
-                format!("{name}-silence-revoke"),
-                json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":format!("{} went silent", row.host)}),
-            )?;
-        }
         if let Some(sortie) = &lost {
             reclaim::return_to_ready(
                 self.endpoint,
@@ -308,6 +306,7 @@ impl Main<'_> {
                 false,
             )?;
         }
+        reclaim::return_threads(self.endpoint, &self.key, name)?;
         ledger(self.root)?.execute(
             "UPDATE peer_starts SET state='finished' WHERE name=?1 AND state!='finished'",
             [name],
@@ -342,14 +341,21 @@ impl Main<'_> {
         let mut view = client::json_call(self.endpoint, &self.key, "state", None)?;
         view["actor"] = json!(session);
         for (thread, generation) in cron_work::returnable(&view) {
-            let digest = storage::digest(thread.as_bytes());
+            if silent()?.is_none() {
+                return Ok(());
+            }
             self.command(
-                format!("{session}-silence-return-{}-{generation}", &digest[..16]),
+                key("silence-return", &format!("{session}\n{thread}\n{generation}")),
                 json!({"operation":"return_thread","thread":thread,"generation":generation,"session":session}),
             )?;
         }
         Ok(())
     }
+}
+
+fn key(kind: &str, identity: &str) -> String {
+    let digest = storage::digest(identity.as_bytes());
+    format!("{kind}-{}", &digest[..32])
 }
 
 fn stamp(db: &Connection, ms: u64) -> String {
@@ -372,10 +378,15 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
         now,
         OUTAGE_RESTARTS_OBSERVATION_MS,
     );
-    write(&db, "silence_alive_at", now)?;
-    if recorded != Some(since) {
-        write(&db, "silence_since", since)?;
-    }
+    db.execute_batch("BEGIN IMMEDIATE")?;
+    let marked = write(&db, "silence_alive_at", now).and_then(|_| {
+        if recorded != Some(since) {
+            write(&db, "silence_since", since)?;
+        }
+        Ok(())
+    });
+    db.execute_batch(if marked.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
+    marked?;
     let clock = Clock {
         now,
         since,

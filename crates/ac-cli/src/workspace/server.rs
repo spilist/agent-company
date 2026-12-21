@@ -289,9 +289,15 @@ async fn authenticate(
             super::worker::machines::silence::heard_session(&root, &session)
                 .map_err(|error| error.to_string())
         })
-        .await;
-        if let Ok(Err(error)) | Err(error) = recorded.map_err(|e| e.to_string()) {
-            eprintln!("Agent Company could not record that {actor} was heard: {error}");
+        .await
+        .map_err(|error| error.to_string())
+        .and_then(|recorded| recorded);
+        if let Err(error) = recorded {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"error":format!("The workspace could not record that this session was heard; retry. {error}")})),
+            )
+                .into_response();
         }
     }
     request.extensions_mut().insert(Actor(actor));

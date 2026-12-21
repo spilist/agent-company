@@ -302,9 +302,8 @@ pub(in crate::workspace::worker) fn return_to_ready(
         .ok_or("Missing task revision")?;
     let expected = &thread["basis"]["task"]["expected"];
     let command = json!({"operation":"revise","task":task["id"],"expected":expected,"title":revision["title"],"requirements":revision["requirements"],"consumer":revision["consumer"],"reason":"The worker session ended; returning the task to ready"});
-    let id = task["id"].as_str().unwrap_or_default();
-    let digest = crate::storage::digest(format!("{id}\n{}", expected["revision"]).as_bytes());
-    let key = format!("{name}-revise-to-ready-{}", &digest[..16]);
+    let digest = crate::storage::digest(format!("{name}\n{id}\n{expected}").as_bytes());
+    let key = format!("revise-to-ready-{}", &digest[..32]);
     client::json_call(
         endpoint,
         starter,

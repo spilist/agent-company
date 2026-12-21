@@ -211,4 +211,13 @@ fn a_silent_standing_member_gives_back_running_work_task_by_task_and_keeps_its_w
     let (status, body) = get(&w, near.trim(), "heard", "");
     assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
     assert!(get_ms(&w, "heard_session_cron-near").is_some_and(|at| at >= before), "the ping is recorded before it is answered");
+    w.apply("cron-held", "commander", json!({"operation":"register","session":"cron-held","engine":"codex","provider_session":"cron-held","label":"cron-held"}));
+    assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("cron-held").output().unwrap().status.success());
+    let held = fs::read_to_string(w.credential("cron-held")).unwrap();
+    let writer = seat_state(&w);
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(get(&w, held.trim(), "heard", "").0, 503, "a ping that cannot be recorded is not answered as heard");
+    writer.execute_batch("COMMIT").unwrap();
+    assert_eq!(get(&w, held.trim(), "heard", "").0, 200);
+    assert!(get_ms(&w, "heard_session_cron-held").is_some());
 }
