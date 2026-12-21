@@ -117,6 +117,7 @@ fn pass_on(
             base: "http://127.0.0.1:9".into(),
             panes: Some(vec![]),
             problem: String::new(),
+            mismatched: false,
         };
         hosts.insert(0, own);
     }
