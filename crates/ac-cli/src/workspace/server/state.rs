@@ -208,6 +208,9 @@ pub(super) async fn snapshot(
         if let Some((tasks, comments)) = rows {
             return Ok(json!({"tag": tag, "view": first::project(&view, &tasks, &comments)?}));
         }
+        if kind == "full" && selection.task.is_none() {
+            view["ac_queue_enabled"] = json!(crate::workspace::landing::serial::enabled());
+        }
         view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         let mut answer = json!({"tag": tag});

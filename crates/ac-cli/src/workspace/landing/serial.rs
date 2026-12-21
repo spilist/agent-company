@@ -26,6 +26,10 @@ pub(in crate::workspace) fn enabled() -> bool {
         && env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
 }
 
+pub(in crate::workspace) fn queue_checkout(checkout: &Path) -> bool {
+    github_publish::verify_remote(Path::new("git"), checkout, REPO).is_ok()
+}
+
 pub(super) fn mode(report: &Value) -> Option<String> {
     queue_mode(
         report["evidence"]

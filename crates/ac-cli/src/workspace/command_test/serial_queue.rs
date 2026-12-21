@@ -22,6 +22,7 @@ fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
 
 fn exercise_queue(close_first: bool) {
     let mut w = workspace();
+    assert_eq!(w.show()["ac_queue_enabled"], false);
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     arrival::setup(&root, &repo);
@@ -90,6 +91,7 @@ fn exercise_queue(close_first: bool) {
     }
     w.stop();
     w.start();
+    assert_eq!(w.show()["ac_queue_enabled"], true);
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let revision = w.store.join("runtime/current/revision");
     let hold = repo.join(".git/ac-landing-pending");

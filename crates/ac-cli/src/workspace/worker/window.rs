@@ -10,6 +10,8 @@ use std::{
 
 const CONTROL: &str = ".ac";
 
+pub(super) const QUEUE_HANDOFF: &str = "Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Before reporting, share your commit with other machines by pushing only your handoff ref: `git push origin HEAD:refs/heads/worker/<your session name>`. Skip pull requests, merge and external review; the queue owns publication, review and installation. For public repository work only, after verification and publication checks include the ac:queue evidence row. Omit this row when publication is forbidden.\n";
+
 /// The path survives slot reuse. A delayed reply must still belong to this claim.
 pub(super) fn write(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Result<()> {
     Ok(slots::with_claim(token, |_| fs::write(path, value))??)
@@ -64,7 +66,7 @@ pub(super) fn prompt_tail(
         prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
     }
     if slug == "ac" && super::super::landing::serial::enabled() {
-        prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Before reporting, share your commit with other machines by pushing only your handoff ref: `git push origin HEAD:refs/heads/worker/<your session name>`. Skip pull requests, merge and external review; the queue owns publication, review and installation. For public repository work only, after verification and publication checks include the ac:queue evidence row. Omit this row when publication is forbidden.\n");
+        prompt.push_str(QUEUE_HANDOFF);
     } else if slug == "ac" {
         prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
     } else {
