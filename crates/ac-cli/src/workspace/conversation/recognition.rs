@@ -139,6 +139,9 @@ pub(super) fn record(db: &Connection, request: &Request, at: &str) -> Result<Val
     else {
         return Err("Expected a comment to recognize".into());
     };
+    if let Some(rationale) = rationale {
+        crate::workspace::vault::question_secret::reject_known_leaks(db, rationale)?;
+    }
     let recognition = Recognition {
         key: request.key.clone(),
         actor: request.actor.clone(),

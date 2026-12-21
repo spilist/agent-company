@@ -475,6 +475,8 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     );
 }
 
+#[path = "commander_action.rs"]
+mod commander_action;
 #[path = "peer_request.rs"]
 mod peer_request;
 #[path = "reply_shell.rs"]

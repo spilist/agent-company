@@ -161,6 +161,9 @@ pub enum QuestionSubject {
     Thread(String),
 }
 
+pub use super::vault::question_secret::QuestionSecret;
+use super::vault::question_secret::is_zero;
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -175,6 +178,8 @@ pub struct Question {
     pub respondent: String,
     pub affects: Vec<Target>,
     pub supersedes: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alongside: bool,
     pub recorded_at: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds: String,
@@ -182,6 +187,10 @@ pub struct Question {
     pub images: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub evidence_html: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret: Option<QuestionSecret>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawal: Option<Withdrawal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -228,6 +237,12 @@ pub struct QuestionView {
     pub grounds_html: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub evidence_present: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret_revealed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret_shown: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub secret_recoveries: u32,
 }
 
 /// How a standing condition reads: nothing to do, something a person or an owner should look
@@ -415,6 +430,7 @@ pub struct View {
     pub questions: Vec<QuestionView>,
     /// The questions waiting for the viewer's decision, longest waiting first.
     pub decisions: Vec<super::board::Decision>,
+    pub commander_pending: usize,
     pub waiting: Vec<super::board::Wait>,
     pub interpretations: Vec<serde_json::Value>,
     pub threads: Vec<super::board::ThreadView>,

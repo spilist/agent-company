@@ -173,6 +173,8 @@ impl Workspace {
             server.env("AC_STORE", &self.store);
             fixture_bin = Some(root.join("bin"));
         }
+        let decisions = std::fs::read_to_string(root.join("decisions-url")).unwrap_or_default();
+        server.env("AC_DECISIONS_TEST_ENDPOINT", decisions.trim());
         // Any fixture with a daemon can now survey worker configuration at startup.
         server.env("HOME", root);
         if let Ok(base) = std::fs::read_to_string(root.join("tailscale-api")) {

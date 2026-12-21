@@ -7,6 +7,7 @@ fn fixture() -> Value {
         "idle_offer": {"observed_at": "2026-12-11T00:00:00Z", "held": [], "goals": []},
         "main_brief": {"main_session": "s1"},
         "decisions": [],
+        "commander_pending": 2,
         "waiting": [{"kind":"work","task":"task1","session":"s1","phase":"waiting","title":"My waiting title"}],
         "questions": [
             {"id": "q1", "thread": "t1", "current": true, "state": "waiting", "respondent": "commander", "recorded_at": "2026-12-10T23:01:00Z"},
@@ -44,6 +45,7 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
     let lines = board_lines(&fixture(), "http://127.0.0.1:1/agent-company", "KEY");
     let all = lines.join("\n");
     assert!(all.contains("decisions 0 questions current 1"));
+    assert!(all.contains("commander_pending 2"));
     assert!(all.contains("question q1 respondent commander state waiting waited 59m"));
     assert!(!all.contains("question q2"));
     assert!(all.contains("needs me also 1"));

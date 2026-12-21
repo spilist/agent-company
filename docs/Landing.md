@@ -448,7 +448,7 @@ Keep judgments reserved to the commander open for the decision below.
 Keep the task in `reported` through installation.
 Use the report's PR number as `PR`.
 Resolve any open questions on or affecting the task first.
-Asking a new question replaces the open question on that thread, except that only a question for the commander can replace the commander's question.
+Asking a new question replaces the open question on that thread, except that only a question for the commander can replace the commander's question; `alongside` (`--alongside`) adds a current question without replacing existing ones.
 Check both current and previous filenames.
 The workspace builds from `web/` and imports shared components, styles and viewport logic from `vendor/overlord/web/`.
 Skip Markdown documentation (`.md`) in either tree and workspace tests under `web/tests/` when selecting inputs for automatic comparison.
@@ -512,6 +512,7 @@ When `MODE=decision`, supply the grounds and pictures on the report's task conve
 
 Main decides a routine installation within the task's scope itself and records why.
 Ask the commander only for a judgment the commander reserved, a change of scope or a case main cannot settle, and never answer that question yourself.
+The commander's own work (external console or service settings, login, key registration, or a reserved choice) is a board decision opened when main says it, not a terminal sentence: use the first-class decisions API (`ac workspace ask` on CLI, MCP `ask`, or the web card) with exact `--step` entries and the pressable option `했다`. Add `--alongside` when other decisions may be open on that conversation so the new decision does not replace an existing open question; MCP `ask` does this for new questions. A vault secret is referenced with `--secret SLUG DESTINATION NAME` and revealed once on the web, never copied into a question, comment or journal. Main's Stop hook judges the main turn against open commander questions with the OpenAI Decisions API (`gpt-6-luna`, key in vault `ac decisions` as `OPENAI_API_KEY` via the shared `ac_cli::decisions` adapter) and blocks an uncovered commander action; automatic queue handoff reports `decision`. Do not push routine review or installation choices to the commander.
 Never infer importance from the number of changed pixels or from wording; judge the change against the original request.
 The installation choice is separate from the [review decision](#review-decision).
 

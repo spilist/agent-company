@@ -82,6 +82,7 @@ pub struct Hook {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Turn {
+    pub request: Option<String>,
     pub origin: &'static str,
     pub text: String,
 }

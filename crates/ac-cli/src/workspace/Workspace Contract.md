@@ -102,7 +102,8 @@ Connect a client only when it may read the full thread and post as that session.
   Preserve the source identifiers on retry and advance the revision for a correction.
 - `propose_goal` posts a proposed `title` and `intent` for review.
   `suggest_answer` posts `text` about a `question` in this thread.
-  Both take a stable `key`.
+  `ask` creates a commander decision with newline-separated `options` and `steps`, Markdown `grounds`, `secret` as SLUG/DESTINATION/NAME, optional `supersedes` naming an open question to correct, and optional `alongside` keeping a stale question instead of replacing it; without `supersedes` it keeps existing open decisions.
+  All three take a stable `key`.
   Only the existing workspace workflow opens work or records a respondent's answer.
 
 All arguments are nonblank strings.
@@ -133,7 +134,7 @@ The entry starts only on a loopback address, with a session credential, an exist
 - The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: each request carries the token, so the handshake guards nothing and `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
   The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not time out an idle or slow connection.
   [run](mcp_http.rs#run) serves without a graceful shutdown, so stopping the process ends it at once, without waiting for open connections: nothing is held between requests, and a stalled caller must not delay a stop.
-- `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
+- `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal`, `suggest_answer` and `ask`.
 - `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path, and `viewer`, the connected session name.
   The [controller](server/state.rs#snapshot) renders the board and selects the connected thread, frames and interpretations together on the authenticated look path.
   An older controller returns ordinary look data, which the bridge rejects without retrying a full snapshot.
@@ -255,10 +256,10 @@ The choice buttons send the chosen alternative first, then the opinion after a b
 A written answer without an alternative is still accepted.
 **Comment** posts text for main to review. The question stays open until someone answers or main records its judgment.
 **Note only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
-A conversation holds at most one unsettled question across all respondents.
-Within the workspace write transaction a new question replaces the previous unsettled one, including a controller question, even when the request omits `supersedes`.
-An explicit `supersedes` names the last question in this conversation and can also correct its answer, preserving the original answer.
-On older stores the next question in the same conversation also closes an unanswered predecessor that lacks an explicit successor, even after the new question is answered.
+A conversation holds at most one unsettled question across all respondents, except that `alongside` questions may coexist with other unsettled questions.
+Within the workspace write transaction a new question replaces the previous unsettled one, except that an `alongside` previous question is kept and the new question joins it; this applies including a controller question, even when the request omits `supersedes`; an `alongside` question stays open with the others and later questions do not implicitly supersede it.
+An explicit `supersedes` names the last question in this conversation or a current open or stale question and can also correct its answer, preserving the original answer; the replacement inherits the target's `alongside` flag.
+On older stores the immediately following question by sequence in the same conversation also closes an unanswered non-`alongside` predecessor that lacks an explicit successor, even after the new question is answered, only when that next question is non-`alongside`, non-explicitly-superseding, and a question for the commander may replace a commander's question. This adjacent legacy rule is a compatibility exception to the single unsettled question: an older ordinary question can therefore remain open beside a later ordinary question when the adjacent row was `alongside` or explicitly linked, and a question not for the commander never implicitly replaces one asked of the commander.
 Explicit links between retro periods take precedence.
 The same projection checks old answer links, decision lists, push capture and goal conditions.
 Without an explicit replacement, identical text, respondent, ordered alternatives, affected targets, subject and evidence [reuse a current question still awaiting an answer](../journal/spec/Board/Questions.lean).
@@ -362,8 +363,8 @@ The task and look reads use two bounded attempts of 30 seconds, with a short jit
 One read transaction builds the complete thread list once. A session inbox shows its assigned threads and filters `owed_replies` by receiver. Main retains its peer requests even when another session owns the thread. Delivery selection, main instructions, main waiting deliveries and board decisions use the complete list. Open work and waiting tasks follow the visible journal.
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
 `workspace ask` reads `GET /api/question-context?thread=ID` before sending and to check the returned question for staleness.
-One authenticated read returns the thread basis and the latest question's ID and viewer state, both null before the first question.
-An earlier unanswered, unwithdrawn question has a successor, so only the latest can be stale.
+One authenticated read returns the thread basis and one question's ID and viewer state, both null before the first question.
+It returns the latest question when that one is stale, otherwise the newest stale question on the thread, otherwise the latest question; with `alongside` questions an older stale question can therefore be returned while the latest is current.
 The write checks the basis again.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; except for `AC-View: stats` below, the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session, the requested view and a controller restart.
 The web board requests `AC-View: board` to omit audit entries and read only mission IDs and revision titles from the journal alongside complete tasks. Without that header the full journal remains available.

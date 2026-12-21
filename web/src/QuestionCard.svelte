@@ -17,7 +17,7 @@
   let problem = $state('');
   let lastQuestion: string | undefined;
   $effect(() => {
-    if (lastQuestion !== undefined && question.id !== lastQuestion) problem = '';
+    if (lastQuestion !== undefined && question.id !== lastQuestion) { problem = ''; revealHere = null; recoveriesHere = 0; secretValue = null; revealError = ''; revealing = false; }
     lastQuestion = question.id;
   });
   let input = $state<HTMLInputElement>();
@@ -28,6 +28,11 @@
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
+  let secretValue = $state<string | null>(null);
+  let revealHere = $state<'none' | 'issued' | 'shown' | null>(null);
+  let recoveriesHere = $state(0);
+  let revealError = $state('');
+  let revealing = $state(false);
   const imageKey = $derived(`ac.answer.images.${data.actor}.${question.id}`);
   onMount(() => {
     answer = localStorage.getItem(`ac.answer.${question.id}`) ?? '';
@@ -84,6 +89,49 @@
       images = images.filter(image => !attached.includes(image));
     }
   }
+  const revealState = $derived(question.secret_shown ? 'shown' : revealHere ?? (question.secret_revealed ? 'issued' : 'none'));
+  const recoveries = $derived(Math.max(question.secret_recoveries ?? 0, recoveriesHere));
+  $effect(() => { if (question.secret_shown) secretValue = null; });
+  const lostResponse = (e: unknown) => !(e instanceof Error) || ['TypeError', 'TimeoutError', 'AbortError', 'LostResponse'].includes(e.name);
+  async function secretStep(asked: string, step: 'reveal' | 'recover' | 'shown') {
+    const token = sessionStorage.getItem('ac.workspace.access') ?? '';
+    const response = await fetch(`${root.replace(/\/$/, '')}/api/secret-reveal`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ question: asked, step }), signal: AbortSignal.timeout(15000) });
+    let result: { error?: unknown; reveal?: unknown; value?: unknown; recoveries?: unknown };
+    try { result = await response.json(); } catch { throw Object.assign(new Error('The response was incomplete.'), { name: 'LostResponse' }); }
+    if (question.id !== asked) return null;
+    if (result.reveal === 'none' || result.reveal === 'issued' || result.reveal === 'shown') revealHere = result.reveal;
+    if (typeof result.recoveries === 'number') recoveriesHere = result.recoveries;
+    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'Secret unavailable');
+    return result;
+  }
+  async function revealSecret(step: 'reveal' | 'recover') {
+    const asked = question.id;
+    revealing = true; revealError = '';
+    try {
+      const result = await secretStep(asked, step);
+      if (!result) return;
+      if (typeof result.value !== 'string') throw new Error('Secret unavailable');
+      secretValue = result.value;
+    } catch (e) {
+      if (question.id !== asked) return;
+      if (lostResponse(e)) {
+        if (revealHere !== 'shown') revealHere = 'issued';
+        revealError = 'The response was lost; the secret may have been issued. Tap Recover secret to get it.';
+      } else revealError = e instanceof Error ? e.message : String(e);
+    }
+    finally { if (question.id === asked) revealing = false; }
+  }
+  async function confirmShown() {
+    if (document.visibilityState !== 'visible') return;
+    const asked = question.id;
+    secretValue = null; revealError = '';
+    try { await secretStep(asked, 'shown'); }
+    catch (e) {
+      if (question.id !== asked) return;
+      revealError = lostResponse(e) ? 'Hidden here. The confirmation may not have reached the server, so Recover stays available until it does.' : e instanceof Error ? e.message : String(e);
+    }
+  }
+  function copySecret() { if (secretValue !== null) void navigator.clipboard.writeText(secretValue).catch(() => { revealError = 'Clipboard access was not available.'; }); }
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
   async function attach(files: File[]) {
     uploading = true; problem = ''; uploadTotal = files.length; uploadIndex = 0;
@@ -108,6 +156,9 @@
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
   <DecisionSubject {root} {data} {question} />
+  {#if question.steps?.length}
+    <ol class="steps" aria-label="Exact steps">{#each question.steps as step}<li>{step}</li>{/each}</ol>
+  {/if}
   {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
@@ -124,6 +175,23 @@
         {/each}
       </div>
     {/if}
+  {/if}
+  {#if question.secret && data.actor === 'commander' && question.state === 'yours'}
+    <div class="secret">
+      {#if secretValue !== null && !question.secret_shown}
+        <Notice id="question-secret-shown" class="muted">Secret {question.secret.name} — not saved. Tap I have it once you hold it; until then it can be recovered.</Notice>
+        <div class="secret-value"><code>{secretValue}</code><button type="button" onclick={copySecret}>Copy</button><button type="button" onclick={() => void confirmShown()}>I have it — hide</button></div>
+      {:else if revealState === 'shown'}
+        <p class="muted">Secret {question.secret.name} was already shown once.</p>
+      {:else if revealState === 'issued'}
+        <p class="muted">Secret {question.secret.name} waits for you to confirm holding it{recoveries ? ` (recovered ${recoveries} ${recoveries === 1 ? 'time' : 'times'})` : ''}. Recover it while this decision waits; each recovery is counted.</p>
+        <button type="button" disabled={revealing} onclick={() => void revealSecret('recover')}>{revealing ? 'Recovering…' : 'Recover secret'}</button>
+      {:else}
+        <p class="muted">Needs vault secret {question.secret.name}. Reveal it once here; it is never saved in this conversation.</p>
+        <button type="button" disabled={revealing} onclick={() => void revealSecret('reveal')}>{revealing ? 'Revealing…' : 'Reveal secret once'}</button>
+      {/if}
+      {#if revealError}<Notice id="question-secret-error" class="stale">{revealError}</Notice>{/if}
+    </div>
   {/if}
   {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
@@ -163,6 +231,11 @@
   .grounds-html :global(pre) { max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
   .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
+  .steps { margin: var(--g4) 0 0; padding-left: var(--g7); font-size: var(--fs-read); line-height: 1.6; overflow-wrap: anywhere; }
+  .secret { margin-top: var(--g4); padding: var(--g5) var(--g7); border-left: 3px solid var(--line-strong); background: var(--surface); overflow-wrap: anywhere; }
+  .secret button { min-height: var(--tap); padding: var(--g2) var(--g5); }
+  .secret-value { display: flex; flex-wrap: wrap; align-items: center; gap: var(--g3); margin-top: var(--g3); }
+  .secret-value code { font-size: var(--fs-body); user-select: all; }
   .attach { margin-right: auto; }
   :global(.question-uploading) { margin-right: auto; font-size: var(--fs-ui); color: var(--fg-muted); }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }

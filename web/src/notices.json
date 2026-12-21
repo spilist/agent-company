@@ -478,5 +478,17 @@
     "lifetime": { "kind": "cause" },
     "where": "Sidebar.svelte: terminal list unavailable",
     "disappears": "Cause: the next session poll succeeds"
+  },
+  "question-secret-shown": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: a vault secret revealed once to the commander",
+    "disappears": "Cause: the card state changes or the page reloads; the value is never saved"
+  },
+  "question-secret-error": {
+    "role": "alert",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: reveal or clipboard copy of a vault secret failed",
+    "disappears": "Cause: a later reveal attempt succeeds or the card state changes"
   }
 }
