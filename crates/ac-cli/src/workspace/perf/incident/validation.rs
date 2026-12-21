@@ -36,6 +36,7 @@ impl State {
                     transient: false,
                     replay: true,
                     observation: retry.observation,
+                    slowdown: retry.slowdown,
                 },
             );
             self.retries.remove(0);

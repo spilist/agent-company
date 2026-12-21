@@ -12,7 +12,7 @@ impl State {
         };
         let base = &event.baseline;
         if let Some(ms) = current.incident_ms(base.median, !base.opened_by_median)
-            && ratio(ms, base.ms).is_some_and(|r| r <= REGRESSION)
+            && ratio(ms, base.limit_ms()).is_some_and(|r| r <= REGRESSION)
             && observation == Some(false)
         {
             return Ok(());
@@ -155,14 +155,11 @@ impl Event {
     pub(super) fn recovery_body(&self) -> String {
         let base = &self.baseline;
         format!(
-            "Recovery confirmed. Installed state-build {} at {} measured {:.3} ms against {} at {} ({:.3} ms), {:.2}x. A same-host previous/current comparison no longer reproduced the slowdown. {} Sample {}.",
+            "Recovery confirmed. Installed state-build {} at {} measured {:.3} ms against {}. A same-host previous/current comparison no longer reproduced the slowdown. {} Sample {}.",
             self.rev,
             self.at,
             self.ms,
-            base.rev,
-            base.at,
-            base.ms,
-            self.ms / base.ms,
+            base.against(self.ms),
             self.diagnosis,
             self.id
         )

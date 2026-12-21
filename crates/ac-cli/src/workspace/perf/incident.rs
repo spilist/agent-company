@@ -27,21 +27,6 @@ pub(crate) fn automatic(task: &str) -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Baseline {
-    #[serde(default)]
-    median: bool,
-    #[serde(default)]
-    opened_by_median: bool,
-    origin: Option<String>,
-    id: String,
-    rev: String,
-    ms: f64,
-    at: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    build: Option<timing::Build>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Event {
     id: String,
     rev: String,
@@ -62,6 +47,8 @@ struct Retry {
     installed: bool,
     #[serde(default)]
     observation: Option<bool>,
+    #[serde(default)]
+    slowdown: Option<f64>,
 }
 
 struct RecordFlags {
@@ -69,6 +56,7 @@ struct RecordFlags {
     transient: bool,
     replay: bool,
     observation: Option<bool>,
+    slowdown: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -134,6 +122,7 @@ impl State {
                 transient,
                 replay: false,
                 observation: None,
+                slowdown: None,
             },
         );
     }
@@ -151,15 +140,18 @@ impl State {
             transient,
             replay,
             observation,
+            slowdown,
         } = flags;
-        let observation = observation.or_else(|| {
-            current
-                .build
-                .as_deref()
-                .and_then(|build| serde_json::from_str::<timing::Build>(build.get()).ok())
-                .and_then(|build| build.confirmation)
-                .and_then(|confirmation| confirmation.observation())
-        });
+        let current_build = current
+            .build
+            .as_deref()
+            .and_then(|build| serde_json::from_str::<timing::Build>(build.get()).ok());
+        let confirmation = current_build
+            .as_ref()
+            .and_then(|build| build.confirmation.as_ref());
+        let observation =
+            observation.or_else(|| confirmation.and_then(|value| value.observation()));
+        let slowdown = slowdown.or_else(|| confirmation.and_then(|value| value.slowdown()));
         if retry_frozen(self.retry_overflow, replay) {
             self.overflow_pending = true;
             self.overflow_origin = if transient {
@@ -203,6 +195,7 @@ impl State {
                 current: Box::new(current),
                 installed,
                 observation,
+                slowdown,
             });
             return;
         }
@@ -220,6 +213,7 @@ impl State {
                 })
             }),
             SampleBasis::Previous => previous.map(|p| Baseline {
+                paired_ms: None,
                 median: p.first_ms.is_some(),
                 opened_by_median: false,
                 origin: origin.map(str::to_owned),
@@ -238,14 +232,16 @@ impl State {
         let Some(ms) = current.incident_ms(base.median, first_read) else {
             return;
         };
-        let ratio = ratio(ms, base.ms);
-        let current_build = current
-            .build
-            .as_deref()
-            .and_then(|build| serde_json::from_str::<timing::Build>(build.get()).ok());
         let confirmed = observation.is_some();
         let reproduced = observation == Some(true);
-        let confirmed_regression = slow(ratio) && reproduced;
+        if reproduced {
+            base.tighten(ms, slowdown);
+            if let Some(active) = self.active.as_mut() {
+                active.paired_ms = base.paired_ms;
+            }
+        }
+        let ratio = ratio(ms, base.limit_ms());
+        let confirmed_regression = ratio.is_some() && reproduced;
         if invalid && self.active.is_none() {
             if defer_invalid(installed, confirmed_regression) {
                 self.deferred = Some(base);
@@ -381,14 +377,11 @@ impl Event {
         let credential = credentials::path(root, Some(&main))?;
         let base = &self.baseline;
         let evidence = format!(
-            "Installed state-build {} at {} measured {:.3} ms against {} at {} ({:.3} ms), {:.2}x. {} Sample {}.",
+            "Installed state-build {} at {} measured {:.3} ms against {}. {} Sample {}.",
             self.rev,
             self.at,
             self.ms,
-            base.rev,
-            base.at,
-            base.ms,
-            self.ms / base.ms,
+            base.against(self.ms),
             self.diagnosis,
             self.id
         );
@@ -492,6 +485,8 @@ pub(crate) fn tick(
     }
     Ok(())
 }
+mod baseline;
+use baseline::Baseline;
 pub(super) mod recovery;
 #[cfg(test)]
 mod tests;

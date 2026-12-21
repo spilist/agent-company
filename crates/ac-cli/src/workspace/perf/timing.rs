@@ -49,6 +49,13 @@ impl Build {
     }
 
     #[cfg(test)]
+    pub(super) fn paired(previous_us: u64, current_us: u64) -> Self {
+        let mut build = Self::fixture(false);
+        build.confirmation = Some(confirmation::Confirmation::paired(previous_us, current_us));
+        build
+    }
+
+    #[cfg(test)]
     pub(super) fn fixture_profile(slow_wiki: bool) -> Self {
         let phases = [
             Phase::Open,

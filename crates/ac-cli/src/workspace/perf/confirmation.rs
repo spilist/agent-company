@@ -35,11 +35,45 @@ impl Confirmation {
     }
 }
 
+#[cfg(test)]
+impl Confirmation {
+    pub(super) fn paired(previous_us: u64, current_us: u64) -> Self {
+        let pairs = vec![
+            Pair {
+                previous_us,
+                current_us,
+            };
+            ROUNDS
+        ];
+        let (fastest_ratio, reproduced) = classification(&pairs);
+        Self {
+            pairs,
+            fastest_ratio,
+            reproduced,
+            load_1: None,
+            cpus: None,
+        }
+    }
+}
+
 impl Confirmation {
     pub(super) fn observation(&self) -> Option<bool> {
         self.fastest_ratio
             .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
             .map(|_| self.reproduced)
+    }
+
+    pub(super) fn slowdown(&self) -> Option<f64> {
+        let mut ratios: Vec<f64> = self
+            .pairs
+            .iter()
+            .map(|pair| pair.current_us as f64 / pair.previous_us as f64)
+            .collect();
+        ratios.sort_by(f64::total_cmp);
+        ratios
+            .get(ratios.len() / 2)
+            .copied()
+            .filter(|_| self.reproduced)
     }
 
     pub(super) fn summary(&self) -> String {

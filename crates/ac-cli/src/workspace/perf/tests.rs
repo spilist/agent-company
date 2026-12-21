@@ -32,6 +32,11 @@ pub(super) fn append_with_validation(
     )
 }
 
+fn unreproduced(store: &Path, revision: &str, ms: f64) {
+    let build = Some(timing::Build::fixture(false));
+    append_with_validation(store, revision, ms, None, false, false, build).unwrap();
+}
+
 #[test]
 fn first_sample_is_unknown_and_regression_is_attention() {
     let dir = tempfile::tempdir().unwrap();
@@ -41,7 +46,7 @@ fn first_sample_is_unknown_and_regression_is_attention() {
     let one = status(store);
     assert_eq!(one.level, Level::Unknown, "{one:?}");
     assert_eq!(one.ms, Some(640.0));
-    append(store, "b", 640.0, None).unwrap();
+    unreproduced(store, "b", 640.0);
     let calm = status(store);
     assert_eq!(calm.level, Level::Ok, "{calm:?}");
     assert_eq!(calm.ratio, Some(1.0));
@@ -104,8 +109,8 @@ fn repeat_same_revision_pending_is_unknown() {
     let store = dir.path();
     fs::create_dir_all(store.join("runtime/current")).unwrap();
     fs::write(store.join("runtime/current/revision"), "r1\n").unwrap();
-    append(store, "r1", 640.0, None).unwrap();
-    append(store, "r1", 640.0, None).unwrap();
+    unreproduced(store, "r1", 640.0);
+    unreproduced(store, "r1", 640.0);
     assert_eq!(status(store).level, Level::Ok);
     // Repeat install of the same revision: pending marks unmeasured until its sample arrives.
     mark_pending(store, "r1").unwrap();
@@ -116,7 +121,7 @@ fn repeat_same_revision_pending_is_unknown() {
         "{}",
         pending.summary
     );
-    append(store, "r1", 660.0, None).unwrap();
+    unreproduced(store, "r1", 660.0);
     let now = status(store);
     assert_eq!(now.level, Level::Ok, "{now:?}");
 }

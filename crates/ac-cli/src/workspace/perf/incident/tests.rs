@@ -14,6 +14,7 @@ fn valid_origins(root: &Path, ids: &[&str]) {
 }
 
 mod median;
+mod paired;
 
 #[test]
 fn transient_validation_failure_does_not_pause_pending_work() {

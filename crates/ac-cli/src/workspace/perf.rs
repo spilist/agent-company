@@ -455,9 +455,9 @@ pub(crate) fn status(store: &Path) -> Perf {
             Level::Attention,
             format!("state-build: active regression; latest {pair}"),
         ),
-        Some(r) if slow(ratio) && confirmed == Some(true) => (
+        Some(r) if confirmed == Some(true) => (
             Level::Attention,
-            format!("state-build: regression {pair} = {r:.1}x"),
+            format!("state-build: same-host regression; history {pair} = {r:.1}x"),
         ),
         Some(r) if slow(ratio) => (
             Level::Unknown,
