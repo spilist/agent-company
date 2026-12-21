@@ -422,14 +422,6 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     if !promise_generated::reply_kind(outcome.as_deref().unwrap_or("answered")) {
         return Err("A reply outcome must be answered or declined".into());
     }
-    if let Some(kind) = outcome
-        && !promise_generated::outcome_reason(
-            kind == "declined",
-            reason.as_deref().is_some_and(|s| !s.trim().is_empty()),
-        )
-    {
-        return Err("A declined outcome requires a nonblank reason".into());
-    }
     let anchor = report_anchor(db, thread, report)?;
     operations::append_anchored(
         db,
