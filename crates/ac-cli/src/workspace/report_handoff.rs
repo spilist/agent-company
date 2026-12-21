@@ -5,13 +5,6 @@ use serde_json::{Value, json};
 
 pub(super) const OUTSIDE: &str = "ac:outside-queue";
 
-pub(super) fn automatic(view: &Value, slug: &str) -> bool {
-    slug == "ac"
-        && view["seat"]["automatic_queue"]
-            .as_bool()
-            .unwrap_or_else(landing::serial::enabled)
-}
-
 fn repository(db: &Connection, task: &str) -> Option<String> {
     let raw: String = db
         .query_row("SELECT document FROM tasks WHERE id=?1", [task], |r| {

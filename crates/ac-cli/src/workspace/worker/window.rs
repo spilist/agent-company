@@ -62,11 +62,11 @@ pub(super) fn prompt_tail(
     let mut prompt = String::new();
     if slug == "ac" {
         prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
-    }
-    if super::super::report_handoff::automatic(view, slug) {
-        prompt.push_str("Use the automatic queue handoff in docs/Landing.md for verified public repository work with permission to publish. Keep a clean local worker branch. Only then push the handoff branch your take receipt names with `git push origin HEAD:refs/heads/<handoff>` and report exactly one extra ac:queue evidence row with decision or routine. The queue owns PRs, review and installation. For private, publication-forbidden, manual, unfinished or uncertain work, report instead one ac:outside-queue evidence row whose observation says why. A passing report with a commit and neither row is refused; never publish to clear that. Check result.handoff in the receipt before finishing.\n");
-    } else if slug == "ac" {
-        prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
+        prompt.push_str(match view["seat"]["automatic_queue"].as_bool() {
+            Some(true) => "Use the automatic queue handoff in docs/Landing.md for verified public repository work with permission to publish. Keep a clean local worker branch. Only then push the handoff branch your take receipt names with `git push origin HEAD:refs/heads/<handoff>` and report exactly one extra ac:queue evidence row with decision or routine. The queue owns PRs, review and installation. For private, publication-forbidden, manual, unfinished or uncertain work, report instead one ac:outside-queue evidence row whose observation says why. A passing report with a commit and neither row is refused; never publish to clear that. Check result.handoff in the receipt before finishing.\n",
+            Some(false) => "For authorized public work, push only your handoff branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n",
+            None => "The controller's publication route is unknown. Keep the commit local and report with one ac:outside-queue evidence row explaining the missing route. Ask main to confirm the route before publication. Follow an explicit queue handoff direction from main for this task only for authorized public work.\n",
+        });
     } else {
         prompt.push_str("Commit on the handoff branch your take receipt names, push that branch to origin so another machine can fetch and continue it, and report its full commit.\n");
     }
@@ -262,4 +262,34 @@ You may use subagents for independent parts and for read-only review that does n
         )));
     }
     Ok(Window::Started(record, files))
+}
+
+#[test]
+fn publication_route_comes_only_from_the_controller() {
+    let ac = |seat| prompt_tail(&json!({"seat":seat}), "task", "ac", None);
+    for seat in [
+        json!({}),
+        json!({"automatic_queue":null}),
+        json!({"automatic_queue":"false"}),
+    ] {
+        let prompt = ac(seat);
+        assert!(!prompt.contains("open its PR"), "{prompt}");
+        assert!(!prompt.contains("git push"));
+        assert!(prompt.contains("ac:outside-queue"));
+        assert!(prompt.contains("main to confirm"));
+    }
+    let queued = ac(json!({"automatic_queue":true}));
+    assert!(queued.contains("automatic queue handoff"));
+    assert!(!queued.contains("open its PR"));
+    let manual = ac(json!({"automatic_queue":false}));
+    assert!(manual.contains("open its PR"));
+    assert!(!manual.contains("automatic queue handoff"));
+    let other = prompt_tail(
+        &json!({"seat":{"automatic_queue":true}}),
+        "task",
+        "other",
+        None,
+    );
+    assert!(other.contains("another machine"));
+    assert!(!other.contains("ac:queue"));
 }

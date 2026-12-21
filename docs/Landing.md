@@ -1,5 +1,8 @@
 A newly relieved main can launch, follow, merge and install a task in `spilist/agent-company` from the primary checkout.
-By default the worker publishes its own pull request.
+For public ac work, read the controller’s `seat.automatic_queue` in the task view.
+With `true` the queue owns the PR. With `false` the worker publishes its own PR.
+If the field is missing or invalid, keep the commit local and report with `ac:outside-queue` for main to confirm the route unless main explicitly directed a queue handoff for this task.
+Local queue settings cannot establish the controller’s choice.
 Use one main and one checkout for all merges and installations, including after relief.
 The [automatic queue](#automatic-queue-handoff) is off by default.
 
@@ -83,7 +86,7 @@ For friction first seen after reporting, the author or main adds the same kind o
 
 ## Automatic queue handoff
 
-Use only for a public ac change when the launch prompt names this handoff or the task view shows `seat.automatic_queue` true.
+Use only for a public ac change when the task view shows `seat.automatic_queue` true or main explicitly directs this handoff for an unknown route.
 Workers still use a local [handoff branch](#worker-publication), a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
 A gate-failed ac report with one `ac:queue` row shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. Pull requests, merge and external review remain with the queue.
@@ -315,7 +318,7 @@ If refused, preserve workspace content privately, start a clean branch from curr
 Deleting the draft in a subsequent commit leaves the earlier version in history.
 Leave already published history intact and tell main privately about any incident.
 
-For repository changes, every ac worker CLI has permission for its own branch, PR and review replies unless the task explicitly restricts publication.
+For public ac changes with `seat.automatic_queue` false, the worker has permission for its own branch, PR and review replies unless the task restricts publication.
 Main alone merges and installs.
 Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
 Use the checks in `.agents/skills/member/SKILL.md`, a clean handoff branch and a PR description in `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.

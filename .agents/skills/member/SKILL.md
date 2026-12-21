@@ -97,7 +97,11 @@ A report needs your explicit acknowledgement of each selected main or commander 
 
 ## Finish
 
-1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit and leave a clean branch. When the starting prompt explicitly names the [automatic queue handoff](../../../docs/Landing.md#automatic-queue-handoff), or the task view shows `seat.automatic_queue` true for a public ac change, follow that section instead of opening a PR or waiting for its external review; it still pushes your handoff branch. Otherwise follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting, including the pre-push check and the successful `ac worker review PR HEAD` evidence. For other repositories follow their own publication authority.
+1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit and leave a clean branch. For other repositories follow their own publication authority.
+   Read `seat.automatic_queue` from the current task view for ac, including cron starts. Never infer the route from local settings.
+   - With `true`, follow the [automatic queue handoff](../../../docs/Landing.md#automatic-queue-handoff) for authorized public work. Push only the handoff branch and leave PRs and external review to the queue.
+   - With `false`, follow [worker publication](../../../docs/Landing.md#worker-publication) for authorized public work, including the pre-push check and successful `ac worker review PR HEAD` evidence.
+   - With a missing or non-boolean value, keep the commit local, report with one `ac:outside-queue` evidence row explaining the unknown route and ask main to confirm the route. Do not push or open a PR. If main explicitly directs a queue handoff for this task, follow that direction for authorized public work.
 2. Before reporting, give two fresh read-only reviewers the latest originals first, then the plan and diff for [critique](../critique/SKILL.md) of the delivered result as the commander will see it (on a phone for page work).
    The worker boundary self-check in Work precedes this review, is not a third round, and does not replace either independent reviewer.
    Record both verdicts on the thread, fix departures and show what ruled out the counterexample in the relevant condition’s evidence.
