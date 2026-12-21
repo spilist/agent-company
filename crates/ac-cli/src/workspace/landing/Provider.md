@@ -23,6 +23,7 @@ The supervisor rechecks the current report, gate, attempts, retry evidence and p
 An unconfirmed comparison leaves ordinary queue order and the existing repair request path in place.
 Nomination grants one scheduling turn and carries no approval.
 A later failure at the same site joins the current remedy instead of requesting its own worker, and returns with the others after that remedy's confirmed installation.
+A [repair request](common.rs#requested) recorded by the commander or by the main then in office stays the one request after a main change, and the worker restart reads that same record.
 The [installation scan](common.rs#confirm) has its own two-second Git budget outside the writer.
 The [installation check](common.rs#installed) requires the matching report and fenced commit before releasing affected reports for another Verify.
 

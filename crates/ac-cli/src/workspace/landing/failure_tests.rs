@@ -162,7 +162,7 @@ fn open(repo: &Repo) -> Connection {
          CREATE TABLE IF NOT EXISTS workspace_report_gates(report TEXT PRIMARY KEY, status TEXT);
          CREATE TABLE IF NOT EXISTS workspace_threads(id TEXT PRIMARY KEY, session TEXT, generation INTEGER);
          CREATE TABLE IF NOT EXISTS workspace_comments(id TEXT PRIMARY KEY, thread TEXT, actor TEXT, source TEXT);
-         CREATE TABLE IF NOT EXISTS workspace_requests(key TEXT PRIMARY KEY, request TEXT, receipt TEXT);"
+         CREATE TABLE IF NOT EXISTS workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT UNIQUE, request TEXT, receipt TEXT);"
     ).unwrap();
     checks::prepare_turns(&db).unwrap();
     checks::prepare(&db).unwrap();
@@ -172,7 +172,7 @@ fn open(repo: &Repo) -> Connection {
 fn deliver(db: &Connection, name: &str, commit: &str) -> Work {
     let work = Work {
         task: format!("task-{name}"),
-        report: format!("report-{name}"),
+        report: format!("ws-report-{name}"),
         commit: commit.into(),
     };
     let document = json!({"id":work.task,"mission":"m","repository":"ac","latest_report":work.report,
@@ -185,6 +185,11 @@ fn deliver(db: &Connection, name: &str, commit: &str) -> Work {
     .unwrap();
     db.execute("INSERT INTO journal(key) VALUES(?1)", [&work.report])
         .unwrap();
+    db.execute(
+        r#"INSERT INTO workspace_requests(key,request) VALUES(?1,'{"command":{"operation":"report"}}')"#,
+        [format!("report-{name}")],
+    )
+    .unwrap();
     db.execute(
         "INSERT INTO workspace_report_gates VALUES(?1,'pass')",
         [&work.report],
@@ -393,8 +398,8 @@ fn one_fix_inherits_the_original_position_through_restarts_and_only_installed_wo
         checks::record(&db, &chosen, &done).unwrap();
     }
     assert_eq!(&order[..2], &[a.report, b.report]);
-    assert_eq!(order[2], "report-1");
-    assert_eq!(order.last().unwrap(), "report-later");
+    assert_eq!(order[2], "ws-report-1");
+    assert_eq!(order.last().unwrap(), "ws-report-later");
 }
 
 #[test]

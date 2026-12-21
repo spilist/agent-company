@@ -464,18 +464,23 @@ pub(super) fn defer(db: &Connection, work: &Work, observed: &Value) -> Result<bo
 }
 
 pub(super) fn previous(db: &Connection, work: &Work) -> Result<bool> {
+    requested(db, &work.task, &work.report)
+}
+
+/// The one reading of a repair request: suppressing another request and restarting its worker
+/// both ask here, so a request that silences later ones can always resume.
+pub(in crate::workspace) fn requested(db: &Connection, task: &str, report: &str) -> Result<bool> {
     Ok(db
         .prepare(
             "SELECT 1 FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
+        JOIN workspace_requests w ON 'ws-'||w.key=?3
         WHERE c.thread=?1 AND c.id=?2 AND (c.actor='commander' OR json_type(c.source,'$.record.main')='true')
+          AND json_extract(w.request,'$.command.operation')='report' AND r.sequence>w.sequence
           AND json_extract(r.receipt,'$.boundary')='authenticated_workspace'
           AND json_extract(r.receipt,'$.actor')=c.actor
           AND json_extract(r.receipt,'$.key')=c.id
           AND json_extract(r.receipt,'$.result.comment')=c.id
           AND json_extract(r.receipt,'$.result.thread')=c.thread",
         )?
-        .exists(params![
-            work.task,
-            repair_key(&work.task, &work.report)
-        ])?)
+        .exists(params![task, repair_key(task, report), report])?)
 }

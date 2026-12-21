@@ -2,15 +2,20 @@ use super::*;
 
 #[test]
 fn only_the_oldest_live_occurrence_requests_a_worker_and_handoff_is_rechecked() {
-    assigned(false);
+    assigned(false, "main");
 }
 
 #[test]
 fn a_returning_repair_can_join_one_live_retry_without_reopening_its_old_report() {
-    assigned(true);
+    assigned(true, "main");
 }
 
-fn assigned(returned: bool) {
+#[test]
+fn a_replaced_main_inherits_the_one_repair_request_and_can_restart_its_worker() {
+    assigned(false, "successor");
+}
+
+fn assigned(returned: bool, main: &str) {
     use crate::workspace::{store, worker::resume};
     let repo = Repo::new();
     let tmp = tempfile::tempdir().unwrap();
@@ -22,7 +27,7 @@ fn assigned(returned: bool) {
         store::apply(root, &request, "authenticated_workspace")
             .unwrap_or_else(|e| panic!("{key} {e}"));
     };
-    for session in ["main", "worker", "fixer"] {
+    for session in ["main", "successor", "worker", "fixer"] {
         apply(
             "commander",
             &format!("register-{session}"),
@@ -51,7 +56,7 @@ fn assigned(returned: bool) {
     apply(
         "commander",
         "main-seat",
-        json!({"operation":"commission","role":"main","sessions":["main"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"fixture"}),
+        json!({"operation":"commission","role":"main","sessions":["main","successor"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"fixture"}),
     );
     apply(
         "commander",
@@ -113,17 +118,18 @@ fn assigned(returned: bool) {
         )
         .unwrap();
     }
-    let poll = || {
+    let scan = |actor: &str| {
         let nominations = common::Nominations::inspect(&db, repo.root.path()).unwrap();
         let tx = db.unchecked_transaction().unwrap();
         let mut holds = Vec::new();
-        common::Offers::prepare(&tx, root, "main", &nominations, &[], &mut holds).unwrap();
+        common::Offers::prepare(&tx, root, actor, &nominations, &[], &mut holds).unwrap();
         assert!(holds.is_empty(), "{holds:?}");
         tx.commit().unwrap();
     };
     for _ in 0..3 {
-        poll();
+        scan("main");
     }
+    let poll = || scan(main);
     let count = || {
         db.query_row(
             "SELECT count(*) FROM workspace_comments WHERE id LIKE 'repair-%'",
@@ -140,6 +146,19 @@ fn assigned(returned: bool) {
     };
     assert!(valid(1));
     assert!(!valid(2));
+    if main != "main" {
+        apply(
+            "commander",
+            "rebind",
+            json!({"operation":"bind","commission":"main-seat","generation":1,"session":main,"reason":"fixture","evidence":[{"reference":"fixture","observation":"replaced"}]}),
+        );
+        for _ in 0..2 {
+            poll();
+        }
+        assert_eq!(count(), 1);
+        assert!(valid(1));
+        assert!(!valid(2));
+    }
     db.execute(
         "UPDATE landing_progress SET remedy='fix' WHERE report='ws-report-1'",
         [],
@@ -159,7 +178,7 @@ fn assigned(returned: bool) {
         )
         .unwrap();
     apply(
-        "main",
+        main,
         "fixer-assign",
         json!({"operation":"assign","thread":"ws-open-1-task","session":"fixer","reason":"Repair the failed test","generation":generation,
         "expected":{"revision":1,"mission_revision":1,"generation":1},
@@ -231,6 +250,12 @@ fn assigned(returned: bool) {
         ),
         "retry"
     );
+    apply(
+        "worker",
+        &repair_key("ws-open-3-task", "ws-report-3"),
+        json!({"operation":"comment","thread":"ws-open-3-task","body":"Repair it."}),
+    );
+    assert!(!valid(3));
 }
 
 #[test]

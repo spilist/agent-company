@@ -40,12 +40,12 @@ fn nomination_rechecks_the_report_gate_commit_retry_and_lane() {
     for sql in [
         "UPDATE tasks SET document=json_set(document,'$.latest_report','replacement') WHERE id='task-repair'",
         "UPDATE tasks SET document=json_set(document,'$.reports[0].commit','new') WHERE id='task-repair'",
-        "UPDATE workspace_report_gates SET status='fail' WHERE report='report-repair'",
+        "UPDATE workspace_report_gates SET status='fail' WHERE report='ws-report-repair'",
         "UPDATE landing_progress SET status='done' WHERE task='task-b'",
         "UPDATE landing_progress SET failure=json_set(failure,'$.run',1) WHERE task='task-b'",
-        "INSERT INTO landing_progress(task,report,status) VALUES('task-repair','report-repair','active')",
-        "INSERT INTO landing_install_fence VALUES('task-first','report-first','reserved')",
-        r#"INSERT INTO landing_checks VALUES('report-first','{"publishing":true}')"#,
+        "INSERT INTO landing_progress(task,report,status) VALUES('task-repair','ws-report-repair','active')",
+        "INSERT INTO landing_install_fence VALUES('task-first','ws-report-first','reserved')",
+        r#"INSERT INTO landing_checks VALUES('ws-report-first','{"publishing":true}')"#,
     ] {
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)

@@ -210,6 +210,13 @@ pub(crate) fn reserve(
     Ok(Some(format!("{prefix}{number}")))
 }
 
+/// A repair request outlives the main that recorded it: the queue stops asking once one exists,
+/// so the restart reads the same record instead of the current main's name.
+fn repair_request(db: &rusqlite::Connection, task: &str, report: &str) -> Result<bool> {
+    use super::super::landing::common;
+    Ok(common::trigger(db, task, report)? && common::requested(db, task, report)?)
+}
+
 /// Requests share one sequence, unlike timestamps, even when both arrive in the same millisecond.
 fn newer(
     db: &rusqlite::Connection,
@@ -218,19 +225,17 @@ fn newer(
     main: &str,
     repair: bool,
 ) -> Result<Option<String>> {
+    if repair {
+        return Ok(repair_request(db, task, report)?.then(|| repair_key(task, report)));
+    }
     let Some(key) = report.strip_prefix("ws-") else {
         return Ok(None);
     };
-    let operation = if repair { "report" } else { "wait" };
-    let sequence: Option<i64> = db.query_row("SELECT sequence FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.operation')=?2", params![key,operation], |r| r.get(0)).optional()?;
+    let sequence: Option<i64> = db.query_row("SELECT sequence FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.operation')='wait'", [key], |r| r.get(0)).optional()?;
     let Some(sequence) = sequence else {
         return Ok(None);
     };
-    if repair && !super::super::landing::common::trigger(db, task, report)? {
-        return Ok(None);
-    }
-    let required = repair.then(|| repair_key(task, report));
-    Ok(db.query_row("SELECT c.id FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND (c.actor='commander' OR c.actor=?2) AND r.sequence>?3 AND (?4 IS NULL OR c.id=?4) ORDER BY r.sequence DESC LIMIT 1", params![task, main, sequence, required], |r| r.get(0)).optional()?)
+    Ok(db.query_row("SELECT c.id FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND (c.actor='commander' OR c.actor=?2) AND r.sequence>?3 ORDER BY r.sequence DESC LIMIT 1", params![task, main, sequence], |r| r.get(0)).optional()?)
 }
 
 pub(crate) fn valid_trigger(
@@ -245,12 +250,10 @@ pub(crate) fn valid_trigger(
     let Some(key) = report.strip_prefix("ws-") else {
         return Ok(false);
     };
-    let repair = trigger == repair_key(task, report);
-    if repair && !super::super::landing::common::trigger(db, task, report)? {
-        return Ok(false);
+    if trigger == repair_key(task, report) {
+        return repair_request(db, task, report);
     }
-    let operation = if repair { "report" } else { "wait" };
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main, operation], |r| r.get(0))?)
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')='wait' AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main], |r| r.get(0))?)
 }
 
 /// Runs one bounded pass. A lock also serializes manual invocations against the server clock.
