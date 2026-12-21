@@ -22,29 +22,20 @@ fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
     exercise_queue(true, None);
 }
 
-fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
+fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
     let macos_scope = include_str!("../../../../../tools/verification_scope.txt").trim();
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
-    let capture_failure = capture_case.map(|case| case != 3);
     arrival::setup(&root, &repo);
     let git = |args: &[&str]| run(&repo, args);
-    let mut base = git(&["rev-parse", "main"]);
     let mut reports = Vec::new();
     w.apply(
         "six-goals",
         "commander",
         json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
     );
-    for name in [
-        "manual",
-        "decision-a",
-        "decision-b",
-        "first",
-        "second",
-        "third",
-    ] {
+    for &name in names {
         git(&["switch", "-qc", name, "main"]);
         let file = if name == "second" { "web/second" } else { name };
         fs::write(repo.join(file), name).unwrap();
@@ -83,17 +74,40 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         );
     }
     git(&["switch", "-q", "main"]);
+    w.stop();
+    fs::write(
+        root.join("repositories.json"),
+        json!({"ac":repo}).to_string(),
+    )
+    .unwrap();
+    // Compare publication order among eligible reports, independent of parallel arrival reviews.
+    fs::write(root.join("arrival-fixture"), "none").unwrap();
+    for file in ["serial-queue", "builtin-landing"] {
+        fs::write(root.join(file), "").unwrap();
+    }
+    w.start();
+    (w, reports)
+}
+
+fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
+    let (mut w, reports) = setup(&[
+        "manual",
+        "decision-a",
+        "decision-b",
+        "first",
+        "second",
+        "third",
+    ]);
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    let capture_failure = capture_case.map(|case| case != 3);
+    let git = |args: &[&str]| run(&repo, args);
+    let mut base = git(&["rev-parse", "main"]);
     let save = |file: &str, data: Value| {
         let tmp = root.join("staging");
         fs::write(&tmp, data.to_string()).unwrap();
         fs::rename(tmp, root.join(file)).unwrap();
     };
-    save("repositories.json", json!({"ac":repo}));
-    for file in ["serial-queue", "builtin-landing"] {
-        fs::write(root.join(file), "").unwrap();
-    }
-    w.stop();
-    w.start();
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let revision = w.store.join("runtime/current/revision");
     let hold = repo.join(".git/ac-landing-pending");

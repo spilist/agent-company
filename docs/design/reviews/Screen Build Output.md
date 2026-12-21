@@ -19,3 +19,21 @@ The candidate exit probe checks the private status, invalid record, absent merge
 The baseline exit and denied launch probes preserve ordinary approval.
 These checks cover startup through readiness only.
 The queue owns further independent review under the existing limit on worker review rounds.
+
+## Ordering in the verification fixtures
+
+The stale index probe failed at the integration parent assertion before checking the page.
+Delaying the second report's arrival review by four seconds reproduced the mismatch.
+[Arrival preparation](../../../crates/ac-cli/src/workspace/landing/arrival.rs#stage) runs independently for each report, so the third report could become eligible first.
+The screen and serial order probes now share the ordinary queue setup without optional arrival adapters.
+They still check exact parents, external review, and the next publication after a defect.
+Separate arrival probes cover configured adapters and blocked integrations.
+All 26 serial queue cases passed together.
+
+The phone reconnect probe timed out waiting for the stale notice.
+A 450 ms delay on the successful read between failures reproduced the timeout.
+The board skips polls during a read, so advancing the paused clock after 120 ms could skip a required failure.
+The test now waits for each state request to finish or fail before advancing the next interval.
+It passed with the same delay and on three ordinary runs, including the visible reconnect action and recovery.
+These delays reproduce both failure modes without establishing the exact timing of the original run.
+The probes retain their consumer assertions, and the queue owns further review under the worker round limit.
