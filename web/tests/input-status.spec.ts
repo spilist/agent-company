@@ -337,3 +337,37 @@ test('a decision shows main and owner delivery independently beside the answer o
     await page.screenshot({ path: info.outputPath('recovered.png') });
   } finally { await f.close(); }
 });
+
+test('a stale phone board never offers the previous login’s drafts and recovers the new owner’s drafts', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Shared conversation', session: 'fixture-codex' })).result.thread;
+    await f.keep('commander', 'mine', 0, { operation: 'comment', thread, body: 'First private draft' });
+    await f.keep('fixture-codex', 'theirs', 0, { operation: 'comment', thread, body: 'Second private draft' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.openAuthenticated(page, `/agent-company/other/${thread}`);
+    const written = page.getByRole('group', { name: 'Written message', exact: true });
+    await expect(written).toContainText('First private draft');
+    await page.route('**/api/state', route => route.fulfill({ status: 401 }), { times: 1 });
+    await wake(page); await expect(page.getByLabel('Access key', { exact: true })).toBeVisible();
+    let stale = true;
+    await page.route('**/api/state', async route => {
+      const headers = route.request().headers();
+      expect(headers['ac-scope']).toBe('other');
+      if (headers['if-none-match'] === '"held"') return route.fulfill({ status: 304, headers: { etag: '"held"' } });
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), etag: '"held"', 'ac-stale': stale ? '1' : '0' } });
+    });
+    const key = await readFile(join(f.store, 'credentials/fixture-codex.key'), 'utf8');
+    await page.getByLabel('Access key', { exact: true }).fill(key.trim());
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
+    await expect(written).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Send .* written/ })).toHaveCount(0);
+    stale = false;
+    await wake(page);
+    await expect(written).toContainText('Second private draft');
+    expect((await f.state()).drafts?.map(d => d.id)).toEqual(['mine']);
+  } finally { await f.closeRouted(page); }
+});
