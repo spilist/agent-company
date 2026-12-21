@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, sync::Arc};
 
 mod key;
+mod lost_finish;
 mod transport;
 use key::{keep, key_path};
 use transport::ask;
@@ -190,7 +191,16 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let panes = overlord::sessions(base)?;
     let key = key_path(store, name)?;
     let read = |release| transport::facts(endpoint, &key, &record["task"], release);
-    let seen = read(false)?;
+    let seen = match read(false) {
+        Ok(seen) => seen,
+        Err(error) => {
+            let gone = status.is_some() && !panes.iter().any(|p| ours(&p));
+            let slot = (name, tree.as_path(), &record);
+            return lost_finish::release(error, gone, slot, base, || {
+                finish(store, command, name, &token)
+            });
+        }
+    };
     let recheck = |release| transport::recheck(read(release)?, &seen, release);
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);

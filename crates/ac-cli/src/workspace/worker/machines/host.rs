@@ -342,7 +342,14 @@ impl Controller<'_> {
                 json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The peer worker session ended"}),
             )?;
         }
-        reclaim::return_to_ready(self.endpoint, &self.key, name, &json!(row.task), false)?;
+        reclaim::return_to_ready(
+            self.endpoint,
+            &self.key,
+            name,
+            &json!(row.task),
+            None,
+            false,
+        )?;
         let path = credentials::path(self.root, Some(name))?;
         if path.exists() {
             fs::remove_file(path)?;

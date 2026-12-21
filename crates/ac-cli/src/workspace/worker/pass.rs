@@ -454,6 +454,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                             starter,
                             name,
                             &record["task"],
+                            None,
                             false,
                         )?;
                         if let Some(pane_id) = record["pane"].as_str()

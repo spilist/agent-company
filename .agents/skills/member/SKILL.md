@@ -85,7 +85,7 @@ A report needs your explicit acknowledgement of each selected main or commander 
 - Two attempts at one obstacle with no new observation is a block, not a reason for a third.
 - A large task is not a block: split it across subagents or run longer, and report only when the conditions are met or a real block stands.
 - A session has no turn or time limit after take: keep calling tools until the report or a wait is sent, because a plan, a progress note or a final message without either leaves the slot held and the work stopped.
-- For repository work, after each commit push it to your handoff ref (`git push origin HEAD:refs/heads/worker/<your session name>`), so another machine can continue if this one goes off; the controller names that commit when it gives a silent machine's task back.
+- For repository work, after each commit push it to a handoff ref for this task (`git push origin HEAD:refs/heads/worker/<your session name>-<task id>`), so another machine can continue if this one goes off; the controller names that commit when it gives a silent machine's task back.
 - A `wait` cannot be taken back by the worker, since a re-take is refused until main reassigns, so size, time, a slow check or doubt about finishing is never its reason; run a slow check as a background task, commit partial work and say progress with a comment.
 
 ## Communicate

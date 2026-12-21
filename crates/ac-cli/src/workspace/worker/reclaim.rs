@@ -278,6 +278,7 @@ pub(in crate::workspace::worker) fn return_to_ready(
     starter: &Path,
     name: &str,
     id: &Value,
+    sortie: Option<&Value>,
     wait_ends: bool,
 ) -> Result<()> {
     let view = client::json_call(endpoint, starter, "state", None)?;
@@ -287,6 +288,7 @@ pub(in crate::workspace::worker) fn return_to_ready(
     let current = &task["current_sortie"];
     if !matches!(task["state"]["phase"].as_str(), Some("running" | "waiting"))
         || !current.is_string()
+        || sortie.is_some_and(|sortie| sortie != current)
         || !named(&task["sorties"], "id", current).is_some_and(|s| s["owner"] == name)
         || (named(&task["reports"], "sortie", current).is_some()
             && !(wait_ends && task["state"]["phase"] == "waiting"))
@@ -301,7 +303,8 @@ pub(in crate::workspace::worker) fn return_to_ready(
     let expected = &thread["basis"]["task"]["expected"];
     let command = json!({"operation":"revise","task":task["id"],"expected":expected,"title":revision["title"],"requirements":revision["requirements"],"consumer":revision["consumer"],"reason":"The worker session ended; returning the task to ready"});
     let id = task["id"].as_str().unwrap_or_default();
-    let key = format!("{name}-revise-to-ready-{id}-{}", expected["revision"]);
+    let digest = crate::storage::digest(format!("{id}\n{}", expected["revision"]).as_bytes());
+    let key = format!("{name}-revise-to-ready-{}", &digest[..16]);
     client::json_call(
         endpoint,
         starter,

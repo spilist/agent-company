@@ -39,6 +39,12 @@ fn silent_controller(peers: &[&str], more: &[&str]) -> Workspace {
     w
 }
 
+fn slots_free(peer: &Peer) -> bool {
+    let list = Command::new(env!("CARGO_BIN_EXE_ac")).args(["slot", "list"]).env("AC_SLOTS", peer.root.join("slots")).env("AC_SLOT_COUNT", "5").output().unwrap();
+    let list: Value = serde_json::from_slice(&list.stdout).unwrap();
+    list["slots"].as_array().unwrap().iter().all(|slot| slot["owner"].is_null())
+}
+
 fn task(view: &Value, id: &str) -> Value {
     view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap().clone()
 }
@@ -68,8 +74,11 @@ fn a_silent_peer_loses_its_task_fenced_and_another_host_continues_from_its_pushe
     assert_eq!(peer.follow(&w)["act"], "register");
     w.apply("take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     let sortie = task(&w.show(), TASK)["current_sortie"].clone();
-    git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Checkpoint"]);
-    git(&project, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/worker/{name}")]);
+    let handoff = format!("worker/{name}-{TASK}");
+    fs::write(project.join("work-in-progress.txt"), "only on the silent machine\n").unwrap();
+    git(&project, &["add", "work-in-progress.txt"]);
+    git(&project, &["commit", "--quiet", "--message", "Checkpoint"]);
+    git(&project, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{handoff}")]);
     let checkpoint = String::from_utf8(Command::new("git").arg("-C").arg(&project).args(["rev-parse", "HEAD"]).output().unwrap().stdout).unwrap();
     let now = time();
     set(&w, "silence_since", now - 120 * MINUTE);
@@ -83,7 +92,7 @@ fn a_silent_peer_loses_its_task_fenced_and_another_host_continues_from_its_pushe
     assert!(!grant["revoked_at"].is_null(), "the silent worker is fenced");
     let words = said(&view, TASK);
     assert_eq!(words.len(), 1, "{words:?}");
-    assert!(words[0].contains(&format!("worker/{name} at {}", checkpoint.trim())), "{words:?}");
+    assert!(words[0].contains(&format!("{handoff} at {}", checkpoint.trim())), "{words:?}");
     w.reject("late-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"Late.","evidence":[{"reference":"fixture","observation":"late"}]}));
     w.reject("late-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     let offers = answer(&w, "peer-c", discover("peer-c"));
@@ -96,18 +105,22 @@ fn a_silent_peer_loses_its_task_fenced_and_another_host_continues_from_its_pushe
     w.apply("successor-take", &successor, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     let fresh = root.join("successor-checkout");
     assert!(Command::new("git").args(["clone", "--quiet"]).arg(&origin).arg(&fresh).status().unwrap().success());
-    git(&fresh, &["fetch", "--quiet", "origin", &format!("worker/{name}")]);
-    let fetched = String::from_utf8(Command::new("git").arg("-C").arg(&fresh).args(["rev-parse", "FETCH_HEAD"]).output().unwrap().stdout).unwrap();
+    git(&fresh, &["fetch", "--quiet", "origin", &handoff]);
+    git(&fresh, &["checkout", "--quiet", "FETCH_HEAD"]);
+    let fetched = String::from_utf8(Command::new("git").arg("-C").arg(&fresh).args(["rev-parse", "HEAD"]).output().unwrap().stdout).unwrap();
     assert_eq!(fetched, checkpoint, "the commit the comment names is the one a successor fetches");
+    assert_eq!(fs::read_to_string(fresh.join("work-in-progress.txt")).unwrap(), "only on the silent machine\n");
     peer.stand.set(vec![pane("idle")]);
     let held = peer.follow(&w);
     assert_eq!(held["act"], "wait", "{held}");
     assert!(w.credential(&name).exists());
+    assert_eq!(answer(&w, "fixture", json!({"op":"finish","name":name,"gone":true}))["act"], "finished", "a finish whose reply the peer lost");
+    assert!(!w.credential(&name).exists());
     peer.stand.set(vec![]);
     fs::write(files.join("status"), "0").unwrap();
     let released = peer.follow(&w);
     assert_eq!(released["act"], "release", "{released}");
-    assert!(!w.credential(&name).exists());
+    assert!(slots_free(&peer), "the slot is free again");
     assert!(ledger(&w).iter().any(|(n, h, s)| *n == successor && h == "peer-c" && s == "registered"));
 }
 
@@ -154,7 +167,7 @@ fn a_machine_heard_within_the_threshold_or_before_observation_keeps_its_work() {
 
 #[test]
 fn a_silent_standing_member_gives_back_running_work_task_by_task_and_keeps_its_waits() {
-    let w = silent_controller(&[], &["second", "third"]);
+    let w = silent_controller(&[], &["second", "third", "fourth"]);
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("cron-far", "commander", json!({"operation":"register","session":"cron-far","engine":"claude","provider_session":"cron-far","label":"cron-far"}));
     w.apply("cron-far-grant", "commander", json!({"operation":"grant","session":"cron-far","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Standing member"}));
@@ -177,11 +190,25 @@ fn a_silent_standing_member_gives_back_running_work_task_by_task_and_keeps_its_w
     assert_eq!(thread(&view, SECOND)["session"], "cron-far");
     assert!(said(&view, TASK)[0].contains("cron-far has been silent"), "{:?}", said(&view, TASK));
     w.apply("answer-b", "commander", json!({"operation":"comment","thread":SECOND,"body":"Decided: go ahead."}));
-    until("the answered wait to return", || (task(&w.show(), SECOND)["state"]["phase"] == "ready").then_some(()));
+    until("the answered wait and its conversation to return", || {
+        let view = w.show();
+        (task(&view, SECOND)["state"]["phase"] == "ready" && thread(&view, SECOND)["session"] == MAIN).then_some(())
+    });
     let view = w.show();
-    assert_eq!(thread(&view, SECOND)["session"], MAIN);
     let grant = view["grants"].as_array().unwrap().iter().find(|g| g["id"] == "cron-far-grant").unwrap().clone();
     assert!(grant["revoked_at"].is_null(), "the machine's standing grant stays");
+    set(&w, "heard_session_cron-far", time());
     w.apply("take-c", "cron-far", json!({"operation":"take","task":THIRD,"expected":w.basis_for(THIRD)}));
     assert_eq!(task(&w.show(), THIRD)["state"]["phase"], "running");
+    super::retire::report(&w, "cron-far", THIRD);
+    set(&w, "heard_session_cron-far", time() - 60 * MINUTE);
+    until("the reported task's conversation to return", || (thread(&w.show(), THIRD)["session"] == MAIN).then_some(()));
+    assert_eq!(task(&w.show(), THIRD)["state"]["phase"], "reported");
+    w.apply("cron-near", "commander", json!({"operation":"register","session":"cron-near","engine":"codex","provider_session":"cron-near","label":"cron-near"}));
+    assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("cron-near").output().unwrap().status.success());
+    let before = time();
+    let near = fs::read_to_string(w.credential("cron-near")).unwrap();
+    let (status, body) = get(&w, near.trim(), "heard", "");
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    assert!(get_ms(&w, "heard_session_cron-near").is_some_and(|at| at >= before), "the ping is recorded before it is answered");
 }

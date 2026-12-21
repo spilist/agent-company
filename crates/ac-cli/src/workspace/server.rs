@@ -285,9 +285,14 @@ async fn authenticate(
     }
     if super::worker::machines::silence::heard_due(&actor) {
         let (root, session) = (app.root.clone(), actor.clone());
-        tokio::task::spawn_blocking(move || {
+        let recorded = tokio::task::spawn_blocking(move || {
             super::worker::machines::silence::heard_session(&root, &session)
-        });
+                .map_err(|error| error.to_string())
+        })
+        .await;
+        if let Ok(Err(error)) | Err(error) = recorded.map_err(|e| e.to_string()) {
+            eprintln!("Agent Company could not record that {actor} was heard: {error}");
+        }
     }
     request.extensions_mut().insert(Actor(actor));
     next.run(request).await

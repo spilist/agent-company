@@ -74,16 +74,18 @@ pub(in crate::workspace) fn heard_due(session: &str) -> bool {
     })
 }
 
-pub(in crate::workspace) fn heard_session(root: &Path, session: &str) {
-    let written = state(root, Duration::from_millis(200))
-        .and_then(|db| Ok(write(&db, &format!("heard_session_{session}"), now())?));
-    if written.is_ok()
-        && let Ok(mut recorded) = RECORDED.lock()
-    {
+pub(in crate::workspace) fn heard_session(root: &Path, session: &str) -> Result<()> {
+    write(
+        &state(root, Duration::from_secs(2))?,
+        &format!("heard_session_{session}"),
+        now(),
+    )?;
+    if let Ok(mut recorded) = RECORDED.lock() {
         recorded
             .get_or_insert_with(HashMap::new)
             .insert(session.to_owned(), Instant::now());
     }
+    Ok(())
 }
 
 struct Clock {
@@ -94,17 +96,28 @@ struct Clock {
 
 impl Clock {
     fn silent(&self, db: &Connection, keys: &[String]) -> Result<bool> {
-        let mut heard = 0;
-        for key in keys {
-            heard = heard.max(read(db, key)?.unwrap_or(0));
-        }
         Ok(rules::holder_silent(
-            heard,
+            last_heard(db, keys)?.unwrap_or(0),
             self.since,
             self.now,
             self.threshold,
         ))
     }
+}
+
+fn last_heard(db: &Connection, keys: &[String]) -> Result<Option<u64>> {
+    let mut heard = None;
+    for key in keys {
+        let slack = if key.starts_with("heard_session_") {
+            SESSION_RECORD_INTERVAL.as_millis() as u64
+        } else {
+            0
+        };
+        if let Some(at) = read(db, key)? {
+            heard = heard.max(Some(at + slack));
+        }
+    }
+    Ok(heard)
 }
 
 fn peer_keys(row: &Reservation) -> Vec<String> {
@@ -122,21 +135,55 @@ fn standing(journal: &Connection, main: &str) -> Result<Vec<String>> {
     )?;
     let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
     let mut sessions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-    sessions.retain(|session| session != main);
+    sessions.retain(|session| session != main && session.starts_with("cron-"));
     Ok(sessions)
 }
 
-fn holds(journal: &Connection, session: &str) -> rusqlite::Result<bool> {
+fn holds(journal: &Connection, session: &str, phase: &str) -> rusqlite::Result<bool> {
     journal.query_row(
         "SELECT EXISTS(SELECT 1 FROM tasks t, json_each(t.document,'$.sorties') s
-         WHERE t.document->>'$.state.phase' IN ('running','waiting')
+         WHERE t.document->>'$.state.phase'=?2
          AND s.value->>'id'=t.document->>'current_sortie' AND s.value->>'owner'=?1)",
+        [session, phase],
+        |r| r.get(0),
+    )
+}
+
+fn unread_or_finished_route(journal: &Connection, session: &str) -> rusqlite::Result<bool> {
+    journal.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_threads th JOIN workspace_comments c ON c.thread=th.id
+           WHERE th.session=?1 AND c.actor!=?1 AND NOT EXISTS(
+             SELECT 1 FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?1))
+         OR EXISTS(SELECT 1 FROM workspace_threads th JOIN tasks t ON th.target_key='task:'||t.id
+           WHERE th.session=?1 AND t.document->>'$.state.phase' NOT IN ('running','waiting'))",
         [session],
         |r| r.get(0),
     )
 }
 
-fn checkpoint(view: &Value, task: &str, name: &str) -> String {
+static CHECKED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+const AMENDED_WAIT_CHECK_INTERVAL: Duration = Duration::from_secs(300);
+
+fn check_due(journal: &Connection, session: &str) -> Result<bool> {
+    if holds(journal, session, "running")? || unread_or_finished_route(journal, session)? {
+        return Ok(true);
+    }
+    if !holds(journal, session, "waiting")? {
+        return Ok(false);
+    }
+    Ok(CHECKED.lock().is_ok_and(|mut checked| {
+        let checked = checked.get_or_insert_with(HashMap::new);
+        let due = checked
+            .get(session)
+            .is_none_or(|at| at.elapsed() >= AMENDED_WAIT_CHECK_INTERVAL);
+        if due {
+            checked.insert(session.to_owned(), Instant::now());
+        }
+        due
+    }))
+}
+
+fn checkpoint(view: &Value, task: &str, refs: &[String]) -> String {
     let unverified = |why: String| format!("Checkpoint unverified: {why}.");
     let slug = match reclaim::repository(view, &json!(task)) {
         Ok(slug) => slug,
@@ -149,16 +196,32 @@ fn checkpoint(view: &Value, task: &str, name: &str) -> String {
     command
         .current_dir(&path)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["ls-remote", "origin", &format!("refs/heads/worker/{name}")]);
+        .args(["ls-remote", "origin"])
+        .args(refs.iter().map(|name| format!("refs/heads/worker/{name}")));
+    let names = refs
+        .iter()
+        .map(|name| format!("worker/{name}"))
+        .collect::<Vec<_>>()
+        .join(" or ");
     match crate::workspace::landing::bounded_for(command, &[], Duration::from_secs(30)) {
-        Ok(out) => match String::from_utf8_lossy(&out).split_whitespace().next() {
-            Some(commit) => format!(
-                "Continue from origin worker/{name} at {commit} (`git fetch origin worker/{name}`)."
-            ),
-            None => format!(
-                "No pushed checkpoint: origin has no worker/{name}, so work after the last report stays on the silent machine."
-            ),
-        },
+        Ok(out) => {
+            let out = String::from_utf8_lossy(&out);
+            let found = refs.iter().find_map(|name| {
+                let wanted = format!("refs/heads/worker/{name}");
+                out.lines().find_map(|line| {
+                    let (commit, reference) = line.split_once('\t')?;
+                    (reference == wanted).then(|| (name, commit.to_owned()))
+                })
+            });
+            match found {
+                Some((name, commit)) => format!(
+                    "Continue from origin worker/{name} at {commit} (`git fetch origin worker/{name}`)."
+                ),
+                None => format!(
+                    "No pushed checkpoint: origin has no {names}, so work after the last report stays on the silent machine."
+                ),
+            }
+        }
         Err(error) => unverified(format!("origin could not be read: {error}")),
     }
 }
@@ -189,43 +252,61 @@ impl Main<'_> {
     }
 
     fn say(&self, task: &str, body: String) -> Result<()> {
-        let digest = storage::digest(body.as_bytes());
+        let digest = storage::digest(format!("{task}\n{body}").as_bytes());
         self.command(
-            format!("silence-{task}-{}", &digest[..16]),
+            format!("silence-comment-{}", &digest[..24]),
             json!({"operation":"comment","thread":task,"body":body}),
         )?;
         Ok(())
     }
 
-    fn expire_peer(&self, row: &Reservation, heard: &str) -> Result<()> {
+    fn expire_peer(
+        &self,
+        row: &Reservation,
+        silent: &dyn Fn() -> Result<Option<String>>,
+    ) -> Result<()> {
         let name = &row.name;
-        reclaim::return_threads(self.endpoint, &self.key, name)?;
         let view = client::json_call(self.endpoint, &self.key, "state", None)?;
+        let Some(heard) = silent()? else {
+            return Ok(());
+        };
         let grant = reclaim::named(&view["grants"], "id", &json!(format!("{name}-grant")));
-        let revoked = grant.is_some_and(|grant| grant["revoked_at"].is_null());
-        if revoked {
+        let live = grant.is_some_and(|grant| grant["revoked_at"].is_null());
+        let task = reclaim::named(&view["journal"]["tasks"], "id", &json!(row.task));
+        let lost = task.and_then(|task| {
+            let current = &task["current_sortie"];
+            (matches!(task["state"]["phase"].as_str(), Some("running" | "waiting"))
+                && reclaim::named(&task["sorties"], "id", current)
+                    .is_some_and(|s| s["owner"] == *name)
+                && reclaim::named(&task["reports"], "sortie", current).is_none())
+            .then(|| current.clone())
+        });
+        if lost.is_some() {
+            let refs = [format!("{name}-{}", row.task), name.clone()];
+            self.say(&row.task, format!(
+                "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the conversation is back with main and the task is ready again. {}",
+                row.host, checkpoint(&view, &row.task, &refs)))?;
+        } else if live {
+            self.say(&row.task, format!(
+                "{} has been silent since {heard}, so worker {name}'s grant is revoked and its conversation is back with main; the task keeps its state.",
+                row.host))?;
+        }
+        reclaim::return_threads(self.endpoint, &self.key, name)?;
+        if live {
             self.administer(
                 format!("{name}-silence-revoke"),
                 json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":format!("{} went silent", row.host)}),
             )?;
         }
-        let lost =
-            reclaim::named(&view["journal"]["tasks"], "id", &json!(row.task)).is_some_and(|task| {
-                let current = &task["current_sortie"];
-                matches!(task["state"]["phase"].as_str(), Some("running" | "waiting"))
-                    && reclaim::named(&task["sorties"], "id", current)
-                        .is_some_and(|s| s["owner"] == *name)
-                    && reclaim::named(&task["reports"], "sortie", current).is_none()
-            });
-        reclaim::return_to_ready(self.endpoint, &self.key, name, &json!(row.task), false)?;
-        if lost {
-            self.say(&row.task, format!(
-                "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the conversation is back with main and the task is ready again. {}",
-                row.host, checkpoint(&view, &row.task, name)))?;
-        } else if revoked {
-            self.say(&row.task, format!(
-                "{} has been silent since {heard}, so worker {name}'s grant is revoked and its conversation is back with main; the task keeps its state.",
-                row.host))?;
+        if let Some(sortie) = &lost {
+            reclaim::return_to_ready(
+                self.endpoint,
+                &self.key,
+                name,
+                &json!(row.task),
+                Some(sortie),
+                false,
+            )?;
         }
         ledger(self.root)?.execute(
             "UPDATE peer_starts SET state='finished' WHERE name=?1 AND state!='finished'",
@@ -234,35 +315,38 @@ impl Main<'_> {
         Ok(())
     }
 
-    fn expire_standing(&self, session: &str, heard: &str) -> Result<()> {
+    fn expire_standing(
+        &self,
+        session: &str,
+        silent: &dyn Fn() -> Result<Option<String>>,
+    ) -> Result<()> {
+        let mut view = client::json_call(self.endpoint, &self.key, "state", None)?;
+        let Some(heard) = silent()? else {
+            return Ok(());
+        };
+        view["actor"] = json!(session);
+        for (task, sortie) in cron_work::stopped(&view) {
+            let refs = [format!("{session}-{task}")];
+            self.say(&task, format!(
+                "{session} has been silent since {heard}, so its turn on this task ended: the task is ready again and its conversation goes back to main. {}",
+                checkpoint(&view, &task, &refs)))?;
+            reclaim::return_to_ready(
+                self.endpoint,
+                &self.key,
+                session,
+                &json!(task),
+                Some(&json!(sortie)),
+                true,
+            )?;
+        }
         let mut view = client::json_call(self.endpoint, &self.key, "state", None)?;
         view["actor"] = json!(session);
-        for (task, _) in cron_work::stopped(&view) {
-            for thread in view["threads"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|t| {
-                    t["session"] == session
-                        && t["target"]["kind"] == "task"
-                        && t["target"]["id"] == task
-                })
-            {
-                let id = thread["id"]
-                    .as_str()
-                    .ok_or("Conversation has no identity")?;
-                let generation = thread["generation"]
-                    .as_u64()
-                    .ok_or("Conversation has no generation")?;
-                let digest = storage::digest(id.as_bytes());
-                self.command(
-                    format!("{session}-silence-return-{}-{generation}", &digest[..16]),
-                    json!({"operation":"return_thread","thread":id,"generation":generation,"session":session}),
-                )?;
-            }
-            reclaim::return_to_ready(self.endpoint, &self.key, session, &json!(task), true)?;
-            self.say(&task, format!(
-                "{session} has been silent since {heard}, so its turn on this task ended: the conversation is back with main and the task is ready again. Checkpoint unverified: turns of one standing session share its handoff ref, so read this conversation for the last pushed commit."))?;
+        for (thread, generation) in cron_work::returnable(&view) {
+            let digest = storage::digest(thread.as_bytes());
+            self.command(
+                format!("{session}-silence-return-{}-{generation}", &digest[..16]),
+                json!({"operation":"return_thread","thread":thread,"generation":generation,"session":session}),
+            )?;
         }
         Ok(())
     }
@@ -309,7 +393,9 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
     }
     let mut members = Vec::new();
     for session in standing(&journal, &main)? {
-        if clock.silent(&db, &[format!("heard_session_{session}")])? && holds(&journal, &session)? {
+        if clock.silent(&db, &[format!("heard_session_{session}")])?
+            && check_due(&journal, &session)?
+        {
             members.push(session);
         }
     }
@@ -331,30 +417,43 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
     let lock = fs::File::create(root.join("worker-seat.lock"))?;
     lock.lock()?;
     let _launch = resume::serialize_launches(root)?;
-    let clock = Clock {
-        now: super::super::now(),
-        ..clock
-    };
     let ledger = ledger(root)?;
+    let still_silent = |keys: Vec<String>| {
+        let db = &db;
+        let clock = &clock;
+        move || -> Result<Option<String>> {
+            let now = Clock {
+                now: super::super::now(),
+                since: clock.since,
+                threshold: clock.threshold,
+            };
+            if !now.silent(db, &keys)? {
+                return Ok(None);
+            }
+            Ok(Some(stamp(
+                db,
+                last_heard(db, &keys)?.unwrap_or(clock.since),
+            )))
+        }
+    };
+    let mut problems = Vec::new();
     for name in peers {
         let Some(row) = named_row(&ledger, &name)?.filter(|r| r.state != "finished") else {
             continue;
         };
-        let keys = peer_keys(&row);
-        if clock.silent(&db, &keys)? {
-            let heard = keys
-                .iter()
-                .filter_map(|k| read(&db, k).ok().flatten())
-                .max();
-            main.expire_peer(&row, &stamp(&db, heard.unwrap_or(clock.since)))?;
+        if let Err(error) = main.expire_peer(&row, &still_silent(peer_keys(&row))) {
+            problems.push(format!("{name}: {error}"));
         }
     }
     for session in members {
-        let keys = [format!("heard_session_{session}")];
-        if clock.silent(&db, &keys)? {
-            let heard = read(&db, &keys[0])?;
-            main.expire_standing(&session, &stamp(&db, heard.unwrap_or(clock.since)))?;
+        let keys = vec![format!("heard_session_{session}")];
+        if let Err(error) = main.expire_standing(&session, &still_silent(keys)) {
+            problems.push(format!("{session}: {error}"));
         }
     }
-    Ok(None)
+    if problems.is_empty() {
+        Ok(None)
+    } else {
+        Err(problems.join("; ").into())
+    }
 }
