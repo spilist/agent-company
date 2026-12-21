@@ -16,7 +16,6 @@ mod drafts;
 pub(crate) mod duty;
 mod evidence;
 mod generated;
-
 mod idle_offer;
 mod images;
 mod landing;
