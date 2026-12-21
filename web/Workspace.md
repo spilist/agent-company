@@ -204,7 +204,8 @@ Answers without that evidence remain under **All** with their respondent. Histor
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
 On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the replacement note takes its own row.
 At 650px and narrower the words Repository, Goal and Board are left to screen readers; a shortened name stays whole in its link text and title, and a repository's also in its address.
-Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
+Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID`, `--about thread:THREAD_ID` or `--about issue:https://github.com/OWNER/REPO/issues/NUMBER` to name the subject.
+A linked ordinary GitHub issue question watches the issue while it is current: new or edited comments are recorded once as `controller` issue-comment observations in the question conversation, for its owner and for main when main asked in another conversation, and stop on answer, withdrawal, replacement, staleness, finished work or a closed issue.
 Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
 An explicit subject takes precedence. Otherwise a distinct page title in the question or grounds supplies the link.
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
@@ -518,6 +519,7 @@ Without `AC_COMMANDER_LOGIN`, the browser capability remains required in additio
 ## Remote conversation entry
 
 The [HTTP entry](<../crates/ac-cli/src/workspace/Workspace Contract.md#connected-conversation-over-http>) lets a hosted client read the board and one conversation, and in `write` mode leave statements there.
+To send original messages to main for a reply, configure the [dedicated statement relay](<../crates/ac-cli/src/workspace/Workspace Contract.md#dedicated-statement-relay>) and check the unverified messages in Recent. Send an edit with the same event ID, a new revision ID and the source-provided `previous_revision`. If the source does not identify the previous version, report the edit as unconfirmed.
 Opening it beyond this machine is the commander's decision, as are the path, the mode and the session.
 
 The token is the boundary only for a client that has no other way in.
@@ -687,7 +689,8 @@ Wiki opens with the latest current publication and its opening line.
 **Archive** holds outdated, historical and unavailable pages.
 Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically. On phones the list shows filenames without preview lines.
 Links and Files open checkout Markdown in the same reader without reloading the app. Back returns to the selected row. **Source** and **Preview** switch views of the same response. The file opens as soon as the checkout authorizes the read. References and **Linked from** can arrive later with the board.
-Choose **Copy Markdown** to copy the complete source, including formatting. If the browser blocks clipboard access, copy the selected source manually.
+Choose **Copy Markdown** to copy the complete source, including formatting. A published wiki page offers the same button for its verified Markdown. If the browser blocks clipboard access, copy the selected source manually.
+A conversation, its report cards and replies link the documents they name explicitly: a `docs/…` path, a registered GitHub document address, a workspace reader address or a published wiki title. A path opens in the checkout the work runs in. Without a work repository, only paths listed for exactly one checkout become links. Tapping one opens the same reader at once, without loading the page or waiting for the board, and Back returns to the same link in the conversation, even after the message was corrected meanwhile. Document titles and record IDs stay plain words there. A decision card, **Links** → **Wiki** and a goal's wiki heading open their pages the same way once the full board is loaded.
 Use **Files** to explore the rest of the checkout.
 **Other links** holds the remaining groups and the company index.
 Its **Waits, last 7 days** counts each wait from the receipt that made the task wait to the one that started a worker, recorded a report, or accepted or cancelled it; an open wait counts up to the end time shown. While Links is open the page reads the statistics again every minute, and at once on opening Links, even when nothing was written.
@@ -699,7 +702,7 @@ The workspace remembers the publication for this account across devices. Previou
 Select a published title in **Knowledge**, **Links** or the goal’s recent work to read it.
 For articles with multiple section headings, **Contents** follows the section in view and lets you jump to another.
 On a phone, tap **Contents** to expand it.
-Use **← Files** or **← Links** to return to the list you opened. A direct visit offers **← Links**. If you close the file drawer and go forward to the document, **← Back** returns to the workspace.
+Use **← Files** or **← Links** to return to the list you opened, or **← Back** to the conversation. A direct visit offers **← Links**. If you close the file drawer and go forward to the document, **← Back** returns to the workspace.
 Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
 Follow a link in the article to read another publication, a repository document, a conversation or a decision in the same column.
 A unique title or document path in inline code opens the same way.
@@ -715,6 +718,7 @@ Use **Back** and **Forward** in the reader or your browser to return to the prev
 | Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A direct visit keeps a static link to the list. |
 | Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
 | Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) and [history review](<../docs/design/reviews/Reader History.md>) cover separate visits, late file responses, repeated titles and diagrams. |
+| Open a conversation's document in place | [Reader navigation](src/Reader.svelte) takes a plain click on a reader link in the capture phase, before SvelteKit's link handling; [conversation text](src/LinkedText.svelte) links explicit references and the wiki titles it always linked | The [conversation link tests](tests/repositories.spec.ts) opens, copies and returns with every board response held and the page never reloaded, at phone and desktop widths. Without the full board, a decision card's wiki link still loads the page. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
 Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
 A conclusion proposed while its task still runs is Knowledge "In progress" at once, and one proposed after acceptance is settled and replaces it; the status line says which, and a newer message shows an in-progress conclusion outdated like any other.

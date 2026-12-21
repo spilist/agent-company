@@ -1,5 +1,7 @@
+import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from '@playwright/test';
@@ -185,6 +187,153 @@ test('a newer agent post while a finished thread stays open refolds it after bei
     await expect.poll(async () => (await f.thread(task)).done).toBe(true);
     await expect(pane).toContainText('Agent post while the commander is watching.');
   } finally { await f.close(); }
+});
+
+test('dedicated HTTP statements reach Recent and the main hook with only their own replies', async ({ page }, info) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  await f.start();
+  const key = (actor: string) => join(f.store, 'credentials', actor + '.key');
+  const token = join(f.directory, 'relay.token');
+  const conversation = 'example/dedicated';
+  const serve = async (thread: string, id?: string) => {
+    const env = { ...process.env };
+    if (id) env.AC_MCP_CONVERSATION = id;
+    else delete env.AC_MCP_CONVERSATION;
+    const child = spawn(resolve('../target/debug/ac'), ['workspace', 'mcp-http', '127.0.0.1:0', token, f.origin + '/agent-company', key('fixture-claude'), thread, 'write'], { env });
+    const lines = createInterface({ input: child.stdout });
+    const [line] = await once(lines, 'line');
+    const url = line.split(' ')[3];
+    const call = async (args: object, name = 'record_statement') => {
+      const res = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + readFileSync(token, 'utf8').trim(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+      return (await res.json()).result;
+    };
+    return { call, stop: () => child.kill() };
+  };
+  const stops: (() => void)[] = [];
+  try {
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Relay checks', session: null })).result.thread;
+    await f.enroll();
+    const old = await serve(thread);
+    stops.push(old.stop);
+    const legacy = { conversation, event: 'legacy', revision: '1', text: 'Old evidence' };
+    expect((await old.call(legacy)).isError).toBe(false);
+    const { call, stop } = await serve(thread, conversation);
+    stops.push(stop);
+    const original = { conversation, event: 'one', revision: '1', role: 'user', text: 'Check the map.\n\nKeep the legend.' };
+    expect((await call({}, 'status')).content[0].text).toContain('Unconfirmed for unsent');
+    for (const change of [legacy, { role: 'assistant' }, { role: 'quote' }, { conversation: 'example/other' }, { event: '' }]) {
+      expect((await call({ ...original, ...change })).content[0].text).toContain('Unconfirmed');
+    }
+    const before = await f.state();
+    expect(before.comments).toHaveLength(2);
+    const owedLegacy = before.owed_replies?.filter(r => r.actor === 'fixture-claude') ?? [];
+    expect(owedLegacy).toHaveLength(1);
+    expect(owedLegacy[0].body).toContain('Unverified user quote relayed by a session');
+    expect(before.comments.filter(c => c.relay)).toHaveLength(0);
+    const corrected = { ...original, revision: 'edit', previous_revision: '1', text: 'Correction. Keep both legends.' };
+    const receipt = await call(original);
+    expect(receipt.isError).toBe(false);
+    expect(await call(original)).toEqual(receipt);
+    expect((await call({ ...original, event: 'two' })).isError).toBe(false);
+    expect((await call({ ...original, revision: '2', text: 'Unknown ordering' })).isError).toBe(true);
+    const change = await call(corrected);
+    expect(change.isError).toBe(false);
+    expect(await call(original)).toEqual(receipt);
+    expect(await call(corrected)).toEqual(change);
+    const state = await f.state();
+    const statements = state.comments.filter(c => c.relay);
+    expect(statements.map(c => c.relay?.text)).toEqual([corrected.text, original.text]);
+    const [one, two] = statements;
+    expect(one.amended?.original).toContain(original.text);
+    expect(one.body).toContain(corrected.text);
+    const hook = await fetch(f.origin + '/agent-company/api/hook-replies', { method: 'POST', headers: { Authorization: 'Bearer ' + readFileSync(key('fixture-codex'), 'utf8').trim(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session: 'test-fixture-codex', peer_replies: true }) });
+    const { owed } = await hook.json();
+    const pending = owed.filter((r: { actor: string; comment: string }) => r.actor === 'fixture-claude' && r.comment !== owedLegacy[0].comment);
+    expect(pending.map((r: { comment: string }) => r.comment).sort()).toEqual([one.id, two.id].sort());
+    const first = pending.find((r: { comment: string }) => r.comment === one.id);
+    expect(first.digest).toBe(one.amended!.digest);
+    expect(first.body).toContain(corrected.text);
+    expect(first.body).not.toContain(original.text);
+    await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Unrelated chatter' });
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Map checked', in_reply_to: one.id, reply_digest: first.digest });
+    const other = await serve(thread, 'example/other');
+    stops.push(other.stop);
+    expect((await other.call({ ...original, conversation: 'example/other' })).isError).toBe(false);
+    const evidence = JSON.parse((await call({}, 'evidence')).content[0].text);
+    expect(evidence.map((r: { id: string }) => r.id)).toEqual(statements.map(c => c.id));
+    expect(evidence[0].outcomes[0].reply.body).toBe('Map checked');
+    expect(evidence[1].outcomes).toEqual([]);
+    const proposal = { key: 'map', title: 'Publish the map', intent: 'Explain each route' };
+    const posted = await old.call(proposal, 'propose_goal');
+    expect(posted.isError).toBe(false);
+    expect(await old.call(proposal, 'propose_goal')).toEqual(posted);
+    const goal = (await f.state()).comments.find(c => c.body.startsWith('Session goal proposal'))!;
+    await f.apply('fixture-claude', { operation: 'comment', thread, body: goal.body, request_reply: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const compact = page.waitForResponse(r => r.request().headers()['ac-view'] === 'first');
+    await f.openAuthenticated(page);
+    const initial = await (await compact).json();
+    expect(initial).not.toHaveProperty('owed_replies');
+    expect(initial.goal_proposals).toEqual([{
+      thread, comment: goal.id, session: 'fixture-codex', goal_proposal: { title: proposal.title, intent: proposal.intent },
+    }]);
+    await expect(page.getByRole('button', { name: 'Open goals and conversations' })).toBeVisible();
+    const decision = page.locator('[data-goal-proposal]');
+    await expect(decision).toHaveCount(1);
+    await expect(decision).toHaveAttribute('data-goal-proposal', goal.id);
+    await expect(decision).toContainText('Main decision · fixture-codex');
+    await expect(decision).toContainText(proposal.title);
+    await expect(decision).toContainText(proposal.intent);
+    await page.screenshot({ path: info.outputPath('proposal-390.png') });
+    await decision.getByRole('link').click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Relay checks');
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect(decision).toBeVisible();
+    await page.screenshot({ path: info.outputPath('proposal-1280.png') });
+    await expect(page.locator(`[data-owed="${goal.id}"]`)).toHaveCount(0);
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Already planned', in_reply_to: goal.id, reply_digest: goal.source.snapshot });
+    await expect(decision).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const relays = page.getByRole('region', { name: 'Unverified relays' });
+    await expect(relays.locator('[data-relay]')).toHaveCount(3);
+    await expect(relays.locator(`[data-relay="${one.id}"]`)).toContainText('Map checked');
+    await expect(relays.locator(`[data-relay="${two.id}"]`)).toContainText('Reply due from fixture-codex');
+    await expect(relays.locator(`[data-relay="${two.id}"]`)).not.toContainText('Map checked');
+    await expect(relays).not.toContainText('Unrelated chatter');
+    await expect(page.locator(`[data-recent="${thread}"]`)).not.toContainText('Map checked');
+    const edited = relays.locator(`[data-relay="${one.id}"]`);
+    await expect(edited).toContainText(corrected.text);
+    await expect(edited.locator('time')).toHaveAttribute('datetime', one.amended!.at);
+    await expect(edited).not.toContainText('Check the map');
+    expect((await call({ ...corrected, previous_revision: 'edit', revision: 'A', text: 'Read the final legend.' })).isError).toBe(false);
+    await expect(edited).toContainText('Read the final legend.');
+    await expect(relays.locator('[data-relay]').first()).toHaveAttribute('data-relay', one.id);
+    await expect(edited).toContainText('Reply due from fixture-codex');
+    await expect(edited).not.toContainText('Map checked');
+    await expect(relays.locator('[data-relay]')).toHaveCount(3);
+    const latest = JSON.parse((await call({}, 'evidence')).content[0].text);
+    expect(latest[0].outcomes).toEqual([]);
+    expect(latest[0].relay.revision).toBe('A');
+    expect((await call({ ...corrected, previous_revision: '1', revision: 'late' })).isError).toBe(true);
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Final legend checked', in_reply_to: one.id, reply_digest: latest[0].amended.digest });
+    await expect(edited).toContainText('Final legend checked');
+    expect(JSON.parse((await call({}, 'evidence')).content[0].text)[0].outcomes).toHaveLength(1);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: info.outputPath(`relay-${width}.png`) });
+    }
+    await f.stop();
+    expect((await call({ ...original, event: 'offline' })).content[0].text).toContain('Unconfirmed');
+  } finally {
+    for (const stop of stops) stop();
+    await f.close();
+  }
 });
 
 test('a prepared update waits for a visible Conversation before folding finished work', async ({ page }) => {
