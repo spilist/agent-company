@@ -12,6 +12,10 @@ type Stamp = (u64, Option<SystemTime>);
 type Key = (PathBuf, String);
 const RETRY: Duration = Duration::from_secs(10);
 
+fn retry_due(at: Option<Instant>, now: Instant) -> bool {
+    at.is_none_or(|at| now.saturating_duration_since(at) >= RETRY)
+}
+
 #[derive(Default)]
 struct Attempt {
     path: PathBuf,
@@ -53,8 +57,7 @@ pub(super) fn changed(root: &Path) -> Vec<String> {
         .filter(|((store, _), a)| {
             store == root
                 && !a.busy
-                && (a.observed != stamp(&a.path)
-                    || (a.retry && a.at.is_none_or(|at| at.elapsed() >= RETRY)))
+                && (a.observed != stamp(&a.path) || (a.retry && retry_due(a.at, Instant::now())))
         })
         .map(|((_, session), _)| session.clone())
         .collect()
@@ -184,7 +187,7 @@ impl Watch {
         }
         a.observed = self.observed;
         a.retry = needed && (self.replaced || self.observed != a.imported);
-        if !a.retry || self.observed.is_none() || a.at.is_some_and(|at| at.elapsed() < RETRY) {
+        if !a.retry || self.observed.is_none() || !retry_due(a.at, Instant::now()) {
             return false;
         }
         let (done, finished) = mpsc::channel();
@@ -264,4 +267,20 @@ fn prefix_digest(path: &Path, bytes: u64) -> Option<String> {
         .read_to_end(&mut found)
         .ok()?;
     (found.len() as u64 == bytes).then(|| digest(&found))
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn retry_becomes_due_at_ten_seconds() {
+        let start = Instant::now();
+        assert!(retry_due(None, start));
+        assert!(!retry_due(
+            Some(start),
+            start + Duration::from_secs(10) - Duration::from_nanos(1)
+        ));
+        assert!(retry_due(Some(start), start + Duration::from_secs(10)));
+    }
 }
