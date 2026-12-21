@@ -22,7 +22,7 @@ Facts(a) == [mission |-> views[a].basis.mission = mission,
              report |-> report > 0 /\ views[a].report = report /\ reportBasis = Basis,
              evidence |-> TRUE, counterexample |-> TRUE,
              \* Another task's acceptance can release a wait at any moment; only the take fences it.
-             released |-> TRUE]
+             released |-> TRUE, unheld |-> TRUE]
 Allowed(a, op) == /\ views[a].basis.revision = revision
                   /\ views[a].basis.generation = generation
                   /\ phase \in Rules[op].phases

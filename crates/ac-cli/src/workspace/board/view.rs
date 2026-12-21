@@ -95,6 +95,10 @@ pub struct GoalWork {
     /// Why ready work is not offered although the journal keeps it ready (Lean `workLabel`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<StartHold>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resumes_by: Option<crate::journal::prerequisites::By>,
+    #[serde(skip)]
+    pub resumer: Option<Option<String>>,
 }
 
 /// A ready task a new start would refuse: the holder `resume::already_held` finds in the slot or

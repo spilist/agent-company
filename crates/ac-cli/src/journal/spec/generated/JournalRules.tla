@@ -5,7 +5,7 @@ Rules == [a \in Actions |-> CASE
     a = "claim" ->
       [phases |-> {"ready"}, phase |-> "running", guards |-> {"mission"}, revision |-> FALSE, generation |-> TRUE, clearOwner |-> FALSE]
   []     a = "report" ->
-      [phases |-> {"running", "waiting", "reported"}, phase |-> "reported", guards |-> {"mission", "owner", "evidence"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
+      [phases |-> {"running", "waiting", "reported"}, phase |-> "reported", guards |-> {"mission", "owner", "unheld", "evidence"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
   []     a = "wait" ->
       [phases |-> {"running", "waiting", "reported"}, phase |-> "waiting", guards |-> {"mission", "owner"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
   []     a = "accept" ->

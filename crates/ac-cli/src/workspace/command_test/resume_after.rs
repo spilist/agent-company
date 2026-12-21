@@ -27,6 +27,31 @@ pub(super) fn wait(
         "resume_when":"ws-main-1219-composer is accepted","uncertain":uncertain,"after":after})
 }
 
+fn blocked(w: &Workspace, task: &str) -> Value {
+    w.show()["home"]["blocked"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"] == task)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+fn turn(w: &Workspace, task: &str) -> Value {
+    w.show()["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["pulse"]["turns"].as_array().unwrap())
+        .find(|t| t["task"] == task)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+fn report(w: &Workspace, task: &str, sortie: &Value) -> Value {
+    json!({"operation":"report","task":task,"expected":expected(w,task),"sortie":sortie,"summary":"Draft client done","evidence":[{"reference":"fixture","observation":"Done"}]})
+}
+
 fn standing(w: &Workspace, task: &str) -> String {
     w.show()["goals"]
         .as_array()
@@ -163,6 +188,13 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         standing(&w, draft),
         format!("Waits for {composer} · Running")
     );
+    refuse(
+        &w,
+        "held-report",
+        "worker-a",
+        report(&w, draft, &p.draft_sortie),
+        "holds its sortie until",
+    );
 
     company(&w, "standing-b", "worker-b");
     w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-worker-c","label":"worker-c"}));
@@ -206,6 +238,14 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         standing(&w, draft),
         "Prerequisites accepted · any member resumes it"
     );
+    let home = blocked(&w, draft);
+    assert_eq!(
+        home["reason"], "Prerequisites accepted · any member resumes it",
+        "{home}"
+    );
+    assert!(home["who"].is_null(), "{home}");
+    assert!(turn(&w, draft)["who"].is_null());
+    assert_eq!(wake(&w, "worker-b")["ready"], 1);
     refuse(
         &w,
         "draft-only-take",
@@ -239,6 +279,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     )
     .unwrap();
     w.apply("ask", "worker-a", question(&w, draft, "commander"));
+    assert_eq!(wake(&w, "worker-b")["ready"], 0);
     refuse(
         &w,
         "undecided-take",
@@ -247,6 +288,7 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         "needs its answer before the wait resumes",
     );
     w.apply("decide","commander",json!({"operation":"answer","thread":draft,"question":"ask","basis":thread(&w,draft)["basis"],"body":"Whole first use"}));
+    assert_eq!(wake(&w, "worker-b")["ready"], 1);
 
     let won = w.apply("resume-b", "worker-b", take(draft, held.clone()));
     w.reject("resume-a", "worker-a", take(draft, held.clone()));
@@ -254,8 +296,16 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     assert_eq!(thread(&w, draft)["session"], "worker-b");
     let resumed = expected(&w, draft);
     assert_eq!(resumed["generation"], 2);
-    w.reject("stale-report","worker-a",json!({"operation":"report","task":draft,"expected":resumed,"sortie":p.draft_sortie,"summary":"Late","evidence":[{"reference":"fixture","observation":"Late"}]}));
-    w.apply("resumed-report","worker-b",json!({"operation":"report","task":draft,"expected":resumed,"sortie":won["result"]["key"],"summary":"Draft client done","evidence":[{"reference":"fixture","observation":"Done"}]}));
+    w.reject(
+        "stale-report",
+        "worker-a",
+        report(&w, draft, &p.draft_sortie),
+    );
+    w.apply(
+        "resumed-report",
+        "worker-b",
+        report(&w, draft, &won["result"]["key"]),
+    );
 }
 
 #[test]
@@ -269,6 +319,16 @@ fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
         wait(&w, draft, &p.draft_sortie, json!([composer]), false),
     );
     company(&w, "standing-b", "worker-b");
+    w.apply(
+        "composer-unsure",
+        "worker-a",
+        wait(&w, composer, &p.composer_sortie, json!(null), true),
+    );
+    assert_eq!(standing(&w, composer), "Uncertain wait · main decides");
+    assert_eq!(
+        blocked(&w, composer)["reason"],
+        "Uncertain wait · main decides"
+    );
     w.apply("revise-composer","worker-a",json!({"operation":"revise","task":composer,"expected":expected(&w,composer),"title":"Composer without recovery","requirements":"Ship the composer without draft recovery.","consumer":"worker-b","reason":"Scope changed"}));
     let retaken = w.apply(
         "retake-composer",
@@ -287,6 +347,22 @@ fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
     );
     w.reject("revised-take", "worker-b", take(draft, expected(&w, draft)));
     assert_eq!(wake(&w, "worker-b")["ready"], 0);
+    refuse(
+        &w,
+        "revised-report",
+        "worker-a",
+        report(&w, draft, &p.draft_sortie),
+        "holds its sortie until",
+    );
+    let home = blocked(&w, draft);
+    assert!(
+        home["reason"]
+            .as_str()
+            .unwrap()
+            .contains("revised since the wait · main decides"),
+        "{home}"
+    );
+    assert_eq!(home["who"], "worker-a", "main decides: {home}");
 }
 
 #[test]

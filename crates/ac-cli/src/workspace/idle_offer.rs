@@ -141,6 +141,12 @@ pub fn project<'a, C: 'a>(
                 && let Some(report) = latest_report(task)
                 && report.outcome == Outcome::Waiting
             {
+                if crate::journal::prerequisites::released(task, |id| {
+                    let found = journal.tasks.iter().find(|t| t.id == id)?;
+                    Some((found.state.phase, found.state.revision))
+                }) {
+                    continue;
+                }
                 held.push(HeldWork {
                     kind: "waiting",
                     task: task.id.clone(),

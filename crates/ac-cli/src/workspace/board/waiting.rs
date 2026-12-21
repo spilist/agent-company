@@ -2,7 +2,11 @@ use super::{
     Acceptance, Decision, Goal, Pulse, PulseResult, PulseTurn, ThreadView, generated,
     generated::{Since, Turn, WaitRole, wait_role},
 };
-use crate::journal::{Journal, generated::Phase, types::Verdict};
+use crate::journal::{
+    Journal,
+    generated::Phase,
+    types::{Outcome, Verdict},
+};
 use crate::workspace::{
     task_time::timestamp,
     types::{Target, Thread},
@@ -66,7 +70,10 @@ pub fn waiting(
             }
             let session = match wait_role(goal.closed, task.undecided, task.phase) {
                 WaitRole::Judge => reviewers.get(&task.task).cloned(),
-                WaitRole::Session => thread.and_then(|t| t.session.clone()),
+                WaitRole::Session => task
+                    .resumer
+                    .clone()
+                    .unwrap_or_else(|| thread.and_then(|t| t.session.clone())),
                 WaitRole::OmitRow => continue,
             };
             covered.insert(&task.task);
@@ -123,7 +130,8 @@ impl super::GoalWork {
         if !self.undecided
             && let Some(step) = crate::journal::prerequisites::next_step(task, current)
         {
-            self.standing = step;
+            self.standing = step.text;
+            self.resumes_by = Some(step.by);
         }
     }
 
@@ -148,7 +156,7 @@ impl super::GoalWork {
 
     /// A recorded hold on ready work comes before an earlier start, as the pool lists it.
     pub(in crate::workspace) fn step(&self) -> Option<&str> {
-        if self.held && self.phase == Phase::Ready {
+        if (self.held && self.phase == Phase::Ready) || self.resumes_by.is_some() {
             return Some(&self.standing);
         }
         if !self.undecided
@@ -386,6 +394,21 @@ pub fn pulse(
             work.why = (next == generated::Next::Resume)
                 .then(|| record.and_then(|task| task.reports.last()?.resume_when.clone()))
                 .flatten();
+            let prose = record.is_some_and(|task| {
+                crate::journal::prerequisites::current_wait(task)
+                    .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)
+            });
+            if let Some(by) = work.resumes_by.as_ref() {
+                use crate::journal::prerequisites::By;
+                work.resumer = Some(match by {
+                    By::Member => None,
+                    By::Main => live.clone(),
+                    By::Task(id) => by_task.get(id.as_str()).and_then(|t| t.session.clone()),
+                });
+                if !prose {
+                    work.why = Some(work.standing.clone());
+                }
+            }
             if turn == Turn::None {
                 continue;
             }
@@ -398,6 +421,7 @@ pub fn pulse(
             .filter(|w| {
                 !unavailable || generated::former_main(mains.held(w), live.as_ref() == Some(w))
             });
+            let who = work.resumer.clone().unwrap_or(who);
             turns.push(PulseTurn {
                 task: work.task.clone(),
                 title: work.title.clone(),

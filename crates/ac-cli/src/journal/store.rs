@@ -227,9 +227,14 @@ fn execute(
                 let found: Vec<Task> = query(db, "SELECT document FROM tasks WHERE id = ?1", [id])?;
                 Ok(found.into_iter().next())
             };
-            let mut related = operations::Related::default();
+            let mut related = operations::Related {
+                unheld: true,
+                ..Default::default()
+            };
             match command {
-                Command::Claim { .. } if task.state.phase == Phase::Waiting => {
+                Command::Claim { .. } | Command::Report { .. }
+                    if task.state.phase == Phase::Waiting =>
+                {
                     let mut phases = std::collections::HashMap::new();
                     if let Some(wait) = prerequisites::current_wait(&task) {
                         for p in &wait.after {
@@ -239,8 +244,9 @@ fn execute(
                             );
                         }
                     }
-                    related.released =
-                        prerequisites::released(&task, |id| phases.get(id).copied().flatten());
+                    let lookup = |id: &str| phases.get(id).copied().flatten();
+                    related.released = prerequisites::released(&task, lookup);
+                    related.unheld = prerequisites::unheld(&task, lookup);
                 }
                 Command::Wait {
                     after: Some(named),

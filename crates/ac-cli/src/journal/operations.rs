@@ -67,6 +67,7 @@ fn checkpoint(commit: &Option<String>) -> Result<()> {
 #[derive(Default)]
 pub struct Related {
     pub released: bool,
+    pub unheld: bool,
     pub after: Vec<Prerequisite>,
 }
 
@@ -134,6 +135,7 @@ pub fn change(
         }),
         evidence: has_evidence,
         released: related.released,
+        unheld: related.unheld,
         counterexample: match &request.command {
             Command::Assess {
                 verdict: Verdict::Accept,

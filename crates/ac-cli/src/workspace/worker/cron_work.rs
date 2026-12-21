@@ -55,10 +55,24 @@ pub(super) fn released(board: &Value) -> std::collections::HashSet<String> {
             task["state"]["revision"].as_u64()?,
         ))
     };
+    let undecided: std::collections::HashSet<&str> = board["goals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g["work"].as_array())
+        .flatten()
+        .filter(|w| w["undecided"] == true)
+        .filter_map(|w| w["task"].as_str())
+        .collect();
     tasks
         .into_iter()
         .flatten()
         .filter(|task| task["state"]["phase"] == "waiting")
+        .filter(|task| {
+            task["id"]
+                .as_str()
+                .is_some_and(|id| !undecided.contains(id))
+        })
         .filter_map(|task| serde_json::from_value::<Task>(task.clone()).ok())
         .filter(|task| prerequisites::released(task, current))
         .map(|task| task.id)
@@ -111,10 +125,12 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
             if threads.is_empty() {
                 return None;
             }
+            let main = &board["main_brief"]["main_session"];
             if phase == "waiting"
                 && !board["comments"].as_array()?.iter().any(|c| {
                     c["thread"].as_str().is_some_and(|t| threads.contains(&t))
                         && c["actor"] != actor
+                        && (c["actor"] == "commander" || (c["actor"] == *main && !main.is_null()))
                         && c["acknowledged_by"]
                             .as_array()
                             .is_some_and(|seen| !seen.iter().any(|s| s == actor))
@@ -156,7 +172,7 @@ mod tests {
             {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]},
             {"id":"w","state":{"phase":"waiting"},"current_sortie":"t","sorties":[{"id":"t","owner":"cron"}]},
             {"id":"other","state":{"phase":"running"},"current_sortie":"u","sorties":[{"id":"u","owner":"other"}]}
-        ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"tw","target":{"kind":"task","id":"w"},"session":"cron"}],"comments":[{"thread":"tw","actor":"main","acknowledged_by":["cron"]}]});
+        ]},"main_brief":{"main_session":"main"},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"tw","target":{"kind":"task","id":"w"},"session":"cron"}],"comments":[{"thread":"tw","actor":"main","acknowledged_by":["cron"]},{"thread":"tw","actor":"peer","acknowledged_by":[]}]});
         assert_eq!(stopped(&b), [("r".into(), "s".into())]);
         b["comments"][0]["acknowledged_by"] = json!([]);
         assert_eq!(

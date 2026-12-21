@@ -51,7 +51,10 @@ fn premortem_flags_a_released_wait_nobody_takes_and_retires_it_on_take() {
     let late = sample(&mut w, 3);
     let rows = resumable(&late);
     assert_eq!(rows[0].1["state"], "outstanding", "{}", rows[0].1);
-    assert!(rows[0].1["next"].as_str().unwrap().contains("pickup"));
+    assert_eq!(
+        rows[0].1["next"],
+        "Prerequisites accepted · any member resumes it"
+    );
     assert_eq!(main_pending(&w), before + 1);
     let notice = w.show()["comments"]
         .as_array()

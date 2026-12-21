@@ -118,30 +118,66 @@ fn cycle(
     Ok(None)
 }
 
-pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> Option<String> {
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", content = "task", rename_all = "snake_case")]
+pub enum By {
+    Member,
+    Main,
+    Task(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Next {
+    pub text: String,
+    pub by: By,
+}
+
+fn next(text: impl Into<String>, by: By) -> Option<Next> {
+    Some(Next {
+        text: text.into(),
+        by,
+    })
+}
+
+pub fn unheld(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> bool {
+    current_wait(task).is_none_or(|wait| wait.after.is_empty()) || released(task, lookup)
+}
+
+pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> Option<Next> {
     let wait = current_wait(task)?;
+    if wait.outcome == Outcome::Uncertain {
+        return next("Uncertain wait · main decides", By::Main);
+    }
     if wait.after.is_empty() {
-        return Some("Waits on an unrecorded condition · main checks and reassigns".into());
+        return next(
+            "Waits on an unrecorded condition · main checks and reassigns",
+            By::Main,
+        );
     }
     if released(task, &lookup) {
-        return Some("Prerequisites accepted · any member resumes it".into());
+        return next("Prerequisites accepted · any member resumes it", By::Member);
     }
-    if wait.outcome == Outcome::Uncertain {
-        return Some("Uncertain wait · main decides".into());
-    }
+    let mut by = None;
     let held: Vec<String> = wait
         .after
         .iter()
         .filter_map(|p| {
-            let text = match standing(p, lookup(&p.task)) {
+            let (text, owner) = match standing(p, lookup(&p.task)) {
                 Standing::Met => return None,
-                Standing::Open(phase) => {
-                    format!("waits for {} · {phase:?}", p.task)
-                }
-                Standing::Revised => format!("{} revised since the wait · main decides", p.task),
-                Standing::Cancelled => format!("{} cancelled · main decides", p.task),
-                Standing::Missing => format!("{} missing · main decides", p.task),
+                Standing::Open(phase) => (
+                    format!("waits for {} · {phase:?}", p.task),
+                    By::Task(p.task.clone()),
+                ),
+                Standing::Revised => (
+                    format!("{} revised since the wait · main decides", p.task),
+                    By::Main,
+                ),
+                Standing::Cancelled => (format!("{} cancelled · main decides", p.task), By::Main),
+                Standing::Missing => (format!("{} missing · main decides", p.task), By::Main),
             };
+            if by.is_none() || owner == By::Main {
+                by = Some(owner);
+            }
             Some(text)
         })
         .collect();
@@ -149,7 +185,7 @@ pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> 
     if let Some(first) = step.get(..1) {
         step = first.to_uppercase() + &step[1..];
     }
-    Some(step)
+    next(step, by.unwrap_or(By::Main))
 }
 
 #[cfg(test)]
@@ -229,26 +265,41 @@ mod tests {
             &waiting("w", &[], Outcome::Waiting),
             at(accepted, accepted)
         ));
+        let step = |task: &Task, p, q| {
+            let n = next_step(task, at(p, q)).unwrap();
+            (n.text, n.by)
+        };
+        let main = |text: &str| (text.to_owned(), By::Main);
         assert_eq!(
-            next_step(&w, at(accepted, Some((Phase::Accepted, 2)))).unwrap(),
-            "Q revised since the wait · main decides"
+            step(&w, accepted, Some((Phase::Accepted, 2))),
+            main("Q revised since the wait · main decides")
         );
         assert_eq!(
-            next_step(
-                &w,
-                at(Some((Phase::Running, 1)), Some((Phase::Cancelled, 1)))
+            step(&w, accepted, Some((Phase::Reported, 1))),
+            ("Waits for q · Reported".to_owned(), By::Task("q".into()))
+        );
+        assert_eq!(
+            step(&w, Some((Phase::Running, 1)), Some((Phase::Cancelled, 1))),
+            main("Waits for p · Running; q cancelled · main decides")
+        );
+        assert_eq!(
+            step(&w, accepted, accepted),
+            (
+                "Prerequisites accepted · any member resumes it".to_owned(),
+                By::Member
             )
-            .unwrap(),
-            "Waits for p · Running; q cancelled · main decides"
         );
         assert_eq!(
-            next_step(&w, at(accepted, accepted)).unwrap(),
-            "Prerequisites accepted · any member resumes it"
+            step(&waiting("w", &[], Outcome::Waiting), None, None),
+            main("Waits on an unrecorded condition · main checks and reassigns")
         );
         assert_eq!(
-            next_step(&waiting("w", &[], Outcome::Waiting), at(None, None)).unwrap(),
-            "Waits on an unrecorded condition · main checks and reassigns"
+            step(&waiting("w", &[], Outcome::Uncertain), None, None),
+            main("Uncertain wait · main decides")
         );
+        assert!(!unheld(&w, at(accepted, None)));
+        assert!(unheld(&w, at(accepted, accepted)));
+        assert!(unheld(&waiting("w", &[], Outcome::Waiting), at(None, None)));
     }
 
     #[test]

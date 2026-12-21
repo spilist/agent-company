@@ -9,7 +9,7 @@ inductive Action where
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Guard where
-  | mission | owner | consumer | report | evidence | counterexample | released
+  | mission | owner | consumer | report | evidence | counterexample | released | unheld
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 def addressed (observed : List String) (wrong : String) : Bool :=
@@ -58,7 +58,7 @@ structure Rule where
 
 def Action.rule : Action → Rule
   | .claim => ⟨.claim, [.ready], .running, [.mission], false, true, false⟩
-  | .report => ⟨.report, [.running, .waiting, .reported], .reported, [.mission, .owner, .evidence], false, false, false⟩
+  | .report => ⟨.report, [.running, .waiting, .reported], .reported, [.mission, .owner, .unheld, .evidence], false, false, false⟩
   | .wait => ⟨.wait, [.running, .waiting, .reported], .waiting, [.mission, .owner], false, false, false⟩
   | .accept => ⟨.accept, [.reported], .accepted, [.mission, .consumer, .report, .evidence, .counterexample], false, false, false⟩
   | .reject => ⟨.reject, [.reported], .ready, [.mission, .consumer, .report, .evidence], false, false, true⟩
@@ -167,6 +167,10 @@ theorem two_claims_cannot_share_a_generation (revision generation : Nat) (facts 
       (fun s => step s ⟨.claim, revision, generation, facts⟩) = none := by
   rw [claim_progress _ _ _ mission room]
   simp [step, allowed, tokensMatch]
+
+theorem a_held_wait_cannot_report (s : State) (facts : Guard → Bool) (held : facts .unheld = false) :
+    step s ⟨.report, s.revision, s.generation, facts⟩ = none := by
+  simp [step, allowed, Action.rule, held]
 
 theorem resume_needs_release (revision generation : Nat) (facts : Guard → Bool)
     (unreleased : facts .released = false) :

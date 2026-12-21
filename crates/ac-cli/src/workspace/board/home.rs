@@ -231,9 +231,11 @@ pub fn home(
             // publication or held report awaits its judge, and a waiting task its conversation's
             // worker. Held ready work has no named holder and reads as waiting for a worker.
             let fallback = match state {
-                "waiting" => task_session
-                    .get(work.task.as_str())
-                    .map(|s| (*s).to_owned()),
+                "waiting" => work.resumer.clone().unwrap_or_else(|| {
+                    task_session
+                        .get(work.task.as_str())
+                        .map(|s| (*s).to_owned())
+                }),
                 "queued" => Some(work.judge.clone()),
                 "on_hold" if work.phase == Phase::Reported => Some(work.judge.clone()),
                 "verify_failed" | "queue_blocked" => Some(work.judge.clone()),
@@ -259,7 +261,7 @@ pub fn home(
                     .and_then(|t| t.thread.clone())
                     .or_else(|| task_thread.get(work.task.as_str()).map(|s| (*s).to_owned())),
                 state,
-                reason: if gate_failed {
+                reason: if gate_failed || work.resumes_by.is_some() {
                     work.standing.clone()
                 } else {
                     String::new()

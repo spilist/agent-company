@@ -58,6 +58,8 @@ fn work(
         since: Some("2026-12-19T00:00:00Z".to_owned()),
         why: None,
         start: None,
+        resumes_by: None,
+        resumer: None,
     }
 }
 
