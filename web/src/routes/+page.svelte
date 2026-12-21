@@ -88,7 +88,7 @@
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false, observation: AbortController | undefined;
   let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, refreshEpoch = 0, commitEpoch = 0;
-  let scope = $state(''), intent: Intent = null, building = $state(false), again503: ReturnType<typeof setTimeout> | undefined;
+  let scope = $state(''), draftsSeen = 0, intent: Intent = null, building = $state(false), again503: ReturnType<typeof setTimeout> | undefined;
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   // Match the company-wide decisions and additional conversations shown for this identity.
@@ -168,7 +168,7 @@
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
-      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? scopeHeaders(scoping, data, scope, selected, wanted) : !firstOnly && data && !scope && !nextFull ? screenHeaders(data, selected) : {}) }; nextFull = false;
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? { ...scopeHeaders(scoping, data, scope, selected, wanted), ...(draftsSeen !== draftEpoch ? { 'AC-Fresh': '1' } : {}) } : !firstOnly && data && !scope && !nextFull ? screenHeaders(data, selected) : {}) }; nextFull = false;
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
@@ -194,7 +194,7 @@
       if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
-      if (readsAgain(current)) refreshAfterCommit = true; if (takesDrafts(current, !!unchanged) && (!scoped || 'drafts' in snapshot)) written = snapshot.drafts ?? [];
+      if (readsAgain(current)) refreshAfterCommit = true; if (takesDrafts(current, !!unchanged)) written = snapshot.drafts ?? []; if (scoped && current) draftsSeen = drafted;
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch &&
           (pending.input.command.operation !== 'comment' || snapshot.comments.some(c => c.id === pending!.input.key))) {
         forget(pending);

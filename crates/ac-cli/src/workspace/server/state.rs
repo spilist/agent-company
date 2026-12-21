@@ -24,6 +24,7 @@ pub(super) struct ScreenHeaders {
     amended_after: Option<u64>,
     pub scope: Option<String>,
     pub bounded: bool,
+    pub fresh: bool,
 }
 
 impl ScreenHeaders {
@@ -38,6 +39,7 @@ impl ScreenHeaders {
                 .filter(|scope| !scope.is_empty() && scope.len() <= 512)
                 .map(str::to_owned),
             bounded: text("ac-wait") == Some("bounded"),
+            fresh: text("ac-fresh") == Some("1"),
         }
     }
 
@@ -86,6 +88,7 @@ pub(super) fn build(
         amended_after,
         scope,
         bounded: _,
+        fresh: _,
     } = screen.clone();
     // The board's statistics follow the clock: this view's tag changes once per refresh
     // interval and with nothing else, so an unchanged interval answers 304 without reading

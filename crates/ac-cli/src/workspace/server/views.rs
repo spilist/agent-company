@@ -275,39 +275,39 @@ impl Views {
         seen: Option<i64>,
         source: Arc<Source>,
         bounded: bool,
+        fresh: bool,
     ) -> Result<Arc<Ready>, Failure> {
         let inner = &self.0;
-        let (ticket, mut changed, stale) =
-            {
-                let mut slots = lock(inner);
-                if !slots.contains_key(key) {
-                    trim(inner, &mut slots);
+        let (ticket, mut changed, stale) = {
+            let mut slots = lock(inner);
+            if !slots.contains_key(key) {
+                trim(inner, &mut slots);
+            }
+            let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
+            slot.used = Instant::now();
+            if let Some(held) = slot.held.as_ref().filter(|held| {
+                seen.is_some() && held.revision == seen && (held.at.elapsed() < FRESH || fresh)
+            }) {
+                return Ok(held.answer.clone());
+            }
+            let stale = slot
+                .held
+                .as_ref()
+                .filter(|held| !fresh && held.at.elapsed() < inner.expiry)
+                .map(|held| held.answer.clone());
+            let ticket = match &slot.flight {
+                Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
+                _ => {
+                    slot.requested += 1;
+                    slot.requested
                 }
-                let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
-                slot.used = Instant::now();
-                if let Some(held) = slot.held.as_ref().filter(|held| {
-                    seen.is_some() && held.revision == seen && held.at.elapsed() < FRESH
-                }) {
-                    return Ok(held.answer.clone());
-                }
-                let stale = slot
-                    .held
-                    .as_ref()
-                    .filter(|held| held.at.elapsed() < inner.expiry)
-                    .map(|held| held.answer.clone());
-                let ticket = match &slot.flight {
-                    Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
-                    _ => {
-                        slot.requested += 1;
-                        slot.requested
-                    }
-                };
-                if slot.flight.is_none() {
-                    start(inner, key, &source, slot, ticket);
-                }
-                slot.waiters += 1;
-                (ticket, slot.done.subscribe(), stale)
             };
+            if slot.flight.is_none() {
+                start(inner, key, &source, slot, ticket);
+            }
+            slot.waiters += 1;
+            (ticket, slot.done.subscribe(), stale)
+        };
         let _waiting = Waiting { inner, key };
         let wait = async {
             loop {
@@ -376,6 +376,7 @@ pub(super) async fn read(
     bounded: bool,
 ) -> std::result::Result<Arc<Ready>, (StatusCode, Json<Value>)> {
     let screen = screen.unwrap_or_default();
+    let fresh = screen.fresh;
     let key = format!("{:?}{}{kind}{}", app.started, actor.0, screen.key());
     let seen = app.revision();
     let source = {
@@ -390,7 +391,7 @@ pub(super) async fn read(
         })
     };
     app.views
-        .read(&key, seen, source, bounded)
+        .read(&key, seen, source, bounded, fresh)
         .await
         .map_err(|(status, body)| (status, Json(body)))
 }

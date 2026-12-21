@@ -109,7 +109,6 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
         row.remove("stats");
         row.remove("terminal");
         row.insert("grants".into(), Value::Array(vec![]));
-        row.remove("drafts");
         row.insert("scope".into(), Value::String(scope.to_owned()));
     }
     finished_detail(value, selected);
