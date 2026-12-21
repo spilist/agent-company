@@ -55,8 +55,7 @@ export function hasGrounds(question: Question) {
 }
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
 export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
-/** A commander's message waiting for the session responsible for its conversation. */
-export interface OwedReply { actor?: string; thread: string; comment: string; session: string; body: string; recorded_at: string }
+export interface OwedReply { goal_proposal?: { title: string; intent: string }; actor?: string; thread: string; comment: string; session: string; body: string; recorded_at: string }
 /** A repository of the company: its record, and what the server reads of the checkout it keeps for it. */
 export interface ReleaseTarget {
   key: string; host: string; executor: string; settings: Record<string, boolean>;
@@ -147,6 +146,7 @@ export interface Workspace {
 /** The rows that a list of decisions and the menu of boards read. The full board carries them,
 and so does the first read of a phone, which carries nothing else. */
 export interface Listing {
+  owed_replies?: Pick<OwedReply, 'thread' | 'comment' | 'session' | 'goal_proposal'>[];
   actor: string; overlord?: string | null;
   home?: Home;
   sessions: Pick<Session, 'id' | 'label' | 'engine'>[];

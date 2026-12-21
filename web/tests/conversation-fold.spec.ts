@@ -186,6 +186,7 @@ test('a newer agent post while a finished thread stays open refolds it after bei
 });
 
 test('dedicated HTTP statements reach Recent and the main hook with only their own replies', async ({ page }, info) => {
+  test.setTimeout(60000);
   const f = new Fixture();
   await f.start();
   const key = (actor: string) => join(f.store, 'credentials', actor + '.key');
@@ -223,7 +224,6 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     }
     const before = await f.state();
     expect(before.comments).toHaveLength(2);
-    // The legacy entry's quote is owed to main too, still as an unverified quote and not as a dedicated relay.
     const owedLegacy = before.owed_replies?.filter(r => r.actor === 'fixture-claude') ?? [];
     expect(owedLegacy).toHaveLength(1);
     expect(owedLegacy[0].body).toContain('Unverified user quote relayed by a session');
@@ -262,8 +262,36 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     expect(evidence.map((r: { id: string }) => r.id)).toEqual(statements.map(c => c.id));
     expect(evidence[0].outcomes[0].reply.body).toBe('Map checked');
     expect(evidence[1].outcomes).toEqual([]);
+    const proposal = { key: 'map', title: 'Publish the map', intent: 'Explain each route' };
+    const posted = await old.call(proposal, 'propose_goal');
+    expect(posted.isError).toBe(false);
+    expect(await old.call(proposal, 'propose_goal')).toEqual(posted);
+    const goal = (await f.state()).comments.find(c => c.body.startsWith('Session goal proposal'))!;
+    await f.apply('fixture-claude', { operation: 'comment', thread, body: goal.body, request_reply: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    await f.connect(page);
+    const compact = page.waitForResponse(r => r.request().headers()['ac-view'] === 'first');
+    await f.openAuthenticated(page);
+    expect((await (await compact).json()).owed_replies).toEqual([{
+      thread, comment: goal.id, session: 'fixture-codex', goal_proposal: { title: proposal.title, intent: proposal.intent },
+    }]);
+    await expect(page.getByRole('button', { name: 'Open goals and conversations' })).toBeVisible();
+    const decision = page.locator('[data-goal-proposal]');
+    await expect(decision).toHaveCount(1);
+    await expect(decision).toHaveAttribute('data-goal-proposal', goal.id);
+    await expect(decision).toContainText('Main decision · fixture-codex');
+    await expect(decision).toContainText(proposal.title);
+    await expect(decision).toContainText(proposal.intent);
+    await page.screenshot({ path: info.outputPath('proposal-390.png') });
+    await decision.getByRole('link').click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Relay checks');
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect(decision).toBeVisible();
+    await page.screenshot({ path: info.outputPath('proposal-1280.png') });
+    await expect(page.locator(`[data-owed="${goal.id}"]`)).toHaveCount(0);
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Already planned', in_reply_to: goal.id, reply_digest: goal.source.snapshot });
+    await expect(decision).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     const relays = page.getByRole('region', { name: 'Unverified relays' });
     await expect(relays.locator('[data-relay]')).toHaveCount(3);

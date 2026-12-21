@@ -13,6 +13,8 @@ pub struct OwedReply {
     pub session: String,
     pub actor: String,
     pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal_proposal: Option<serde_json::Value>,
     pub recorded_at: String,
 }
 
@@ -147,13 +149,20 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
                  AND length(trim(o.reason))>0 AND json_extract(r.request,'$.command.digest')=?4")?
             .query_row(params![thread, comment, session, digest, follows_main], |r| r.get(0))?;
         if generated::reply_owed(true, message, reply, u64::try_from(resolution_order)?) {
+            let body: String = row.get(4)?;
+            let goal_proposal = if peer {
+                super::mcp::goal_proposal(&thread, &comment, &body)
+            } else {
+                None
+            };
             owed.push(OwedReply {
                 thread: thread.clone(),
                 comment,
                 digest,
                 session: session.clone(),
                 actor,
-                body: row.get(4)?,
+                body,
+                goal_proposal,
                 recorded_at: row.get(5)?,
             });
         }

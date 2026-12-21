@@ -76,6 +76,19 @@ fn request_key(thread: &str, tool: &str, identity: Value) -> Result<String> {
     Ok(format!("mcp-{digest}"))
 }
 
+pub(super) const GOAL_LABEL: &str = "Session goal proposal";
+
+pub(super) fn goal_proposal(thread: &str, key: &str, body: &str) -> Option<Value> {
+    let (label, raw) = body.split_once('\n')?;
+    if label != GOAL_LABEL || !key.starts_with("mcp-") {
+        return None;
+    }
+    let tool = TOOLS.iter().find(|tool| tool.name == "propose_goal")?;
+    let args: Value = serde_json::from_str(raw).ok()?;
+    (tool.valid(&args) && request_key(thread, tool.name, args["key"].clone()).ok()? == key)
+        .then(|| json!({"title":args["title"],"intent":args["intent"]}))
+}
+
 fn metadata(header: &str) -> Option<Value> {
     let (label, json) = header.split_once('\n')?;
     if label != LABEL {
@@ -326,7 +339,7 @@ impl Bridge<'_> {
                 ));
             }
             "record_statement" => (statement_id(args), LABEL),
-            "propose_goal" => (args["key"].clone(), "Session goal proposal"),
+            "propose_goal" => (args["key"].clone(), GOAL_LABEL),
             "suggest_answer" => {
                 if !related("questions").any(|q| q["id"] == args["question"]) {
                     return Err("Unknown question in connected thread".into());
