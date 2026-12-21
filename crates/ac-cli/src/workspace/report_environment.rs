@@ -1,7 +1,13 @@
 use crate::workspace::{Result, types::Command};
 use std::path::Path;
 
-pub(super) fn fill(request: &mut crate::workspace::types::ClientRequest) -> Result<()> {
+pub(super) fn load(file: &str) -> Result<serde_json::Value> {
+    let mut request = serde_json::from_slice(&std::fs::read(file)?)?;
+    fill(&mut request)?;
+    Ok(serde_json::to_value(request)?)
+}
+
+fn fill(request: &mut crate::workspace::types::ClientRequest) -> Result<()> {
     let Command::Report {
         commit: Some(commit),
         gate: Some(gate),

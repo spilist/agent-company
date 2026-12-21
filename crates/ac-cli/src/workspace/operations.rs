@@ -296,7 +296,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             gate,
         } => {
             super::delivery::check_report(db, task, &request.actor, sortie)?;
-            let stored = match gate {
+            let g = match gate {
                 Some(g) if g.observation.trim().is_empty() => {
                     return Err(format!(
                         "Report gate needs a nonblank observation, for example {}",
@@ -304,12 +304,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     )
                     .into());
                 }
-                Some(_) => gate.clone(),
-                None => Some(crate::journal::Gate {
+                Some(g) => g.clone(),
+                None => crate::journal::Gate {
                     status: crate::journal::GateStatus::NotRun,
                     observation: "gate result not supplied; execution unknown".into(),
                     environment: None,
-                }),
+                },
             };
             let result = run(
                 "",
@@ -322,7 +322,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     commit: commit.clone(),
                 },
             )?;
-            let g = stored.unwrap();
             let status = match g.status {
                 crate::journal::GateStatus::Pass => "pass",
                 crate::journal::GateStatus::Fail => "fail",

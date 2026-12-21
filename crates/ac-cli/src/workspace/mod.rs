@@ -16,7 +16,6 @@ mod drafts;
 pub(crate) mod duty;
 mod evidence;
 mod generated;
-
 mod idle_offer;
 mod images;
 mod landing;
@@ -272,9 +271,7 @@ pub fn run(args: &[String]) -> Result<()> {
             credentials::key(Path::new(root), tail.first().copied())?
         ),
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
-            let mut request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
-            report_environment::fill(&mut request)?;
-            let request = serde_json::to_value(request)?;
+            let request = report_environment::load(file)?;
             print(&client::acting_call(
                 endpoint,
                 Path::new(credential),
