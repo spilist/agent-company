@@ -3,9 +3,7 @@ use crate::workspace::{Result as WorkspaceResult, look, store};
 use std::process::Command;
 
 enum CaptureFailure {
-    // Its text reaches the board and the installed comment, so it carries no host detail.
     Unavailable(String),
-    // Every comparison slot is taken for now. Nothing is recorded, so a later pass captures.
     Busy(String),
     Invalid(Box<dyn std::error::Error>),
 }
@@ -19,7 +17,6 @@ impl CaptureFailure {
         ))
     }
 
-    // For text that `failure` already wrote.
     fn logged(error: impl std::fmt::Display) -> Self {
         Self::Unavailable(error.to_string())
     }

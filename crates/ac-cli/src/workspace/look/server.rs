@@ -70,7 +70,6 @@ pub(super) fn wait_listening(
     })
 }
 
-// A crashing server can drop its pipes and connections just before it can be reaped.
 pub(super) fn exited(child: &mut std::process::Child) -> Option<std::process::ExitStatus> {
     let until = Instant::now() + Duration::from_millis(500);
     loop {
