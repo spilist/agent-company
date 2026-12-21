@@ -17,6 +17,8 @@ A managed outage and a mixed metered and unmanaged pair each opened zero windows
 A charging portable peer held on unknown and metered paths and opened one window on explicit clearance.
 
 The same adapter serves discovery, reservation replay and launch.
-A second default cannot erase metering on a managed device, and a matching interface name alone cannot authorize a changed connection.
+A second default with nested next hops previously erased the first route’s metering when its top-level device was absent.
+The mixed-route test now checks both the nested device and incomplete input from the other family.
+A matching interface name alone cannot authorize a changed connection.
 The macOS path uses a native snapshot and has no daemon join.
 The admission proof assumes truthful inputs and cannot establish physical link cost or prevent changes after sampling.

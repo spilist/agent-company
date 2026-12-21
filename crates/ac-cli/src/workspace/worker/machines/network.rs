@@ -25,15 +25,13 @@ fn observe() -> Option<Reading> {
     use std::process::Command;
     let mut defaults = Vec::new();
     for family in ["-4", "-6"] {
-        let output = Command::new("/usr/bin/ip")
+        let routes = Command::new("/usr/bin/ip")
             .args(["-j", family, "route", "show", "default"])
             .output()
-            .ok()?;
-        output.status.success().then_some(())?;
-        let routes: Vec<Value> = serde_json::from_slice(&output.stdout).ok()?;
-        for route in routes {
-            defaults.push(route["dev"].as_str()?.to_owned());
-        }
+            .ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| serde_json::from_slice::<Vec<Value>>(&out.stdout).ok());
+        defaults.extend(routes.unwrap_or_else(|| vec![Value::Null]));
     }
     let output = Command::new("/usr/bin/busctl")
         .args([
@@ -54,7 +52,7 @@ fn observe() -> Option<Reading> {
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn network_manager(bytes: &[u8], defaults: &[String]) -> Option<Reading> {
+fn network_manager(bytes: &[u8], defaults: &[Value]) -> Option<Reading> {
     let reply: Value = serde_json::from_slice(bytes).ok()?;
     let objects = reply["data"][0].as_object()?;
     let manager =
@@ -79,7 +77,16 @@ fn network_manager(bytes: &[u8], defaults: &[String]) -> Option<Reading> {
     let mut observed = defaults.is_empty();
     let mut expensive = false;
     let mut down = false;
-    for dev in defaults {
+    for hop in defaults.iter().flat_map(|route| {
+        route["nexthops"]
+            .as_array()
+            .filter(|hops| !hops.is_empty())
+            .map_or_else(|| std::slice::from_ref(route), Vec::as_slice)
+    }) {
+        let Some(dev) = hop["dev"].as_str().filter(|s| !s.is_empty()) else {
+            covered = false;
+            continue;
+        };
         let Some(device) = objects.values().find_map(|object| {
             let d = &object["org.freedesktop.NetworkManager.Device"];
             let interface = d["IpInterface"]["data"]
@@ -168,7 +175,7 @@ mod tests {
                 dir.path(),
                 false,
                 mobility,
-                network_manager(bytes, &["wlan0".into()]),
+                network_manager(bytes, &[json!({"dev":"wlan0"})]),
             )
             .map(|v| v["reason"].clone())
         };
@@ -200,11 +207,18 @@ mod tests {
         let mixed = |cost| {
             network_manager(
                 snapshot(70, cost).as_bytes(),
-                &["wlan0".into(), "eth0".into()],
+                &[json!({"dev":"wlan0"}), json!({"nexthops":[{"dev":"eth0"}]})],
             )
         };
         assert!(mixed(1).unwrap().expensive);
         assert!(mixed(2).is_none());
+        let partial = [Value::Null, json!({"nexthops":[{"dev":"wlan0"}]})];
+        assert!(
+            network_manager(snapshot(70, 1).as_bytes(), &partial)
+                .unwrap()
+                .expensive
+        );
+        assert!(network_manager(snapshot(70, 2).as_bytes(), &partial).is_none());
         assert_eq!(reason(Fixed, b""), None);
         for (host, cost) in [(Fixed, 0), (Unknown, 4)] {
             assert_eq!(
