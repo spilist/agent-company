@@ -51,7 +51,7 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
             .iter()
             .all(|row| row["messages"].is_array())
     );
-    assert!(narrowed["main_brief"]["main_receiver"].is_null());
+    assert!(other["main_brief"]["main_receiver"].is_null());
     assert!(
         other["delivery"]["pending"]
             .as_array()
