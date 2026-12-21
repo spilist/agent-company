@@ -138,15 +138,17 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
         action_check::uncovered(&open, &text[..omitted_len])
     };
     let complete = board_complete && turn_complete;
-    let probability = crate::decisions::screen(&Value::String(full))
-        .and_then(|()| {
-            crate::decisions::predicate(
-                &Value::String(input),
-                "commander_action_unasked",
-                COMMANDER_ACTION_JUDGE,
-            )
-        })
-        .ok();
+    let screen_ok = crate::decisions::screen(&Value::String(full)).is_ok();
+    let probability = if screen_ok {
+        crate::decisions::predicate(
+            &Value::String(input),
+            "commander_action_unasked",
+            COMMANDER_ACTION_JUDGE,
+        )
+        .ok()
+    } else {
+        None
+    };
     let structural = action_check::structural_mismatch(&open, text);
     let uncovered = action_check::uncovered(&open, text);
     let covered = action_check::all_covered(&open, text);
@@ -168,11 +170,12 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
         ),
         None => action_check::detail(text, &open),
     };
-    let segment = if crate::decisions::screen(&Value::String(raw_segment.clone())).is_ok() {
-        raw_segment.chars().take(160).collect()
-    } else {
-        "commander request withheld by the vault boundary".to_owned()
-    };
+    let segment =
+        if screen_ok && crate::decisions::screen(&Value::String(raw_segment.clone())).is_ok() {
+            raw_segment.chars().take(160).collect()
+        } else {
+            "commander request withheld by the vault boundary".to_owned()
+        };
     let thread = match super::super::duty::main_conversation(&tx)? {
         Some(thread) => Some(thread),
         None => tx

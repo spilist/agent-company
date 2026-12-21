@@ -113,91 +113,6 @@ const MAIN_MARKERS: &[&str] = &[
     "기록했습니다",
     "상황 보고",
 ];
-const COMMANDER_HEADER_CUES: &[&str] = &["사령관이 하실", "사령관님이 하실", "사령관께서 하실"];
-
-fn commander_header(lower: &str) -> bool {
-    COMMANDER_HEADER_CUES.iter().any(|cue| lower.contains(cue))
-}
-
-fn commander_tail(lower: &str) -> Option<String> {
-    let cue = COMMANDER_HEADER_CUES
-        .iter()
-        .find(|cue| lower.contains(**cue))?;
-    let after = lower.split_once(*cue)?.1;
-    let compact: String = after.chars().filter(|c| c.is_alphanumeric()).collect();
-    let rest = ["일은", "것은", "일이", "것이", "일", "것"]
-        .iter()
-        .find_map(|prefix| compact.strip_prefix(prefix))
-        .unwrap_or(compact.as_str());
-    Some(rest.to_owned())
-}
-
-fn commander_no_task(lower: &str) -> bool {
-    if !commander_header(lower) {
-        return false;
-    }
-    let Some(rest) = commander_tail(lower) else {
-        return false;
-    };
-    if !["없습니다", "없다", "없어요", "없어", "없음", "없으"]
-        .iter()
-        .any(|neg| rest == *neg)
-    {
-        return false;
-    }
-    let other_action = ACTION_CUES.iter().any(|cue| {
-        !COMMANDER_HEADER_CUES.contains(cue)
-            && !matches!(*cue, "하실 일" | "하실 것")
-            && lower.contains(cue)
-            && !(matches!(*cue, "해 주세요" | "주세요") && lower.contains("정해 주세요"))
-    });
-    let other_choice = IMPERATIVE_CHOICE_CUES.iter().any(|cue| lower.contains(cue));
-    !other_action && !other_choice
-}
-
-fn heading_only(trimmed: &str, lower: &str) -> bool {
-    if !commander_header(lower) {
-        return false;
-    }
-    let Some(rest) = commander_tail(lower) else {
-        return false;
-    };
-    if matches!(
-        rest.as_str(),
-        "" | "다음" | "아래" | "이렇습니다" | "그렇습니다"
-    ) {
-        return true;
-    }
-    if trimmed.ends_with(':') && (rest == "다음과같습니다" || rest == "아래와같습니다")
-    {
-        return true;
-    }
-    if (rest.starts_with("다음")
-        || rest.starts_with("아래")
-        || rest.starts_with("이렇")
-        || rest.starts_with("그렇"))
-        && rest.ends_with("같습니다")
-    {
-        return true;
-    }
-    if let Some(index) = rest.find("가지") {
-        let before = &rest[..index];
-        let after = &rest[index + "가지".len()..];
-        if !before.is_empty()
-            && before
-                .chars()
-                .all(|c| "한두세네다섯여섯일곱여덟아홉열몇0123456789".contains(c))
-            && matches!(
-                after,
-                "" | "입니다" | "예요" | "가있습니다" | "가있어요" | "가있음"
-            )
-        {
-            return true;
-        }
-    }
-    false
-}
-
 pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
     let mut found = Vec::new();
     let mut carry: Option<Kind> = None;
@@ -288,6 +203,10 @@ pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
 pub(super) fn requests_action(text: &str) -> bool {
     !segments(text).is_empty()
 }
+
+#[path = "action_check_headers.rs"]
+mod headers;
+use headers::{commander_header, commander_no_task, heading_only};
 
 #[path = "action_check_tokens.rs"]
 mod text;

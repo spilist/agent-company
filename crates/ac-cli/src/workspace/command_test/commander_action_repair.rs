@@ -22,13 +22,17 @@ fn a_status_report_is_not_blocked_by_the_local_fallback_when_the_judge_is_unavai
             "status-quiet-2.jsonl",
             "지금은 사령관이 하실 것이 없습니다.",
         ),
+        (
+            "status-quiet-now.jsonl",
+            "사령관이 하실 일은 현재 없습니다.",
+        ),
     ] {
         let transcript = claude_transcript(&w, name, &[("assistant", message)]);
         mock.fail_next(1);
         let output = stop(&w, &transcript, "claude");
         assert!(output.get("decision").is_none(), "{message}: {output}");
     }
-    assert_eq!(mock.requests().len(), 6);
+    assert_eq!(mock.requests().len(), 7);
 }
 
 #[test]
@@ -234,6 +238,14 @@ fn a_lone_commander_task_statement_blocks_when_the_judge_is_unavailable() {
             "lone-task-colon.jsonl",
             "사령관이 하실 일은 두 가지가 있습니다: Grok Bot 등록과 규칙 추가",
         ),
+        (
+            "lone-task-before-heading.jsonl",
+            "Grok Bot을 등록해 주세요. 사령관이 하실 일은 두 가지입니다.",
+        ),
+        (
+            "lone-task-after-next.jsonl",
+            "사령관이 하실 일은 다음 단계에서 Grok Bot을 등록하는 것 같습니다.",
+        ),
     ] {
         let (w, _thread, mock) = setup("claude");
         let transcript = claude_transcript(&w, name, &[("assistant", message)]);
@@ -400,4 +412,46 @@ fn a_vault_value_on_a_standalone_commander_line_is_never_echoed() {
             "the vault screen must stop the request before the API"
         );
     }
+}
+
+#[test]
+fn a_multiline_vault_value_is_not_echoed_from_its_first_line() {
+    let (w, _thread, mock) = setup("claude");
+    import_vault(&w, "preview", "MULTI='fictional-first\nfictional-second'\n");
+    let transcript = claude_transcript(
+        &w,
+        "secret-multiline.jsonl",
+        &[(
+            "assistant",
+            "사령관이 하실 일은 fictional-first\nfictional-second 등록입니다.",
+        )],
+    );
+    for _ in 0..3 {
+        let output = stop(&w, &transcript, "claude");
+        assert_eq!(output["decision"], "block", "{output}");
+        assert!(
+            !serde_json::to_string(&output)
+                .unwrap()
+                .contains("fictional-first"),
+            "{output}"
+        );
+    }
+    let output = stop(&w, &transcript, "claude");
+    assert!(output.get("decision").is_none(), "{output}");
+    assert!(
+        output["systemMessage"]
+            .as_str()
+            .is_some_and(|text| text.contains("Stop limit reached")),
+        "{output}"
+    );
+    assert!(
+        !serde_json::to_string(&output)
+            .unwrap()
+            .contains("fictional-first"),
+        "{output}"
+    );
+    assert!(
+        mock.requests().is_empty(),
+        "the vault screen must stop the request before the API"
+    );
 }
