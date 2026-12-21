@@ -15,7 +15,13 @@ fn subprocess_helper() {
         let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, claim["token"].as_str().unwrap(), &owner, Path::new("/dev/null")).unwrap();
+        starting(
+            tree,
+            claim["token"].as_str().unwrap(),
+            &owner,
+            Path::new("/dev/null"),
+        )
+        .unwrap();
         let child = Command::new("sleep")
             .arg("3")
             .current_dir("/")
@@ -170,7 +176,13 @@ fn subprocess_helper() {
         let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, claim["token"].as_str().unwrap(), &owner, Path::new("/dev/null")).unwrap();
+        starting(
+            tree,
+            claim["token"].as_str().unwrap(),
+            &owner,
+            Path::new("/dev/null"),
+        )
+        .unwrap();
         spawned(tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("uncommitted"), "keep me").unwrap();
         let held = recover().unwrap().held;
@@ -187,7 +199,13 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
         if mode == "starting" {
-            starting(tree, claim["token"].as_str().unwrap(), &owner, Path::new("/dev/null")).unwrap();
+            starting(
+                tree,
+                claim["token"].as_str().unwrap(),
+                &owner,
+                Path::new("/dev/null"),
+            )
+            .unwrap();
         }
         assert_eq!(recover().unwrap().released.len(), 1);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
