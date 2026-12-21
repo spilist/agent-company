@@ -68,7 +68,7 @@ def taskState : List Part :=
   phases.map (fun p => ⟨"phase " ++ p.name, phaseSays p⟩) ++
   [⟨"revision", "Counts changes of the requirements; a command must name the current one."⟩,
    ⟨"generation", "Counts claims; only the current sortie may report."⟩,
-   ⟨"consumer", "The actor who judges the outcome, named in each revision."⟩]
+   ⟨"consumer", "The holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>): the actor named in each revision, unless that actor held main, when the current main holds the seat; a main that inherits the seat never judges a report it delivered itself."⟩]
 
 def taskActions : List Part := actions.map fun a => ⟨a.name, actionSays a⟩
 
@@ -168,7 +168,7 @@ def syncs : List Sync := [
     "The woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused.",
     .lean ``AcJournal.Action.rule⟩,
   ⟨"merge-never-completes", "landing.merge", "verdict.accept",
-    "A merge or green CI is not an input of accept; only the consumer's verdict completes the task.",
+    "A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task.",
     .lean ``AcJournal.Action.rule⟩,
   ⟨"wake-returns-route", "wake.release", "conversation.return",
     "After a turn the wake returns each task conversation still routed to the standing session, unless its task is running or waiting.",

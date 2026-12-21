@@ -69,7 +69,7 @@ Rules open from many phases are not drawn:
 | report-names-head | report.report | landing.merge | The report pins the source commit; the queue merges a verified integration commit built from that commit and the current base, and checks its head and tested tree. | Lean `AcLanding.headMatches` | Lean name resolves |
 | install-asks | landing.install | conversation.comment | A change that needs a choice is not clear to install until the commander or main has chosen on the conversation. | Lean `AcLanding.installClear` | Lean name resolves |
 | wake-claims | wake.run | task.claim | The woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
-| merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the consumer's verdict completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
+| merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | wake-returns-route | wake.release | conversation.return | After a turn the wake returns each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
 | message-wakes | conversation.comment | wake.select | A waiting task is chosen again when its conversation has a new or amended unread message. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
 | ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states. | File `.agents/skills/member/SKILL.md` | cited, unchecked |
@@ -91,7 +91,7 @@ Status: cites Lean names that resolve.
 - phase Cancelled: It was withdrawn.
 - revision: Counts changes of the requirements; a command must name the current one.
 - generation: Counts claims; only the current sortie may report.
-- consumer: The actor who judges the outcome, named in each revision.
+- consumer: The holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>): the actor named in each revision, unless that actor held main, when the current main holds the seat; a main that inherits the seat never judges a report it delivered itself.
 
 ### Actions
 
