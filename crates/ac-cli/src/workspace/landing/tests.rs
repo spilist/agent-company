@@ -479,4 +479,17 @@ fn provider_exit_and_pipe_eof_are_independent() {
             .to_string()
             .contains("output exceeds limit")
     );
+    // A caller that derives a larger bound gets exactly that bound.
+    let derived = |size: &str| {
+        let mut command = Command::new("head");
+        command.args(["-c", size, "/dev/zero"]);
+        bounded_nested_limit(command, &[], std::time::Duration::from_secs(5), 200_000)
+    };
+    assert_eq!(derived("200000").unwrap().len(), 200_000);
+    assert!(
+        derived("200001")
+            .unwrap_err()
+            .to_string()
+            .contains("output exceeds limit")
+    );
 }

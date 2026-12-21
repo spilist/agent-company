@@ -85,8 +85,21 @@ fn issue_watch(dir: &Path, args: &[&str]) {
         }
         let items = issue["comments"].as_array().unwrap_or_else(|| exit(1));
         let start = (page - 1) * 100;
-        let page_items: Vec<Value> = items.iter().skip(start).take(100).cloned().collect();
-        println!("{}", Value::Array(page_items));
+        let page_items = items.iter().skip(start).take(100).map(|item| {
+            // A projection pinned to landing/github.rs is applied as jq would apply it.
+            match projection(args) {
+                None => item.clone(),
+                Some("map({id, body, updated_at, html_url, user: {login: .user.login}})") => json!({
+                    "id": item["id"],
+                    "body": item["body"],
+                    "updated_at": item["updated_at"],
+                    "html_url": item["html_url"],
+                    "user": {"login": item["user"]["login"]},
+                }),
+                Some(other) => panic!("unexpected comment projection {other}"),
+            }
+        });
+        println!("{}", Value::Array(page_items.collect()));
     } else {
         let mut out = serde_json::Map::new();
         out.insert("number".into(), json!(number.parse::<u64>().unwrap()));
@@ -94,6 +107,16 @@ fn issue_watch(dir: &Path, args: &[&str]) {
         out.insert("closed_at".into(), issue["closed_at"].clone());
         if issue["pull_request"].as_bool() == Some(true) {
             out.insert("pull_request".into(), json!({}));
+        }
+        match projection(args) {
+            // The full reply also carries the body, up to 65536 characters.
+            None => {
+                out.insert("body".into(), issue["body"].clone());
+            }
+            Some(
+                "{number, state, closed_at} + (if .pull_request then {pull_request} else {} end)",
+            ) => (),
+            Some(other) => panic!("unexpected issue projection {other}"),
         }
         println!("{}", Value::Object(out));
     }
@@ -360,6 +383,11 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         _ => panic!("unexpected gh arguments {args:?}"),
     };
     println!("{result}");
+}
+
+fn projection<'a>(args: &[&'a str]) -> Option<&'a str> {
+    let at = args.iter().position(|arg| *arg == "--jq")?;
+    Some(args[at + 1])
 }
 
 fn flag<'a>(args: &[&'a str], name: &str) -> &'a str {

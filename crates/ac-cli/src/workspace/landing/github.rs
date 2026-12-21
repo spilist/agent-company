@@ -3,6 +3,20 @@ use super::Result;
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
+/// Fields of an issue that callers read: its state and whether it is a pull request.
+const ISSUE_FIELDS: &str =
+    "{number, state, closed_at} + (if .pull_request then {pull_request} else {} end)";
+/// Fields of an issue comment that the issue watch and the external review read.
+const COMMENT_FIELDS: &str = "map({id, body, updated_at, html_url, user: {login: .user.login}})";
+/// GitHub refuses a comment body over 65536 characters (code points). gh's jq output spends at
+/// most six bytes on one (`\uXXXX` for control and escaped characters; others, including those
+/// beyond the BMP, are raw UTF-8 of at most four bytes), and the other projected fields of one
+/// comment stay under 1 KiB. A page that still exceeds this fails as a transient read, so a watch
+/// stuck on an older bound resumes once this one is installed.
+const COMMENT_BYTES: usize = 65536 * 6 + 1024;
+/// One `per_page=100` page of projected comments, the largest reply a comment listing reads.
+const COMMENT_PAGE_BYTES: usize = 100 * COMMENT_BYTES;
+
 pub struct GitHub<'a> {
     pub repository: &'a str,
     pub executable: &'a Path,
@@ -12,6 +26,28 @@ impl GitHub<'_> {
     fn repo(&self) -> Result<&str> {
         super::github_publish::repository(self.repository)?;
         Ok(self.repository)
+    }
+
+    /// GET one resource projected by `gh api --jq`, so only the fields callers read cross the
+    /// output bound; `limit` is that projection's largest documented size.
+    pub(super) fn projected(&self, path: &str, filter: &str, limit: usize) -> Result<Value> {
+        let mut command = Command::new(self.executable);
+        command.args([
+            "api",
+            "--hostname",
+            "github.com",
+            "--method",
+            "GET",
+            path,
+            "--jq",
+            filter,
+        ]);
+        Ok(serde_json::from_slice(&super::bounded_nested_limit(
+            command,
+            &[],
+            std::time::Duration::from_secs(15),
+            limit,
+        )?)?)
     }
 
     pub(super) fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
@@ -88,10 +124,12 @@ impl GitHub<'_> {
         if number == 0 {
             return Err("Issue number must be positive".into());
         }
-        let issue = self.request(
-            "GET",
+        // The body (up to 65536 characters) and metadata are left out; the state fields and the
+        // pull-request marker stay far below the default output bound.
+        let issue = self.projected(
             &format!("repos/{}/issues/{number}", self.repo()?),
-            None,
+            ISSUE_FIELDS,
+            super::bounded::OUTPUT_LIMIT,
         )?;
         crate::issues::ordinary_issue(&issue)?;
         Ok(issue)
@@ -114,11 +152,10 @@ impl GitHub<'_> {
                 "repos/{}/issues/{number}/comments?per_page=100&page={page}",
                 self.repo()?
             );
-            let value = self.request("GET", &path, None)?;
-            let items = value
-                .as_array()
-                .cloned()
-                .ok_or("GitHub issue comments are invalid")?;
+            let Value::Array(items) = self.projected(&path, COMMENT_FIELDS, COMMENT_PAGE_BYTES)?
+            else {
+                return Err("GitHub issue comments are invalid".into());
+            };
             if page > max_pages {
                 if items.is_empty() {
                     return Ok(all);

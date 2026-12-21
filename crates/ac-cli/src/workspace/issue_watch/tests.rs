@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
 mod pagination_tests;
+mod transport_tests;
 
 const URL: &str = "https://github.com/example/project/issues/42";
 
@@ -105,7 +106,7 @@ impl Fixture {
     fn pending(&self) -> Vec<Value> {
         let db = self.db();
         let all = threads::all(&db).unwrap();
-        let projection = delivery::project(&db, Some("worker-a"), &all).unwrap();
+        let projection = delivery::project(&db, Some("worker-a"), &all, true).unwrap();
         serde_json::to_value(projection.pending)
             .unwrap()
             .as_array()

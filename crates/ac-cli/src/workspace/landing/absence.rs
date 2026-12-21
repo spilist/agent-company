@@ -62,7 +62,8 @@ pub(super) fn collect(
             "repos/{}/pulls/{number}/{channel}?per_page=1",
             gh.repository
         );
-        let rows = gh.request("GET", &endpoint, None)?;
+        // Only presence matters; a review body of 65536 characters must not cross the bound.
+        let rows = gh.projected(&endpoint, "map({id})", super::bounded::OUTPUT_LIMIT)?;
         empty = rows
             .as_array()
             .ok_or("Incomplete pull discussion")?

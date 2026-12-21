@@ -14,20 +14,32 @@ pub(crate) fn bounded_for(
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, true)
+    bounded_mode(command, input, duration, true, OUTPUT_LIMIT)
 }
 pub(crate) fn bounded_nested(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, false)
+    bounded_nested_limit(command, input, duration, OUTPUT_LIMIT)
 }
+/// A caller whose provider documents a larger response passes the bound it derives from it.
+pub(crate) fn bounded_nested_limit(
+    command: Command,
+    input: &[u8],
+    duration: std::time::Duration,
+    limit: usize,
+) -> Result<Vec<u8>> {
+    bounded_mode(command, input, duration, false, limit)
+}
+/// Default output bound for provider replies whose size is not otherwise derived.
+pub(crate) const OUTPUT_LIMIT: usize = 65536;
 pub(crate) fn bounded_mode(
     mut command: Command,
     input: &[u8],
     duration: std::time::Duration,
     group: bool,
+    limit: usize,
 ) -> Result<Vec<u8>> {
     if group {
         command.process_group(0);
@@ -81,7 +93,7 @@ pub(crate) fn bounded_mode(
                 return Err(error.into());
             }
         }
-        if bytes.len() > 65536 {
+        if bytes.len() > limit {
             kill();
             let _ = child.wait();
             return Err("landing provider output exceeds limit".into());
@@ -93,7 +105,7 @@ pub(crate) fn bounded_mode(
                     Ok(0) => break,
                     Ok(n) => {
                         bytes.extend_from_slice(&buf[..n]);
-                        if bytes.len() > 65536 {
+                        if bytes.len() > limit {
                             return Err("landing provider output exceeds limit".into());
                         }
                     }
