@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "stops.rs"]
+mod stops;
+
 struct Queue {
     w: Workspace,
     root: std::path::PathBuf,
@@ -142,12 +145,21 @@ impl Queue {
     fn attempt(&self, lane: &Lane, attempt: u64, status: &str, conclusion: Value) {
         let run = |id: u64, number: u64| {
             json!({"id":id,"run_attempt":attempt,"event":"pull_request","name":"Verify","head_sha":lane.head,
+                "head_branch":if number == lane.number { lane.pr["head"]["ref"].clone() } else { json!("another") },
                 "status":status,"conclusion":conclusion,
                 "pull_requests":[{"number":number,"head":lane.pr["head"],"base":lane.pr["base"]}]})
         };
         let mut runs = vec![run(lane.run(), lane.number)];
         if self.root.join("same-head").exists() {
             runs.insert(0, run(lane.run() + 1, 99));
+        }
+        let listed = format!("lanes/pull-{}", lane.number);
+        let pull: Value =
+            serde_json::from_slice(&fs::read(self.root.join(listed)).unwrap()).unwrap();
+        if pull["state"] == "closed" {
+            for run in &mut runs {
+                run["pull_requests"] = json!([]);
+            }
         }
         self.save(
             &format!("lanes/ci-{}", lane.head),
@@ -224,6 +236,15 @@ impl Queue {
             json!({"operation":"comment","landing_review":true,"thread":lane.task(),"report":lane.report(),
             "body":json!({"review":review,"verdict":verdict}).to_string()}),
         );
+    }
+
+    fn close(&self, lane: &Lane) {
+        let mut closed = lane.pr.clone();
+        closed["state"] = json!("closed");
+        closed["merged_at"] = Value::Null;
+        self.save(&format!("lanes/pull-{}", lane.number), &closed);
+        self.save(lane.pr["head"]["ref"].as_str().unwrap(), &closed);
+        self.ci(lane, "in_progress", Value::Null);
     }
 
     fn repaired(&self, lane: &Lane, cause: &str) {
@@ -420,50 +441,4 @@ fn a_withdrawn_report_with_an_unknown_publication_costs_one_lane() {
     assert!(q.exists(
         "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.publishing')=1"
     ));
-}
-
-#[test]
-fn a_blocker_waits_for_the_rerun_the_queue_already_asked_for() {
-    let (q, commits) = Queue::start(&["first", "second", "third"]);
-    let first = q.publish("first", &commits[0], 7);
-    q.publish("second", &commits[1], 8);
-    helpers::review(&q.w, &first.task(), &first.head, None);
-    q.rerun(&first);
-    q.judge(&first, "blocker");
-    q.logged("ws-first-report waits for its requested rerun");
-    q.polls();
-    assert_eq!((q.posts().len(), q.holders()), (2, 2));
-    q.attempt(&first, 2, "in_progress", Value::Null);
-    q.repaired(&first, "검토가 막았습니다");
-    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
-    q.publish("third", &commits[2], 9);
-}
-
-#[test]
-fn a_withdrawn_report_stops_its_own_run_before_its_lane_is_reused() {
-    let (mut q, commits) = Queue::start(&["first", "second", "third"]);
-    let first = q.publish("first", &commits[0], 7);
-    q.publish("second", &commits[1], 8);
-    q.wait("confirmed publication", || {
-        q.exists("SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND confirmed=1")
-    });
-    q.save(
-        &format!("lanes/ci-{}", first.head),
-        &json!({"workflow_runs":[]}),
-    );
-    q.w.apply(
-        "withdraw-first",
-        "commander",
-        json!({"operation":"cancel","task":"ws-first-task",
-        "expected":q.w.basis_for("ws-first-task"),"reason":"Withdraw before GitHub lists the run"}),
-    );
-    q.logged("ws-first-report held. Its Verify run is not listed yet");
-    q.restart();
-    q.polls();
-    assert_eq!((q.posts().len(), q.holders()), (2, 2));
-    fs::write(q.root.join("same-head"), "").unwrap();
-    q.ci(&first, "in_progress", Value::Null);
-    fs::remove_file(q.root.join("same-head")).unwrap();
-    q.publish("third", &commits[2], 9);
-    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
 }

@@ -196,8 +196,7 @@ fn publish(
                 "hold_reason":error.to_string()}));
         }
         Err(error) if error.is::<github_publish::ClosedUnmerged>() => {
-            return Ok(json!({"terminal_hold":true,"observed_publication":observed,
-                "hold_reason":format!("Queue report {} held. {error}", work.report)}));
+            return super::stale::closed(gh, work, (&base, &head), &*error);
         }
         Err(error) if error.is::<github_publish::PublicationUncertain>() => {
             return Ok(json!({"flight":true,
@@ -251,7 +250,7 @@ fn publish(
     );
     let mut facts = match result {
         Err(error) if error.is::<manual::Blocker>() => {
-            super::stale::blocked(gh, work, number, &head, format!("{label}. {error}"))?
+            super::stale::blocked(gh, work, (&base, &head), format!("{label}. {error}"))?
         }
         Err(error) => {
             let mut facts = json!({"review_detail":label,

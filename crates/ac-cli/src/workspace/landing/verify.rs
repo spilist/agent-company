@@ -217,18 +217,14 @@ pub(in crate::workspace::landing) enum Stop {
     Ended(Value),
 }
 
-pub(in crate::workspace::landing) fn stop(gh: &GitHub, number: u64, sha: &str) -> Result<Stop> {
+pub(in crate::workspace::landing) fn stop(gh: &GitHub, branch: &str, sha: &str) -> Result<Stop> {
     let path =
         format!("actions/workflows/verify.yml/runs?event=pull_request&head_sha={sha}&per_page=100");
     let runs = get(gh, &path)?;
-    let Some(run) = rows(&runs, "workflow_runs")?.iter().find(|run| {
-        run["head_sha"] == sha
-            && run["pull_requests"].as_array().is_some_and(|pulls| {
-                pulls
-                    .iter()
-                    .any(|p| p["number"] == number && p["head"]["sha"] == sha)
-            })
-    }) else {
+    let Some(run) = rows(&runs, "workflow_runs")?
+        .iter()
+        .find(|run| run["head_sha"] == sha && run["head_branch"] == branch)
+    else {
         return Ok(Stop::Unlisted);
     };
     let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;

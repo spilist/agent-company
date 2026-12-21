@@ -106,31 +106,46 @@ pub(super) fn yielded(
         Err(error) => return Err(error),
     }
     facts["observed_publication"] = observed.clone();
-    abandoned(gh, work, number, head, facts)
+    abandoned(gh, work, (base, head), false, facts)
 }
 
 pub(super) fn blocked(
     gh: &super::github::GitHub,
     work: &super::Work,
-    number: u64,
-    head: &str,
+    (base, head): (&str, &str),
     detail: String,
 ) -> super::Result<Value> {
     let facts = json!({"review":"blocker","review_detail":detail});
-    abandoned(gh, work, number, head, facts)
+    abandoned(gh, work, (base, head), false, facts)
+}
+
+pub(super) fn closed(
+    gh: &super::github::GitHub,
+    work: &super::Work,
+    (base, head): (&str, &str),
+    error: &dyn std::error::Error,
+) -> super::Result<Value> {
+    let facts = json!({"terminal_hold":true,"observed_publication":{"base":base,"head":head},
+        "hold_reason":format!("Queue report {} held. {error}", work.report)});
+    abandoned(gh, work, (base, head), true, facts)
+}
+
+pub(super) fn branch(report: &str, base: &str) -> super::Result<String> {
+    let identity = crate::storage::digest(format!("{report}:{base}").as_bytes());
+    super::github_publish::branch(&identity)
 }
 
 fn abandoned(
     gh: &super::github::GitHub,
     work: &super::Work,
-    number: u64,
-    head: &str,
+    (base, head): (&str, &str),
+    closed: bool,
     mut facts: Value,
 ) -> super::Result<Value> {
-    match super::manual::stop(gh, number, head)? {
-        super::manual::Stop::Unlisted => Ok(json!({"flight":true,"hold_reason":format!(
+    match super::manual::stop(gh, &branch(&work.report, base)?, head)? {
+        super::manual::Stop::Unlisted if !closed => Ok(json!({"flight":true,"hold_reason":format!(
             "Queue report {} waits for the Verify run of {head} before yielding", work.report)})),
-        super::manual::Stop::Cancelled => Ok(facts),
+        super::manual::Stop::Unlisted | super::manual::Stop::Cancelled => Ok(facts),
         super::manual::Stop::Ended(run) => {
             facts["ended"] = run;
             Ok(facts)

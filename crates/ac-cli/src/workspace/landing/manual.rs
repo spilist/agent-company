@@ -227,23 +227,23 @@ pub(super) fn submit(
     // grants nothing. The successful path reads the whole discussion again.
     if integration.is_some()
         && let Err(error) = &tested
-        && let Some(mut facts) = ci_facts(&**error)
     {
-        let pending = facts["ci"] == "pending";
+        let facts = ci_facts(&**error);
+        let pending = facts.as_ref().is_some_and(|f| f["ci"] == "pending");
         if pending {
             super::absence::reset(git, task)?;
         }
-        let review = match receipt(gh, number, head, &pr) {
-            Ok(review) => Some(review),
-            Err(error) if !pending && !review_pending(&*error) => return Err(error),
-            Err(_) => None,
-        };
-        if let Some(review) = review {
+        let review = receipt(gh, number, head, &pr);
+        let settled = facts.is_some() && !pending;
+        if settled && review.as_ref().is_err_and(|e| !review_pending(&**e)) {
+            return review.map(|_| Value::Null);
+        }
+        if let Ok(review) = review {
             let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
             if verdict == "blocker" {
                 return Err(Blocker(detail).into());
             }
-            if pending && verdict == "unknown" {
+            if let Some(mut facts) = facts.filter(|_| pending && verdict == "unknown") {
                 facts["review_request"] = json!(detail);
                 facts["hold_reason"] = json!(error.to_string());
                 return Ok(facts);

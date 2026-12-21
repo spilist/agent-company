@@ -232,7 +232,7 @@ fn exercise_queue(close_first: bool) {
             save(
                 "ci",
                 json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
+            "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
             )
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.

@@ -219,7 +219,7 @@ fn exercise(mode: &str) {
             save(
                 "ci",
                 json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
+            "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
             )
         };
         verified();
@@ -249,6 +249,7 @@ fn exercise(mode: &str) {
         helpers::green(save, &moved);
         let mut foreign = first.clone();
         foreign["number"] = json!(99);
+        foreign["head"]["ref"] = json!("another");
         helpers::running(save, head, &foreign, "in_progress");
         w.start();
         let waiting = format!("waits for the Verify run of {head}");
