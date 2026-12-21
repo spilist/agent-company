@@ -39,7 +39,7 @@ pub(super) fn thread_ids<C>(
     ids
 }
 
-pub(super) fn reviewers(
+pub(in crate::workspace) fn reviewers(
     grants: &[GrantView],
     commissions: &[CommissionView],
     journal: &journal::Journal,
