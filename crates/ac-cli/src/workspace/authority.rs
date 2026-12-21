@@ -82,29 +82,6 @@ pub fn source(db: &Connection, authority: &Authority) -> Result<Option<journal::
     }
 }
 
-/// Check every scope before sharing a peer host, including grants on
-/// other tasks and the current holder of each commission.
-pub(super) fn any_work(db: &Connection, actor: &str) -> Result<bool> {
-    fn target(scope: &Scope) -> Option<&str> {
-        match scope {
-            Scope::Company => None,
-            Scope::Target { key } => Some(key),
-        }
-    }
-    Ok(grants(db)?
-        .iter()
-        .any(|g| matches(g, actor, target(&g.grant.scope), Capability::Work))
-        || super::lifecycle::all(db)?.iter().any(|c| {
-            super::lifecycle::matches(
-                c,
-                actor,
-                target(&c.commission.scope),
-                Capability::Work,
-                c.generation,
-            )
-        }))
-}
-
 pub(super) fn may_assess(
     granted: &[GrantView],
     bound: &[CommissionView],

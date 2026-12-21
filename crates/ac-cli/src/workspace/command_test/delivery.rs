@@ -16,6 +16,7 @@ use std::{
 const NOT_CLEAR: &str = "agent does not report whether its input is clear";
 #[derive(Default)]
 struct Stand {
+    distinct_panes: bool,
     panes: Vec<Value>,
     peers: Vec<Value>,
     base: String,
@@ -147,9 +148,7 @@ impl Overlord {
             let record = ["tree/", ""].into_iter().find_map(|prefix| {
                 std::fs::read_to_string(format!("{root}/{prefix}.worker/.ac/worker.json")).ok()
             });
-            let created = json!({"sent":sent,"record":record});
-            stand.posts.push((true, 201, created));
-            (200, json!({"pane":"%5"}))
+            (200, worker_helpers::created(&mut stand, sent, record))
         } else {
             assert!(head.starts_with("post /api/keys "), "{head}");
             let marked = head.contains("\r\nx-overlord: ") && !head.contains("\r\norigin: ");

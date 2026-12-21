@@ -131,7 +131,12 @@ pub(super) fn window(
             seat::forget_requested(store, name);
         }
     };
-    let claim = match slots::claim(checkout, name, commit) {
+    let acquire = if record["peer"] == true {
+        slots::claim_peer
+    } else {
+        slots::claim
+    };
+    let claim = match acquire(checkout, name, commit) {
         Ok(claim) => claim,
         Err(error) => {
             forget();
@@ -139,12 +144,17 @@ pub(super) fn window(
         }
     };
     let token = claim["token"].as_str().unwrap_or_default();
-    let tree =
-        fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
+    let release_slot = || slots::release(token, false).map_err(StartFailure::held);
+    let fail = |error: StartFailure| -> StartFailure {
+        let _ = slots::release(token, false).or_else(|_| slots::release(token, true));
+        error
+    };
+    let tree = fs::canonicalize(claim["tree"].as_str().unwrap_or_default())
+        .map_err(|error| fail(StartFailure::held(error)))?;
     let files = tree.join(".worker");
-    fs::create_dir(&files).map_err(StartFailure::held)?;
-    fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
-    let ac = std::env::current_exe().map_err(StartFailure::held)?;
+    fs::create_dir(&files).map_err(|error| fail(StartFailure::held(error)))?;
+    fs::write(files.join(".gitignore"), "*\n").map_err(|error| fail(StartFailure::held(error)))?;
+    let ac = std::env::current_exe().map_err(|error| fail(StartFailure::held(error)))?;
     // The installer retains only two releases. A prompt can outlive both.
     let client = ac
         .ancestors()
@@ -171,20 +181,22 @@ You may use subagents for independent parts and for read-only review that does n
     );
     prompt.push_str(tail);
     let files = files.join(CONTROL);
-    fs::create_dir(&files).map_err(StartFailure::held)?;
-    fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
+    fs::create_dir(&files).map_err(|error| fail(StartFailure::held(error)))?;
+    let save = |record: &Value| write(token, files.join("worker.json"), record.to_string());
+    save(&record).map_err(|error| fail(StartFailure::held(error)))?;
+    fs::write(files.join("prompt.txt"), prompt).map_err(|error| fail(StartFailure::held(error)))?;
     let request = format!(
         "acw-{:x}",
         std::time::UNIX_EPOCH
             .elapsed()
-            .map_err(StartFailure::held)?
+            .map_err(|error| fail(StartFailure::held(error)))?
             .as_nanos()
     );
     record["request"] = json!(request);
     if record["agent"] == "pi" {
         record["pi_concurrency"] = json!(
             super::launch::pi_concurrency()
-                .map_err(StartFailure::from)?
+                .map_err(|error| fail(StartFailure::from(error.to_string())))?
                 .unwrap_or_else(|| "1".into())
         );
     }
@@ -192,11 +204,10 @@ You may use subagents for independent parts and for read-only review that does n
         // The pane need not inherit the selecting service's environment.
         record["quota_base"] = json!(base);
     }
-    let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
+    let (begun, _) =
+        begin(&record, &tree, &files).map_err(|error| fail(StartFailure::held(error)))?;
     let cwd = begun.cwd.to_string_lossy();
-    let save = |record: &Value| write(token, files.join("worker.json"), record.to_string());
-    let release_slot = || slots::release(token, false).map_err(StartFailure::held);
-    save(&record).map_err(StartFailure::held)?;
+    save(&record).map_err(|error| fail(StartFailure::held(error)))?;
     let release = |error: String| {
         release_slot()?;
         forget();

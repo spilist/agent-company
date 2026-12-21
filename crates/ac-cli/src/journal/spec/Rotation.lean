@@ -242,17 +242,17 @@ theorem peer_requires_all_observations (current fit mapped equipped authorized u
 
 
 /-- A fresh peer start has no session yet: it needs no prior work grant or capability list,
-and the host must be unoccupied (`peerOccupies`). -/
-def peerStart (current fit mapped unoccupied : Bool) : Bool :=
-  peerCandidate current fit mapped true true unoccupied
+and the host needs one free seat (`room`); another worker on the host is not an input. -/
+def peerStart (current fit mapped room : Bool) : Bool :=
+  peerCandidate current fit mapped true true room
 
-theorem peer_start_is_a_peer_candidate (current fit mapped unoccupied : Bool) :
-    peerStart current fit mapped unoccupied =
-      peerCandidate current fit mapped true true unoccupied := rfl
+theorem peer_start_is_a_peer_candidate (current fit mapped room : Bool) :
+    peerStart current fit mapped room =
+      peerCandidate current fit mapped true true room := rfl
 
 theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs)
-    (fit mapped unoccupied : Bool) :
-    peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
+    (fit mapped room : Bool) :
+    peerStart (offerCurrent ageMs aheadMs) fit mapped room = false := by
   simp [peerStart, peerCandidate, offerCurrent, Nat.not_lt.mpr old]
 
 /-- Reassigning a thread cannot turn a cancelled or recalled window into an input target. -/
@@ -282,52 +282,53 @@ theorem recall_requires_cancelled_owner (r c g o p : Bool) :
 def peerRecalled (revoked returned authorized : Bool) : Bool :=
   revoked && returned && !authorized
 
-/-- An older controller may already have let a reported worker take again. -/
-def peerOccupies (active reported recalled : Bool) : Bool :=
-  active || !(reported || recalled)
+/-- A host has room for one more reservation only when its reported free seats exceed
+the open rows absent from the peer's held snapshot. -/
+def peerRoom (unheld free : Nat) : Bool := unheld < free
 
-theorem retirement_requires_evidence (a p v r w : Bool) :
-    peerOccupies a p (peerRecalled v r w) = false ↔
-      a = false ∧ (p = true ∨ (v = true ∧ r = true ∧ w = false)) := by
-  cases p <;> simp [peerOccupies, peerRecalled, and_assoc]
+theorem peer_room_iff (unheld free : Nat) :
+    peerRoom unheld free = true ↔ unheld < free := by simp [peerRoom]
 
-/-- What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
-lost reply never opens a second reservation; any other occupying row makes the host busy; only a
-host whose open rows all retire may get a fresh reservation. -/
+/-- What a host's reserve gets from its unheld open rows, reported free seats and fresh room.
+An unheld reserved row blocks a fresh reservation only when no fresh seat remains, and is then
+replayed for discovery; a nomination without room is stale. A held open row never blocks a fresh
+reservation. -/
 inductive PeerReserve where
-  | replay | busy | fresh | stale
+  | replay | full | fresh | stale
   deriving Repr, DecidableEq
 
-def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
-  if anyOccupying then .busy
-  else if anyReserved then (if nominated then .stale else .replay)
-  else .fresh
+def peerReserve (replayable free fresh nominated : Bool) : PeerReserve :=
+  if nominated then (if fresh then .fresh else .stale)
+  else if fresh then .fresh
+  else if free && replayable then .replay
+  else .full
 
 theorem discovery_recovers_a_reserved_row :
-    peerReserve true false false = .replay := rfl
+    peerReserve true true false false = .replay := rfl
 
-theorem a_nomination_never_replays (reserved occupied : Bool) :
-    peerReserve reserved occupied true ≠ .replay := by
-  cases reserved <;> cases occupied <;> decide
+theorem a_nomination_never_replays (replayable free fresh : Bool) :
+    peerReserve replayable free fresh true ≠ .replay := by
+  cases replayable <;> cases free <;> cases fresh <;> decide
 
-theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
-    peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by
-  cases reserved <;> cases occupied <;> cases nominated <;> decide
+theorem a_fresh_reservation_needs_room (replayable free fresh nominated : Bool) :
+    peerReserve replayable free fresh nominated = .fresh → fresh = true := by
+  cases replayable <;> cases free <;> cases fresh <;> cases nominated <;> decide
 
-theorem retiring_workers_never_block_a_fresh_reservation :
-    peerReserve false (peerOccupies false true false) true = .fresh := rfl
+theorem a_held_worker_never_blocks_a_fresh_reservation :
+    peerReserve false true true true = .fresh := rfl
 
 /-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
-def peerPhase (reported taken reserved confirmed : Bool) : String :=
-  if reported then "reported"
+def peerPhase (reported taken reserved confirmed orphan : Bool) : String :=
+  if reserved then "reserved"
+  else if orphan then "held"
+  else if reported then "reported"
   else if taken then "taken"
-  else if reserved then "reserved"
   else if confirmed then "started"
   else "held"
 
-theorem started_requires_confirmation (reported taken reserved confirmed : Bool) :
-    peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
-  cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
+theorem started_requires_confirmation (reported taken reserved confirmed orphan : Bool) :
+    peerPhase reported taken reserved confirmed orphan = "started" → confirmed = true := by
+  cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> cases orphan <;> decide
 
 /-- Explain a closed gate before task-specific waits. A retry deadline is actionable
 even when other tasks require manual pickup. Each input describes the whole snapshot. -/
@@ -446,7 +447,7 @@ rust_module rules where
   emit_fn peerCanTake
   emit_fn peerRecall
   emit_fn peerRecalled
-  emit_fn peerOccupies
+  emit_fn peerRoom
   emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerReserve
   emit_fn peerPhase

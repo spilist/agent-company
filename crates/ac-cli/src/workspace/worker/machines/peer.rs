@@ -1,7 +1,4 @@
-//! One tick on a peer: follow the worker this machine started, or reserve one ready task from
-//! the controller and start a CLI for it. Every act that needs workspace authority goes to the
-//! controller through COMMAND; the peer keeps only the started worker's own key.
-use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
+use super::{Result, network, overlord, retire, rotation, rules, survey};
 use crate::{
     slots,
     workspace::{
@@ -15,7 +12,9 @@ use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{fs, path::Path, sync::Arc};
 
+mod finish;
 mod key;
+use finish::finish;
 mod transport;
 use key::{keep, key_path};
 use transport::ask;
@@ -56,26 +55,6 @@ fn launch(
         "agent":record["agent"],"pane":record["pane"]}))
 }
 
-/// Releases the slot only after the controller confirmed the finish.
-fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()> {
-    let reply = ask(command, &json!({"op":"finish","name":name,"gone":true}))?;
-    if reply["act"] != "finished" {
-        return Err(format!("The controller did not finish {name}: {reply}").into());
-    }
-    let key = key_path(store, name)?;
-    if key.exists() {
-        fs::remove_file(key)?;
-    }
-    if !token.is_empty() {
-        slots::release(token, false)?;
-    }
-    Ok(())
-}
-
-/// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
-/// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
-/// the answer includes only the current take and bounded observation evidence.
-/// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
 fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
@@ -152,7 +131,6 @@ pub(in crate::workspace) struct Observed {
     release: Option<bool>,
 }
 
-/// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
 pub(in crate::workspace) async fn serve_facts(
     State(app): State<Arc<App>>,
     Extension(Actor(actor)): Extension<Actor>,
@@ -165,8 +143,6 @@ pub(in crate::workspace) async fn serve_facts(
     blocking(move || {
         crate::journal::store::validate_key(&task)?;
         let facts = own_facts(&app.root, &actor, &task, release == Some(true))?;
-        // Older peers might type exit into an idle cancelled worker, or
-        // release its slot on a missed listing. They still run discovery.
         if facts["retiring"] == true && retirement != Some(true) {
             let problem = "Update the peer before cleaning up this cancelled worker";
             if let Some(host) = super::host::starter(&app.root, &actor) {
@@ -181,6 +157,7 @@ pub(in crate::workspace) async fn serve_facts(
 
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
+    let pending_finish = files.join("finish").exists();
     let (status, marked, child) = window::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
@@ -189,6 +166,28 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(base)?;
     let key = key_path(store, name)?;
+    if pending_finish {
+        if panes.iter().any(|p| ours(&p)) {
+            return Ok(
+                json!({"name":name,"act":"look","says":format!("Look: pane still exists for {name}")}),
+            );
+        }
+        if !slots::uncommitted(&tree)?.is_empty() {
+            return Ok(
+                json!({"name":name,"act":"look","says":format!("Look: slot holds changes for {name}")}),
+            );
+        }
+        let cwd = record["cwd"].as_str().unwrap_or_default();
+        if let Some((live, program)) = reclaim::live_in_slot(base, cwd, &tree)? {
+            return Ok(
+                json!({"name":name,"act":"look","says":format!("Look: pane {live} still runs {program} in the slot of {name}")}),
+            );
+        }
+        finish(store, command, name, &token)?;
+        return Ok(
+            json!({"name":name,"task":record["task"],"agent":record["agent"],"act":"release","says":format!("Released {name} after a pending finish")}),
+        );
+    }
     let read = |release| transport::facts(endpoint, &key, &record["task"], release);
     let seen = read(false)?;
     let recheck = |release| transport::recheck(read(release)?, &seen, release);
@@ -269,8 +268,6 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             } else if let Some(pane_id) = pane_id
                 && overlord::sessions(base)?.iter().any(|p| here(&p))
             {
-                // The CLI holds no key. Close its window and mark it ended; a later tick releases
-                // the slot through the ordinary release once the pane is seen gone.
                 overlord::close(base, pane_id)?;
                 window::write(&token, files.join("exit"), "")?;
                 act = generated::Act::Close;
@@ -327,7 +324,10 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                     name,
                     || recheck(agent_name == "opencode"),
                 ) {
-                    Ok(_guard) => finish(store, command, name, &token)?,
+                    Ok(_guard) => {
+                        window::write(&token, files.join("finish"), "")?;
+                        finish(store, command, name, &token)?;
+                    }
                     Err(error) => {
                         act = generated::Act::Look;
                         says = format!(
@@ -346,10 +346,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     )
 }
 
-/// One tick of the peer service. With TARGET as the pane beside which windows open.
-///
-/// Every worker this peer started is followed, each on its own: one worker's failure, or a worker
-/// that waits because its CLI's input cannot be read, is reported in its own entry and never keeps
+/// Follow every local worker once. A failure specific to one worker never keeps
 /// the others or a new reservation from progressing. A failure every worker shares (Overlord's
 /// session list) stops the tick before anything is reserved. The tick fails, after the reserve
 /// step, when any worker needs a person, so a held worker stays visible on every tick.
@@ -399,7 +396,7 @@ fn start(
     base: &str,
     command: &[&str],
 ) -> Result<Value> {
-    let free = seat::free_slots()?;
+    let (free, held_names) = slots::snapshot()?;
     if free == 0 {
         return Ok(json!({"act":"idle","free_slots":0}));
     }
@@ -407,7 +404,7 @@ fn start(
         return Ok(hold);
     }
     let (survey, _) = survey(base)?;
-    let request = json!({"op":"discover","survey":survey,"free_slots":free});
+    let request = json!({"op":"discover","survey":survey,"free_slots":free,"held":held_names});
     let mut reply = ask(command, &request)?;
     if reply["act"] == "offers" {
         let local = resume::held()?;
@@ -444,7 +441,8 @@ fn start(
             hold["held"] = reply["held"].take();
             return Ok(hold);
         }
-        let claim = json!({"op":"reserve","choice":choice,"survey":survey,"repositories":[choice["repository"]],"free_slots":seat::free_slots()?});
+        let (free_now, held_now) = slots::snapshot()?;
+        let claim = json!({"op":"reserve","choice":choice,"survey":survey,"repositories":[choice["repository"]],"free_slots":free_now,"held":held_now});
         let result = ask(command, &claim)?;
         if result["act"] == "reserved" && result["task"] != choice["task"] {
             return Err("Controller returned a different task".into());
@@ -468,6 +466,7 @@ fn start(
     if resume::already_held(&holding, task, true) {
         // The controller finished an earlier worker of TASK whose slot this peer still holds,
         // as after a lost finish reply: a second slot for one task waits for that one's release.
+        finish(store, command, &name, "")?;
         return Ok(json!({"act":"look","name":name,"task":task,
             "says":format!("Look: this peer still holds a slot for task {task}; {name} is not started")}));
     }

@@ -1,12 +1,15 @@
 //! The ledger identifies the automatic session. Only the journal can establish
 //! that it has lost both its work authority and its conversations.
 use super::{
-    Connection, Controller, OptionalExtension, Path, Reservation, Result, json, named_row, params,
-    read_ledger, rules,
+    Connection, Controller, OptionalExtension, Path, Reservation, Result, json, named_row, open,
+    params, read_ledger, rules,
 };
 use crate::{
     journal::{generated::Phase, types::Task},
-    workspace::authority,
+    workspace::{
+        authority, lifecycle,
+        types::{Capability, Scope},
+    },
 };
 
 /// TASK's journal document, absent for an unknown task.
@@ -115,15 +118,38 @@ pub(in crate::workspace) fn silent(db: &Connection, root: &Path, name: &str) -> 
 
 /// Inside the same transaction as Claim. The ledger's name/task binding
 /// predates registration and survives finish. Replays bypass execution.
-pub(in crate::workspace) fn check_take(db: &Connection, root: &Path, name: &str) -> Result<()> {
-    let Some(row) = reservation(root, name)? else {
-        return Ok(());
-    };
-    // Use the original task even if a later grant names another one.
-    let task = task_document(db, &row.task)?.ok_or("Missing peer task")?;
-    let revoked = revoked(db, name, &row.task)? == Some(true);
-    if !rules::peer_can_take(true, reported(Some(&task), name), revoked) {
-        return Err("This peer worker has retired".into());
+pub(in crate::workspace) fn check_take(
+    db: &Connection,
+    root: &Path,
+    name: &str,
+    task: &str,
+) -> Result<()> {
+    if let Some(row) = reservation(root, name)? {
+        if row.state != "finished" && row.task != task {
+            return Err("A peer worker may only take its reserved task".into());
+        }
+        if let Some(original) = task_document(db, &row.task)? {
+            let revoked = revoked(db, name, &row.task)? == Some(true);
+            if !rules::peer_can_take(true, reported(Some(&original), name), revoked) {
+                return Err("This peer worker has retired".into());
+            }
+        } else if row.state != "finished" {
+            return Err("A peer reservation names an unknown task".into());
+        }
+    }
+    for row in open(root)? {
+        if row.state == "finished" || row.name == name || row.task != task {
+            continue;
+        }
+        let routed: bool = row.state == "reserved"
+            || db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1 AND session=?2 AND target_key=?3)",
+                params![row.task, row.name, format!("task:{}", row.task)],
+                |r| r.get(0),
+            )?;
+        if routed {
+            return Err("This task is reserved to another peer worker".into());
+        }
     }
     Ok(())
 }
@@ -136,16 +162,6 @@ fn returned(db: &Connection, name: &str, task: &str) -> Result<bool> {
         params![task, name, format!("task:{task}")],
         |r| r.get(0),
     )?)
-}
-
-fn recalled(db: &Connection, name: &str, task: &str) -> Result<bool> {
-    let revoked = revoked(db, name, task)? == Some(true);
-    let authorized = revoked && authority::any_work(db, name)?;
-    Ok(rules::peer_recalled(
-        revoked,
-        returned(db, name, task)?,
-        authorized,
-    ))
 }
 
 fn assigned(db: &Connection, row: &Reservation) -> Result<Option<i64>> {
@@ -226,13 +242,36 @@ impl Controller<'_> {
     }
 }
 
-pub(super) fn occupies(db: &Connection, row: &Reservation) -> Result<bool> {
-    let Some(task) = task_document(db, &row.task)? else {
+pub(in crate::workspace::worker::machines) fn live_work(
+    db: &Connection,
+    exclude: &[&str],
+    task: &str,
+) -> Result<bool> {
+    let target = format!("task:{task}");
+    // Standing company permission is not a claim on every ready task.
+    // check_take serializes competing workers with the reservation.
+    let scoped = |scope: &Scope| matches!(scope, Scope::Target { key } if key == &target);
+    let grants = authority::grants(db)?;
+    if grants.iter().any(|grant| {
+        grant.revoked_at.is_none()
+            && !exclude.contains(&grant.grant.session.as_str())
+            && grant.grant.capabilities.contains(&Capability::Work)
+            && scoped(&grant.grant.scope)
+    }) {
         return Ok(true);
-    };
-    Ok(rules::peer_occupies(
-        active(db, &row.name)?,
-        reported(Some(&task), &row.name),
-        recalled(db, &row.name, &row.task)?,
-    ))
+    }
+    let commissions = lifecycle::all(db)?;
+    Ok(commissions.iter().any(|view| {
+        scoped(&view.commission.scope)
+            && view.session.as_deref().is_some_and(|actor| {
+                !exclude.contains(&actor)
+                    && lifecycle::matches(
+                        view,
+                        actor,
+                        Some(&target),
+                        Capability::Work,
+                        view.generation,
+                    )
+            })
+    }))
 }

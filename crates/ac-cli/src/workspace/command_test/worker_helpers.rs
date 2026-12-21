@@ -1,5 +1,5 @@
 use super::{Overlord, until};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub(crate) fn opencode_login(root: &std::path::Path) {
     let dir = root.join(".local/share/opencode");
@@ -100,7 +100,14 @@ pub(crate) fn check_limits(
             return (out, None);
         };
         let tick: Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(tick["reserve"]["act"], "busy", "{tick}");
+        assert_eq!(
+            (
+                tick["reserve"]["act"].clone(),
+                tick["reserve"]["free_slots"].clone()
+            ),
+            (json!("idle"), json!(0)),
+            "{tick}"
+        );
         let worker = peer_entry(&tick, name);
         assert_eq!(tick["act"] == "look", worker["act"] == "look", "{tick}");
         assert_eq!(out.status.success(), tick["act"] != "look", "{tick}");
@@ -370,4 +377,27 @@ pub(crate) fn peer_entry(tick: &Value, name: &str) -> Value {
         .find(|w| w["name"] == name)
         .cloned()
         .unwrap_or_else(|| panic!("{name} is missing from {tick}"))
+}
+
+impl Overlord {
+    pub(crate) fn distinct_panes(&self) {
+        self.0.lock().unwrap().distinct_panes = true;
+    }
+}
+
+pub(super) fn created(stand: &mut super::Stand, sent: Value, record: Option<String>) -> Value {
+    let pane = if stand.distinct_panes {
+        stand
+            .panes
+            .iter()
+            .find(|p| p["agent"] == "shell" && p["cwd"] == sent["cwd"])
+            .expect("a shell at the claimed slot")["pane"]
+            .clone()
+    } else {
+        json!("%5")
+    };
+    stand
+        .posts
+        .push((true, 201, json!({"sent":sent,"record":record})));
+    json!({"pane":pane})
 }

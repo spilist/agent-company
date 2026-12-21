@@ -358,7 +358,7 @@ impl Peer {
 fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let mut w = controller(&["fixture"], &["second", "third"]);
     w.apply("queued", MAIN, json!({"operation":"comment","thread":THIRD,"body":"Queued for the next seat."}));
-    let peer = Peer::new(&w);
+    let peer = Peer::new(&w); peer.capacity.set("1");
     peer.stand.set(vec![peer.shell()]);
     assert_eq!(peer.step(&w)["act"], "idle", "the switch is off");
     switch(&w, "on", true, &[], 0);
@@ -378,7 +378,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert!(!prompt.contains(&w.store.display().to_string()), "no controller path reaches the peer");
     // The CLI waits for its key until overlord names its session; then the controller registers it.
     let unseen = peer.step(&w);
-    assert_eq!((unseen["workers"][0]["act"].clone(), unseen["reserve"]["act"].clone()), (json!("wait"), json!("following")), "{unseen}");
+    assert_eq!((unseen["workers"][0]["act"].clone(), unseen["reserve"]["act"].clone(), unseen["reserve"]["free_slots"].clone()), (json!("wait"), json!("idle"), json!(0)), "{unseen}");
     assert_eq!(peer.stand.posts(201).len(), 1, "a replayed reservation opens no second window");
     fs::write(files.join("agent"), "123").unwrap();
     // A folder trust dialog before any session id becomes one commander question.
@@ -401,7 +401,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(registered["pickup"], "unobserved");
     assert!(registered["last"].is_null());
     let working = peer.step(&w);
-    assert_eq!((working["workers"][0]["act"].clone(), working["reserve"]["act"].clone()), (json!("wait"), json!("busy")), "an unreported worker occupies its host: {working}");
+    assert_eq!((working["workers"][0]["act"].clone(), working["reserve"]["act"].clone(), working["reserve"]["free_slots"].clone()), (json!("wait"), json!("idle"), json!(0)), "the only seat is busy: {working}");
     // Use the snapshot the peer can actually read before take.
     let view = success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace","show",&w.endpoint]).arg(&kept).output().unwrap());
     let assigned = thread(&view, TASK);
@@ -497,4 +497,4 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert!(ledger(&w).iter().all(|(_, _, s)| s == "finished"));
     assert_eq!(thread(&w.show(), THIRD)["session"], MAIN, "the refused worker was never assigned");
 }
-#[path = "peer_limit_test.rs"] #[rustfmt::skip] mod peer_limit_test;
+#[path = "peer_limit_test.rs"] #[rustfmt::skip] mod peer_limit_test; #[path = "peer_capacity.rs"] mod peer_capacity;

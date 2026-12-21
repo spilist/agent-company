@@ -3,6 +3,35 @@ use super::*;
 
 pub(super) fn command(peer: &Peer, w: &Workspace) -> Vec<String> {
     let mut command = host_command(w, "fixture");
+    if peer.root.join("drop-finish").exists() {
+        command.splice(0..0, [
+            "/bin/sh".into(), "-ec".into(), r#"
+body=$(cat)
+if test -f "$0" && printf '%s' "$body" | grep -q '"op":"finish"'; then
+  printf '%s' "$body" | "$@" >/dev/null
+  rm "$0"
+  exit 71
+fi
+printf '%s' "$body" | "$@""#.into(),
+            peer.root.join("drop-finish").display().to_string(),
+        ]);
+    }
+    if peer.root.join("race-claim").exists() {
+        command.splice(0..0, [
+            "/bin/sh".into(), "-ec".into(), r#"
+ac=$1
+shift
+body=$(cat)
+reply=$(printf '%s' "$body" | "$@")
+if test -f "$0/race-claim" && printf '%s' "$body" | grep -q '"op":"reserve"'; then
+  AC_SLOTS="$0/slots" AC_SLOT_COUNT=1 "$ac" slot claim "$0/project" other-claim >/dev/null
+  rm "$0/race-claim"
+fi
+printf '%s' "$reply""#.into(),
+            peer.root.display().to_string(),
+            env!("CARGO_BIN_EXE_ac").into(),
+        ]);
+    }
     if peer.root.join("change-path").exists() {
         command.splice(0..0, [
             "/bin/sh".into(), "-ec".into(), r#"
@@ -69,7 +98,7 @@ fn restriction_during_reserve_and_replay_then_one_start() {
     let started = peer.step(&w);
     assert_eq!(started["act"], "started", "{started}");
     assert_eq!(started["reserve"]["name"], name);
-    assert_eq!(peer.step(&w)["act"], "following");
+    assert_eq!(peer.step(&w)["act"], "idle");
     assert_eq!(peer.stand.posts(201).len(), 1);
 
     let files = peer.slot().join("tree/.worker/.ac");
@@ -134,7 +163,7 @@ fn restriction_during_create_or_enter_retires_the_empty_pane() {
         fs::remove_file(peer.store.join("network-hold")).unwrap();
         peer.stand.set(vec![peer.shell()]);
         assert_eq!(peer.step(&w)["act"], "started");
-        assert_eq!(peer.step(&w)["act"], "following");
+        assert_eq!(peer.step(&w)["act"], "idle");
         assert_eq!(peer.stand.posts(201).len(), 2);
     }
 }

@@ -8,6 +8,9 @@ use std::{
 };
 
 mod cache;
+mod capacity;
+use capacity::occupancy;
+pub(crate) use capacity::{availability, snapshot};
 pub mod generated;
 mod trust;
 
@@ -61,7 +64,6 @@ struct Slot {
 #[derive(Serialize, Deserialize, Default)]
 struct State {
     slots: Vec<Slot>,
-    /// One identity per root stamped on worker rows. Legacy files have none.
     #[serde(default)]
     inventory: Option<String>,
 }
@@ -230,6 +232,12 @@ fn empty(scratch: &Path) -> Result<()> {
 }
 
 pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Value> {
+    claim_scoped(repository, owner, revision, false)
+}
+pub(crate) fn claim_peer(repository: &Path, owner: &str, revision: &str) -> Result<Value> {
+    claim_scoped(repository, owner, revision, true)
+}
+fn claim_scoped(repository: &Path, owner: &str, revision: &str, peer: bool) -> Result<Value> {
     if owner.is_empty() || owner.chars().count() > 80 || owner.chars().any(char::is_control) {
         return Err("OWNER is one line of at most 80 characters".into());
     }
@@ -249,6 +257,9 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
             slot.prepare_failed = false;
         }
         let mut unavailable = occupancy(state, count);
+        if peer && state.slots.iter().filter(|s| s.holder.is_some()).count() >= count {
+            unavailable.fill(true);
+        }
         let slots = &mut state.slots[..unavailable.len()];
         let mut errors = Vec::new();
         while let Some(index) = generated::choose(&unavailable).map(|i| i as usize) {
@@ -276,7 +287,12 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
         if !errors.is_empty() {
             return Err(errors.join("\n").into());
         }
-        let holders: Vec<_> = slots
+        let guarded = if peer {
+            &state.slots[..]
+        } else {
+            &state.slots[..count]
+        };
+        let holders: Vec<_> = guarded
             .iter()
             .zip(1..)
             .filter_map(|(s, n)| Some(format!("slot {n} is held by {}", s.holder.as_ref()?.owner)))
@@ -392,20 +408,6 @@ pub(crate) fn owners() -> Result<(Option<String>, Vec<SlotSnapshot>)> {
     };
     let slots = state.slots.iter().enumerate().map(map).collect();
     Ok((state.inventory, slots))
-}
-
-// Claim and readers share the configured prefix. Uncreated slots start free.
-fn occupancy(state: &State, count: usize) -> Vec<bool> {
-    (0..count)
-        .map(|i| state.slots.get(i).is_some_and(|slot| slot.holder.is_some()))
-        .collect()
-}
-
-pub(crate) fn availability() -> Result<(usize, usize)> {
-    let root = root()?;
-    let _lock = lock(&root)?;
-    let mask = occupancy(&load(&root)?, count()?);
-    Ok((generated::vacancies(&mask) as usize, mask.len()))
 }
 
 pub(crate) fn list() -> Result<Value> {

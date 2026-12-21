@@ -24,6 +24,7 @@ pub(super) fn report(w: &Workspace, name: &str, task: &str) {
 fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_work() {
     let mut w = controller(&["fixture"], &["second"]);
     let peer = Peer::new(&w);
+    peer.capacity.set("1");
     switch(&w, "on", true, &["codex"], 0);
     let tree = |n: u32| peer.root.join(format!("slots/{n}/tree"));
     let shell = |id: &str, pid: u64, n: u32| pane(id, "shell", "", "running", json!({"pid":pid,"started":pid,"cwd":tree(n)}));
@@ -73,13 +74,13 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     assert_eq!(typed(&peer, "native-180"), before, "nothing is typed while A's input cannot be read");
     // B progresses through registration while A still waits.
     let unseen = peer.step(&w);
-    assert_eq!((entry(&unseen, &a)["act"].clone(), entry(&unseen, &b)["act"].clone(), unseen["reserve"]["act"].clone()), (json!("wait"), json!("wait"), json!("following")), "{unseen}");
+    assert_eq!((entry(&unseen, &a)["act"].clone(), entry(&unseen, &b)["act"].clone(), unseen["reserve"]["act"].clone()), (json!("wait"), json!("wait"), json!("idle")), "{unseen}");
     assert_eq!(peer.stand.posts(201).len(), 2, "one window per reservation");
     fs::write(tree(2).join(".worker/.ac/agent"), "181").unwrap();
     let b_running = opencode("%5", 181, 2, "running", false);
     peer.stand.set(vec![opencode("%5", 180, 1, "idle", true), b_running.clone()]);
     let b_registered = peer.step(&w);
-    assert_eq!((entry(&b_registered, &a)["act"].clone(), entry(&b_registered, &b)["act"].clone(), b_registered["reserve"]["act"].clone()), (json!("wait"), json!("register"), json!("busy")), "B, unreported, occupies the host: {b_registered}");
+    assert_eq!((entry(&b_registered, &a)["act"].clone(), entry(&b_registered, &b)["act"].clone(), b_registered["reserve"]["act"].clone()), (json!("wait"), json!("register"), json!("idle")), "the host has no spare slot: {b_registered}");
     assert_eq!(typed(&peer, "native-180"), before);
     // Reservations in the same second can appear in name order, with B first.
     let check_states = |a_state: &str| {
@@ -98,7 +99,7 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     let failed = peer.tick(&w);
     let failed_tick: Value = serde_json::from_slice(&failed.stdout).unwrap();
     assert!(!failed.status.success(), "{failed_tick}");
-    assert_eq!((failed_tick["act"].clone(), entry(&failed_tick, &a)["act"].clone(), entry(&failed_tick, &b)["act"].clone(), failed_tick["reserve"]["act"].clone()), (json!("look"), json!("look"), json!("wait"), json!("busy")), "{failed_tick}");
+    assert_eq!((failed_tick["act"].clone(), entry(&failed_tick, &a)["act"].clone(), entry(&failed_tick, &b)["act"].clone(), failed_tick["reserve"]["act"].clone()), (json!("look"), json!("look"), json!("wait"), json!("idle")), "{failed_tick}");
     assert!(!tree(1).join(".worker/.ac/exit").exists(), "a failed exit is not marked as typed");
     peer.stand.answers(None);
     let exit = peer.step(&w);
@@ -106,15 +107,15 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     assert_eq!(typed(&peer, "native-180"), before + 1);
     peer.stand.set(vec![shell("%5", 80, 1), b_running.clone()]);
     assert_eq!(entry(&peer.step(&w), &a)["act"], "close");
+    switch(&w, "pause-before-release", false, &[], 1);
     peer.stand.set(vec![b_running]);
     let released = peer.step(&w);
-    assert_eq!((entry(&released, &a)["act"].clone(), entry(&released, &b)["act"].clone(), released["reserve"]["act"].clone()), (json!("release"), json!("wait"), json!("busy")), "{released}");
+    assert_eq!((entry(&released, &a)["act"].clone(), entry(&released, &b)["act"].clone(), released["reserve"]["act"].clone()), (json!("release"), json!("wait"), json!("idle")), "{released}");
     check_states("finished");
     let view = w.show();
     assert_eq!((thread(&view, TASK)["session"].clone(), thread(&view, SECOND)["session"].clone()), (json!(MAIN), json!(b)));
-    // A finish whose reply was lost: the controller ended B and gave SECOND back while B's slot
-    // is still held here. A new reservation of SECOND gets no second slot on this peer.
     w.apply("cancel", "commander", json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Only SECOND is left"}));
+    switch(&w, "resume-after-release", true, &[], 2);
     assert_eq!(answer(&w, "fixture", json!({"op":"finish","name":b,"gone":true}))["act"], "finished");
     let windows = peer.stand.posts(201).len();
     let lost = peer.tick(&w);
@@ -128,6 +129,7 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
 fn cancellation_returns_authority_but_keeps_the_live_slot() {
     let mut w = controller(&["fixture"], &["second", "third"]);
     let peer = Peer::new(&w);
+    peer.capacity.set("1");
     switch(&w, "on", true, &[], 0);
     peer.stand.set(vec![peer.shell()]);
     let start = peer.step(&w);
@@ -145,9 +147,12 @@ fn cancellation_returns_authority_but_keeps_the_live_slot() {
     // host's next successful request, so the reach reading still shows it.
     let key = fs::read_to_string(w.credential(name)).unwrap();
     assert_ne!(get(&w, &key, &format!("worker-facts?task={TASK}"), "").0, 200);
+    peer.capacity.set("1");
     peer.stand.set(vec![pane("idle")]);
     let held = peer.step(&w);
-    assert_eq!(held["reserve"]["act"], "busy", "{held}");
+    assert_eq!(held["reserve"], json!({"act":"idle","free_slots":0}), "{held}");
+    let recalled = answer(&w, "fixture", discover("fixture"));
+    assert_eq!(recalled["act"], "offers", "{recalled}");
     let kept = |kind: &str| -> Value {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
         let row = db.query_row("SELECT value FROM seat_state WHERE key=?1", [format!("peer_{kind}_fixture")], |r| r.get::<_, String>(0));
@@ -157,6 +162,7 @@ fn cancellation_returns_authority_but_keeps_the_live_slot() {
     assert!(kept("refusal")["problem"].as_str().unwrap().contains("Update the peer"));
     assert_eq!(thread(&w.show(),TASK)["session"], MAIN);
     w.apply("remove","commander",json!({"operation":"revoke","grant":"extra","reason":"No remaining authority"}));
+    peer.capacity.set("5");
     restart(&mut w);
     peer.stand.set(vec![pane("idle"), super::pane("%5","shell","","running",json!({"pid":78,"started":7,"cwd":peer.root.join("slots/2/tree")}))]);
     let next = peer.step(&w);

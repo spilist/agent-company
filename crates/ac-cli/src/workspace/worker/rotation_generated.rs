@@ -148,11 +148,11 @@ pub fn peer_candidate(current: bool, fit: bool, mapped: bool, equipped: bool, au
 }
 
 /// A fresh peer start has no session yet: it needs no prior work grant or capability list,
-/// and the host must be unoccupied (`peerOccupies`).
+/// and the host needs one free seat (`room`); another worker on the host is not an input.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_start(current: bool, fit: bool, mapped: bool, unoccupied: bool) -> bool {
-    peer_candidate(current, fit, mapped, true, true, unoccupied)
+pub fn peer_start(current: bool, fit: bool, mapped: bool, room: bool) -> bool {
+    peer_candidate(current, fit, mapped, true, true, room)
 }
 
 /// Reassigning a thread cannot turn a cancelled or recalled window into an input target.
@@ -183,51 +183,57 @@ pub fn peer_recalled(revoked: bool, returned: bool, authorized: bool) -> bool {
     (revoked && returned) && !authorized
 }
 
-/// An older controller may already have let a reported worker take again.
+/// A host has room for one more reservation only when its reported free seats exceed
+/// the open rows absent from the peer's held snapshot.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_occupies(active: bool, reported: bool, recalled: bool) -> bool {
-    active || !(reported || recalled)
+pub fn peer_room(unheld: u64, free: u64) -> bool {
+    unheld < free
 }
 
-/// What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
-/// lost reply never opens a second reservation; any other occupying row makes the host busy; only a
-/// host whose open rows all retire may get a fresh reservation.
+/// What a host's reserve gets from its unheld open rows, reported free seats and fresh room.
+/// An unheld reserved row blocks a fresh reservation only when no fresh seat remains, and is then
+/// replayed for discovery; a nomination without room is stale. A held open row never blocks a fresh
+/// reservation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PeerReserve {
     Replay,
-    Busy,
+    Full,
     Fresh,
     Stale,
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_reserve(any_reserved: bool, any_occupying: bool, nominated: bool) -> PeerReserve {
-    if any_occupying {
-        PeerReserve::Busy
-    } else if any_reserved {
-        if nominated {
-            PeerReserve::Stale
+pub fn peer_reserve(replayable: bool, free: bool, fresh: bool, nominated: bool) -> PeerReserve {
+    if nominated {
+        if fresh {
+            PeerReserve::Fresh
         } else {
-            PeerReserve::Replay
+            PeerReserve::Stale
         }
-    } else {
+    } else if fresh {
         PeerReserve::Fresh
+    } else if free && replayable {
+        PeerReserve::Replay
+    } else {
+        PeerReserve::Full
     }
 }
 
 /// A slot alone cannot attest a start. Journal evidence takes precedence over launch records.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_phase(reported: bool, taken: bool, reserved: bool, confirmed: bool) -> String {
-    if reported {
+pub fn peer_phase(reported: bool, taken: bool, reserved: bool, confirmed: bool, orphan: bool) -> String {
+    if reserved {
+        "reserved".to_owned()
+    } else if orphan {
+        "held".to_owned()
+    } else if reported {
         "reported".to_owned()
     } else if taken {
         "taken".to_owned()
-    } else if reserved {
-        "reserved".to_owned()
     } else if confirmed {
         "started".to_owned()
     } else {
@@ -649,7 +655,7 @@ impl crate::test_lean::Case for PeerReserve {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
             "Replay" => Self::Replay,
-            "Busy" => Self::Busy,
+            "Full" => Self::Full,
             "Fresh" => Self::Fresh,
             "Stale" => Self::Stale,
             other => panic!("{other}"),
@@ -658,7 +664,7 @@ impl crate::test_lean::Case for PeerReserve {
     fn show(&self) -> serde_json::Value {
         match self {
             Self::Replay => serde_json::json!(["Replay"]),
-            Self::Busy => serde_json::json!(["Busy"]),
+            Self::Full => serde_json::json!(["Full"]),
             Self::Fresh => serde_json::json!(["Fresh"]),
             Self::Stale => serde_json::json!(["Stale"]),
         }
@@ -783,9 +789,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_can_take" => peer_can_take(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_recall" => peer_recall(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_recalled" => peer_recalled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "peer_room" => peer_room(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_idle" => peer_idle(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_hold" => peer_hold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

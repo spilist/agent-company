@@ -27,12 +27,16 @@ pub(in crate::workspace::worker) enum Request {
     Discover {
         survey: Survey,
         free_slots: usize,
+        #[serde(default)]
+        held: Option<Vec<String>>,
     },
     Reserve {
         choice: Value,
         survey: Survey,
         repositories: Vec<String>,
         free_slots: usize,
+        #[serde(default)]
+        held: Option<Vec<String>>,
     },
     Register {
         name: String,
@@ -195,17 +199,33 @@ impl Controller<'_> {
         let db = ledger(self.root)?;
         let row = named_row(&db, name)?.filter(|r| r.state != "finished");
         let owned = row.as_ref().is_some_and(|r| r.host == self.host);
-        // An old controller may already have answered B before A took
-        // another revision. Hold the window rather than refusing (closing) it.
-        if owned && row.as_ref().is_some_and(|r| r.state == "reserved") {
-            for other in open(self.root)? {
-                if other.host == self.host
-                    && other.state == "registered"
-                    && retire::occupies(journal, &other)?
-                {
-                    return Err("Another worker still occupies this peer".into());
-                }
+        let open_rows = open(self.root)?;
+        let mine: Vec<_> = open_rows.iter().filter(|r| r.host == self.host).collect();
+        let mut missing = Vec::new();
+        for other in &mine {
+            if retire::task_document(journal, &other.task)?.is_none() {
+                missing.push((other.name.clone(), "unknown task document".to_owned()));
             }
+        }
+        if !missing.is_empty() {
+            offers::store_recalls(self.root, self.host, &missing)?;
+            return Err("A peer reservation names an unknown task".into());
+        }
+        if let Some(row) = row.as_ref().filter(|_| owned)
+            && retire::live_work(journal, &[self.main.as_str(), name], &row.task)?
+        {
+            return Err("Another peer session still holds work authority for this task".into());
+        }
+        if owned
+            && mine.iter().any(|other| {
+                other.name != name
+                    && named(&self.view["sessions"], "id", &json!(other.name))
+                        .is_some_and(|s| s["engine"] == agent && s["provider_session"] == provider)
+            })
+        {
+            return Err(
+                "A different open reservation on this host already uses this CLI session".into(),
+            );
         }
         let session = named(&self.view["sessions"], "id", &json!(name));
         let same =
@@ -400,6 +420,9 @@ pub(in crate::workspace::worker) fn serve(
             problem.as_deref(),
             reply.as_ref().ok(),
         );
+        if let Some(text) = offers::recall_refusal(root, host) {
+            note(root, host, "refusal", Some(&text), None);
+        }
     }
     reply
 }
@@ -429,15 +452,24 @@ fn answer(root: &Path, endpoint: &str, key: &Path, host: &str) -> Result<Value> 
         main,
     };
     match request {
-        Request::Discover { survey, free_slots } => {
-            controller.reserve(&db, &survey, None, free_slots)
-        }
+        Request::Discover {
+            survey,
+            free_slots,
+            held,
+        } => controller.reserve(&db, &survey, None, free_slots, held.as_deref()),
         Request::Reserve {
             choice,
             survey,
             repositories,
             free_slots,
-        } => controller.reserve(&db, &survey, Some((&choice, &repositories)), free_slots),
+            held,
+        } => controller.reserve(
+            &db,
+            &survey,
+            Some((&choice, &repositories)),
+            free_slots,
+            held.as_deref(),
+        ),
         Request::Register {
             name,
             agent,
