@@ -49,8 +49,8 @@ for (const viewport of sizes) {
       stale = 2;
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
       if (phone) {
-        await expect.soft.poll(() => served).toBe(2);
-        await expect.soft(page.getByRole('status').filter({ hasText: 'Updating' })).toBeVisible();
+        await expect.soft.poll(() => served, { timeout: 3000 }).toBe(2);
+        await expect.soft(page.getByRole('status').filter({ hasText: 'Updating' })).toBeVisible({ timeout: 3000 });
         await page.screenshot({ path: info.outputPath('stale-390.png') });
         await page.clock.fastForward(600);
       }
