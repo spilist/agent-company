@@ -68,7 +68,8 @@ test('a stored key whose first board reads get 502 keeps connecting and opens wi
     await page.addInitScript(([name, value]) => sessionStorage.setItem(name!, value!), [workspaceAccessKey, f.token]);
     await answers(page, '**/api/state', [badGateway, badGateway, route => route.continue()]);
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(connecting(page)).toContainText('Workspace unavailable (502).');
+    await expect(connecting(page)).toBeVisible();
+    await expect(page.getByText('Workspace unavailable (502).')).toHaveCount(1); // Said once, beside the skeleton.
     await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
     expect(await form()).toBeNull();
   } finally { await f.closeRouted(page); }
@@ -83,7 +84,7 @@ test('a stored key the server rejects is replaced by the identity once it answer
     const asked = await answers(page, '**/api/identity', [badGateway, refusedConnection, route => route.fulfill({ json: { credential: f.token } })]);
     await page.goto(`${f.origin}/agent-company/`);
     await expect(connecting(page)).toBeVisible();
-    await expect(connecting(page)).not.toContainText('not accepted');
+    await expect(page.getByText('The access key was not accepted.')).toHaveCount(0);
     await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
     expect(asked.count).toBe(3);
     expect(await form()).toBeNull();
@@ -170,5 +171,39 @@ test('an identity reply that arrives after Disconnect does not sign back in', as
     await page.clock.runFor(10000);
     expect(await page.evaluate(name => sessionStorage.getItem(name), workspaceAccessKey)).toBeNull();
     await expect(key(page)).toBeVisible();
+  } finally { await f.closeRouted(page); }
+});
+
+test('an offered credential the board keeps rejecting is asked again only on a wake', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await page.clock.install();
+    const form = await watchForm(page);
+    const asked = await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } })]);
+    await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect.poll(() => asked.count).toBe(1);
+    await page.waitForTimeout(1000); // Real time: an unbounded loop asks many times over.
+    expect(asked.count).toBe(1);
+    await page.clock.runFor(3000);
+    await expect.poll(() => asked.count).toBe(2);
+    expect(await form()).toBeNull();
+  } finally { await f.closeRouted(page); }
+});
+
+test('a key form over a board once shown offers no Reconnect that cannot act', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await page.clock.install();
+    await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), route => route.fulfill({ status: 404 })]);
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(board(page)).toBeVisible();
+    await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
+    await page.clock.runFor(3000);
+    await expect(key(page)).toBeVisible();
+    await expect(page.locator('[data-notice="workspace-disconnected"]')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
   } finally { await f.closeRouted(page); }
 });

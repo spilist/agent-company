@@ -227,7 +227,10 @@
   // Only a clear refusal asks for a key. A slow, restarting or unreachable controller is asked again on the next wake.
   async function identify() {
     if (identifying) return;
-    identifying = true;
+    identifying = true; // Held through the read it leads to: a credential that read rejects is asked again on the next wake, not at once.
+    try { await ask(); } finally { identifying = false; }
+  }
+  async function ask() {
     const epoch = connection;
     let offered: unknown, refused = false;
     try {
@@ -235,10 +238,9 @@
       refused = [401, 403, 404].includes(response.status);
       if (response.ok) offered = (await response.json()).credential;
     } catch { /* @recovery No answer is not a refusal: the next wake asks again. */ }
-    identifying = false;
     if (epoch !== connection || token) return; // A Disconnect or an entered key has replaced this question.
     unanswered = !refused && !(typeof offered === 'string' && offered);
-    if (unanswered && connectionKind === 'read') connectionError = 'The workspace has not answered yet.'; // A rejected key is no longer the news.
+    if (unanswered && !needsLogin && connectionKind === 'read') connectionError = 'The workspace has not answered yet.'; // A rejected key is no longer the news.
     if (typeof offered === 'string' && offered) { token = offered; await connect(); }
     else if (refused) { needsLogin = true; targetLoading = false; }
   }
@@ -423,12 +425,12 @@
     <Notice id="workspace-pending" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>
       {#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}
-      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}
+      {#if !connected && (token || !needsLogin) && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}
     </Notice>
   {:else if !connected && connectionAlert && (shown || (readingPage && token && !needsLogin))}
     <Notice id="workspace-disconnected" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{shown ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>
-      <button type="button" onclick={() => reconnect()}>Reconnect</button>
+      {#if token || !needsLogin}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}
       {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
     </Notice>
   {:else if error || (connectionAlert && connectionError)}
@@ -440,7 +442,7 @@
 {/snippet}
 {#snippet targetSkeleton()}
   <main class="stage target-stage"><Notice id="workspace-target-loading" tag="div" class="target-skeleton">
-      <span class="target-skeleton-label">{retrying ? `Connecting to the workspace… retrying. ${!unanswered && connectionKind === 'read' ? connectionError : ''}` : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
+      <span class="target-skeleton-label">{retrying ? 'Connecting to the workspace… retrying.' : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
       <span class="sk-line sk-title" aria-hidden="true"></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
