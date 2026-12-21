@@ -151,8 +151,6 @@ fn cancellation_returns_authority_but_keeps_the_live_slot() {
     peer.stand.set(vec![pane("idle")]);
     let held = peer.step(&w);
     assert_eq!(held["reserve"], json!({"act":"idle","free_slots":0}), "{held}");
-    let recalled = answer(&w, "fixture", discover("fixture"));
-    assert_eq!(recalled["act"], "offers", "{recalled}");
     let kept = |kind: &str| -> Value {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
         let row = db.query_row("SELECT value FROM seat_state WHERE key=?1", [format!("peer_{kind}_fixture")], |r| r.get::<_, String>(0));

@@ -400,15 +400,15 @@ fn start(
     command: &[&str],
 ) -> Result<Value> {
     let (free, held_names) = slots::snapshot()?;
-    if free == 0 {
-        return Ok(json!({"act":"idle","free_slots":0}));
-    }
     if let Some(hold) = network::hold(store) {
         return Ok(hold);
     }
     let (survey, _) = survey(base)?;
     let request = json!({"op":"discover","survey":survey,"free_slots":free,"held":held_names});
     let mut reply = ask(command, &request)?;
+    if free == 0 {
+        return Ok(json!({"act":"idle","free_slots":0}));
+    }
     if reply["act"] == "offers" {
         let local = resume::held()?;
         let mapped = repositories::checkouts();
