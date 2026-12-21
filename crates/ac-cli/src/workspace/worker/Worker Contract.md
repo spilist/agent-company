@@ -264,7 +264,21 @@ To move a machine to a Codex profile, set the variable, import the provider key 
 
 The provider key lives in that machine's [ac vault](../vault/mod.rs), in the scope `ac worker-codex`: SLUG is the home repository and DESTINATION is `worker-` and the CLI's name.
 Import a `.env` that sets the profile's `env_key` variable, for example `grep '^export NAME=' FILE | ac vault import ac worker-codex`; an import replaces the whole scope, so one file holds every variable that CLI's profiles name.
-ac reads the value from one line, bare without spaces, quotes, backslashes or `$`, or in single or double quotes without a backslash; `export` is accepted.
+ac accepts `export` and reads a single line, bare without spaces, quotes, backslashes or `$`, or in single or double quotes without a backslash.
+For bare values a space before `#` starts a trailing comment, while `a#b` keeps its hash.
+For these worker scopes the flags from import, list and rotate mean that [the worker reader](../vault/mod.rs#worker_provider_key) can parse that variable on this machine.
+Check the selected profile and account with `ac worker list` and check admission separately on each machine.
+
+A local import changes only that machine.
+To provision another authorized machine once, use `ac vault deliver ac worker-codex -- RECEIVER` only with a trusted receiver authorized for **every** variable in that scope.
+The receiver must authenticate the destination, check the exact scope and complete transfer before passing the intact document on stdin to `ac vault import ac worker-codex`, and report success only after import succeeds.
+Keep values out of arguments, logs and responses.
+If trust covers only a subset, stop.
+After a lost reply, while both ends are still authorized, repeat delivery only to a receiver running `ac vault verify ac worker-codex` against the same source version.
+A failed delivery leaves agreement unknown, including on mismatch or deletion.
+Check the destination locally and require fresh authorization before replacing anything.
+To revoke a local copy use `ac vault delete ac worker-codex` on that machine.
+Independent copies need separate revocation and already running processes may still hold the old value.
 A missing vault, scope or variable, an empty value, another form of value, or vault files that are not private to the account all show **Key?** for that CLI alone, and nothing starts.
 Destinations of `ac` that begin with `worker-` are not release targets, and `ac vault project` refuses them.
 A shell file and a process's environment are not read for the key, so the person's own shell export and the vault are two copies: after a key change, import it again and replace the allowlist entry with the new `account`.
