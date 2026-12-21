@@ -2,6 +2,9 @@ use serde_json::Value;
 use std::{fs, io, io::Write, path::Path, process::exit};
 
 pub fn run(kind: &str, dir: &Path, args: &[&str]) {
+    if kind == "unit-ok" {
+        return;
+    }
     if kind == "unit-activating" {
         println!("ActiveState=activating");
         return;

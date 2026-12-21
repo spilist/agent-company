@@ -108,7 +108,7 @@ pub(super) fn rows() -> Vec<Row> {
     ]
 }
 
-fn vault(root: &Path, document: &str) {
+pub(super) fn vault(root: &Path, document: &str) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("HOME", root)
         .args(["vault", "import", "ac", "worker-codex"])

@@ -20,6 +20,13 @@ Work piles up and becomes late because placement ignores machine load, gate-fail
 
 Only adding load to the machine board or a `gate_fail` text line was dropped: neither changes a start decision nor clears a gate failure, so the counterexample still passes.
 
+## Next unmet condition
+
+`worker/next.rs` reads goals and the generated pulse in the same read transaction as `show`. `next` selects one unfinished task's latest numbered condition, routes `take`, `assess` (to the reviewer the pulse uses), `resume` or `work`, skips blocked candidates for later actionable ones, and otherwise names an uncovered condition, an open goal without work, a fresh state-build degradation or the closed-goal summary, in that order. `uncovered` names the first condition of a goal whose work is exhausted that no task covers and the viewer may open, with the goal thread, basis and fixed request key a `work` request needs. A cron wake that finds every ready and stopped task covered opens it with its own credential and reads the board again, so the new task wakes a member in the same wake ([Cron Wake](<Cron Wake.md>)); the seat loop, which is off and scheduled for deletion, is not extended.
+The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md>) defines the coverage check for each condition.
+When earlier work uses different wording, the member checks its evidence before doing any missing work.
+The [coverage review](<reviews/Goal Condition Coverage.md>) records the failure and the concurrent reopening check.
+
 ## Rule placement
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
@@ -42,7 +49,7 @@ Adopt the smallest option. The load threshold, freshness window and visible-scre
 - Removing fingerprint, mode or dirty-tree checks reuses evidence under a changed environment and fails the reuse cases.
 - Raw substring priority or reversed ordering starts `build`/`require`/`guide` tasks first and fails the ordering test; ties keep task id order.
 - Failed or unrun gates stay out of the queue; a macOS scoped pass enters it, and full Linux/CI verification remains required for publication.
-- A report's commit must equal the existing `worker/<actor>` branch tip (report is refused otherwise), and a queue head whose commit cannot be resolved releases the lane so the next report proceeds while the Board shows `Queue blocked · <reason>`.
+- A report's commit must equal the tip of the task's handoff branch `worker/<actor>@<task>`, or of `worker/<actor>` while that branch does not exist (report is refused otherwise), and a queue head whose commit cannot be resolved releases the lane so the next report proceeds while the Board shows `Queue blocked · <reason>`.
 - A commit pushed on a worker handoff ref is fetched by another machine's resumed worker or the queue; a manual copy is not required.
 - A Linux-only task is not offered to a macOS peer, a task with a report commit unavailable on a host is skipped there, and CI checks non-Linux `tools/xtask` compilation.
 - Each machine's latest peer request stores and shows its act, reason and task on Machines; `worker-pull.json` is optional so an idle peer session with a work grant can take ready work without a hand-written policy.

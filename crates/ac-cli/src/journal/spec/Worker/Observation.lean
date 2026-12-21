@@ -2,6 +2,12 @@ import Lean
 
 namespace AcWorker
 
+def cronQuiet (live unknown : Bool) : Bool := !live && !unknown
+
+theorem cron_quiet_exact (live unknown : Bool) :
+    cronQuiet live unknown = true ↔ live = false ∧ unknown = false := by
+  cases live <;> cases unknown <;> decide
+
 /-- Where a session stands. -/
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
