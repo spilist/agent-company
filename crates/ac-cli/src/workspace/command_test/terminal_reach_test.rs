@@ -41,11 +41,6 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
     (status, tag, body)
 }
 
-/// Polls the board until a full answer that `want` accepts is followed by 304, and returns that
-/// answer with its tag. A read waits at most 250 ms for a queued import and delivery is eventual
-/// (Recent Terminal Polls), so a slow import lands on a later poll; the cap is only a watchdog.
-/// `counted` must hold for every full answer on the way, so a transient false pending count
-/// cannot be replaced by a later correct one.
 fn settled(
     w: &Workspace,
     mut tag: Option<String>,
@@ -73,7 +68,6 @@ fn settled(
     }
 }
 
-/// Pending input confirmed by a positive hook counts as zero exactly when it is shown.
 fn exact(shown: impl Fn(&Value) -> bool) -> impl Fn(&Value) -> bool {
     move |body| shown(body) == (body["terminal"]["captured_later"] == 0)
 }
@@ -86,7 +80,6 @@ fn one(body: &Value) -> bool {
     body["terminal"]["captured_later"] == 1
 }
 
-/// Reads `show` until `want` accepts its terminal view, for the same eventual delivery as [`settled`].
 fn terminal_until(w: &Workspace, want: impl Fn(&Value) -> bool) -> Value {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
@@ -337,8 +330,6 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     let (status, repeated, _) = state(&w, None);
     assert_eq!(status, 200, "{failed}");
     assert_eq!(repeated.as_deref(), Some(etag.as_str()));
-    // The import runs on its own queue and a read waits for it at most 250 ms; restoring the
-    // archive before the attempt has failed would let that same attempt succeed.
     let log = w.directory.path().join("server.stderr");
     let end = Instant::now() + Duration::from_secs(30);
     while !std::fs::read_to_string(&log)

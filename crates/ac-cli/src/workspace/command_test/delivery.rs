@@ -203,9 +203,6 @@ pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Valu
     }
     pane
 }
-/// Reads one HTTP request to the end of its declared body and returns its lowercase head and its body.
-/// A stub that answers after its first read can close with the body unread, which resets the
-/// caller's connection; the product reports that as a refused request.
 pub(super) fn whole_request(stream: &mut impl Read) -> Option<(String, Vec<u8>)> {
     let (mut request, mut chunk) = (Vec::new(), [0u8; 4096]);
     loop {

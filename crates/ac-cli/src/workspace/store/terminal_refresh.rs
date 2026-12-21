@@ -225,8 +225,6 @@ static QUEUE: LazyLock<mpsc::SyncSender<Job>> = LazyLock::new(|| {
             let imported =
                 conversations::import(&agent, &watch.key.0, std::slice::from_ref(&watch.path));
             if imported.is_err() {
-                // Errors can name the log's path; the session is enough to find it. This
-                // thread is the only consumer, so a failed write must not stop the queue.
                 let _ = writeln!(
                     std::io::stderr(),
                     "ac terminal import failed session={:?}",

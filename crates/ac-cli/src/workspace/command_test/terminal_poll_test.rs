@@ -114,8 +114,6 @@ fn backlog(size: usize) {
     drop(lock);
     assert!(start.elapsed() < Duration::from_secs(4));
     let count = |body: &Value| body["terminal"]["statements"].as_array().unwrap().len();
-    // Both archived rows stay shown. The held writer keeps the oversized log out; otherwise only
-    // the import waited for within the read's 250 ms may add a row, so a slow import leaves two.
     assert_eq!(
         events(&body).iter().filter(|e| *e == "old").count(),
         2,
@@ -204,7 +202,6 @@ fn completed_row_before_a_partial_last_line_is_shown_without_hiding_the_partial_
     )
     .unwrap();
     hook(&home, &[(A, &path, at(6)), (A, &path, at(7))]);
-    // Before the import shows the second row both rows are pending; afterwards only the third.
     let shown = |body: &Value| events(body) == ["first", "second"];
     let (tag, body) = settled(
         &w,
