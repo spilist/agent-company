@@ -4,6 +4,7 @@ use crate::{
     workspace::{
         client, credentials, lifecycle,
         report_commit::handoff_branch,
+        repositories,
         worker::{cron_work, reclaim, resume},
     },
 };
@@ -190,6 +191,7 @@ struct Main<'a> {
     endpoint: &'a str,
     session: String,
     key: std::path::PathBuf,
+    checkout: fn(&str) -> Option<std::path::PathBuf>,
 }
 
 impl Main<'_> {
@@ -255,7 +257,7 @@ impl Main<'_> {
             let body = format!(
                 "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the task is ready again and its conversation goes back to main. {}",
                 row.host,
-                notice::checkpoint(&view, &row.task, &branches)
+                notice::checkpoint(self.checkout, &view, &row.task, &branches)
             );
             let hold = |request: &Value| notice::hold(self.root, request, &body).map(|_| true);
             returned = reclaim::return_to_ready(
@@ -296,7 +298,12 @@ impl Main<'_> {
         for (task, sortie) in cron_work::stopped(&view) {
             let body = format!(
                 "{session} has been silent since {heard}, so its turn on this task ended: the task is ready again and its conversation goes back to main. {}",
-                notice::checkpoint(&view, &task, &[handoff_branch(session, &task)])
+                notice::checkpoint(
+                    self.checkout,
+                    &view,
+                    &task,
+                    &[handoff_branch(session, &task)]
+                )
             );
             let hold = |request: &Value| {
                 if silent()?.is_none() {
@@ -416,6 +423,7 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
         endpoint,
         session: main,
         key,
+        checkout: repositories::checkout,
     };
     let lock = fs::File::create(root.join("worker-seat.lock"))?;
     lock.lock()?;

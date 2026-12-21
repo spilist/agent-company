@@ -165,6 +165,7 @@ fn run(
         endpoint: &endpoint.url,
         session: "main".into(),
         key,
+        checkout: |_| None,
     };
     let outcome = act(&main);
     (endpoint, outcome)

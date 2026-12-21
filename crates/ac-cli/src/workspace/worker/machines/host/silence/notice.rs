@@ -1,5 +1,4 @@
 use super::{Main, Result, reclaim, state};
-use crate::workspace::repositories;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{path::Path, process::Command, time::Duration};
@@ -74,13 +73,18 @@ pub(super) fn settle(main: &Main, journal: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn checkpoint(view: &Value, task: &str, branches: &[String]) -> String {
+pub(super) fn checkpoint(
+    checkout: fn(&str) -> Option<std::path::PathBuf>,
+    view: &Value,
+    task: &str,
+    branches: &[String],
+) -> String {
     let unverified = |why: String| format!("Checkpoint unverified: {why}.");
     let slug = match reclaim::repository(view, &json!(task)) {
         Ok(slug) => slug,
         Err(error) => return unverified(error.to_string()),
     };
-    let Some(path) = repositories::checkout(&slug) else {
+    let Some(path) = checkout(&slug) else {
         return unverified(format!("this controller has no checkout of {slug}"));
     };
     let mut command = Command::new("git");
