@@ -34,7 +34,7 @@ fn progressing(db: &Connection, work: &Work) -> Result<bool> {
     )?)
 }
 
-pub(super) type Holders = [(String, Option<String>, Option<i64>)];
+pub(super) type Holders = [resume::HeldSince];
 
 fn starting(id: &str, holders: Option<&Holders>) -> bool {
     holders.is_none_or(|holders| {
@@ -238,7 +238,7 @@ pub(super) fn pass(
     root: &Path,
     provider: &Path,
     main: &str,
-    holders: Result<Vec<(String, Option<String>, Option<i64>)>>,
+    holders: Result<Vec<resume::HeldSince>>,
 ) -> Vec<String> {
     let mut reasons = Vec::new();
     let holders = match holders {

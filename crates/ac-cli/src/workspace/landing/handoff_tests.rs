@@ -169,7 +169,7 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
         f.db.execute_batch(undo).unwrap();
     }
     let automatic = format!("{}7", resume::prefix(TASK));
-    let holders: [Vec<(String, Option<String>, Option<i64>)>; 3] = [
+    let holders: [Vec<resume::HeldSince>; 3] = [
         vec![(automatic, None, None)],
         vec![("cron-other".into(), Some(TASK.into()), None)],
         vec![("worker-a".into(), None, None)],
