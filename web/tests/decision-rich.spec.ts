@@ -218,7 +218,7 @@ test('opening grounds in the current conversation keeps the question visible as 
 test('commander sees steps and a one-time vault reveal on the phone, recovers a lost response, and the first screen counts all pending decisions', async ({ browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();
-  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await phone.newPage();
   const secret = 'fictional-phone-secret-value';
   try {
@@ -251,24 +251,31 @@ test('commander sees steps and a one-time vault reveal on the phone, recovers a 
     await expect(full.locator('.steps')).toContainText('Open Tailscale Access controls');
     await expect(full.locator('.steps')).toContainText('Add the Grok Bot token');
     await expect(full.getByText('Needs vault secret GROK_TOKEN.')).toBeVisible();
-    // The server records the reveal and the phone gets a cut body, then a recovery whose connection resets.
+    // The server records the reveal and its connection resets, then a recovery arrives cut short.
     let lost = 0;
     await page.route('**/api/secret-reveal', async route => {
       lost += 1;
       if (lost > 2) return route.continue();
       const response = await route.fetch();
-      if (lost === 1) { const body = await response.text(); expect(body.slice(0, -6)).toContain(secret.slice(0, 8)); return route.fulfill({ response, body: body.slice(0, -6) }); }
-      await route.abort('connectionreset');
+      if (lost === 1) return route.abort('connectionreset');
+      const body = await response.text();
+      expect(body.slice(0, -6)).toContain(secret.slice(0, 8));
+      await route.fulfill({ response, body: body.slice(0, -6) });
     });
+    const lostLine = 'The response was lost; the secret may have been issued. Tap Recover secret to get it.';
     await full.getByRole('button', { name: 'Reveal secret once', exact: true }).tap();
-    await expect(full.getByText('The response was lost. Tap Recover secret to get it again.')).toBeVisible();
-    await expect(full.getByText(secret.slice(0, 8))).toHaveCount(0);
+    await expect(full.getByText(lostLine)).toBeVisible();
     expect((await f.state()).questions.find(q => q.id === question)!.secret_revealed).toBe(true);
     await full.getByRole('button', { name: 'Recover secret', exact: true }).tap();
-    await expect(full.getByText('The response was lost. Tap Recover secret to get it again.')).toBeVisible();
+    await expect(full.getByText(lostLine)).toBeVisible();
     await expect(full.getByText(secret.slice(0, 8))).toHaveCount(0);
     await full.getByRole('button', { name: 'Recover secret', exact: true }).tap();
     await expect(full.getByText(secret, { exact: true })).toBeVisible();
+    // Copying is not holding: the value stays and recovery stays open.
+    await full.getByRole('button', { name: 'Copy', exact: true }).tap();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret);
+    await expect(full.getByText(secret, { exact: true })).toBeVisible();
+    expect((await f.state()).questions.find(q => q.id === question)!.secret_shown).toBeFalsy();
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(secret);
     expect(JSON.stringify(await f.state())).not.toContain(secret);
     await page.screenshot({ path: info.outputPath('commander-secret-revealed-390x844.png') });
@@ -277,7 +284,7 @@ test('commander sees steps and a one-time vault reveal on the phone, recovers a 
     await page.reload();
     const openGrounds = async () => { const card = decisions.locator(`[data-decision="${question}"]`); await expect(card).toContainText('Open the Grok console and register the bot.'); if (await card.getByRole('link', { name: /Read grounds/ }).isVisible()) await card.getByRole('link', { name: /Read grounds/ }).click(); return decisions.locator(`[data-decision="${question}"]`); };
     let again = await openGrounds();
-    await expect(again.getByText('Secret GROK_TOKEN was issued and recovered 2 times, but you have not confirmed holding it.', { exact: false })).toBeVisible();
+    await expect(again.getByText('Secret GROK_TOKEN waits for you to confirm holding it (recovered 2 times).', { exact: false })).toBeVisible();
     await again.getByRole('button', { name: 'Recover secret', exact: true }).tap();
     await expect(again.getByText(secret, { exact: true })).toBeVisible();
     const confirmed = page.waitForResponse(r => r.url().endsWith('/api/secret-reveal') && r.request().postData()?.includes('"shown"') === true);
@@ -315,5 +322,63 @@ test('commander sees steps and a one-time vault reveal on the phone, recovers a 
       const workerDecisions = workerPage.getByRole('region', { name: 'Decisions waiting for you', exact: true });
       await expect(workerDecisions.locator('.head')).toContainText('Commander 1 waiting');
     } finally { await workerContext.close(); }
+  } finally { await phone.close(); await f.close(); }
+});
+
+
+test('hiding the value never waits for the network, and another device confirming hides an open value', async ({ browser }) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await phone.newPage();
+  const secret = 'fictional-hide-secret-value';
+  try {
+    await f.start();
+    f.env.HOME = f.directory;
+    await f.restart();
+    await f.connect(page);
+    const first = await f.say(page, 'Register the first bot?');
+    await f.enroll(); await f.frame(first);
+    execFileSync(binary, ['vault', 'import', 'ac', 'preview'], { input: `BOT_TOKEN='${secret}'\n`, env: { ...process.env, HOME: f.directory } });
+    const second = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Register the second bot.', session: null })).result.thread as string;
+    const ask = async (thread: string, body: string) => ((await f.apply('fixture-codex', {
+      operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['했다', '나중에'], respondent: 'commander', affects: [], supersedes: null,
+      grounds: 'Use the vault token.', steps: ['Open the bot console'], secret: { slug: 'ac', destination: 'preview', name: 'BOT_TOKEN' },
+    })) as { key: string }).key;
+    const hidden = await ask(first, 'Register the first bot with its token.');
+    const elsewhere = await ask(second, 'Register the second bot with its token.');
+    await page.goto(`${f.origin}/agent-company/`);
+    const decisions = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
+    const open = async (id: string, body: string) => {
+      const card = decisions.locator(`[data-decision="${id}"]`);
+      await expect(card).toContainText(body);
+      if (await card.getByRole('link', { name: /Read grounds/ }).isVisible()) await card.getByRole('link', { name: /Read grounds/ }).click();
+      const full = decisions.locator(`[data-decision="${id}"]`);
+      await full.getByRole('button', { name: 'Reveal secret once', exact: true }).tap();
+      await expect(full.getByText(secret, { exact: true })).toBeVisible();
+      return full;
+    };
+
+    const one = await open(hidden, 'Register the first bot with its token.');
+    await page.route('**/api/secret-reveal', async route => {
+      if (!route.request().postData()?.includes('"shown"')) return route.continue();
+      await route.abort('connectionreset');
+    });
+    await one.getByRole('button', { name: 'I have it — hide', exact: true }).tap();
+    await expect(one.getByText('Hidden here. The confirmation may not have reached the server, so Recover stays available until it does.')).toBeVisible();
+    await expect(one.getByText(secret, { exact: true })).toHaveCount(0);
+    expect((await f.state()).questions.find(q => q.id === hidden)!.secret_shown).toBeFalsy();
+    await page.unroute('**/api/secret-reveal');
+    await one.getByRole('button', { name: 'Recover secret', exact: true }).tap();
+    await expect(one.getByText(secret, { exact: true })).toBeVisible();
+    await one.getByRole('button', { name: 'I have it — hide', exact: true }).tap();
+    await expect(one.getByText('Secret BOT_TOKEN was already shown once.')).toBeVisible();
+
+    const two = await open(elsewhere, 'Register the second bot with its token.');
+    const confirmed = await fetch(`${f.origin}/agent-company/api/secret-reveal`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${f.token}` }, body: JSON.stringify({ question: elsewhere, step: 'shown' }) });
+    expect(confirmed.status).toBe(200);
+    await f.apply('commander', { operation: 'comment', thread: second, body: 'Confirmed on the other phone.' });
+    await expect(two.getByText('Secret BOT_TOKEN was already shown once.')).toBeVisible();
+    await expect(page.getByText(secret, { exact: true })).toHaveCount(0);
   } finally { await phone.close(); await f.close(); }
 });

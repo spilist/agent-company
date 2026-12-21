@@ -73,7 +73,7 @@ pub(in crate::workspace) fn question(
     q.evidence_html = String::new();
     let (secret_revealed, secret_shown, secret_recoveries) = db
         .query_row(
-            "SELECT shown_at IS NOT NULL, recoveries FROM workspace_secret_reveals WHERE question=?1",
+            "SELECT f.shown_at IS NOT NULL, coalesce(f.recoveries, 0) FROM workspace_secret_reveals r LEFT JOIN workspace_secret_recoveries f ON f.question = r.question WHERE r.question=?1",
             [id],
             |r| Ok((true, r.get(0)?, r.get(1)?)),
         )

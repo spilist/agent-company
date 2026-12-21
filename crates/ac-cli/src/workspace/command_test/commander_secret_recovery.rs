@@ -101,13 +101,16 @@ fn a_reveal_lost_after_commit_is_recovered_until_the_commander_confirms_holding_
     );
     assert_eq!(view(&w, "lost")["secret_recoveries"], 1);
     assert_eq!(step(&w, "lost", "recover").1["recoveries"], 2);
-    let both: Vec<_> = (0..2)
+    let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let racers: Vec<_> = (0..2)
         .map(|_| {
-            let (endpoint, key) = (
+            let (endpoint, key, start) = (
                 w.endpoint.clone(),
                 fs::read_to_string(w.credential("commander")).unwrap(),
+                start.clone(),
             );
             std::thread::spawn(move || {
+                start.wait();
                 post_json(
                     &format!("{endpoint}/api/secret-reveal"),
                     key.trim(),
@@ -115,8 +118,8 @@ fn a_reveal_lost_after_commit_is_recovered_until_the_commander_confirms_holding_
                 )
             })
         })
-        .map(|t| t.join().unwrap())
         .collect();
+    let both: Vec<_> = racers.into_iter().map(|t| t.join().unwrap()).collect();
     assert!(
         both.iter().all(|(s, b)| *s == 200 && b["value"] == VALUE),
         "{both:?}"

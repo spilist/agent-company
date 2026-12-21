@@ -4,9 +4,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
-pub(crate) const SCHEMA_VERSION: u32 = 30;
+pub(crate) const SCHEMA_VERSION: u32 = 29;
 const SECRET_REVEALS: &str = "CREATE TABLE IF NOT EXISTS workspace_secret_reveals (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), actor TEXT NOT NULL, revealed_at TEXT NOT NULL) STRICT;\nPRAGMA user_version = 28;";
-const SECRET_SHOWN: &str = "ALTER TABLE workspace_secret_reveals ADD COLUMN shown_at TEXT;\nALTER TABLE workspace_secret_reveals ADD COLUMN recoveries INTEGER NOT NULL DEFAULT 0;\nPRAGMA user_version = 30;";
+const SECRET_RECOVERIES: &str = "CREATE TABLE IF NOT EXISTS workspace_secret_recoveries (question TEXT PRIMARY KEY REFERENCES workspace_secret_reveals(question), recoveries INTEGER NOT NULL DEFAULT 0, shown_at TEXT) STRICT;\nPRAGMA user_version = 29;";
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -60,7 +60,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/report_gate.sql"),
             "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;",
             SECRET_REVEALS,
-            SECRET_SHOWN,
+            SECRET_RECOVERIES,
         ],
     )
 }

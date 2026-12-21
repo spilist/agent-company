@@ -141,7 +141,7 @@ pub(in crate::workspace) fn reveal(
     let secret = q.secret.clone().ok_or("This question has no secret")?;
     let state: Option<(bool, i64)> = tx
         .query_row(
-            "SELECT shown_at IS NOT NULL, recoveries FROM workspace_secret_reveals WHERE question=?1",
+            "SELECT f.shown_at IS NOT NULL, coalesce(f.recoveries, 0) FROM workspace_secret_reveals r LEFT JOIN workspace_secret_recoveries f ON f.question = r.question WHERE r.question=?1",
             [question_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -170,14 +170,14 @@ pub(in crate::workspace) fn reveal(
         }
         (Step::Recover, Some((false, count))) => {
             tx.execute(
-                "UPDATE workspace_secret_reveals SET recoveries=recoveries+1 WHERE question=?1",
+                "INSERT INTO workspace_secret_recoveries(question,recoveries) VALUES (?1,1) ON CONFLICT(question) DO UPDATE SET recoveries=recoveries+1",
                 [question_id],
             )?;
             count + 1
         }
         (Step::Shown, Some((false, _))) => {
             tx.execute(
-                "UPDATE workspace_secret_reveals SET shown_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE question=?1",
+                "INSERT INTO workspace_secret_recoveries(question,shown_at) VALUES (?1,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(question) DO UPDATE SET shown_at=coalesce(shown_at,excluded.shown_at)",
                 [question_id],
             )?;
             tx.commit()?;
