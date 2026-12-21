@@ -55,7 +55,7 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         (Some(g), _) if g.status == GateStatus::NotRun => Some("gate not run"),
         _ => None,
     };
-    if unpassed.is_some() && !queued {
+    if unpassed.is_some() && !queued && declared.is_empty() {
         return Ok(None);
     }
     let not = |reason: &str, row: &str| {
@@ -76,7 +76,7 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         Some(_) => return not("the automatic queue serves only the ac repository", ignored),
         None => return not("the task repository is unknown", ignored),
     }
-    if let Some(reason) = unpassed {
+    if let (Some(reason), true) = (unpassed, queued) {
         return Ok(Some(json!({"status":"not_queued","reason":reason})));
     }
     let mode = landing::serial::queue_mode(
@@ -88,7 +88,11 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         return Ok(Some(json!({"status":"handoff_recorded","mode":mode})));
     }
     if let [reason] = declared[..] {
-        return Ok(Some(json!({"status":"outside_queue","reason":reason})));
+        let mut held = json!({"status":"outside_queue","reason":reason});
+        if let Some(unpassed) = unpassed {
+            held["unpassed"] = json!(unpassed);
+        }
+        return Ok(Some(held));
     }
     Err(refusal(match (queued, declared.len()) {
         (true, _) => "duplicate or invalid ac:queue",

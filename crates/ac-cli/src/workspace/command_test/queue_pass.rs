@@ -250,6 +250,44 @@ fn unpassed_reports_are_accepted_and_a_queue_row_is_named_not_queued() {
     }
 }
 #[test]
+fn unpassed_report_with_a_declared_hold_keeps_the_declaration_and_names_the_next_step() {
+    for (status, reason) in [
+        ("fail", "gate failed"),
+        ("not_run", "gate not run"),
+        ("omitted", "gate not supplied"),
+        ("no-commit", "no commit"),
+    ] {
+        let c = open(true, false);
+        let mut r = c.outside();
+        match status {
+            "omitted" => {
+                r.as_object_mut().unwrap().remove("gate");
+            }
+            "no-commit" => {
+                r.as_object_mut().unwrap().remove("commit");
+            }
+            _ => r["gate"]["status"] = json!(status),
+        }
+        let h = handoff(c.submit(r));
+        assert_eq!(
+            h,
+            json!({"status":"outside_queue","reason":DECLARED,"unpassed":reason}),
+            "{status}"
+        );
+        let note = c.note();
+        assert!(note.contains(&format!("Outside automatic queue (declared: {DECLARED})")));
+        assert!(note.contains(&format!("report not passed ({reason})")));
+        assert!(note.contains("no automatic retry or publication follows"));
+        assert!(!note.contains("Main must read the external review"));
+    }
+    let c = open(false, false);
+    let mut r = c.outside();
+    r["gate"]["status"] = json!("fail");
+    let h = handoff(c.submit(r));
+    assert_eq!(h["status"], "not_applicable");
+    assert!(!h["reason"].as_str().unwrap().contains("row"));
+}
+#[test]
 fn ownership_and_basis_refusals_come_before_the_handoff_check() {
     let c = open(true, false);
     let mut stale = c.report(&[]);

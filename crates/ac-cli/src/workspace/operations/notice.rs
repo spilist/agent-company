@@ -116,6 +116,11 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                     " Automatic queue handoff recorded ({}); the queue owns the PR, external review and installation.",
                     detail("mode")
                 ),
+                Some("outside_queue") if handoff["unpassed"].is_string() => format!(
+                    " Outside automatic queue (declared: {}); report not passed ({}), so no automatic retry or publication follows. Return the task for a passing report or decide manual delivery.",
+                    detail("reason"),
+                    detail("unpassed")
+                ),
                 Some("outside_queue") => format!(
                     " Outside automatic queue (declared: {}). Respect manual or private delivery. If an authorized handoff was missed, return the latest report for correction before publication.",
                     detail("reason")
