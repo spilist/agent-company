@@ -225,11 +225,29 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     Ok(state)
 }
 
-fn cause(journalctl: &Path, unit: &str, invocation: Option<&str>) -> String {
+fn cause(store: &Path, journalctl: &Path, unit: &str, invocation: Option<&str>) -> String {
     let fallback = format!("cause unavailable; read journalctl --user -u {unit}");
     let Some(invocation) = invocation else {
         return fallback;
     };
+    let fallback =
+        format!("cause unavailable; read journalctl --user _SYSTEMD_INVOCATION_ID={invocation}");
+    use std::io::Read;
+    let path = store
+        .join("runtime")
+        .join(format!("landing-install-diagnostic-{invocation}"));
+    let mut bytes = Vec::new();
+    if std::fs::File::open(path)
+        .and_then(|file| file.take(4096).read_to_end(&mut bytes))
+        .is_ok()
+        && let Ok(text) = String::from_utf8(bytes)
+        && !text.trim().is_empty()
+    {
+        return format!(
+            "{} / Full invocation log: journalctl --user _SYSTEMD_INVOCATION_ID={invocation}",
+            text.trim().chars().take(450).collect::<String>()
+        );
+    }
     let mut command = Command::new(journalctl);
     command.args([
         "--user",
@@ -250,7 +268,10 @@ fn cause(journalctl: &Path, unit: &str, invocation: Option<&str>) -> String {
     if lines.is_empty() {
         return fallback;
     }
-    lines.join(" / ").chars().take(600).collect()
+    format!(
+        "{} / Full invocation log: journalctl --user _SYSTEMD_INVOCATION_ID={invocation}",
+        lines.join(" / ").chars().take(350).collect::<String>()
+    )
 }
 
 pub fn failures(store: &Path) -> Result<Vec<(String, String)>> {
@@ -280,19 +301,19 @@ pub fn supervise(store: &Path, systemctl: &Path, journalctl: &Path) -> Result<se
     let mut rows = record["retries"].as_array().cloned().unwrap_or_default();
     state["retries"] = rows.len().into();
     let Some(invocation) = invocation else {
-        state["cause"] = cause(journalctl, &unit, None).into();
+        state["cause"] = cause(store, journalctl, &unit, None).into();
         state["status"] = "held".into();
         return Ok(state);
     };
     let index = match rows.iter().position(|row| row["invocation"] == invocation) {
         Some(index) => index,
         None if rows.len() >= RETRIES => {
-            state["cause"] = cause(journalctl, &unit, Some(&invocation)).into();
+            state["cause"] = cause(store, journalctl, &unit, Some(&invocation)).into();
             state["status"] = "held".into();
             return Ok(state);
         }
         None => {
-            let cause = cause(journalctl, &unit, Some(&invocation));
+            let cause = cause(store, journalctl, &unit, Some(&invocation));
             rows.push(serde_json::json!({"invocation":invocation, "cause":cause, "requests":0}));
             rows.len() - 1
         }

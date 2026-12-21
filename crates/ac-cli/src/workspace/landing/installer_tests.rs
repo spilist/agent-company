@@ -335,3 +335,29 @@ fn fake_unit_reserves_once_and_job_refuses_a_changed_checkout() {
     fs::remove_file(&ctl).unwrap();
     assert_eq!(status(temp.path(), &ctl).unwrap()["status"], "unknown");
 }
+
+#[test]
+fn source_diagnostic_wins_over_later_journal_output_and_is_scoped_to_invocation() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let runtime = dir.join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    let invocation = "a".repeat(32);
+    fs::write(
+        runtime.join(format!("landing-install-diagnostic-{invocation}")),
+        "npm ci: npm ERR! network ECONNRESET",
+    )
+    .unwrap();
+    let journal = dir.join("journalctl");
+    crate::process_support::fixture(&journal, "unit-replay-journalctl");
+    fs::write(
+        dir.join("journalctl.out"),
+        "formal ok 1\nformal ok 2\nformal ok 3\nformal ok 4\nwrapper failed\n",
+    )
+    .unwrap();
+    assert!(
+        cause(dir, &journal, "ac-landing-test", Some(&invocation))
+            .starts_with("npm ci: npm ERR! network ECONNRESET")
+    );
+    assert!(!cause(dir, &journal, "ac-landing-test", Some(&"b".repeat(32))).contains("ECONNRESET"));
+}
