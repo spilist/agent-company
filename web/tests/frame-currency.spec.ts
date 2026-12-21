@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { resolve } from 'node:path';
-import type { Frame, Thread, Workspace } from '../src/workspace.ts';
+import type { Frame, Machine, Thread, Workspace } from '../src/workspace.ts';
 import { serveEmbed } from './workspace-fixture.ts';
 
 const before = '2026-12-06T02:43:06.856Z';
@@ -79,11 +79,11 @@ test('the board and conversation follow the reported currency of an interpretati
   expect(commands).toEqual([]);
 });
 
-async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>, commander = false) {
+async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>, commander = false, machines: Machine[] = []) {
   const { data } = observation();
   if (commander) data.actor = 'commander';
   data.overlord = 'https://overlord.test';
-  data.seat = { enabled: false, skip: [], version: 0, reason: null, machines: [] };
+  data.seat = { enabled: false, skip: [], version: 0, reason: null, machines };
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
@@ -723,7 +723,13 @@ for (const width of [390, 1280]) {
     await page.clock.pauseAt(checked_at);
     let reading = 0;
     const hosts = ['desktop', 'server', 'laptop'];
-    const data = await connectOverlord(page, route => {
+    const machines: Machine[] = hosts.map((host, i) => ({
+      host, local: !i, fresh: true, checked_at,
+      agents: ['pi', 'agy', 'codex', 'claude', 'opencode', 'muse'].map(name => ({
+        name, label: name, profile: 'recognized', availability: name === 'pi' ? 'Fit' : 'Quota unknown', pickup: 'off', last: null, test: null
+      }))
+    }));
+    await connectOverlord(page, route => {
       const windows = ['5h', '7d', '5h', '7d'].map((label, i) => ({ label, remaining: reading + i, resets_at: Math.floor(checked_at / 1000) + (reading === 30 ? 20 : 600) }));
       const account = (provider: string, id: string) => ({ provider, id, cli: provider === 'google' ? 'agy' : provider, number: id.charCodeAt(0) - 97, current: true, updated_at: checked_at, windows });
       return route.fulfill({ json: {
@@ -731,14 +737,7 @@ for (const width of [390, 1280]) {
         surveys: hosts.map(host => ({ host, checked_at, cli: 'pi', fresh: true, quota: { updated_at: checked_at, positive: true } })),
         accounts: reading ? [{ ...account('google', 'a'), source: 'Shared', error: 'Local login required' }, ...['b', 'c', 'd'].map(id => account('codex', id))] : []
       } });
-    }, true);
-    data.seat!.machines = hosts.map((host, i) => ({
-      host, local: !i, fresh: true, checked_at,
-      agents: ['pi', 'agy', 'codex', 'claude', 'opencode', 'muse'].map(name => ({
-        name, label: name, profile: 'recognized', availability: name === 'pi' ? 'Fit' : 'Quota unknown', pickup: 'off', last: null, test: null
-      }))
-    }));
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    }, true, machines);
     const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
     await tokens.click();
     const panel = page.locator('#RailPanel');
@@ -800,7 +799,7 @@ for (const width of [390, 1280]) {
     await expect(details.getByText(/No quota reading/)).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Space');
     await expect(details).toHaveCount(0);
-    for (const machine of data.seat!.machines) {
+    for (const machine of machines) {
       machine.checked_at = checked_at + 1;
       const agent = machine.agents.find(a => a.name === 'pi')!;
       agent.profile = 'missing';
