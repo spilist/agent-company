@@ -62,10 +62,10 @@ fn entry(
 }
 
 fn serve(w: &Workspace, token: &Path, thread: &str, mode: &str) -> Entry {
-    listening(entry(w, "127.0.0.1:0", token, "worker-b", thread, mode))
+    launch(entry(w, "127.0.0.1:0", token, "worker-b", thread, mode))
 }
 
-fn listening(mut command: Command) -> Entry {
+fn launch(mut command: Command) -> Entry {
     let mut child = command.spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap())
@@ -478,3 +478,10 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
         "Connected thread unavailable",
     );
 }
+
+#[path = "mcp_check.rs"]
+mod check;
+#[path = "mcp_switch.rs"]
+mod switch;
+#[path = "mcp_switch_support.rs"]
+mod switch_support;

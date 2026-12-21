@@ -71,16 +71,24 @@ pub fn checkouts() -> BTreeMap<String, PathBuf> {
 
 /// The folder this host keeps a repository's checkout in, if it maps the slug to a folder.
 pub fn checkout(slug: &str) -> Option<PathBuf> {
-    checkouts()
-        .remove(slug)
-        .and_then(|path| path.canonicalize().ok())
-        .filter(|path| path.is_dir())
+    checkouts().remove(slug).and_then(|path| resolve(&path))
+}
+
+fn resolve(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok().filter(|path| path.is_dir())
 }
 
 /// The areas a checkout names in `docs/Areas.yaml`; a checkout without the file has none.
 pub fn areas(slug: &str) -> Vec<Area> {
-    let mut areas = checkout(slug)
-        .and_then(|root| std::fs::read_to_string(root.join("docs/Areas.yaml")).ok())
+    checkout(slug)
+        .as_deref()
+        .map(read_areas)
+        .unwrap_or_default()
+}
+
+fn read_areas(root: &Path) -> Vec<Area> {
+    let mut areas = std::fs::read_to_string(root.join("docs/Areas.yaml"))
+        .ok()
         .and_then(|text| serde_saphyr::from_str::<Areas>(&text).ok())
         .map(|found| found.areas)
         .unwrap_or_default();
@@ -100,15 +108,50 @@ pub fn all(db: &Connection) -> Result<Vec<Repository>> {
     Ok(found)
 }
 
-pub fn shown(db: &Connection) -> Result<Vec<Shown>> {
-    Ok(all(db)?
-        .into_iter()
-        .map(|record| Shown {
-            checkout: checkout(&record.slug).is_some(),
-            areas: areas(&record.slug),
-            record,
+type CatalogStamp<'a> = (&'a Path, Option<(u64, Option<std::time::SystemTime>)>);
+
+pub(super) struct Observed {
+    records: Vec<Repository>,
+    checkouts: BTreeMap<String, PathBuf>,
+}
+
+impl Observed {
+    pub(super) fn read(db: &Connection) -> Result<Self> {
+        Ok(Self {
+            records: all(db)?,
+            checkouts: checkouts(),
         })
-        .collect())
+    }
+
+    pub(super) fn catalog_stamp(&self) -> Vec<CatalogStamp<'_>> {
+        self.records
+            .iter()
+            .filter_map(|repo| self.checkouts.get(&repo.slug))
+            .map(|path| {
+                let info = std::fs::metadata(path.join("docs/Areas.yaml"))
+                    .map(|m| (m.len(), m.modified().ok()))
+                    .ok();
+                (path.as_path(), info)
+            })
+            .collect()
+    }
+
+    pub(super) fn shown(self) -> Vec<Shown> {
+        self.records
+            .into_iter()
+            .map(|record| {
+                let checkout = self
+                    .checkouts
+                    .get(&record.slug)
+                    .and_then(|path| resolve(path));
+                Shown {
+                    checkout: checkout.is_some(),
+                    areas: checkout.as_deref().map(read_areas).unwrap_or_default(),
+                    record,
+                }
+            })
+            .collect()
+    }
 }
 
 pub fn exists(db: &Connection, slug: &str) -> Result<bool> {

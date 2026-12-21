@@ -169,6 +169,7 @@
   @media (max-width: 650px), (pointer: coarse) {
     .question.board-card { padding: var(--g2) 0 var(--g2) var(--g3); border-top: 0; border-right: 0; border-bottom: 0; border-left-width: 3px; border-radius: 0; }
     .grounds { margin-top: var(--g3); padding: var(--g2) 0; border-left: 0; background: transparent; }
+    .grounds-html :global(blockquote) { margin: var(--g2) 0; border-inline-start: 2px solid var(--line-strong); padding-inline-start: var(--g7); }
     .grounds-html :global(ol), .grounds-html :global(ul) { padding-inline-start: var(--g6); margin-block: var(--g2); }
     .attach { min-width: var(--tap); font-size: var(--fs-title); }
     .attach span { display: none; }

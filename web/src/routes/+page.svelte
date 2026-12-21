@@ -99,12 +99,11 @@
   let seatSkip = $state(''), seatReason = $state('');
   let seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
-  let needsLogin = $state(false);
-  let rejected = false;
+  let needsLogin = $state(false), rejected = false;
   let observation: AbortController | undefined;
   let refreshing = false, refreshAfterCommit = false;
   let refreshEpoch = 0;
-  let targetLoading = $state(false);
+  let targetLoading = $state(false), targetRefreshing = $state(false);
   let commitEpoch = 0;
   const imageUrls = new Set<string>();
   const endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -193,12 +192,12 @@
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
-      if (controller.signal.aborted || token !== sent) return;
+      if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = true; clearAccess(); }
       const unchanged = response.status === 304 && (firstOnly ? first : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
-      if (controller.signal.aborted || token !== sent) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
+      if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
@@ -224,13 +223,13 @@
       targetLoading = false;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
-      if (controller.signal.aborted) return; const network = cause instanceof TypeError && !answered;
-      if (network && connected && !missed) { missed = true; if (targetLoading) refreshAfterCommit = true; return; }
+      if (controller.signal.aborted || epoch !== refreshEpoch) return; const network = cause instanceof TypeError && !answered;
+      if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
       if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
       connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false;
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
       if (refreshEpoch === epoch) {
-        refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh();
+        refreshing = false; if (refreshAfterCommit) void refresh(); else { targetRefreshing = false; if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }
       } }
     if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
@@ -318,7 +317,7 @@
   }
   function openPushTarget() {
     if (!token || readingPage) return;
-    targetLoading = true;
+    if (shown && !needsLogin && !targetLoading) targetRefreshing = true; else targetLoading = true;
     observation?.abort();
     refreshing = false;
     void refresh();
@@ -360,6 +359,7 @@
     if (!lost) history.replaceState(history.state, '', decision ? `${address}?decision=${encodeURIComponent(decision)}` : thread && query.has('conversation') ? address + '?conversation' : address);
     if (decision && !thread) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
   }
+  const opening = $derived(resolving && !shown && !needsLogin && !(readingPage && token));
   const loginVisible = $derived(needsLogin || (!shown && !resolving && !(readingPage && token)));
   const timings = trackBrowserTimings(() => shown?.actor, () => loginVisible);
   onMount(() => {
@@ -372,11 +372,11 @@
     const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
     const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     const pushed = (event: MessageEvent) => {
-      if (event.data?.type !== 'ac-push-open' || typeof event.data.url !== 'string') return;
-      let target: URL;
-      try { target = new URL(event.data.url, location.origin); } catch { return; }
-      if (target.origin !== location.origin || target.pathname !== location.pathname) return;
-      openPushTarget();
+      const type = event.data?.type; if ((type !== 'ac-push-open' && type !== 'ac-push-match') || typeof event.data.url !== 'string') return;
+      let target: URL; try { target = new URL(event.data.url, location.origin); } catch { return; }
+      const path = (value: string) => { try { return JSON.stringify((value === root.slice(0, -1) ? root : value).split('/').map(decodeURIComponent)); } catch { return null; } };
+      const targetPath = path(target.pathname); const matches = !!token && !needsLogin && !readingPage && target.origin === location.origin && targetPath !== null && targetPath === path(location.pathname) && targetPath === path(address);
+      if (matches && type === 'ac-push-open') openPushTarget(); event.ports[0]?.postMessage(matches);
     };
     if (navigator.serviceWorker?.addEventListener) navigator.serviceWorker.addEventListener('message', pushed);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
@@ -429,7 +429,7 @@
 {/snippet}
 {#snippet targetSkeleton()}
   <main class="stage target-stage"><Notice id="workspace-target-loading" tag="div" class="target-skeleton">
-      <span class="target-skeleton-label">Updating the conversation…</span>
+      <span class="target-skeleton-label">{targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
       <span class="sk-line sk-title" aria-hidden="true"></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
@@ -451,7 +451,7 @@
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => { need(() => open(question.thread, question.id)); if (queued) queued.from = question.id; }} />{/snippet}
-  {#if targetLoading && !readingPage}{@render targetSkeleton()}{/if}
+  {#if opening || (targetLoading && !readingPage)}{@render targetSkeleton()}{/if}
   {#if readingPage}
     {#if token && !needsLogin}
       {#key token}<main class="stage reader-stage"><Reader route={readerNav} origin={readerNav.embedded ? (filesRepo ? 'Files' : view === 'links' ? 'Links' : 'Back') : undefined} {root} {data} {token} boardFailed={!!connectionError} {download} {loadImage} disabled={blocked} /></main>{/key}
@@ -478,7 +478,7 @@
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{:else if !repo}<Products {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           <Retro {data} {open} />
-          {#if !main?.session}<Notice id="workspace-main-wait" tag="p" class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</Notice>{/if}
+          {#if !main?.session}<Notice id="workspace-main-wait" tag="p" class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</Notice>{/if}          {#if data.home?.stalled.main_receiver}<Notice id="workspace-main-receiver" tag="p" class="main-receiver" data-stall="main-receiver">Main cannot receive messages: {data.home.stalled.main_receiver.label}{#if data.home.stalled.main_receiver.detail}{` · ${data.home.stalled.main_receiver.detail}`}{/if}. {data.home.stalled.main_receiver.pending} {data.home.stalled.main_receiver.pending === 1 ? 'message waits' : 'messages wait'}. {data.home.stalled.main_receiver.action}.</Notice>{/if}
           {#if data.wip.full}<Notice id="workspace-wip-limit" tag="p" class="main-wait">WIP limit reached · Close a goal or raise the limit in settings.</Notice>{/if}
           {#if repo && !repository}<Notice id="workspace-repo-not-found" tag="p" class="scope">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></Notice>{/if}
           <Promises {data} {open} />
@@ -496,4 +496,5 @@
   {/if}
   {#if !needsLogin && !panelCovered && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
   {#if (!shown || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
+  {#if targetRefreshing && shown && !needsLogin && !targetLoading}<Notice id="workspace-target-updating" tag="div" class="notice target-updating">Updating the conversation…</Notice>{/if}
 </div>

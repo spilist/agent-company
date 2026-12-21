@@ -6,7 +6,7 @@ fn relay(w: &Workspace, thread: &str, actor: &str) -> (Entry, String) {
     let path = w.directory.path().join(format!("relay-{actor}"));
     let mut command = entry(w, "127.0.0.1:0", &path, actor, thread, "write");
     command.env("AC_MCP_CONVERSATION", CHAT);
-    let server = listening(command);
+    let server = launch(command);
     (server, fs::read_to_string(path).unwrap())
 }
 

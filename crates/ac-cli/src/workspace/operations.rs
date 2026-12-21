@@ -16,8 +16,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
 pub(super) use support::{
-    append_anchored, append_comment, append_notice, append_with_images, authority_text, event,
-    nonblank, validate_consumer,
+    Anchor, append_anchored, append_comment, append_notice, append_with_images, authority_text,
+    event, nonblank, validate_consumer,
 };
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let Some(capability) = generated::action_capability(request.command.action()) else {
@@ -59,6 +59,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         let found = authority::find(db, &request.actor, target.as_deref(), capability)?;
         Ok((commander || session) && found.is_some())
     };
+    let main_pickup = support::company_main_pickup(db, request, assigned.as_deref())?;
+    let route_return = support::company_route_return(db, request, assigned.as_deref())?;
     let mut facts = Facts {
         authenticated: administrator || session,
         commander,
@@ -67,10 +69,10 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         participant: commander || session,
         create: has(Capability::Create)?,
         work: has(Capability::Work)?,
-        manage: has(Capability::Manage)?,
+        manage: has(Capability::Manage)? || route_return,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
-        routed: assigned.as_deref().is_none_or(|id| id == request.actor),
+        routed: assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup,
         ..Facts::default()
     };
     wiki::authority(db, request, &mut facts)?;
@@ -277,7 +279,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 expected: *expected,
             };
             let mut result = run("", claim)?;
-            if assigned.is_none() {
+            if assigned.is_none() || main_pickup {
                 threads::route(db, task, Some(&request.actor))?;
             }
             super::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;

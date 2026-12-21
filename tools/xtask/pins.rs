@@ -5,7 +5,6 @@ use std::{io::Write, os::unix::fs::PermissionsExt, time::Duration};
 use tempfile::NamedTempFile;
 
 pub const AWIKI: &str = "0.8.0";
-pub const NOSE: &str = "0.22.1";
 pub const SHEAR: &str = "1.14.1";
 pub const DENY: &str = "0.22.3";
 pub const ELAN: &str = "4.5.0";
@@ -26,18 +25,6 @@ fn digest(name: &str, target: &str) -> Result<&'static str> {
         }
         ("AWIKI", "aarch64-apple-darwin") => {
             "287b292d12db0cbd11b50f25f7e38459cfb401fe0dd1708f1b29c67b1ded6cb5"
-        }
-        ("NOSE", "x86_64-unknown-linux-gnu") => {
-            "bd761ccf5e3ee3b4d00791131f9df87d8def4a97189e5841458f917789687636"
-        }
-        ("NOSE", "aarch64-unknown-linux-gnu") => {
-            "f00a23552af512b6a44818fa229a5303e6b09959962a086eaa68ac1a4c2e2eaf"
-        }
-        ("NOSE", "x86_64-apple-darwin") => {
-            "c60420f18ccd5c251ecef981314728e6eb52adb517e0e3ff44a5221d675d4ee7"
-        }
-        ("NOSE", "aarch64-apple-darwin") => {
-            "588c98ff244d8861295b574cf3d4c5a15fa21b05e96ea0befa10777da8a9eed5"
         }
         ("SHEAR", "x86_64-unknown-linux-musl") => {
             "7b4cec5ec12e22717670721ace1edbd97a65cb9e08864466d292a3009bb85d1a"
@@ -147,27 +134,38 @@ pub fn tlc() -> Result {
 }
 
 // A machine pin is independent of the executable and of archive receipts.
-pub fn nose() -> Result<Option<String>> {
+pub fn nose() -> Result<String> {
     let home = env::home_dir().ok_or("Missing home directory for Nose")?;
     let pin = home.join(".config/agent-company/nose.sha256");
     match pin.symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err("Approved private Nose and independently approved machine pin are required; prepare them on this machine before running local verification or installation.".into());
+        }
         result => result?,
     };
     let path = home.join(".cargo/bin/nose");
     let hash = fs::read_to_string(&pin)?;
     if !path.is_file() || accessat(CWD, &path, Access::EXEC_OK, AtFlags::EACCESS).is_err() {
-        return Err(format!("Missing executable {}", path.display()).into());
+        return Err("Approved private Nose executable is missing or not executable; prepare it on this machine.".into());
     }
     let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !matches(&bytes, hash.trim()) {
-        return Err(format!("Nose does not match {}", pin.display()).into());
+        return Err("Nose does not match the independently approved machine pin; prepare the approved private build and pin.".into());
     }
-    Ok(Some(
-        path.into_os_string()
-            .into_string()
-            .map_err(|_| "Invalid Nose path")?,
-    ))
+    path.into_os_string()
+        .into_string()
+        .map_err(|_| "Invalid Nose path".into())
+}
+
+pub fn check_nose(hosted: bool) -> Result {
+    if hosted {
+        println!(
+            "Nose duplication check: approved private build unavailable on hosted runner; local gate covers it."
+        );
+        Ok(())
+    } else {
+        run(command(&nose()?).args(["query", "crates", "all"]))
+    }
 }
 
 fn tool(name: &str, program: &str, version: &str, expected: &str) -> Result {
@@ -212,11 +210,6 @@ fn tool(name: &str, program: &str, version: &str, expected: &str) -> Result {
             format!("awiki-{target}.tar.xz"),
             format!("awiki-{target}/awiki"),
         ),
-        "NOSE" => (
-            "corca-ai/nose",
-            format!("nose-cli-{target}.tar.xz"),
-            format!("nose-cli-{target}/nose"),
-        ),
         "SHEAR" => (
             "Boshen/cargo-shear",
             format!("cargo-shear-{target}.tar.gz"),
@@ -250,14 +243,11 @@ fn version_ok(program: &str, expected: &str) -> bool {
 }
 
 fn versions() -> Result<Vec<(&'static str, &'static str, &'static str, String)>> {
-    let mut tools = vec![
+    let tools = vec![
         ("AWIKI", "awiki", AWIKI, AWIKI.to_owned()),
         ("SHEAR", "cargo-shear", SHEAR, format!("Version: {SHEAR}")),
         ("DENY", "cargo-deny", DENY, format!("cargo-deny {DENY}")),
     ];
-    if nose()?.is_none() {
-        tools.push(("NOSE", "nose", NOSE, format!("nose {NOSE}")));
-    }
     Ok(tools)
 }
 
@@ -282,6 +272,7 @@ pub fn lean() -> Result {
 }
 
 pub fn bootstrap() -> Result {
+    nose()?;
     prepare::own_tools()?;
     run(command("rustup").args(["toolchain", "install", "--no-self-update"]))?;
     archives()?;
@@ -290,6 +281,7 @@ pub fn bootstrap() -> Result {
 }
 
 pub fn archives() -> Result {
+    nose()?;
     docs_tools()?;
     tool("ELAN", "elan-init", ELAN, "")?;
     tlc()
@@ -305,6 +297,11 @@ fn docs_tools() -> Result {
 
 pub fn ci_docs() -> Result {
     docs_tools()?;
+    doctor_docs()
+}
+
+pub fn docs_versions() -> Result {
+    nose()?;
     doctor_docs()
 }
 
@@ -341,6 +338,7 @@ fn print_version(program: &str, prefix: &str) -> Result {
 }
 
 pub fn doctor() -> Result {
+    nose()?;
     prepare::own_tools()?;
     run(command("java").arg("-version"))?;
     doctor_docs()?;

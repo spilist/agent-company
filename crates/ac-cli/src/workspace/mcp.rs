@@ -17,6 +17,7 @@ struct Bridge<'a> {
     /// Add the first-screen board to `status`.
     board: bool,
     conversation: Option<&'a str>,
+    incompatible: bool,
 }
 
 struct Tool {
@@ -150,6 +151,14 @@ pub(super) fn check_edit(
     Ok(true)
 }
 
+pub(super) fn tool_names(read: bool) -> Vec<&'static str> {
+    TOOLS
+        .iter()
+        .filter(|tool| !read || tool.reads())
+        .map(|tool| tool.name)
+        .collect()
+}
+
 impl Tool {
     fn valid(&self, args: &Value) -> bool {
         let previous = args.get("previous_revision");
@@ -194,6 +203,18 @@ impl Tool {
     }
 }
 
+fn valid_status(status: &Value, thread: &str) -> bool {
+    status["thread"]["id"] == thread
+        && ["frames", "interpretations"].iter().all(|key| {
+            status[*key]
+                .as_array()
+                .is_some_and(|rows| rows.iter().all(|row| row["thread"] == thread))
+        })
+        && status["board"]
+            .as_array()
+            .is_some_and(|lines| !lines.is_empty() && lines.iter().all(Value::is_string))
+}
+
 impl Bridge<'_> {
     fn tools(&self) -> impl Iterator<Item = &'static Tool> {
         TOOLS
@@ -220,6 +241,32 @@ impl Bridge<'_> {
         {
             return Err("Expected exactly the declared nonblank string arguments".into());
         }
+        if self.board && tool.name == "status" && self.incompatible {
+            return Err("Compact status unavailable; upgrade the workspace controller".into());
+        }
+        if self.board && tool.name == "status" {
+            crate::journal::store::validate_key(self.thread)?;
+            let route = format!("state?status={}", self.thread);
+            let mut response = client::session_call(self.endpoint, self.credential, &route, None)?;
+            let status = response["status"].take();
+            if !valid_status(&status, self.thread) {
+                if status.get("thread").is_some_and(Value::is_null) {
+                    return Err("Connected thread unavailable".into());
+                }
+                return Err("Compact status unavailable; upgrade the workspace controller".into());
+            }
+            let mut status = status;
+            status["statements"] = json!({
+                "reply_requests": !self.read && self.conversation.is_some(),
+                "coverage": "Unconfirmed for unsent messages, missing original IDs or failed calls. Source and identity are unverified."
+            });
+            if self.conversation.is_some() {
+                status["statements"]["edits"] = json!(
+                    "Revisions are opaque. A correction needs previous_revision from the source. Unknown order is unconfirmed."
+                );
+            }
+            return Ok(status);
+        }
         let state = client::session_call(self.endpoint, self.credential, "state", None)?;
         let thread = state["threads"]
             .as_array()
@@ -234,25 +281,9 @@ impl Bridge<'_> {
         };
         let (identity, label) = match tool.name {
             "status" => {
-                let mut status = json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>()});
-                if self.board {
-                    // The board names how to read more; a remote reader gets no local address or path.
-                    status["board"] = json!(super::board_text::board_lines(
-                        &state,
-                        "ENDPOINT",
-                        "SESSION_CREDENTIAL"
-                    ));
-                    status["statements"] = json!({
-                        "reply_requests": !self.read && self.conversation.is_some(),
-                        "coverage": "Unconfirmed for unsent messages, missing original IDs or failed calls. Source and identity are unverified."
-                    });
-                    if self.conversation.is_some() {
-                        status["statements"]["edits"] = json!(
-                            "Revisions are opaque. A correction needs previous_revision from the source. Unknown order is unconfirmed."
-                        );
-                    }
-                }
-                return Ok(status);
+                return Ok(
+                    json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>() }),
+                );
             }
             "evidence" => {
                 let Some(id) = self.conversation else {
@@ -407,6 +438,7 @@ pub(super) fn run(endpoint: &str, credential: &Path, thread: &str) -> Result<()>
         read: false,
         board: false,
         conversation: None,
+        incompatible: false,
     };
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();

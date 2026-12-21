@@ -65,10 +65,11 @@ export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark'
   await f.frame(thread);
   await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(35) });
   await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+  const measured = Date.now();
   await page.route('**/api/quotas', route => route.fulfill({ json: {
     updated_at: Date.now(),
     accounts: ['codex', 'codex', 'claude'].map((provider, i) => ({
-      id: String(i), provider, updated_at: Date.now(), windows: [{ label: i === 0 ? 'weekly' : '7d', remaining: i * 40, resets_at: null }],
+      id: String(i), provider, current: true, updated_at: measured, windows: [{ label: i === 0 ? 'weekly' : '7d', remaining: i * 40, resets_at: null }],
     })),
   } }));
   const areas = Array.from({ length: 23 }, (_, i) => ({

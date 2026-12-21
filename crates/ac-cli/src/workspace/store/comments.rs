@@ -64,6 +64,7 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
                 snapshot: row.get("digest")?,
             },
             acknowledged_by: vec![],
+            retro_omitted: source.record.get("retro_omitted").cloned(),
             images: crate::workspace::images::from_content(source.content),
             landing_review: source.kind == "landing_review",
             source_kind: source.kind,
