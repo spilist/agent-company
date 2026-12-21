@@ -1,6 +1,12 @@
 <script module lang="ts">
   import { tick } from 'svelte';
 
+  export function readerClick(event: MouseEvent, root: string) {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[data-reader]');
+    if (link && link.origin === location.origin && link.pathname === root) return link;
+  }
+
   // Keep the caller mounted. A fresh tab has no in-memory list to return to.
   export function readerRoute() {
     const reading = () => typeof location !== 'undefined' && ['wiki', 'read'].some(key => new URLSearchParams(location.search).has(key));
@@ -12,20 +18,42 @@
       last = index;
     }
     let caller: WeakRef<HTMLElement> | undefined;
+    let place: { scope?: string; href: string | null } | undefined;
+    let source = $state<'Links' | 'Back'>();
+    function open(href: string, from: HTMLElement, label?: 'Links' | 'Back') {
+      caller = new WeakRef(from);
+      const scope = from.closest<HTMLElement>('[data-entry], [data-reference-scope]');
+      const [name, value] = scope?.dataset.entry != null ? ['data-entry', scope.dataset.entry] : ['data-reference-scope', scope?.dataset.referenceScope];
+      place = { scope: value != null ? `[${name}="${CSS.escape(value)}"]` : undefined, href: from.getAttribute('href') };
+      source = label;
+      push(href, 0);
+      active = true;
+    }
+    function returned() {
+      const link = caller?.deref();
+      if (link?.isConnected && link.getAttribute('href') === place?.href) return link.focus();
+      const scope = place?.scope ? document.querySelector<HTMLElement>(place.scope) : null;
+      const again = place?.href != null ? scope?.querySelector<HTMLElement>(`a[href="${CSS.escape(place.href)}"]`) : undefined;
+      if (again) again.focus();
+      else scope?.scrollIntoView({ block: 'center' });
+    }
     return {
       push,
       get last() { return last; },
       get active() { return active; },
       get embedded() { return !!caller; },
-      open(href: string, from: HTMLElement) {
-        caller = new WeakRef(from);
-        push(href, 0);
-        active = true;
+      get source() { return source; },
+      open: (href: string, from: HTMLElement) => open(href, from),
+      take(event: MouseEvent, root: string, ready: boolean) {
+        const link = ready && readerClick(event, root);
+        if (!link || link.closest('main.reader-stage')) return;
+        event.preventDefault();
+        open(link.href, link, link.closest('.links') ? 'Links' : 'Back');
       },
       popped() {
         const wasReading = active;
         active = reading();
-        if (wasReading && !active) void tick().then(() => caller?.deref()?.focus());
+        if (wasReading && !active) void tick().then(returned);
         return active || wasReading;
       },
     };
@@ -60,9 +88,8 @@
     url = new URL(location.href);
   }
   function follow(event: MouseEvent) {
-    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('main.reader-stage a[data-reader]');
-    if (!link || link.origin !== location.origin || link.pathname !== root) return;
+    const link = readerClick(event, root);
+    if (!link?.closest('main.reader-stage')) return;
     event.preventDefault();
     for (let i = index + 1; i <= route.last; ++i) positions.delete(i);
     route.push(link.href, index + 1);
@@ -87,7 +114,7 @@
   }
 </script>
 
-<svelte:window onpopstate={() => history.state?.readingIndex != null && visit(history.state.readingIndex)} onclick={follow} />
+<svelte:window onpopstate={() => history.state?.readingIndex != null && visit(history.state.readingIndex)} onclickcapture={follow} />
 {#key url}
   <WikiArticle {root} {data} {id} {download} {disabled} reader={{ url, origin, depth: index, links, token, boardFailed, loadImage, ready, back: index > 0, forward: index < route.last }} />
 {/key}

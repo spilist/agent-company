@@ -16,7 +16,7 @@
 </script>
 
 {#snippet row(page: Publication, latest = false)}
-  <a data-sveltekit-reload href={wikiAddress(root, page.id)} aria-label={page.title} aria-describedby={`info-${page.id} when-${page.id}`}>
+  <a data-sveltekit-reload data-reader href={wikiAddress(root, page.id)} aria-label={page.title} aria-describedby={`info-${page.id} when-${page.id}`}>
     <strong>{page.title}</strong>
     <span class="description" id={`info-${page.id}`}>{excerpt(page)}</span>
     <span class="meta" id={`when-${page.id}`}>

@@ -1,14 +1,25 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  let { source }: { source: string } = $props();
-  let copied = $state(false), manual = $state(false), busy = $state(false);
+  let { source }: { source: string | ((signal: AbortSignal) => Promise<string>) } = $props();
+  const leaving = new AbortController();
+  $effect(() => () => leaving.abort());
+  let copied = $state(false), manual = $state(false), busy = $state(false), unavailable = $state(false);
   let copiedRevision = $state(0);
+  let text = $state('');
 
   async function copy() {
     busy = true;
-    copied = manual = false;
+    copied = manual = unavailable = false;
     try {
-      await navigator.clipboard.writeText(source);
+      text = typeof source === 'string' ? source : await source(leaving.signal);
+    } catch {
+      if (!leaving.signal.aborted) unavailable = true;
+      busy = false;
+      return;
+    }
+    if (leaving.signal.aborted) return;
+    try {
+      await navigator.clipboard.writeText(text);
       copied = true;
       copiedRevision++;
     } catch {
@@ -26,9 +37,10 @@
 
 <button disabled={busy} onclick={copy}>Copy Markdown</button>
 {#if copied}<Notice id="copy-markdown-copied" tag="span" revision={copiedRevision} onclear={() => copied = false}>Copied</Notice>{/if}
+{#if unavailable}<Notice id="copy-markdown-unavailable">The Markdown could not be read. Try Copy Markdown again.</Notice>{/if}
 {#if manual}
   <Notice id="copy-markdown-failed">Copy failed. Copy the selected Markdown manually.</Notice>
-  <textarea aria-label="Markdown source" readonly value={source} {@attach select}></textarea>
+  <textarea aria-label="Markdown source" readonly value={text} {@attach select}></textarea>
 {/if}
 
 <style>

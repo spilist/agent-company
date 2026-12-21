@@ -77,6 +77,12 @@
     "where": "routes/+page.svelte and GoalPulses.svelte: main cannot receive pending messages under a receiver state that needs action",
     "disappears": "Cause: the receiver's pending messages are acknowledged or read, or the receiver becomes ready"
   },
+  "product-board-missing": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Products.svelte: a closed goal has no board",
+    "disappears": "Cause: the goal board returns or the history row leaves the view"
+  },
   "workspace-repo-not-found": {
     "role": "status",
     "lifetime": { "kind": "cause" },
@@ -178,6 +184,12 @@
     "lifetime": { "kind": "time", "ms": 2500 },
     "where": "CopyMarkdown.svelte: Copied",
     "disappears": "2.5 seconds after copying"
+  },
+  "copy-markdown-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "CopyMarkdown.svelte: the source could not be read on demand",
+    "disappears": "Cause: a later copy reads the source or the document changes or closes"
   },
   "copy-markdown-failed": {
     "role": "status",
