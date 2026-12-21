@@ -18,6 +18,10 @@ fn board(ready: usize) -> Vec<u8> {
 }
 
 fn serve(ready: Arc<AtomicUsize>) -> u16 {
+    serve_with(move || board(ready.load(Ordering::SeqCst)))
+}
+
+fn serve_with(page: impl Fn() -> Vec<u8> + Send + 'static) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -28,7 +32,7 @@ fn serve(ready: Arc<AtomicUsize>) -> u16 {
             while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
                 seen.push(byte[0]);
             }
-            let body = board(ready.load(Ordering::SeqCst));
+            let body = page();
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -282,5 +286,60 @@ fn a_held_network_skips_the_tick_before_the_board_or_a_slot_is_touched() {
     assert!(
         !out.status.success(),
         "with the hold gone the tick reads the board"
+    );
+}
+
+#[test]
+fn a_stopped_task_resumes_when_its_member_died_and_only_an_older_orphan_holds_a_slot() {
+    use std::os::unix::process::CommandExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (_repo, bin, events) = fixture(root);
+    script(
+        &bin,
+        &format!("echo \"start $(pwd)\" >> {}", events.display()),
+    );
+    let slot = |args: &[&str]| -> Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .arg("slot")
+            .args(args)
+            .env("AC_SLOTS", root.join("slots"))
+            .env("AC_SLOT_COUNT", "3")
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    let dead_member = format!("cron2-{}:{}:codex", boot.trim(), u64::MAX / 2);
+    let claim = slot(&["claim", root.join("repo").to_str().unwrap(), &dead_member]);
+    let tree = claim["tree"].as_str().unwrap();
+    let mut orphan = Command::new("sleep")
+        .arg("600")
+        .current_dir(tree)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let stopped = json!({"actor": "cron", "comments": [],
+        "threads": [{"id": "th", "session": "cron", "target": {"kind": "task", "id": "t0"}}],
+        "journal": {"tasks": [{"id": "t0", "state": {"phase": "running"}, "current_sortie": "s",
+            "sorties": [{"id": "s", "owner": "cron"}]}]}})
+    .to_string()
+    .into_bytes();
+    let port = serve_with(move || stopped.clone());
+    let result = answer(wake(root, port));
+    orphan.kill().unwrap();
+    orphan.wait().unwrap();
+    assert_eq!(result["act"], "ran", "{result}");
+    assert_eq!(result["stopped"], 1, "{result}");
+    assert_eq!(starts(&events), 1, "the stopped task was not resumed");
+    assert_eq!(result["unrelated"].as_array().unwrap().len(), 1, "{result}");
+    assert_eq!(result["others"]["live"], 0, "{result}");
+    assert_eq!(
+        slot(&["list"])["slots"][0]["owner"],
+        dead_member,
+        "the orphan's slot stays held"
     );
 }

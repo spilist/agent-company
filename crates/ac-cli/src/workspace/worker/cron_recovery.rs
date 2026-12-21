@@ -327,12 +327,13 @@ pub(super) fn recover() -> Result<Recovery> {
                 starting,
                 unrelated,
             } => {
-                recovery.live += 1;
-                recovery.starting.extend(starting);
                 if let Some(process) = unrelated {
                     recovery
                         .unrelated
                         .push(json!({"token": token, "process": process}));
+                } else {
+                    recovery.live += 1;
+                    recovery.starting.extend(starting);
                 }
             }
             Disposition::Kept(reason) => recovery
