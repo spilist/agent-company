@@ -39,13 +39,7 @@ struct Machine {
 
 impl Machine {
     fn ac(&self, args: &[&str]) -> Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(args)
-            .env("AC_SLOTS", self.root.join("slots"))
-            .env("AC_SLOT_COUNT", "3")
-            .env("PATH", format!("{}/bin:/usr/bin:/bin", self.root.display()))
-            .output()
-            .unwrap();
+        let out = self.command(args).output().unwrap();
         assert!(
             out.status.success(),
             "{}",
@@ -66,23 +60,43 @@ impl Machine {
         )
     }
 
-    fn wake(&self, w: &Workspace) -> Value {
-        self.ac(&[
-            "worker",
-            "cron",
-            self.root.join("state").to_str().unwrap(),
-            &w.endpoint,
-            w.credential("worker-a").to_str().unwrap(),
-            self.root.join("project").to_str().unwrap(),
-            "claude",
-        ])
+    fn wake_args(&self, w: &Workspace) -> Vec<String> {
+        let path = |name: &str| self.root.join(name).to_str().unwrap().to_owned();
+        vec![
+            "worker".into(),
+            "cron".into(),
+            path("state"),
+            w.endpoint.clone(),
+            w.credential("worker-a").to_str().unwrap().to_owned(),
+            path("project"),
+            "claude".into(),
+        ]
     }
 
-    fn cli(&self, script: &str) {
-        let path = self.root.join("bin/claude");
-        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    fn wake(&self, w: &Workspace) -> Value {
+        let args = self.wake_args(w);
+        self.ac(&args.iter().map(String::as_str).collect::<Vec<_>>())
     }
+
+    fn command(&self, args: &[impl AsRef<std::ffi::OsStr>]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command
+            .args(args)
+            .env("AC_SLOTS", self.root.join("slots"))
+            .env("AC_SLOT_COUNT", "3")
+            .env("PATH", format!("{}/bin:/usr/bin:/bin", self.root.display()));
+        command
+    }
+}
+
+fn expected(w: &Workspace, task: &str) -> Value {
+    w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap()["basis"]["task"]["expected"]
+        .clone()
 }
 
 #[test]
@@ -91,17 +105,10 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     w.open();
     w.apply("second", "commander", json!({"operation":"open","title":"Held task","body":"A member is on it","requirements":"The member keeps it","session":"worker-a","consumer":"commander"}));
     for (key, task) in [("held", "ws-request-task"), ("orphan", "ws-second-task")] {
-        let show = w.show();
-        let thread = show["threads"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == task)
-            .unwrap();
         w.apply(
             key,
             "worker-a",
-            json!({"operation":"take","task":task,"expected":thread["basis"]["task"]["expected"]}),
+            json!({"operation":"take","task":task,"expected":expected(&w, task)}),
         );
     }
     let root = w.directory.path().to_path_buf();
@@ -112,11 +119,14 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
             .to_owned(),
         root: root.clone(),
     };
+    w.apply("third", "commander", json!({"operation":"open","title":"Ready task","body":"A member takes it","requirements":"The member keeps it","session":"worker-a","consumer":"commander"}));
     let repo = root.join("project");
     fs::create_dir_all(root.join("bin")).unwrap();
     fs::create_dir(&repo).unwrap();
+    fs::write(repo.join(".gitignore"), "seen\nseen.env\ngo\n").unwrap();
     for args in [
         &["init", "-q"][..],
+        &["add", ".gitignore"],
         &[
             "-c",
             "user.name=T",
@@ -124,7 +134,6 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
             "user.email=fixture",
             "commit",
             "-q",
-            "--allow-empty",
             "-m",
             "init",
         ],
@@ -159,38 +168,25 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     )
     .unwrap();
 
-    let prompt = root.join("prompt");
-    let record = root.join("record");
-    let ack = root.join("ack.json");
-    let view = w.show();
-    let request = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["thread"] == "ws-second-task")
-        .unwrap();
-    fs::write(
-        &ack,
-        json!({"key":"turn-read","command":{"operation":"acknowledge","thread":"ws-second-task",
-            "comment":request["id"],"digest":request["source"]["snapshot"]}})
-        .to_string(),
-    )
-    .unwrap();
-    machine.cli(&format!(
-        "for a; do printf '%s' \"$a\"; done > {prompt}\n{ac} workspace apply {endpoint} {key} {ack} >/dev/null || exit 9\ncat \"$AC_CRON_TASKS\" > {record}\necho '{limit}'\nexit 1",
-        prompt = prompt.display(),
-        ac = env!("CARGO_BIN_EXE_ac"),
-        endpoint = w.endpoint,
-        key = w.credential("worker-a").display(),
-        ack = ack.display(),
-        record = record.display(),
-        limit = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}}),
-    ));
+    let cli = root.join("bin/claude");
+    fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let woke = machine.wake(&w);
-    assert_eq!(woke["act"], "ran", "{woke}");
-    assert_eq!(woke["ended"]["exit"], 1, "{woke}");
-    let said = fs::read_to_string(&prompt).unwrap();
+    let turn = machine
+        .command(&machine.wake_args(&w))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The turn claims the slot the wake has just recovered.
+    let started = root.join("slots/1/tree/seen.env");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !started.exists() {
+        assert!(std::time::Instant::now() < deadline, "the turn never began");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let said = fs::read_to_string(root.join("slots/1/tree/seen")).unwrap();
     assert!(
         said.contains(
             "continue the stopped task ws-second-task with its existing sortie ws-orphan"
@@ -199,7 +195,56 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     );
     assert!(!said.contains("ws-request-task"), "{said}");
     assert!(said.contains("worker-a@ws-second-task"), "{said}");
-    assert_eq!(fs::read_to_string(&record).unwrap(), "-\n");
+    let environment = fs::read_to_string(&started).unwrap();
+    assert!(
+        environment.lines().any(|name| name == "AC_CRON_TASKS"),
+        "{environment}"
+    );
+
+    // The live turn takes the ready task; the next wake must not hand that to anyone else.
+    let request = root.join("take.json");
+    fs::write(
+        &request,
+        json!({"key":"turn-take","command":{"operation":"take","task":"ws-third-task",
+            "expected":expected(&w, "ws-third-task")}})
+        .to_string(),
+    )
+    .unwrap();
+    let record = root.join("slots/1/cron-wake.tasks");
+    let applied = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "apply", &w.endpoint])
+        .arg(w.credential("worker-a"))
+        .arg(&request)
+        .env("AC_CRON_TASKS", &record)
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    assert_eq!(fs::read_to_string(&record).unwrap(), "-ws-third-task\n");
+    let beside = machine.wake(&w);
+    assert_eq!(beside["act"], "idle", "{beside}");
+
+    let log = fs::read_dir(root.join("state"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "log"))
+        .unwrap();
+    let refused = json!({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":u32::MAX}});
+    fs::write(&log, format!("{refused}\n")).unwrap();
+    fs::write(root.join("slots/1/tree/go"), "").unwrap();
+    let output = turn.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let woke: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(woke["act"], "ran", "{woke}");
+    assert_eq!(woke["ended"]["exit"], 7, "{woke}");
+    assert_eq!(woke["released"], true, "{woke}");
     let slots = machine.ac(&["slot", "list"]);
     assert!(slots["slots"][0]["owner"].is_null(), "{slots}");
     assert_eq!(slots["slots"][1]["owner"], owner.as_str(), "{slots}");

@@ -35,8 +35,10 @@ A marker written by an earlier controller covers everything.
 The wake reads the board before the slot records, because a turn records a task before its take can appear on the board.
 
 A CLI whose failed turn reported a usage limit in its own events is skipped until the reset it named, or for an hour when it named none.
+Delete `cron-limit-CLI` in STATE to try it sooner, for example after buying credits or changing accounts.
 
 Remaining limits: one wake hands over one stopped task, so several orphans take several wakes, and a turn that writes to the workspace without `ac workspace apply` after its first recorded write is not seen.
+A slot whose processes cannot be read stays `unknown` and covers everything, even when its turn's group is already gone.
 
 ## Smaller alternative
 
