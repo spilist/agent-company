@@ -1,7 +1,5 @@
-//! A ready notice is held from just before its revision is sent until it is posted.
-//! A pass interrupted in between posts it later when the server confirms that return, or drops it when the return never happened.
 use super::{Main, Result, reclaim, state};
-use crate::workspace::{client, repositories};
+use crate::workspace::repositories;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{path::Path, process::Command, time::Duration};
@@ -9,98 +7,73 @@ use std::{path::Path, process::Command, time::Duration};
 fn db(root: &Path) -> Result<Connection> {
     let db = state(root, Duration::from_secs(5))?;
     db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS silence_notices(task TEXT PRIMARY KEY, holder TEXT NOT NULL,
-         sortie TEXT NOT NULL, request TEXT NOT NULL, body TEXT NOT NULL) STRICT;",
+        "CREATE TABLE IF NOT EXISTS silence_held_notices(task TEXT PRIMARY KEY,
+         revision TEXT NOT NULL, body TEXT NOT NULL) STRICT;",
     )?;
     Ok(db)
 }
 
-/// Holds BODY for TASK before REQUEST, the keyed revision, returns HOLDER's SORTIE to ready.
-pub(super) fn hold(
-    root: &Path,
-    holder: &str,
-    sortie: &str,
-    request: &Value,
-    body: &str,
-) -> Result<()> {
-    let task = request["command"]["task"]
+pub(super) fn hold(root: &Path, revision: &Value, body: &str) -> Result<()> {
+    let task = revision["command"]["task"]
         .as_str()
         .ok_or("Revision has no task")?;
+    let key = revision["key"].as_str().ok_or("Revision has no key")?;
     db(root)?.execute(
-        "INSERT INTO silence_notices(task,holder,sortie,request,body) VALUES(?1,?2,?3,?4,?5)
-         ON CONFLICT(task) DO UPDATE SET holder=excluded.holder, sortie=excluded.sortie,
-         request=excluded.request, body=excluded.body",
-        params![task, holder, sortie, request.to_string(), body],
+        "INSERT INTO silence_held_notices(task,revision,body) VALUES(?1,?2,?3)
+         ON CONFLICT(task) DO UPDATE SET revision=excluded.revision, body=excluded.body",
+        params![task, key, body],
     )?;
     Ok(())
 }
 
 pub(super) fn pending(root: &Path) -> Result<bool> {
-    Ok(
-        db(root)?.query_row("SELECT EXISTS(SELECT 1 FROM silence_notices)", [], |r| {
-            r.get(0)
-        })?,
-    )
+    let db = db(root)?;
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM silence_held_notices)",
+        [],
+        |r| r.get(0),
+    )?)
 }
 
-/// Posts TASK's held notice once its revision was accepted in this pass.
 pub(super) fn post(main: &Main, task: &str) -> Result<()> {
     let db = db(main.root)?;
     let body: Option<String> = db
         .query_row(
-            "SELECT body FROM silence_notices WHERE task=?1",
+            "SELECT body FROM silence_held_notices WHERE task=?1",
             [task],
             |r| r.get(0),
         )
         .optional()?;
     if let Some(body) = body {
         main.say(task, body)?;
-        db.execute("DELETE FROM silence_notices WHERE task=?1", [task])?;
+        db.execute("DELETE FROM silence_held_notices WHERE task=?1", [task])?;
     }
     Ok(())
 }
 
-/// Settles notices an interrupted pass left: while the holder still runs its sortie the revision
-/// never applied and the notice goes; otherwise the identical keyed revision is sent again, and
-/// its replayed receipt confirms the return before the notice is posted, while a refusal drops it.
-pub(super) fn settle(main: &Main) -> Result<()> {
+pub(super) fn settle(main: &Main, journal: &Connection) -> Result<()> {
     let db = db(main.root)?;
     let rows = db
-        .prepare("SELECT task,holder,sortie,request,body FROM silence_notices")?
-        .query_map([], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-        })?
-        .collect::<rusqlite::Result<Vec<(String, String, String, String, String)>>>()?;
-    if rows.is_empty() {
-        return Ok(());
-    }
-    let view = client::json_call(main.endpoint, &main.key, "state", None)?;
-    for (task, holder, sortie, request, body) in rows {
-        let held = reclaim::named(&view["journal"]["tasks"], "id", &json!(task)).is_some_and(|t| {
-            matches!(t["state"]["phase"].as_str(), Some("running" | "waiting"))
-                && t["current_sortie"] == sortie.as_str()
-                && reclaim::named(&t["sorties"], "id", &t["current_sortie"])
-                    .is_some_and(|s| s["owner"] == holder.as_str())
-        });
-        if !held {
-            let revision: Value = serde_json::from_str(&request)?;
-            match client::json_call(main.endpoint, &main.key, "commands", Some(&revision)) {
-                Ok(_) => main.say(&task, body)?,
-                Err(error) if error.downcast_ref::<client::Refused>().is_none() => {
-                    return Err(error);
-                }
-                Err(_) => {}
-            }
+        .prepare("SELECT task,revision,body FROM silence_held_notices")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String, String)>>>()?;
+    for (task, revision, body) in rows {
+        let accepted: bool = journal.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+            [&revision],
+            |r| r.get(0),
+        )?;
+        if accepted {
+            main.say(&task, body)?;
         }
         db.execute(
-            "DELETE FROM silence_notices WHERE task=?1 AND request=?2",
-            params![task, request],
+            "DELETE FROM silence_held_notices WHERE task=?1 AND revision=?2",
+            params![task, revision],
         )?;
     }
     Ok(())
 }
 
-/// BRANCHES are the handoff refs report accepts, in its order of preference.
 pub(super) fn checkpoint(view: &Value, task: &str, branches: &[String]) -> String {
     let unverified = |why: String| format!("Checkpoint unverified: {why}.");
     let slug = match reclaim::repository(view, &json!(task)) {

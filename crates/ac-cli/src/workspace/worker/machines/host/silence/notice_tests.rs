@@ -1,10 +1,10 @@
-//! The silence pass says a task is ready again only after the server accepted that return.
 use super::{Main, Reservation, Result, notice};
 use serde_json::{Value, json};
 use std::{
     cell::Cell,
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -13,25 +13,19 @@ const SESSION: &str = "cron-far";
 #[derive(Clone, Copy, PartialEq)]
 enum Fault {
     None,
-    /// Refuses every revision as stale.
     Refuse,
-    /// Applies the first revision but loses its reply.
     LoseRevise,
-    /// Fails the first request of this operation without applying it.
     FailOnce(&'static str),
-    /// Starts with the peer's grant revoked by REASON, as a pass interrupted after its fence leaves it.
     Revoked(&'static str),
 }
 
-/// A workspace endpoint that serves its view, records each command, replays an applied revision's
-/// key as the server does, and injects FAULT.
 struct Endpoint {
     url: String,
     commands: Arc<Mutex<Vec<Value>>>,
 }
 
 impl Endpoint {
-    fn start(holder: &str, fault: Fault) -> Self {
+    fn start(holder: &str, fault: Fault, receipts: PathBuf) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/agent-company", listener.local_addr().unwrap());
         let commands = Arc::new(Mutex::new(Vec::new()));
@@ -50,7 +44,7 @@ impl Endpoint {
             view["grants"][0]["revocation_reason"] = json!(reason);
         }
         std::thread::spawn(move || {
-            let (mut applied, mut failed) = (None::<Value>, false);
+            let mut failed = false;
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { return };
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -92,9 +86,6 @@ impl Endpoint {
                             failed = true;
                             fail
                         }
-                        Some("revise") if applied.as_ref() == Some(&request["key"]) => {
-                            ("200 OK", "{}".to_owned())
-                        }
                         Some("revise")
                             if fault == Fault::Refuse
                                 || view["journal"]["tasks"][0]["state"]["phase"] != "running" =>
@@ -103,7 +94,12 @@ impl Endpoint {
                         }
                         Some("revise") => {
                             view["journal"]["tasks"][0]["state"]["phase"] = json!("ready");
-                            applied = Some(request["key"].clone());
+                            journal(&receipts)
+                                .execute(
+                                    "INSERT INTO workspace_requests(key,request,receipt) VALUES(?1,'{}','{}')",
+                                    [request["key"].as_str().unwrap()],
+                                )
+                                .unwrap();
                             if fault == Fault::LoseRevise {
                                 fail
                             } else {
@@ -140,13 +136,27 @@ impl Endpoint {
     }
 }
 
+fn journal(root: &Path) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_requests(sequence INTEGER PRIMARY KEY,
+         key TEXT NOT NULL UNIQUE, request TEXT NOT NULL, receipt TEXT NOT NULL);",
+    )
+    .unwrap();
+    db
+}
+
+fn settle(main: &Main) -> Result<()> {
+    notice::settle(main, &journal(main.root))
+}
+
 fn run(
     holder: &str,
     fault: Fault,
     act: impl FnOnce(&Main) -> Result<()>,
 ) -> (Endpoint, Result<()>) {
-    let endpoint = Endpoint::start(holder, fault);
     let root = tempfile::tempdir().unwrap();
+    let endpoint = Endpoint::start(holder, fault, root.path().to_owned());
     let key = root.path().join("main.key");
     std::fs::write(&key, "main:secret").unwrap();
     std::fs::write(root.path().join("administration.key"), "admin:secret").unwrap();
@@ -160,7 +170,6 @@ fn run(
     (endpoint, outcome)
 }
 
-/// Silent at the first COUNT checks, heard again after them.
 fn silent_for(count: usize) -> impl Fn() -> Result<Option<String>> {
     let calls = Cell::new(0);
     move || {
@@ -201,10 +210,9 @@ fn a_refused_standing_return_posts_no_ready_notice() {
 
 #[test]
 fn a_standing_session_heard_again_before_the_revision_keeps_its_task_and_gets_no_notice() {
-    // The first check passes after the state read; the session is heard again at the check just before revise.
     let (endpoint, outcome) = run(SESSION, Fault::None, |main| {
         main.expire_standing(SESSION, &silent_for(1))?;
-        notice::settle(main)
+        settle(main)
     });
     outcome.unwrap();
     assert!(
@@ -212,7 +220,6 @@ fn a_standing_session_heard_again_before_the_revision_keeps_its_task_and_gets_no
         "{:?}",
         endpoint.operations()
     );
-    // Heard only after the revision check: the notice follows the accepted revision, never precedes it.
     let (endpoint, outcome) = run(SESSION, Fault::None, |main| {
         main.expire_standing(SESSION, &silent_for(2))
     });
@@ -222,12 +229,11 @@ fn a_standing_session_heard_again_before_the_revision_keeps_its_task_and_gets_no
 
 #[test]
 fn a_standing_pass_interrupted_after_its_return_posts_the_notice_on_the_next_pass_once() {
-    // The second pass replays the identical keyed revision; its receipt confirms the return, then the notice is posted once.
     let cases: [(Fault, &[&str]); 2] = [
-        (Fault::LoseRevise, &["revise", "revise", "comment"]),
+        (Fault::LoseRevise, &["revise", "comment"]),
         (
             Fault::FailOnce("comment"),
-            &["revise", "comment", "revise", "comment"],
+            &["revise", "comment", "comment"],
         ),
     ];
     for (fault, expected) in cases {
@@ -236,8 +242,8 @@ fn a_standing_pass_interrupted_after_its_return_posts_the_notice_on_the_next_pas
                 main.expire_standing(SESSION, &silent_for(usize::MAX))
                     .is_err()
             );
-            notice::settle(main)?;
-            notice::settle(main)
+            settle(main)?;
+            settle(main)
         });
         outcome.unwrap();
         assert_eq!(endpoint.operations(), expected);
@@ -252,13 +258,13 @@ fn a_standing_pass_interrupted_after_its_return_posts_the_notice_on_the_next_pas
 }
 
 #[test]
-fn a_revision_that_never_applied_is_not_resent_while_the_holder_still_runs_its_sortie() {
+fn a_revision_the_server_never_stored_is_never_sent_again_by_a_later_pass() {
     let (endpoint, outcome) = run(SESSION, Fault::FailOnce("revise"), |main| {
         assert!(
             main.expire_standing(SESSION, &silent_for(usize::MAX))
                 .is_err()
         );
-        notice::settle(main)?;
+        settle(main)?;
         assert!(!notice::pending(main.root)?);
         Ok(())
     });
@@ -281,12 +287,12 @@ fn a_refused_return_leaves_nothing_for_the_next_pass_to_announce() {
             notice::pending(main.root)?,
             "the notice is held while the outcome is open"
         );
-        notice::settle(main)?;
+        settle(main)?;
         assert!(
             !notice::pending(main.root)?,
             "the task still runs, so the held notice goes"
         );
-        notice::settle(main)
+        settle(main)
     });
     outcome.unwrap();
     assert_eq!(endpoint.operations(), ["revise"]);
@@ -327,8 +333,8 @@ fn a_peer_pass_interrupted_before_its_route_returned_posts_the_notice_on_the_nex
     let row = reservation("ar-peer-1");
     let (endpoint, outcome) = run(&row.name, Fault::FailOnce("return_thread"), |main| {
         assert!(main.expire_peer(&row, &silent_for(usize::MAX)).is_err());
-        main.expire_peer(&row, &silent_for(usize::MAX))?;
-        notice::settle(main)
+        settle(main)?;
+        main.expire_peer(&row, &silent_for(usize::MAX))
     });
     outcome.unwrap();
     assert_eq!(
@@ -337,10 +343,17 @@ fn a_peer_pass_interrupted_before_its_route_returned_posts_the_notice_on_the_nex
             "revoke",
             "revise",
             "return_thread",
-            "return_thread",
-            "revise",
-            "comment"
+            "comment",
+            "return_thread"
         ]
+    );
+    let body = endpoint.commands.lock().unwrap()[3]["body"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        body.contains("its conversation goes back to main"),
+        "{body}"
     );
 }
 

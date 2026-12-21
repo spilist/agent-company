@@ -39,7 +39,6 @@ fn silent_controller_with(peers: &[&str], more: &[&str], silence_seconds: Option
     w
 }
 
-/// Commits a file only the silent machine has and pushes it to HANDOFF on a fresh origin.
 fn push_checkpoint(root: &std::path::Path, handoff: &str) -> String {
     let (origin, project) = (root.join("origin.git"), root.join("controller-project"));
     fs::create_dir_all(&origin).unwrap();
@@ -276,7 +275,6 @@ fn a_peer_fenced_by_an_interrupted_pass_is_finished_although_its_host_is_heard_a
     set(&w, "silence_since", now - 120 * MINUTE);
     set(&w, "heard_host_fixture", now);
     set(&w, &format!("heard_session_{name}"), now);
-    // The pass revoked the worker and stopped before its revision; the host is heard again since.
     w.apply("fence", "commander", json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"fixture went silent"}));
     until("the fenced reservation to end", || ledger(&w).iter().any(|(n, _, s)| *n == name && s == "finished").then_some(()));
     let view = w.show();
@@ -284,4 +282,22 @@ fn a_peer_fenced_by_an_interrupted_pass_is_finished_although_its_host_is_heard_a
     assert_eq!(thread(&view, TASK)["session"], MAIN);
     let words = said(&view, TASK);
     assert!(words.len() == 1 && words[0].contains("since before this controller fenced it"), "{words:?}");
+}
+
+#[test]
+fn a_held_notice_is_posted_only_when_the_server_stored_its_revision() {
+    let w = silent_controller(&[], &["second"]);
+    w.apply("stored-revision", "commander", json!({"operation":"comment","thread":TASK,"body":"A request the server stored."}));
+    seat_state(&w).execute_batch(&format!(
+        "CREATE TABLE IF NOT EXISTS silence_held_notices(task TEXT PRIMARY KEY, revision TEXT NOT NULL, body TEXT NOT NULL) STRICT;
+         INSERT INTO silence_held_notices VALUES('{TASK}','stored-revision','Held notice for a stored revision.'),
+           ('{SECOND}','never-stored-revision','Held notice for a revision the server never stored.');"
+    )).unwrap();
+    until("the held notices to settle", || {
+        let left: i64 = seat_state(&w).query_row("SELECT count(*) FROM silence_held_notices", [], |r| r.get(0)).unwrap();
+        (left == 0).then_some(())
+    });
+    let view = w.show();
+    assert_eq!(said(&view, TASK).last().map(String::as_str), Some("Held notice for a stored revision."));
+    assert!(said(&view, SECOND).iter().all(|body| !body.starts_with("Held notice")), "{:?}", said(&view, SECOND));
 }

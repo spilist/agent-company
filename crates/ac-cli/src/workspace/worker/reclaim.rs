@@ -272,8 +272,8 @@ pub fn show_live_agent(
 }
 
 type Gate<'a> = Option<&'a dyn Fn(&Value) -> Result<bool>>;
-/// After revocation, read again to include any last report; a later handover makes the revision
-/// stale. SEND sees the exact request and may stop it; true only when the server accepted it.
+/// After revocation, read again to include any last report. A handover
+/// after that read makes the revision stale, so the worker cannot reset its successor.
 pub(in crate::workspace::worker) fn return_to_ready(
     endpoint: &str,
     starter: &Path,

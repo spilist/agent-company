@@ -227,7 +227,6 @@ impl Main<'_> {
         let before = client::json_call(self.endpoint, &self.key, "state", None)?;
         let grant = reclaim::named(&before["grants"], "id", &json!(format!("{name}-grant")));
         let live = grant.is_some_and(|grant| grant["revoked_at"].is_null());
-        // A pass that fenced the worker and stopped finishes the return even after the host is heard again.
         let fenced = grant.is_some_and(|g| !live && g["revocation_reason"] == fence(&row.host));
         let heard = match silent()? {
             Some(heard) => heard,
@@ -254,13 +253,11 @@ impl Main<'_> {
         if let Some(sortie) = lost.as_ref().and_then(Value::as_str) {
             let branches = [handoff_branch(name, &row.task), format!("worker/{name}")];
             let body = format!(
-                "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the conversation is back with main and the task is ready again. {}",
+                "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the task is ready again and its conversation goes back to main. {}",
                 row.host,
                 notice::checkpoint(&view, &row.task, &branches)
             );
-            let hold = |request: &Value| {
-                notice::hold(self.root, name, sortie, request, &body).map(|_| true)
-            };
+            let hold = |request: &Value| notice::hold(self.root, request, &body).map(|_| true);
             returned = reclaim::return_to_ready(
                 self.endpoint,
                 &self.key,
@@ -305,7 +302,7 @@ impl Main<'_> {
                 if silent()?.is_none() {
                     return Ok(false);
                 }
-                notice::hold(self.root, session, &sortie, request, &body).map(|_| true)
+                notice::hold(self.root, request, &body).map(|_| true)
             };
             let ready = reclaim::return_to_ready(
                 self.endpoint,
@@ -339,7 +336,6 @@ fn fence(host: &str) -> String {
     format!("{host} went silent")
 }
 
-/// The silence pass revoked this reservation's worker, so its return is due whatever the host does now.
 fn fenced(journal: &Connection, row: &Reservation) -> rusqlite::Result<bool> {
     journal.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspace_grants WHERE id=?1 AND revoked_at IS NOT NULL AND revocation_reason=?2)",
@@ -444,6 +440,9 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
         }
     };
     let mut problems = Vec::new();
+    if let Err(error) = notice::settle(&main, &journal) {
+        problems.push(format!("held notices: {error}"));
+    }
     for name in peers {
         let Some(row) = named_row(&ledger, &name)?.filter(|r| r.state != "finished") else {
             continue;
@@ -457,9 +456,6 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
         if let Err(error) = main.expire_standing(&session, &still_silent(keys)) {
             problems.push(format!("{session}: {error}"));
         }
-    }
-    if let Err(error) = notice::settle(&main) {
-        problems.push(format!("held notices: {error}"));
     }
     if problems.is_empty() {
         Ok(None)
