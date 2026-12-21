@@ -1,8 +1,12 @@
 The concept map shows what the company's core concepts are, what each one owns and how they depend on each other.
 It is generated from [Concepts.lean](../crates/ac-cli/src/journal/spec/Concepts.lean), so edit that file and run `cargo xtask generate`; a hand edit fails the generated-file check.
-Green concepts are backed by Lean definitions that the source names and the compiler resolves; grey concepts are described only.
+Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.
 An arrow is a synchronization: when its source action happens, its target is constrained or follows.
-The cited evidence is what makes each arrow checkable, and the last column says how far.
+The last column of the synchronization table says how far each arrow is checked.
+
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, and the list of cited names.
+Written by hand: every purpose, principle and synchronization sentence, and the state and actions of the other concepts, which are not checked against code.
+Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.
 
 ## Map
 
@@ -21,11 +25,13 @@ flowchart TD
     report -->|"report-names-head"| landing
     landing -->|"install-asks"| conversation
     wake -->|"wake-claims"| task
+    landing -->|"merge-never-completes"| verdict
+    wake -->|"wake-returns-route"| conversation
     conversation -->|"message-wakes"| wake
     conversation -->|"ack-before-report"| report
-    classDef proved fill:#d8f0dc,stroke:#2f7d3f
+    classDef named fill:#d8f0dc,stroke:#2f7d3f
     classDef prose fill:#eeeeee,stroke:#777777
-    class task,report,verdict,landing,conversation proved
+    class task,report,verdict,landing,conversation named
     class wake prose
 ```
 
@@ -54,24 +60,26 @@ Rules open from many phases are not drawn:
 
 ## Synchronizations
 
-| Name | When | Then | Meaning | Evidence |
-|---|---|---|---|---|
-| report-names-latest | report.report | verdict.accept | A verdict must name the latest delivered report of the current sortie. | Lean `AcJournal.Guard.report` |
-| accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` |
-| reject-reopens | verdict.reject | task.claim | Rejecting returns the task to ready and clears the sortie, so the next claim starts a new generation. | Lean `AcJournal.Action.rule` |
-| revision-voids-report | task.revise | verdict.accept | A command naming an older revision or generation is refused. | Lean `AcJournal.tokensMatch` |
-| report-names-head | report.report | landing.merge | The queue merges only the commit the report names. | Lean `AcLanding.headMatches` |
-| install-asks | landing.install | conversation.comment | A change that needs a choice asks on the conversation and waits for the commander or main. | Lean `AcLanding.installClear` |
-| wake-claims | wake.run | task.claim | The woken CLI claims through the same guarded transition, so two machines cannot hold one task. | Lean `AcJournal.step` |
-| message-wakes | conversation.comment | wake.select | A waiting task is chosen again when its conversation has a new or amended unread message. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) |
-| ack-before-report | conversation.acknowledge | report.report | A worker reads and acknowledges incoming messages before it reports. | File `.agents/skills/member/SKILL.md` |
+| Name | When | Then | Meaning | Evidence | Status |
+|---|---|---|---|---|---|
+| report-names-latest | report.report | verdict.accept | A verdict must name the latest delivered report of the current sortie. | Lean `AcJournal.Guard.report` | Lean name resolves |
+| accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
+| reject-reopens | verdict.reject | task.claim | Rejecting returns the task to ready and clears the sortie, so the next claim starts a new generation. | Lean `AcJournal.Action.rule` | Lean name resolves |
+| revision-voids-report | task.revise | verdict.accept | A command naming an older revision or generation is refused. | Lean `AcJournal.tokensMatch` | Lean name resolves |
+| report-names-head | report.report | landing.merge | The queue merges only the commit the report names. | Lean `AcLanding.headMatches` | Lean name resolves |
+| install-asks | landing.install | conversation.comment | A change that needs a choice is not clear to install until the commander or main has chosen on the conversation. | Lean `AcLanding.installClear` | Lean name resolves |
+| wake-claims | wake.run | task.claim | The woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
+| merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the consumer's verdict completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
+| wake-returns-route | wake.release | conversation.return | After a turn the wake returns each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
+| message-wakes | conversation.comment | wake.select | A waiting task is chosen again when its conversation has a new or amended unread message. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
+| ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states. | File `.agents/skills/member/SKILL.md` | cited, unchecked |
 
 ## Task
 
 Purpose: Let one worker at a time advance a bounded contribution to a mission until a consumer accepts it.
 Code names: work, sortie, claim.
 Vocabulary entry: `work` in the [company vocabulary](<Company Vocabulary.yaml>).
-Status: backed by a Lean definition.
+Status: cites Lean names that resolve.
 
 ### State
 
@@ -111,7 +119,7 @@ A worker claims a ready task and reports evidence for each condition; the consum
 Purpose: Let the consumer judge a sortie from evidence instead of from the worker's claim.
 Code names: report.
 Vocabulary entry: `report` in the [company vocabulary](<Company Vocabulary.yaml>).
-Status: backed by a Lean definition.
+Status: cites Lean names that resolve.
 
 ### State
 
@@ -139,7 +147,7 @@ A report without evidence is refused, and the verdict can name only the latest r
 Purpose: Establish completion only through the judgment of the consumer the task names.
 Code names: assessment, acceptance.
 Vocabulary entry: `acceptance` in the [company vocabulary](<Company Vocabulary.yaml>).
-Status: backed by a Lean definition.
+Status: cites Lean names that resolve.
 
 ### State
 
@@ -168,7 +176,7 @@ A report, a merge or a green check never completes a task; only an accept that n
 Purpose: Publish a verified commit to main so that what is merged is what was tested, and install only what the decisions allow.
 Code names: queue, merge, install.
 Vocabulary entry: none yet.
-Status: backed by a Lean definition.
+Status: cites Lean names that resolve.
 
 ### State
 
@@ -200,7 +208,7 @@ A report names its head; CI tests the merge of that head and the base; the merge
 Purpose: Advance the team without a controller assigning work: a timer starts one CLI that continues the next task.
 Code names: wake, cron, seat.
 Vocabulary entry: none yet.
-Status: described, not backed by a Lean definition.
+Status: described; cites no Lean definition.
 
 ### State
 
@@ -231,7 +239,7 @@ Each wake reconciles abandoned slots, chooses one task, runs one CLI in one slot
 Purpose: Keep the original messages on a stable target so a summary never replaces or hides what was said.
 Code names: thread, comment, inbox.
 Vocabulary entry: `thread` in the [company vocabulary](<Company Vocabulary.yaml>).
-Status: backed by a Lean definition.
+Status: cites Lean names that resolve.
 
 ### State
 

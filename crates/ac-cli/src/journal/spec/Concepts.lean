@@ -162,16 +162,22 @@ def syncs : List Sync := [
     "The queue merges only the commit the report names.",
     .lean ``AcLanding.headMatches⟩,
   ⟨"install-asks", "landing.install", "conversation.comment",
-    "A change that needs a choice asks on the conversation and waits for the commander or main.",
+    "A change that needs a choice is not clear to install until the commander or main has chosen on the conversation.",
     .lean ``AcLanding.installClear⟩,
   ⟨"wake-claims", "wake.run", "task.claim",
-    "The woken CLI claims through the same guarded transition, so two machines cannot hold one task.",
-    .lean ``AcJournal.step⟩,
+    "The woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused.",
+    .lean ``AcJournal.Action.rule⟩,
+  ⟨"merge-never-completes", "landing.merge", "verdict.accept",
+    "A merge or green CI is not an input of accept; only the consumer's verdict completes the task.",
+    .lean ``AcJournal.Action.rule⟩,
+  ⟨"wake-returns-route", "wake.release", "conversation.return",
+    "After a turn the wake returns each task conversation still routed to the standing session, unless its task is running or waiting.",
+    .design "docs/design/Cron Wake.md"⟩,
   ⟨"message-wakes", "conversation.comment", "wake.select",
     "A waiting task is chosen again when its conversation has a new or amended unread message.",
     .design "docs/design/Cron Wake.md"⟩,
   ⟨"ack-before-report", "conversation.acknowledge", "report.report",
-    "A worker reads and acknowledges incoming messages before it reports.",
+    "The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states.",
     .file ".agents/skills/member/SKILL.md"⟩]
 
 def Evidence.text : Evidence → String
@@ -181,8 +187,8 @@ def Evidence.text : Evidence → String
   | .file p => "File `" ++ p ++ "`"
   | .unverified => "Intended, not verified"
 
-/-- Whether a Lean definition backs the concept, which the map shades. -/
-def Concept.proved (c : Concept) : Bool :=
+/-- Whether the concept cites any Lean name, which the map shades. -/
+def Concept.leanNamed (c : Concept) : Bool :=
   c.evidence.any fun | .lean _ => true | _ => false
 
 /-- A reference `concept.action` names a declared concept and one of its actions. -/
@@ -201,10 +207,10 @@ def mermaid : String :=
   String.join (concepts.map fun c => "    " ++ c.id ++ "[\"" ++ c.name ++ "\"]\n") ++
   String.join (syncs.map fun s =>
     "    " ++ node s.source ++ " -->|\"" ++ s.id ++ "\"| " ++ node s.target ++ "\n") ++
-  "    classDef proved fill:#d8f0dc,stroke:#2f7d3f\n" ++
+  "    classDef named fill:#d8f0dc,stroke:#2f7d3f\n" ++
   "    classDef prose fill:#eeeeee,stroke:#777777\n" ++
-  "    class " ++ String.intercalate "," ((concepts.filter (·.proved)).map (·.id)) ++ " proved\n" ++
-  "    class " ++ String.intercalate "," ((concepts.filter (!·.proved)).map (·.id)) ++ " prose\n"
+  "    class " ++ String.intercalate "," ((concepts.filter (·.leanNamed)).map (·.id)) ++ " named\n" ++
+  "    class " ++ String.intercalate "," ((concepts.filter (!·.leanNamed)).map (·.id)) ++ " prose\n"
 
 /-- Rules open to this many phases or more are listed under the diagram instead of drawn. -/
 def broad : Nat := 4
@@ -232,25 +238,34 @@ def conceptText (c : Concept) : String :=
   (match c.vocabulary with
     | some v => "Vocabulary entry: `" ++ v ++ "` in the [company vocabulary](<Company Vocabulary.yaml>).\n"
     | none => "Vocabulary entry: none yet.\n") ++
-  (if c.proved then "Status: backed by a Lean definition.\n" else "Status: described, not backed by a Lean definition.\n") ++
+  (if c.leanNamed then "Status: cites Lean names that resolve.\n" else "Status: described; cites no Lean definition.\n") ++
   "\n### State\n\n" ++ parts c.state ++
   "\n### Actions\n\n" ++ parts c.actions ++
   "\n### Operational principle\n\n" ++ c.principle ++ "\n" ++
   "\n### Evidence\n\n" ++ String.join (c.evidence.map fun e => "- " ++ e.text ++ "\n") ++ "\n"
 
+/-- Only a Lean name is resolved by the compiler, and even then it need not state the sync. -/
+def Evidence.status : Evidence → String
+  | .lean _ => "Lean name resolves"
+  | .unverified => "intended, unverified"
+  | _ => "cited, unchecked"
+
 def syncText (s : Sync) : String :=
-  "| " ++ s.id ++ " | " ++ s.source ++ " | " ++ s.target ++ " | " ++ s.why ++ " | " ++ s.evidence.text ++ " |\n"
+  "| " ++ s.id ++ " | " ++ s.source ++ " | " ++ s.target ++ " | " ++ s.why ++ " | " ++ s.evidence.text ++ " | " ++ s.evidence.status ++ " |\n"
 
 def mapSource : String :=
   "The concept map shows what the company's core concepts are, what each one owns and how they depend on each other.\n" ++
   "It is generated from [Concepts.lean](../crates/ac-cli/src/journal/spec/Concepts.lean), so edit that file and run `cargo xtask generate`; a hand edit fails the generated-file check.\n" ++
-  "Green concepts are backed by Lean definitions that the source names and the compiler resolves; grey concepts are described only.\n" ++
+  "Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
   "An arrow is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
-  "The cited evidence is what makes each arrow checkable, and the last column says how far.\n\n" ++
+  "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
+  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, and the list of cited names.\n" ++
+  "Written by hand: every purpose, principle and synchronization sentence, and the state and actions of the other concepts, which are not checked against code.\n" ++
+  "Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.\n\n" ++
   "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++
   "## Task phases\n\nThe transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.\n\n```mermaid\n" ++ phaseMermaid ++ "```\n\n" ++
   "Rules open from many phases are not drawn:\n\n" ++ broadText ++ "\n" ++
-  "## Synchronizations\n\n| Name | When | Then | Meaning | Evidence |\n|---|---|---|---|---|\n" ++
+  "## Synchronizations\n\n| Name | When | Then | Meaning | Evidence | Status |\n|---|---|---|---|---|---|\n" ++
   String.join (syncs.map syncText) ++ "\n" ++
   String.join (concepts.map conceptText)
 
