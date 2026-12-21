@@ -326,15 +326,25 @@ fn the_host_keeps_only_the_newest_logs() {
         )
     };
     let first = serde_json::to_value(keep(0)).unwrap()["log"]["name"].clone();
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    let old = fs::File::options()
+        .write(true)
+        .open(logs.join(first.as_str().unwrap()))
+        .unwrap();
+    old.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1))
+        .unwrap();
+    fs::write(logs.join("host-output-notes.txt"), "kept by hand").unwrap();
+    fs::write(logs.join("host-output-0000.log"), "not generated").unwrap();
     for n in 1..200 {
         keep(n);
     }
-    assert_eq!(count(), 200);
+    assert_eq!(count(), 202);
     assert!(logs.join(first.as_str().unwrap()).exists());
     keep(200);
-    assert_eq!(count(), 200);
+    assert_eq!(count(), 202);
     assert!(!logs.join(first.as_str().unwrap()).exists());
+    assert!(
+        logs.join("host-output-notes.txt").exists() && logs.join("host-output-0000.log").exists()
+    );
 }
 
 #[test]
@@ -421,6 +431,11 @@ fn an_uncommitted_slot_reading_counts_entries_without_naming_them() {
             .contains(TOKEN)
     );
     assert_eq!(crate::slots::uncommitted_count(dir.path()).unwrap(), 2);
+    let reading = crate::workspace::worker::reclaim::dirty_summary("w", dir.path()).unwrap();
+    assert_eq!(
+        reading,
+        "Worker w ended with 2 uncommitted changes in its slot"
+    );
 }
 
 #[test]

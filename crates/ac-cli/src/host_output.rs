@@ -144,28 +144,33 @@ fn save(dir: &Path, heading: &[u8], raw: &[u8]) -> std::io::Result<String> {
         let _ = unlinkat(&folder, &partial, rustix::fs::AtFlags::empty());
         return Err(error);
     }
-    prune(dir);
+    prune(&folder);
     Ok(name)
 }
 
-fn prune(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+fn generated(name: &str) -> bool {
+    name.strip_prefix("host-output-")
+        .and_then(|rest| rest.strip_suffix(".log"))
+        .is_some_and(|hex| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn prune(folder: &std::fs::File) {
+    use rustix::fs::{AtFlags, Dir, statat, unlinkat};
+    let Ok(entries) = Dir::read_from(folder) else {
         return;
     };
     let mut logs: Vec<_> = entries
         .flatten()
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("host-output-")
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str().ok()?.to_owned();
+            let stat = statat(folder, name.as_str(), AtFlags::SYMLINK_NOFOLLOW).ok()?;
+            generated(&name).then_some(((stat.st_mtime as i64, stat.st_mtime_nsec as i64), name))
         })
-        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
         .collect();
     logs.sort();
     let surplus = logs.len().saturating_sub(KEPT_LOGS);
-    for (_, path) in logs.into_iter().take(surplus) {
-        let _ = std::fs::remove_file(path);
+    for (_, name) in logs.into_iter().take(surplus) {
+        let _ = unlinkat(folder, name.as_str(), AtFlags::empty());
     }
 }
 

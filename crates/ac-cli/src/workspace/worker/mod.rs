@@ -25,7 +25,7 @@ mod lost_seat;
 pub(crate) mod machines;
 pub(super) mod outcome;
 mod pi_setup;
-mod reclaim;
+pub(crate) mod reclaim;
 mod shortcut;
 mod sweep;
 use launch::{KEPT, begin, entry_config, record_fallback};

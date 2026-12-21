@@ -110,8 +110,7 @@ pub fn show_ownerless(
     tree: &Path,
     token: &str,
 ) -> Result<()> {
-    let count = slots::uncommitted_count(tree)?;
-    let summary = format!("Worker {name} ended with {count} uncommitted changes in its slot");
+    let summary = dirty_summary(name, tree)?;
     show(
         endpoint,
         starter,
@@ -123,6 +122,13 @@ pub fn show_ownerless(
         summary,
         token,
     )
+}
+
+pub(crate) fn dirty_summary(name: &str, tree: &Path) -> Result<String> {
+    let count = slots::uncommitted_count(tree)?;
+    Ok(format!(
+        "Worker {name} ended with {count} uncommitted changes in its slot"
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
