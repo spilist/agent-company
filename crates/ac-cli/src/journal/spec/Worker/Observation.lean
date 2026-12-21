@@ -8,6 +8,18 @@ theorem cron_quiet_exact (live unknown : Bool) :
     cronQuiet live unknown = true ↔ live = false ∧ unknown = false := by
   cases live <;> cases unknown <;> decide
 
+/-- Whether one cron slot may still be working on one task. `gone`: its turn's process group is
+proven empty. `tracked`: the slot recorded which sorties preceded its turn. `named`: the task was
+handed to or written by the turn. `recording`: the turn has been seen recording its writes.
+`later`: the task's sortie did not exist at launch. -/
+def cronCovers (gone tracked named recording later : Bool) : Bool :=
+  !gone && (!tracked || named || (!recording && later))
+
+theorem cron_covers_exact (gone tracked named recording later : Bool) :
+    cronCovers gone tracked named recording later = true ↔
+      gone = false ∧ (tracked = false ∨ named = true ∨ (recording = false ∧ later = true)) := by
+  cases gone <;> cases tracked <;> cases named <;> cases recording <;> cases later <;> decide
+
 /-- Where a session stands. -/
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished

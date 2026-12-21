@@ -63,6 +63,17 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
     }
 }
 
+/// Sorties already under way. A turn launched now cannot have taken any of them.
+pub(super) fn sorties(board: &Value) -> Vec<String> {
+    board["journal"]["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|task| task["state"]["phase"] == "running" || task["state"]["phase"] == "waiting")
+        .filter_map(|task| task["current_sortie"].as_str().map(str::to_owned))
+        .collect()
+}
+
 pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();

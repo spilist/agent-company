@@ -101,21 +101,24 @@ impl Observe for Host {
             if meta.uid() != uid {
                 continue;
             }
-            match fs::read_link(entry.path().join("cwd")) {
-                Ok(cwd) if cwd.starts_with(tree) => return Ok(true),
-                Ok(_) => (),
-                Err(e) if disappeared(&e) => (),
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                    let stat = match fs::read_to_string(entry.path().join("stat")) {
-                        Ok(stat) => stat,
-                        Err(gone) if disappeared(&gone) => continue,
-                        Err(other) => return Err(other.into()),
-                    };
-                    if start_ticks(&stat)? >= since {
-                        return Err(e.into());
-                    }
-                }
+            let denied = match fs::read_link(entry.path().join("cwd")) {
+                Ok(cwd) if cwd.starts_with(tree) => None,
+                Ok(_) => continue,
+                Err(e) if disappeared(&e) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Some(e),
                 Err(e) => return Err(e.into()),
+            };
+            let stat = match fs::read_to_string(entry.path().join("stat")) {
+                Ok(stat) => stat,
+                Err(gone) if disappeared(&gone) => continue,
+                Err(other) => return Err(other.into()),
+            };
+            // A process older than the claim is not this turn's.
+            if start_ticks(&stat)? >= since {
+                return match denied {
+                    Some(e) => Err(e.into()),
+                    None => Ok(true),
+                };
             }
         }
         Ok(false)

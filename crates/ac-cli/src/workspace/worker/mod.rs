@@ -8,11 +8,15 @@ pub(super) use start_failure::StartFailure;
 
 mod commands;
 mod cron;
+mod cron_limit;
 mod cron_observe;
 mod cron_recovery;
 mod cron_work;
 mod exit_summary;
 pub use commands::{check, run};
+pub(super) fn note_cron_write(request: &Value) -> Result<()> {
+    cron_recovery::note(request)
+}
 mod free_check;
 mod fresh;
 pub mod generated;

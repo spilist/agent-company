@@ -835,6 +835,8 @@ mod upgrade_test;
 #[path = "command_test/wiki_completion.rs"]
 mod wiki_completion;
 
+#[path = "command_test/cron_orphan.rs"]
+mod cron_orphan;
 #[path = "command_test/look.rs"]
 mod look;
 #[path = "command_test/next_result.rs"]
