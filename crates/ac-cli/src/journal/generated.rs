@@ -81,7 +81,7 @@ pub fn counterexamples_covered(required: &[String], observed: &[String]) -> bool
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn prerequisites_met(accepted: &[bool]) -> bool {
-    !accepted.is_empty() && accepted.iter().all(|&x| (x == true))
+    !accepted.is_empty() && !accepted.contains(&false)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -26,11 +26,26 @@ theorem each_counterexample_is_addressed (required observed : List String)
 /-- A wait names the tasks it depends on. It is released exactly when it names at least one and each
 named task is accepted now: a later revision, rejection or cancellation of one withdraws the release. -/
 def prerequisitesMet (accepted : List Bool) : Bool :=
-  !accepted.isEmpty && accepted.all (· == true)
+  !accepted.isEmpty && !accepted.contains false
 
 theorem prerequisites_met_iff (accepted : List Bool) :
     prerequisitesMet accepted = true ↔ accepted ≠ [] ∧ ∀ a ∈ accepted, a = true := by
-  cases accepted <;> simp [prerequisitesMet, List.all_eq_true]
+  cases accepted with
+  | nil => simp [prerequisitesMet]
+  | cons head tail =>
+    simp only [prerequisitesMet, List.isEmpty_cons, ne_eq, reduceCtorEq, not_false_eq_true,
+      true_and, Bool.not_eq_true', Bool.not_false, Bool.true_and]
+    constructor
+    · intro h a ha
+      cases a
+      · simp_all
+      · rfl
+    · intro h
+      cases hc : (head :: tail).contains false
+      · rfl
+      · exfalso
+        simp at hc
+        simp_all
 
 structure Rule where
   action : Action

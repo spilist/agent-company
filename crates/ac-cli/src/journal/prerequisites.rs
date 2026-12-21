@@ -7,10 +7,11 @@ use super::{
 pub const LIMIT: usize = 8;
 
 pub fn current_wait(task: &Task) -> Option<&Report> {
-    (task.state.phase == Phase::Waiting)
-        .then(|| task.latest_report.as_deref())
-        .flatten()
-        .and_then(|id| task.reports.iter().find(|r| r.id == id))
+    if task.state.phase != Phase::Waiting {
+        return None;
+    }
+    let id = task.latest_report.as_deref()?;
+    task.reports.iter().find(|r| r.id == id)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -260,6 +261,9 @@ mod tests {
             waiting("c", &[("w", 1)], Outcome::Waiting),
         ];
         let load = |id: &str| Ok(tasks.iter().find(|t| t.id == id).cloned());
+        let many: Vec<String> = (0..LIMIT).map(|n| format!("t{n}")).collect();
+        let open = |id: &str| Ok(Some(task(id, Phase::Running, 1)));
+        assert_eq!(record(&w, &many, false, open).unwrap().len(), LIMIT);
         let names = |ids: &[&str]| ids.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert_eq!(
             record(&w, &names(&["p"]), false, load).unwrap(),

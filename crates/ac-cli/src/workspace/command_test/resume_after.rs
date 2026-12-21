@@ -101,6 +101,22 @@ fn wake(w: &Workspace, actor: &str) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+fn refuse(w: &Workspace, key: &str, actor: &str, command: Value, reason: &str) {
+    let before = w.show()["journal"]["tasks"].clone();
+    let output = w.command(key, actor, command).output().unwrap();
+    let text = String::from_utf8_lossy(&output.stderr).into_owned()
+        + &String::from_utf8_lossy(&output.stdout);
+    assert!(
+        !output.status.success() && text.contains(reason),
+        "{key}: {text}"
+    );
+    assert_eq!(
+        before,
+        w.show()["journal"]["tasks"],
+        "{key} changed the journal"
+    );
+}
+
 fn company(w: &Workspace, key: &str, session: &str) {
     w.apply(key,"commander",json!({"operation":"grant","session":session,"scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing member may take ready work."}));
 }
@@ -161,7 +177,13 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     );
     w.apply("draft-only-c","commander",json!({"operation":"grant","session":"worker-c","scope":{"kind":"target","key":format!("task:{draft}")},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Approved for this one task."}));
     let held = expected(&w, draft);
-    w.reject("early-take", "worker-b", take(draft, held.clone()));
+    refuse(
+        &w,
+        "early-take",
+        "worker-b",
+        take(draft, held.clone()),
+        "resumes only when its latest wait names prerequisite tasks",
+    );
     w.apply(
         "unrelated",
         "commander",
@@ -184,7 +206,13 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         standing(&w, draft),
         "Prerequisites accepted · any member resumes it"
     );
-    w.reject("draft-only-take", "worker-c", take(draft, held.clone()));
+    refuse(
+        &w,
+        "draft-only-take",
+        "worker-c",
+        take(draft, held.clone()),
+        "lacks authority, routing",
+    );
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let route: (Option<String>, Option<String>) = db
         .query_row(
@@ -198,14 +226,26 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         [draft],
     )
     .unwrap();
-    w.reject("unrouted-take", "worker-c", take(draft, held.clone()));
+    refuse(
+        &w,
+        "unrouted-take",
+        "worker-c",
+        take(draft, held.clone()),
+        "lacks authority, routing",
+    );
     db.execute(
         "UPDATE workspace_threads SET session=?2,route_role=?3 WHERE id=?1",
         rusqlite::params![draft, route.0, route.1],
     )
     .unwrap();
     w.apply("ask", "worker-a", question(&w, draft, "commander"));
-    w.reject("undecided-take", "worker-b", take(draft, held.clone()));
+    refuse(
+        &w,
+        "undecided-take",
+        "worker-b",
+        take(draft, held.clone()),
+        "needs its answer before the wait resumes",
+    );
     w.apply("decide","commander",json!({"operation":"answer","thread":draft,"question":"ask","basis":thread(&w,draft)["basis"],"body":"Whole first use"}));
 
     let won = w.apply("resume-b", "worker-b", take(draft, held.clone()));
