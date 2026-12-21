@@ -288,10 +288,12 @@ Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md
 
 Install the [member service](../deploy/agent-company-member@.service) and [member timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`, then run `systemctl --user daemon-reload`.
 Each instance is one wake that starts at most one member; enable one instance per work slot, for example `systemctl --user enable --now agent-company-member@{1..16}.timer` with `AC_SLOT_COUNT=16`.
-An instance starts a member only while a slot is free and the ready tasks outnumber the members still starting (a started member has taken its task off the ready list), so a machine runs as many members at once as it has slots and ready work.
-A started member counts as starting only until it takes one of the tasks it was woken for or five minutes pass, so a new ready task never waits a full cycle behind a member that already has its own.
-A wake that cannot get the cron lock within a minute prints `act: lock_busy` and ends; every other wake prints how many ready and `stopped` tasks it saw (running or waiting for a correction under the wake's account, including ones a live member is working on) and how many members are `live` or still `pending`.
-Stopped work is resumed only while no member is live, so a `stopped` count that stays above zero while `live` is zero means the resume itself is failing.
+A wake waits for the cron lock, reconciles old slots and checks the network before reading the board.
+It can resume stopped work only when both `live` and `unknown` are zero.
+Check `held` for the reason each slot remains occupied.
+An unrelated holder keeps its slot but does not block resumption in another slot.
+A live slot with a launch marker less than five minutes old counts as pending even if the member already took a task.
+When ready and resumable tasks together do not outnumber pending members, the wake returns `idle` or `covered` without claiming a slot.
 Set `AC_SLOT_COUNT` in `~/.config/agent-company/member.env` (the service reads it) when the machine's slot count differs.
 
 To move a machine from the old single timer to the instances, in this order, with zsh or bash from the repository root (the braces do not expand in dash), and with `AC_SLOT_COUNT=N` as a line in `member.env` when N is not 16:

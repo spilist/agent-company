@@ -100,7 +100,7 @@ pub(super) struct Recovery {
 
 impl Recovery {
     pub(super) fn quiet(&self) -> bool {
-        self.live == 0 && self.unknown == 0
+        super::generated::cron_quiet(self.live != 0, self.unknown != 0)
     }
 }
 
@@ -209,7 +209,7 @@ fn busy(
         return Ok(Busy::Own);
     }
     Ok(
-        match observe.tree_oldest(tree, if same_boot { start } else { 0 })? {
+        match observe.tree_newest(tree, if same_boot { start } else { 0 })? {
             None => Busy::Idle,
             Some(began) if !same_boot || began < start => Busy::Unrelated,
             Some(_) => Busy::Own,
@@ -259,7 +259,7 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
     let found = busy(observe, tree, boot, start, process_group)?;
     if matches!(found, Busy::Unrelated) {
         return Ok(Disposition::Unrelated(
-            "only an older process outside this wake's turn holds the slot, so it stays held and untouched".to_owned(),
+            "all observed holders predate this wake or belong to a different boot, so it stays held and untouched".to_owned(),
         ));
     }
     if matches!(found, Busy::Own) {

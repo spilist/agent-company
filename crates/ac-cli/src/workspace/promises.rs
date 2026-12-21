@@ -288,11 +288,16 @@ pub struct MessageOutcome {
     kind: String,
     reference: String,
     reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    digest: Option<String>,
 }
 
 pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcome>> {
     let mut stmt = db.prepare(
-        "SELECT thread,source,kind,reference,reason FROM workspace_message_outcomes ORDER BY rowid",
+        "SELECT o.thread,o.source,o.kind,o.reference,o.reason,
+                COALESCE(json_extract(r.request,'$.command.reply_digest'),json_extract(r.request,'$.command.digest'))
+         FROM workspace_message_outcomes o LEFT JOIN workspace_requests r ON r.key=o.id
+         ORDER BY o.rowid",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(MessageOutcome {
@@ -301,6 +306,7 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
             kind: r.get(2)?,
             reference: r.get(3)?,
             reason: r.get(4)?,
+            digest: r.get(5)?,
         })
     })?;
     Ok(visible(

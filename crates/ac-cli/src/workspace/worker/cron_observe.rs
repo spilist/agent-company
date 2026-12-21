@@ -10,7 +10,7 @@ fn disappeared(error: &std::io::Error) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn start_ticks(stat: &str) -> Result<u64> {
+pub(super) fn start_ticks(stat: &str) -> Result<u64> {
     Ok(stat
         .rsplit_once(')')
         .ok_or("Unreadable process stat")?
@@ -25,7 +25,7 @@ pub(super) trait Observe {
     fn boot(&self) -> Result<String>;
     fn start(&self) -> Result<u64>;
     fn group_live(&self, group: i32) -> Result<bool>;
-    fn tree_oldest(&self, tree: &Path, since: u64) -> Result<Option<u64>>;
+    fn tree_newest(&self, tree: &Path, since: u64) -> Result<Option<u64>>;
 }
 
 pub(super) struct Host;
@@ -45,7 +45,7 @@ impl Observe for Host {
     fn group_live(&self, _group: i32) -> Result<bool> {
         Err(UNOBSERVED.into())
     }
-    fn tree_oldest(&self, _tree: &Path, _since: u64) -> Result<Option<u64>> {
+    fn tree_newest(&self, _tree: &Path, _since: u64) -> Result<Option<u64>> {
         Err(UNOBSERVED.into())
     }
 }
@@ -85,10 +85,10 @@ impl Observe for Host {
         Ok(false)
     }
 
-    fn tree_oldest(&self, tree: &Path, since: u64) -> Result<Option<u64>> {
+    fn tree_newest(&self, tree: &Path, since: u64) -> Result<Option<u64>> {
         use std::os::unix::fs::MetadataExt;
         let uid = rustix::process::geteuid().as_raw();
-        let mut oldest: Option<u64> = None;
+        let mut newest: Option<u64> = None;
         for entry in fs::read_dir("/proc")? {
             let entry = entry?;
             if entry.file_name().to_string_lossy().parse::<u32>().is_err() {
@@ -110,7 +110,7 @@ impl Observe for Host {
                         Err(other) => return Err(other.into()),
                     };
                     let ticks = start_ticks(&stat)?;
-                    oldest = Some(oldest.map_or(ticks, |seen| seen.min(ticks)));
+                    newest = Some(newest.map_or(ticks, |seen| seen.max(ticks)));
                 }
                 Ok(_) => (),
                 Err(e) if disappeared(&e) => (),
@@ -127,6 +127,6 @@ impl Observe for Host {
                 Err(e) => return Err(e.into()),
             }
         }
-        Ok(oldest)
+        Ok(newest)
     }
 }

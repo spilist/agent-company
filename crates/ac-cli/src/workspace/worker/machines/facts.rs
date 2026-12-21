@@ -230,6 +230,12 @@ fn hardware() -> Hardware {
     linux(Path::new("/sys"))
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(super) fn mobility_now() -> Mobility {
+    let hw = hardware();
+    observed_mobility(hw.battery, hw.chassis)
+}
+
 fn facts(hardware: Hardware, declared: (Intent, Option<bool>), at: u64) -> Facts {
     Facts {
         observed_at: at,

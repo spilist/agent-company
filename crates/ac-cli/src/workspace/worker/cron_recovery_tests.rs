@@ -10,6 +10,47 @@ fn subprocess_helper() {
         return;
     };
     let root = std::path::PathBuf::from(std::env::var_os("AC_CRON_TEST_ROOT").unwrap());
+    #[cfg(target_os = "linux")]
+    if mode == "mixed" {
+        let _guard = lock().unwrap();
+        let prior = slots::claim(&root.join("repo"), "prior", "HEAD").unwrap();
+        let tree = Path::new(prior["tree"].as_str().unwrap());
+        slots::release(prior["token"].as_str().unwrap(), false).unwrap();
+        let holder = || {
+            let child = Command::new("cat")
+                .current_dir(tree)
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).unwrap();
+            (
+                child,
+                super::super::cron_observe::start_ticks(&stat).unwrap(),
+            )
+        };
+        let (mut older, first) = holder();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let (mut newer, start) = holder();
+        assert!(first < start);
+        let owner = format!("cron2-{}:{start}:codex", Host.boot().unwrap());
+        let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
+        assert_eq!(Path::new(claim["tree"].as_str().unwrap()), tree);
+        let token = claim["token"].as_str().unwrap();
+        let recovery = recover().unwrap();
+        assert_eq!(
+            (recovery.live, recovery.unknown),
+            (1, 0),
+            "{:?}",
+            recovery.held
+        );
+        assert!(!recovery.quiet());
+        assert!(matches!(settle(token).unwrap(), Disposition::Live { .. }));
+        newer.wait().unwrap();
+        assert!(matches!(settle(token).unwrap(), Disposition::Unrelated(_)));
+        older.wait().unwrap();
+        assert_eq!(settle(token).unwrap(), Disposition::Released);
+        return;
+    }
     if mode == "start" {
         let _guard = lock().unwrap();
         let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
@@ -140,7 +181,7 @@ fn subprocess_helper() {
             fn group_live(&self, _group: i32) -> Result<bool> {
                 Ok(false)
             }
-            fn tree_oldest(&self, _tree: &Path, _since: u64) -> Result<Option<u64>> {
+            fn tree_newest(&self, _tree: &Path, _since: u64) -> Result<Option<u64>> {
                 Ok(self.0)
             }
         }
@@ -268,7 +309,7 @@ impl Observe for Fixed {
     fn group_live(&self, _group: i32) -> Result<bool> {
         Ok(false)
     }
-    fn tree_oldest(&self, _tree: &Path, _since: u64) -> Result<Option<u64>> {
+    fn tree_newest(&self, _tree: &Path, _since: u64) -> Result<Option<u64>> {
         Ok(None)
     }
 }
@@ -293,7 +334,7 @@ impl Observe for Unobservable {
         }
         Err("fixture host cannot observe processes".into())
     }
-    fn tree_oldest(&self, _tree: &Path, _since: u64) -> Result<Option<u64>> {
+    fn tree_newest(&self, _tree: &Path, _since: u64) -> Result<Option<u64>> {
         Err("fixture host cannot observe processes".into())
     }
 }
@@ -325,7 +366,7 @@ fn this_host_answers_every_process_observation_as_unknown() {
         Host.boot().unwrap_err(),
         Host.start().unwrap_err(),
         Host.group_live(1).unwrap_err(),
-        Host.tree_oldest(Path::new("/"), 0).unwrap_err(),
+        Host.tree_newest(Path::new("/"), 0).unwrap_err(),
     ] {
         assert!(error.to_string().contains("unknown"), "{error}");
     }
@@ -429,7 +470,7 @@ fn exercise(start_mode: &str, active_mode: &str) {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_older_orphan_holder_stays_held_but_does_not_block_resuming_stopped_work() {
-    for mode in ["orphan", "descendant"] {
+    for mode in ["orphan", "descendant", "mixed"] {
         let dir = fixture();
         let result = helper(dir.path(), mode);
         assert!(
