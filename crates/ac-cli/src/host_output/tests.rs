@@ -211,16 +211,21 @@ fn a_new_read_in_a_reviewed_file_or_a_new_file_fails_the_audit() {
 fn a_failing_child_reaches_shared_text_only_as_step_kind_exit_and_log_name() {
     let dir = tempfile::tempdir().unwrap();
     let logs = dir.path().join("host-output");
-    let output = std::process::Command::new("sh")
-        .args([
-            "-c",
-            "echo \"token $0\"; echo \"$0: Permission denied\" >&2; exit 3",
-        ])
-        .arg(TOKEN)
+    let repo = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(repo.success());
+    let output = std::process::Command::new("git")
+        .args(["rev-parse", TOKEN])
+        .current_dir(dir.path())
         .output()
         .unwrap();
+    assert!(String::from_utf8_lossy(&output.stdout).contains(TOKEN));
+    assert!(String::from_utf8_lossy(&output.stderr).contains(TOKEN));
     let raw = [output.stdout, output.stderr].concat();
-    let heading = format!("sh in {}", dir.path().display());
+    let heading = format!("git rev-parse in {}", dir.path().display());
     let failure = HostFailure::keep(
         &logs,
         "checkpoint lookup",
@@ -239,15 +244,13 @@ fn a_failing_child_reaches_shared_text_only_as_step_kind_exit_and_log_name() {
     }
     let value = serde_json::to_value(&failure).unwrap();
     assert_eq!(value["step"], "checkpoint lookup");
-    assert_eq!(value["kind"], "denied");
-    assert_eq!(value["exit"], 3);
+    assert_eq!(value["kind"], "other");
+    assert_eq!(value["exit"], 128);
     assert_eq!(value["log"]["state"], "kept");
     let log = value["log"]["name"].as_str().unwrap();
     assert_eq!(
         shared[0],
-        format!(
-            "checkpoint lookup failed, permission was denied, exit 3; raw output stays on this host as {log}"
-        )
+        format!("checkpoint lookup failed, exit 128; raw output stays on this host as {log}")
     );
     let kept = logs.join(log);
     let text = fs::read_to_string(&kept).unwrap();

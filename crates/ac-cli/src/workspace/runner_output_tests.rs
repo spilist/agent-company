@@ -26,10 +26,40 @@ fn defined_runners() -> BTreeSet<String> {
         .collect()
 }
 
-fn child(script: &str) -> Command {
-    let mut command = Command::new("sh");
-    command.args(["-c", script]).arg(TOKEN);
-    command
+struct Children {
+    dir: tempfile::TempDir,
+}
+
+impl Children {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(repo.success());
+        let flood = format!("{}{TOKEN}\n", "x".repeat(70_000));
+        std::fs::write(dir.path().join("flood"), flood).unwrap();
+        std::fs::write(dir.path().join("line"), format!("{TOKEN}\n")).unwrap();
+        Self { dir }
+    }
+
+    fn case(&self, case: &str) -> Command {
+        let (program, args): (&str, Vec<&str>) = match case {
+            "exit" => ("git", vec!["rev-parse", TOKEN]),
+            "timeout" => ("tail", vec!["-f", "line"]),
+            "size" => ("cat", vec!["flood"]),
+            _ => (TOKEN, vec![]),
+        };
+        let mut command = Command::new(if case == "spawn" {
+            format!("/nonexistent/{program}")
+        } else {
+            program.to_owned()
+        });
+        command.args(args).current_dir(self.dir.path());
+        command
+    }
 }
 
 type Runner = fn(Command, &[u8], Duration) -> super::Result<Vec<u8>>;
@@ -53,26 +83,20 @@ fn landing_runner_errors_carry_no_child_output() {
         ("bounded_for", bounded_for),
         ("bounded_nested", bounded_nested),
     ];
-    let big = "head -c 70000 /dev/zero | tr '\\0' x; echo \"$0\"";
-    let cases = [
-        (
-            "exit",
-            "echo \"$0\"; echo \"$0: Permission denied\" >&2; exit 3",
-        ),
-        ("timeout", "echo \"$0\"; echo \"$0\" >&2; sleep 5"),
-        ("size", big),
-    ];
+    let children = Children::new();
+    let leaked = Command::new("git")
+        .args(["rev-parse", TOKEN])
+        .current_dir(children.dir.path())
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&leaked.stdout).contains(TOKEN));
+    assert!(String::from_utf8_lossy(&leaked.stderr).contains(TOKEN));
     for (name, run) in runners {
-        for (case, script) in cases {
-            let error = run(child(script), b"", Duration::from_millis(500))
+        for case in ["exit", "timeout", "size", "spawn"] {
+            let error = run(children.case(case), b"", Duration::from_millis(500))
                 .expect_err(&format!("{name} {case} must fail"))
                 .to_string();
             assert!(!error.contains(TOKEN), "{name} {case}: {error}");
         }
-        let missing = Command::new(format!("/nonexistent/{TOKEN}"));
-        let error = run(missing, b"", Duration::from_millis(500))
-            .expect_err("a missing program must fail")
-            .to_string();
-        assert!(!error.contains(TOKEN), "{name} spawn: {error}");
     }
 }
