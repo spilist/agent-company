@@ -972,6 +972,35 @@ test('Pi shows available credit from a fit machine and keeps skipped evidence se
   await expect(row).not.toContainText('Active');
 });
 
+test('a newer Pi survey failure warns without displacing a fresh eligible snapshot', async ({ page }) => {
+  await page.clock.install();
+  const at = Date.now();
+  let recovered = false;
+  await connectPiCredits(page, route => route.fulfill({ json: {
+    updated_at: at, accounts: [], credits: [
+      { host: 'local', cli: 'pi', checked_at: at, ...piCredit(at - 1000, {
+        balance_micros: 1_000_000, credit_limit_micros: 2_000_000, available_balance_micros: 3_000_000, model_credits: [],
+      }) },
+      { host: 'laptop', cli: 'pi', checked_at: at, ...(recovered
+        ? piCredit(at, { balance_micros: 0, available_balance_micros: 0, model_credits: [], key_status: 'suspended', suspension_reason: 'insufficient_balance' })
+        : { observed_at: at, fresh: true, error: 'unavailable', snapshot: null }) },
+    ],
+  } }), at);
+  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+  const cell = page.locator('[data-credit-cell="laptop:pi"]');
+  const summary = page.locator('tbody tr').filter({ has: cell }).locator('.brief');
+  await expect(cell).toContainText('Service unavailable');
+  await expect(summary).toContainText('Available $3.000000');
+  await expect(summary).toContainText('1 need check');
+  await cell.click();
+  await expect(page.getByRole('region', { name: 'CLI details' })).toContainText('Service unavailable');
+  recovered = true;
+  await page.clock.fastForward(16_000);
+  await expect(summary).toContainText('$0.000000 · Suspended');
+  await expect(summary).toContainText('laptop');
+  await expect(summary).not.toContainText('need check');
+});
+
 test('a Pi credit failure clears to a fresh balance and expired model credit is not usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.clock.install();

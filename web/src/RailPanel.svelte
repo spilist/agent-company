@@ -102,7 +102,10 @@
 
 {#snippet summary(cli: string)}
   {#if cli === 'pi' && piCredits.length}
-    {@const readings = piCredits.toSorted((a, b) => Number(!!creditStale(a, now, !!quotaError)) - Number(!!creditStale(b, now, !!quotaError)) || b.observedAt - a.observedAt)}
+    {@const readings = piCredits.toSorted((a, b) =>
+      Number(creditStale(a, now, !!quotaError)) - Number(creditStale(b, now, !!quotaError))
+      || Number(!a.snapshot) - Number(!b.snapshot)
+      || b.observedAt - a.observedAt)}
     {@const latest = readings[0]}
     {@const label = creditLabel(latest, now, !!quotaError)}
     {@const issues = readings.filter(c => creditStale(c, now, !!quotaError) || !!c.error || c.snapshot?.keyStatus === 'suspended' || !creditUsable(c, now, !!quotaError))}

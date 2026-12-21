@@ -163,7 +163,8 @@ Unrecognized bucket names receive numbered labels to keep private text off the w
 The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
 The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
 After a failed read it marks retained data stale until recovery and clears it on denied access.
-The Pi summary uses the latest fresh OpenGateway reading from a machine reporting Pi as **Fit** and identifies its host.
+The Pi summary identifies the latest fresh OpenGateway balance from a machine reporting Pi as **Fit**.
+A newer failed check remains visible in the warning count and machine details. A successful zero or suspended balance still counts as a reading.
 If all matching readings belong to ineligible machines, the summary shows **No eligible reading** and the individual cells retain their evidence.
 The summary and cells show available USD, labelled **Available** when it differs from the general balance.
 Selecting a cell shows that machine's general balance, credit line, available balance, applicable `deepseek/deepseek-v4.1-flash-eco` model credits with expiry, key status and reason, each spending window's limit, spent, remaining and reset time, the separate spend `as_of` time and local observation time.
