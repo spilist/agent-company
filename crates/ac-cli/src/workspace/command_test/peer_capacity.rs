@@ -233,3 +233,41 @@ fn a_cleanly_released_registered_slot_is_unconfirmed_and_recovers_by_host_finish
 
 #[path = "peer_occupancy.rs"]
 mod occupancy;
+
+#[test]
+fn returning_only_the_route_invalidates_a_reservation_even_with_an_old_board() {
+    let mut w = controller(&["fixture"], &[]);
+    switch(&w, "on", true, &[], 0);
+    let query = discover("fixture");
+    let list = answer(&w, "fixture", query.clone());
+    let claim = nominate(query.clone(), &list["offers"][0]);
+    let reserved = answer(&w, "fixture", claim.clone());
+    assert_eq!(reserved["act"], "reserved");
+    let (status, board) = get(&w, &fs::read_to_string(w.credential(MAIN)).unwrap(), "state?seat=true", "");
+    assert_eq!(status, 200);
+    let basis = w.basis_for(TASK);
+    let route = thread(&w.show(), TASK)["generation"].clone();
+    w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"session":MAIN,"generation":route}));
+    assert_eq!(w.basis_for(TASK), basis);
+    assert_ne!(thread(&w.show(), TASK)["generation"], route);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    w.endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        use std::io::BufRead;
+        for stream in listener.incoming().take(2) {
+            let mut stream = stream.unwrap();
+            for line in std::io::BufReader::new(&stream).lines() {
+                if line.unwrap().is_empty() { break; }
+            }
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", board.len()).unwrap();
+            stream.write_all(&board).unwrap();
+        }
+    });
+    let reply = answer(&w, "fixture", query);
+    assert_ne!(reply["act"], "reserved", "{reply}");
+    assert_eq!(answer(&w, "fixture", claim)["reason"], "stale");
+    server.join().unwrap();
+    let rows = ledger(&w);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].2, "finished");
+}

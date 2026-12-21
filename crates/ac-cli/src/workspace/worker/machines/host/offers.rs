@@ -13,6 +13,14 @@ use std::path::Path;
 
 const TRIGGER: &str = "peer";
 
+fn current_route(db: &Connection, task: &str, generation: i64) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1 AND generation=?2)",
+        params![task, generation],
+        |row| row.get(0),
+    )?)
+}
+
 fn replayable(db: &Connection, row: &Reservation, view: &Value, main: &str) -> Result<bool> {
     let Some(task) = super::retire::task_document(db, &row.task)? else {
         return Ok(false);
@@ -33,7 +41,8 @@ fn replayable(db: &Connection, row: &Reservation, view: &Value, main: &str) -> R
         return Ok(false);
     }
     Ok(thread["basis"]["task"]["expected"] == row.expected
-        && thread["generation"] == json!(row.generation))
+        && thread["generation"] == json!(row.generation)
+        && current_route(db, &row.task, row.generation)?)
 }
 
 fn recall_key(host: &str) -> String {
@@ -315,6 +324,12 @@ impl Controller<'_> {
             }
             let thread =
                 named(&self.view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
+            let route = thread["generation"]
+                .as_i64()
+                .ok_or("Conversation has no generation")?;
+            if !current_route(journal, &task, route)? {
+                continue;
+            }
             let entry =
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
             if !survey.platform_fits(entry) {
@@ -348,9 +363,6 @@ impl Controller<'_> {
                 .as_u64()
                 .ok_or("No task generation")?;
             let expected = candidate["expected"].to_string();
-            let route = candidate["route"]
-                .as_i64()
-                .ok_or("Conversation has no generation")?;
             let Some(name) = resume::reserve(
                 self.root,
                 &task,
