@@ -1,6 +1,6 @@
 use super::*;
 use crate::workspace::landing::supervisor;
-use std::{os::unix::fs::PermissionsExt, time::Instant};
+use std::time::Instant;
 
 fn select(db: &mut Connection, repo: &Repo, verified: &common::Nominations) -> Work {
     let root = repo.root.path();
@@ -80,56 +80,123 @@ fn nomination_rechecks_the_report_gate_commit_retry_and_lane() {
     assert_eq!(select(&mut db, &repo, &verified).report, fix.report);
 }
 
-#[test]
-fn a_delayed_nomination_allows_an_unrelated_journal_write() {
-    let Some(root) = std::env::var_os("AC_TEST_GIT_DELAY").map(std::path::PathBuf::from) else {
+/// Git calls in a repository whose config includes a FIFO block until it is released.
+struct Stall {
+    root: std::path::PathBuf,
+    offset: u64,
+}
+
+impl Stall {
+    /// Runs `test` again in a child that traces Git; returns the stall only in that child.
+    fn child(test: &str) -> Option<Self> {
+        if let Some(root) = std::env::var_os("AC_TEST_GIT_STALL") {
+            return Some(Self {
+                root: root.into(),
+                offset: 0,
+            });
+        }
         let tmp = tempfile::tempdir().unwrap();
-        let git = tmp.path().join("git");
-        fs::write(
-            &git,
-            r#"#!/bin/sh
-PATH=$AC_TEST_ORIGINAL_PATH
-if test -f "$AC_TEST_GIT_DELAY/armed"; then
-  echo "$2" >> "$AC_TEST_GIT_DELAY/calls"
-  while ! test -f "$AC_TEST_GIT_DELAY/release"; do sleep 0.01; done
-fi
-exec git "$@"
-"#,
-        )
-        .unwrap();
-        fs::set_permissions(git, PermissionsExt::from_mode(0o755)).unwrap();
         let status = Command::new(std::env::current_exe().unwrap())
-            .arg("a_delayed_nomination_allows_an_unrelated_journal_write")
-            .env("AC_TEST_GIT_DELAY", tmp.path())
-            .env("AC_TEST_ORIGINAL_PATH", std::env::var_os("PATH").unwrap())
-            .env("PATH", tmp.path())
+            .arg(test)
+            .env("AC_TEST_GIT_STALL", tmp.path())
+            .env("GIT_TRACE", tmp.path().join("trace"))
             .status()
             .unwrap();
         assert!(status.success());
+        None
+    }
+
+    fn arm(&mut self, repo: &Repo) {
+        let fifo = self.root.join("fifo");
+        assert!(
+            Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        self.offset = fs::metadata(self.root.join("trace")).map_or(0, |m| m.len());
+        let config = repo.root.path().join(".git/config");
+        let mut text = fs::read_to_string(&config).unwrap();
+        text.push_str(&format!("[include]\n\tpath = {}\n", fifo.display()));
+        fs::write(config, text).unwrap();
+    }
+
+    /// Lets the blocked call finish and every later call proceed.
+    fn release(root: &Path) {
+        let fifo = root.join("fifo");
+        let writer = fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+        fs::write(root.join("empty"), "").unwrap();
+        fs::rename(root.join("empty"), &fifo).unwrap();
+        drop(writer);
+    }
+
+    /// Git subcommands started since `arm`.
+    fn calls(root: &Path, offset: u64) -> Vec<String> {
+        let trace = fs::read(root.join("trace")).unwrap_or_default();
+        String::from_utf8_lossy(&trace[offset as usize..])
+            .lines()
+            .filter_map(|line| {
+                line.split_once("trace: built-in: git ")?
+                    .1
+                    .split(' ')
+                    .next()
+            })
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+#[test]
+fn a_delayed_nomination_allows_an_unrelated_journal_write() {
+    let Some(mut stall) = Stall::child("a_delayed_nomination_allows_an_unrelated_journal_write")
+    else {
         return;
     };
     let repo = Repo::new();
     let (mut db, _, fix) = delivered(&repo);
     let other = crate::storage::database(&repo.root.path().join("journal.sqlite3")).unwrap();
     other.busy_timeout(Duration::ZERO).unwrap();
-    let calls = root.join("calls");
-    let release = root.join("release");
-    fs::write(root.join("armed"), "").unwrap();
+    stall.arm(&repo);
+    let (root, offset) = (stall.root.clone(), stall.offset);
     let writer = std::thread::spawn(move || {
         let until = Instant::now() + Duration::from_secs(10);
-        while !calls.exists() {
+        while Stall::calls(&root, offset).is_empty() {
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(1));
         }
         let written = other.execute("INSERT INTO journal(key) VALUES('unrelated-write')", []);
-        fs::write(release, "").unwrap();
+        Stall::release(&root);
         written
     });
     let nominations = common::Nominations::inspect(&db, repo.root.path()).unwrap();
     assert_eq!(writer.join().unwrap().unwrap(), 1);
     assert_eq!(select(&mut db, &repo, &nominations).report, fix.report);
-    let log = fs::read_to_string(root.join("calls")).unwrap();
-    assert_eq!(log.lines().filter(|line| *line == "diff").count(), 2);
+    let calls = Stall::calls(&stall.root, stall.offset);
+    assert_eq!(
+        calls.iter().filter(|call| *call == "diff").count(),
+        2,
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn an_expired_scan_keeps_the_ordinary_order() {
+    let Some(mut stall) = Stall::child("an_expired_scan_keeps_the_ordinary_order") else {
+        return;
+    };
+    let repo = Repo::new();
+    let (mut db, first, _) = delivered(&repo);
+    stall.arm(&repo);
+    let started = Instant::now();
+    let nominations = common::Nominations::inspect(&db, repo.root.path()).unwrap();
+    let elapsed = started.elapsed();
+    assert!(elapsed >= Duration::from_secs(2), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
+    assert_eq!(Stall::calls(&stall.root, stall.offset), ["rev-parse"]);
+    fs::write(stall.root.join("empty"), "").unwrap();
+    fs::rename(stall.root.join("empty"), stall.root.join("fifo")).unwrap();
+    assert_eq!(select(&mut db, &repo, &nominations).report, first.report);
 }
 
 #[test]
