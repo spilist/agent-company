@@ -37,6 +37,7 @@ mod readings;
 mod reply_config;
 mod report_commit;
 mod repository_rules;
+mod work_index;
 pub(crate) use repository_rules::return_rules;
 mod repositories;
 mod retro;
@@ -128,6 +129,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace source-inventory STORE [grants|commissions:ROWID]
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
+       ac workspace work-index PAGE (HOLDER | ENGINE PROVIDER_SESSION) < SNAPSHOT
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
        ac workspace reach ENDPOINT CREDENTIAL_FILE [HOST]
 
@@ -362,6 +364,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
             })?;
         }
+        ["work-index", page, who @ ..] => work_index::run(page.parse()?, who)?,
         ["show", endpoint, credential, tail @ ..] => {
             print(&show::run(endpoint, credential, tail)?)?
         }
