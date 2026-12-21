@@ -29,9 +29,10 @@
   // A refresh always carries the commander's latest message, so a partial conversation without one hides none.
   const listed = $derived(!!full && !full.partial?.some(id => full.actor !== 'commander' || full.comments.some(c => c.thread === id && c.actor === full.actor)));
   $effect(() => {
-    if (!full || !expanded || mode !== 'boards') { checked = ''; return; }
-    if (q ? !searched : view === 'recent' && !listed) untrack(() => whole?.());
-    else checked = q;
+    if (!expanded || mode !== 'boards') { checked = ''; return; }
+    if (q ? searched : view !== 'recent' || listed) { checked = q; return; }
+    checked = '';
+    untrack(() => whole?.());
   });
   const excerpt = (body: string) => {
     const start = Math.max(0, body.toLowerCase().indexOf(q) - 30);
@@ -60,7 +61,7 @@
   {/if}
   {#if expanded}
     <div class="panel">
-    {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} oninput={() => { if (!full) whole?.(); }} /></div>{/if}
+    {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
     <div class="list">
       {#if mode === 'terminals'}
         <h2 bind:this={terminalsHeading} tabindex="-1">Terminals</h2>

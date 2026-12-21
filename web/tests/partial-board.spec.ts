@@ -114,6 +114,9 @@ for (const viewport of sizes) {
       await wake(page);
       await expect(matches.getByRole('link')).toContainText('marzipan');
 
+      await search.fill('saffron');
+      await expect(matches).toContainText('Nothing matches.');
+
       // A controller's notice changes neither the coverage nor what a refresh shows, so a new search of a refreshed board reads it whole.
       const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
       try {
@@ -123,7 +126,15 @@ for (const viewport of sizes) {
       await f.read('fixture-codex', (await f.state()).comments.find(c => c.body === 'Six.')!);
       await wake(page);
       await refreshed;
+      let release = () => {};
+      const gate = new Promise<void>(done => { release = done; });
+      await page.route('**/api/state', async route => { if (!route.request().headers()['ac-refresh']) await gate; await route.continue().catch(() => {}); });
+      await search.fill('elsewhere');
+      await expect(matches).toContainText('Loading conversations…');
       await search.fill('saffron');
+      await expect(matches).toContainText('Loading conversations…');
+      await expect(matches).not.toContainText('Nothing matches.');
+      release();
       await expect(matches.getByRole('link')).toContainText('saffron');
 
       // Recent lists every message of the commander, not the ends of what arrived.
@@ -190,5 +201,32 @@ test('a board chosen on a phone while Links still loads stays open', async ({ pa
     await expect(page.locator(`article[data-thread="${thread}"]`)).toContainText('Read after the choice.');
     await expect(heading).toBeVisible();
     await expect(page.getByRole('region', { name: 'Links', exact: true })).toHaveCount(0);
+  } finally { await f.closeRouted(page); }
+});
+
+test('a search kept while a matching board opens on a phone still finishes', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Everything else can wait.', session: 'fixture-codex' });
+    await page.setViewportSize(sizes[0]!);
+    await f.openAuthenticated(page, '/agent-company/other');
+    await expect(page.getByRole('heading', { level: 1, name: 'Everything else', exact: true })).toBeVisible();
+    let release = () => {}, asked = 0;
+    const gate = new Promise<void>(done => { release = done; });
+    await page.route('**/api/state', async route => {
+      if (route.request().headers()['ac-scope']) return route.continue();
+      asked++;
+      await gate;
+      await route.continue().catch(() => {});
+    });
+    const menu = page.getByRole('button', { name: 'Boards and decisions', exact: true });
+    await menu.click();
+    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('everything else');
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await page.getByRole('region', { name: 'Matching boards', exact: true }).getByRole('link').click();
+    release();
+    await menu.click();
+    await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link')).toContainText('Everything else can wait.');
   } finally { await f.closeRouted(page); }
 });
