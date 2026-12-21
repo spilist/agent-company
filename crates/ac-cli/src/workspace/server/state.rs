@@ -1,7 +1,7 @@
 use super::views;
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, budget, failure, first, json, reading, share, store, terminal,
+    blocking, blocking_value, budget, first, json, reading, share, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -12,7 +12,7 @@ pub(super) struct Selection {
     seat: Option<bool>,
     workers: Option<bool>,
     omit: Option<String>,
-    task: Option<String>,
+    pub task: Option<String>,
     status: Option<String>,
 }
 
@@ -55,10 +55,8 @@ pub(super) enum Prepared {
     NotModified { tag: String },
 }
 
-/// Where one build reads from.
 pub(super) enum Source<'a> {
     Store,
-    /// Compares the tag and makes no view.
     Tag,
     Tasks(&'a store::TaskReads),
 }
@@ -465,73 +463,10 @@ pub(super) async fn snapshot(
             Prepared::NotModified { tag } => unchanged(tag),
         });
     }
-    in_turn(app, actor, selection, kind, known, screen, headers).await
+    share::in_turn(app, actor, selection, kind, known, screen, headers).await
 }
 
-fn unchanged(tag: String) -> Response {
+pub(super) fn unchanged(tag: String) -> Response {
     let head = [("etag", tag), ("vary", VARY.into())];
     (StatusCode::NOT_MODIFIED, head).into_response()
-}
-
-/// The reads that `views` does not keep, each built in its turn for everyone waiting for it.
-async fn in_turn(
-    app: Arc<App>,
-    actor: Actor,
-    selection: Selection,
-    kind: &'static str,
-    known: Option<axum::http::HeaderValue>,
-    screen: ScreenHeaders,
-    headers: axum::http::HeaderMap,
-) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
-    let arrived = std::time::Instant::now();
-    // The tag alone costs milliseconds, so an unchanged poll never waits for a turn to build.
-    let (asking, reader, wanted, shape) = (
-        app.clone(),
-        actor.clone(),
-        selection.clone(),
-        screen.clone(),
-    );
-    let (lead, tag) = blocking_value(move || {
-        let lead = share::lead(&asking, &reader.0)?;
-        let Some(known) = known else {
-            return Ok((lead, None));
-        };
-        let from = Source::Tag;
-        let answer = build(&asking, &reader, &wanted, kind, Some(&known), &shape, from)?;
-        let Prepared::NotModified { tag } = answer else {
-            return Err("a tag comparison made a view".into());
-        };
-        let same = known.to_str().is_ok_and(|known| known.contains(&tag));
-        Ok((lead, same.then_some(tag)))
-    })
-    .await?;
-    if let Some(tag) = tag {
-        return Ok(unchanged(tag));
-    }
-    let key = format!("{kind} {:?} {selection:?} {}", actor.0, screen.key());
-    let narrowed = selection.task.is_some();
-    let source = app.clone();
-    let answer = move |from: Source<'_>| {
-        views::ready(&source, &actor, &selection, kind, &screen, from)
-            .map(Arc::new)
-            .map_err(|e| failure(e.as_ref()))
-    };
-    let answered = async {
-        let answer = if narrowed {
-            let opened = app.clone();
-            let open = move || {
-                store::TaskReads::open(&opened.root, opened.revision())
-                    .map_err(|e| failure(e.as_ref()))
-            };
-            let build = move |tasks: &store::TaskReads| answer(Source::Tasks(tasks));
-            app.share.read_task(&key, lead, arrived, open, build).await
-        } else {
-            let build = move || answer(Source::Store);
-            app.share.read(&key, lead, arrived, build).await
-        };
-        share::respond(&app.share, lead, answer?, headers).await
-    };
-    answered
-        .await
-        .map_err(|(status, body)| (status, Json(body)))
 }

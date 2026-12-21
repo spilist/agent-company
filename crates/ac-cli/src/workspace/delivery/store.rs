@@ -67,7 +67,6 @@ pub fn project(
         seen.label = generated::receiver_label(seen.receiver);
     }
     let pending = pending_for(db, session, every, false, detail, |thread, id| {
-        // Without a hold nothing is due later, so the oldest message need not be selected.
         if threads::held(db, thread)? == 0 {
             return Ok(None);
         }
@@ -110,8 +109,6 @@ fn prior_main(
         .collect::<rusqlite::Result<_>>()?)
 }
 
-/// What `project` answers for one session, taken from the whole projection of the same
-/// transaction instead of selecting every conversation's unread messages again.
 pub fn of_session(db: &Connection, whole: &Projection, session: &str) -> Result<Projection> {
     fn own<T: Clone>(rows: &[T], is: impl Fn(&T) -> bool) -> Vec<T> {
         rows.iter().filter(|row| is(row)).cloned().collect()
@@ -125,7 +122,6 @@ pub fn of_session(db: &Connection, whole: &Projection, session: &str) -> Result<
 }
 
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
-    // Preparing this selection costs about a millisecond, and most receivers refused nothing.
     if seen.refused.is_empty() {
         return Ok(Refusal::Absent);
     }

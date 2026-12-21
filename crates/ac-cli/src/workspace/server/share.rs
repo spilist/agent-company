@@ -1,11 +1,8 @@
-//! One bounded place for the snapshot answers that `views` does not keep: a task, a session, the
-//! whole workspace.
-//!
-//! A build costs seconds of CPU and hundreds of megabytes, so readers that arrive together must
-//! not each start one. The same read is built once and its bytes are handed to everyone it is
-//! fresh for; different reads take turns. The commander and main have turns of their own.
+use super::state::{Prepared, ScreenHeaders, Selection, Source, build, unchanged};
 use super::views::{self, Ready};
-use super::{App, Arc, StatusCode, Value, json};
+use super::{
+    Actor, App, Arc, Json, Response, StatusCode, Value, blocking_value, failure, json, store,
+};
 use crate::workspace::store::TaskReads;
 use std::{
     collections::HashMap,
@@ -18,7 +15,6 @@ pub(super) type Failure = (StatusCode, Value);
 
 pub(super) type Answer = Arc<Ready>;
 
-/// The last build of one read. `started` precedes every input the build looked at.
 struct Built<T> {
     started: Instant,
     made: Result<T, Failure>,
@@ -26,11 +22,8 @@ struct Built<T> {
 
 type Turn<T> = tokio::sync::Mutex<Option<Built<T>>>;
 
-/// The common part of task reads, used by one of them at a time.
 pub(super) type Tasks = Arc<tokio::sync::Mutex<TaskReads>>;
 
-/// Only readers and running builds own a turn, so what was made, with the transaction it may
-/// hold open, goes when the last of them does, even if every reader has hung up.
 struct Turns<T>(Mutex<HashMap<String, Weak<Turn<T>>>>);
 
 impl<T: Clone + Send + 'static> Turns<T> {
@@ -45,7 +38,6 @@ impl<T: Clone + Send + 'static> Turns<T> {
         turn
     }
 
-    /// How many readers and builds own this turn now.
     #[cfg(test)]
     fn owners(&self, key: &str) -> usize {
         self.0
@@ -55,12 +47,6 @@ impl<T: Clone + Send + 'static> Turns<T> {
             .map_or(0, Weak::strong_count)
     }
 
-    /// Dropping this future while it waits starts nothing. Once a build runs, it keeps its turn
-    /// and its permit to the end even if the reader has gone, so the bound counts real work.
-    ///
-    /// What was made serves a request only when it began after the request arrived. The tag is
-    /// not enough: it answers "unchanged" to a page that already holds the view, and some inputs,
-    /// such as fetched refs, are outside it.
     async fn read<B>(
         &self,
         key: &str,
@@ -139,8 +125,6 @@ impl Share {
         self.answers.read(key, arrived, ready, |()| build()).await
     }
 
-    /// Different tasks share the costly common part and are then read from it one at a time.
-    /// Waiting for that part or for its use holds no permit.
     pub async fn read_task(
         &self,
         key: &str,
@@ -177,13 +161,12 @@ fn internal(error: impl std::fmt::Display) -> Failure {
     )
 }
 
-/// A reader without gzip is rare and its bytes are large, so they are unpacked under a permit too.
-pub(super) async fn respond(
+async fn respond(
     share: &Share,
     lead: bool,
     answer: Answer,
     headers: axum::http::HeaderMap,
-) -> Result<super::Response, Failure> {
+) -> Result<Response, Failure> {
     if views::accepts_gzip(&headers) {
         return Ok(views::respond(&answer, None, &headers));
     }
@@ -196,13 +179,73 @@ pub(super) async fn respond(
     .map_err(internal)
 }
 
-/// Reads under the commander's and main's own turns, whatever the members are waiting for.
-pub(super) fn lead(app: &App, actor: &str) -> crate::workspace::Result<bool> {
+fn is_lead(app: &App, actor: &str) -> crate::workspace::Result<bool> {
     if actor == "commander" {
         return Ok(true);
     }
     let db = crate::storage::read_database(&app.root.join("journal.sqlite3"))?;
     Ok(crate::workspace::lifecycle::main_session(&db)?.as_deref() == Some(actor))
+}
+
+pub(super) async fn in_turn(
+    app: Arc<App>,
+    actor: Actor,
+    selection: Selection,
+    kind: &'static str,
+    known: Option<axum::http::HeaderValue>,
+    screen: ScreenHeaders,
+    headers: axum::http::HeaderMap,
+) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    let arrived = std::time::Instant::now();
+    let (asking, reader, wanted, shape) = (
+        app.clone(),
+        actor.clone(),
+        selection.clone(),
+        screen.clone(),
+    );
+    let (lead, tag) = blocking_value(move || {
+        let lead = is_lead(&asking, &reader.0)?;
+        let Some(known) = known else {
+            return Ok((lead, None));
+        };
+        let from = Source::Tag;
+        let answer = build(&asking, &reader, &wanted, kind, Some(&known), &shape, from)?;
+        let Prepared::NotModified { tag } = answer else {
+            return Err("a tag comparison made a view".into());
+        };
+        let same = known.to_str().is_ok_and(|known| known.contains(&tag));
+        Ok((lead, same.then_some(tag)))
+    })
+    .await?;
+    if let Some(tag) = tag {
+        return Ok(unchanged(tag));
+    }
+    let key = format!("{kind} {:?} {selection:?} {}", actor.0, screen.key());
+    let narrowed = selection.task.is_some();
+    let source = app.clone();
+    let answer = move |from: Source<'_>| {
+        views::ready(&source, &actor, &selection, kind, &screen, from)
+            .map(Arc::new)
+            .map_err(|e| failure(e.as_ref()))
+    };
+    let answered = async {
+        let answer = if narrowed {
+            let opened = app.clone();
+            let open = move || {
+                store::TaskReads::open(&opened.root, opened.revision())
+                    .map_err(|e| failure(e.as_ref()))
+            };
+            let build = move |tasks: &store::TaskReads| answer(Source::Tasks(tasks));
+            app.share.read_task(&key, lead, arrived, open, build).await
+        } else {
+            let build = move || answer(Source::Store);
+            app.share.read(&key, lead, arrived, build).await
+        };
+        respond(&app.share, lead, answer?, headers).await
+    };
+    answered
+        .await
+        .map_err(|(status, body)| (status, Json(body)))
 }
 
 #[cfg(test)]

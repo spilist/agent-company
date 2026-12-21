@@ -200,7 +200,6 @@ pub(super) fn tick(
         Err(error) => vec![error.to_string()],
     };
     let mut tasks = ready(&board);
-    // Not the wake count or the minute: a regular timer could keep either in step with the list.
     let start = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .subsec_micros() as usize;

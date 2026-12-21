@@ -426,6 +426,9 @@ The write checks the basis again.
 Reads of a task, a session, the whole workspace and the board without `AC-Scope` are built, encoded and compressed under [a turn](server/share.rs); the kept `first`, `look` and scoped board reads below have builds of their own. A turn is one build at a time for the same reader, view and selection, and at most one per eight CPUs, up to four, for all members together.
 The commander and main have two turns of their own, so neither waits behind members.
 A build serves every request that arrived before it began, and only those; a later request gets a later build, and a failure goes to the same requests.
+An equal tag does not make an earlier build serve a later request, because some inputs, such as fetched refs, are outside the tag.
+A client that accepts no gzip is served by unpacking the answer under a turn as well.
+The whole snapshot is compressed for speed, because this machine or a peer reads it, and every other answer for size.
 None of these is refused for being late in the queue, and none is kept once its readers have gone.
 Reads of different tasks that wait together share one read transaction: its thread list and delivery selection are made once, and each task is then read from that same snapshot in turn.
 A request whose client leaves while waiting starts no build; a build already running keeps its turn until it ends.

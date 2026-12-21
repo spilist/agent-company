@@ -125,7 +125,6 @@ fn pass_on(
     serving.join().unwrap();
     let threads = workspace::threads::all(&db).unwrap();
     let own = project(&db, Some("worker-a"), &threads, true).unwrap();
-    // A session's rows come from one selection for everyone, and are what its own selection gives.
     let whole = project(&db, None, &threads, true).unwrap();
     for id in ["worker-a", "worker-b"] {
         let taken = super::of_session(&db, &whole, id).unwrap();

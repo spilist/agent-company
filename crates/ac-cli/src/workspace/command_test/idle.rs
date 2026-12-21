@@ -320,7 +320,6 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
         until("the state to follow the panes", || {
             (shown() == *expected).then_some(())
         });
-        // A background write between these reads would change the tag as well.
         let journal = w.hold_revision();
         let (status, next) = state(&w, &tag);
         assert_eq!(status, 200);

@@ -58,7 +58,7 @@ fn an_answer_older_than_the_journal_is_marked_stale() {
         ));
         let quick = gated(&store, false);
         let (_, stale) = views
-            .read("k", Some(1), quick.source.clone(), true)
+            .read("k", Some(1), quick.source.clone(), false)
             .await
             .unwrap();
         assert!(!stale);

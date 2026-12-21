@@ -356,8 +356,6 @@ pub(super) fn ready(
     screen: &ScreenHeaders,
     from: From<'_>,
 ) -> crate::workspace::Result<Ready> {
-    // The whole snapshot is large and read on this machine or a peer, so it favours speed; the
-    // screens cross a phone's link and favour size.
     let (fast, small) = (flate2::Compression::fast(), flate2::Compression::default());
     let (tag, raw, level) = match build(app, actor, selection, kind, None, screen, from)? {
         Prepared::Json { tag, value } => (tag, serde_json::to_vec(&value)?, small),

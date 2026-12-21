@@ -67,7 +67,6 @@ fn rows(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
-/// The sortie `actor` holds on `task` and the conversations routed to it, as one view shows them.
 fn held<'a>(view: &'a Value, task: &'a Value, actor: &str) -> Option<(&'a str, Vec<&'a Value>)> {
     let sortie = task["current_sortie"].as_str()?;
     let owned = rows(&task["sorties"]).any(|s| s["id"] == sortie && s["owner"] == actor);
@@ -79,8 +78,6 @@ fn held<'a>(view: &'a Value, task: &'a Value, actor: &str) -> Option<(&'a str, V
     (owned && !threads.is_empty()).then_some((sortie, threads))
 }
 
-/// The sortie that a waiting task's own view lets `actor` resume. The board is older than this
-/// view, so who holds the task is judged again beside the messages.
 fn answered(view: &Value, id: &str, actor: &str) -> Option<String> {
     let task = rows(&view["journal"]["tasks"]).find(|t| t["id"] == id)?;
     let (sortie, threads) = held(view, task, actor)?;
@@ -98,11 +95,6 @@ fn answered(view: &Value, id: &str, actor: &str) -> Option<String> {
     }
 }
 
-/// The board carries no messages. A waiting task is stopped only when someone wrote since, so
-/// `task_view` reads the conversation of each waiting task this session owns, and of no other.
-/// A conversation that cannot be read is named beside the rest and holds back only its own task;
-/// after two such reads the controller is not answering, and the rest are named without waiting.
-/// The reads begin at `start`, which differs between wakes, so no task is always behind those two.
 pub(super) fn stopped(
     board: &Value,
     start: usize,

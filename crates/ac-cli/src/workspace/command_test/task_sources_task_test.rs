@@ -69,8 +69,6 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
         }
         process.output().unwrap()
     };
-    // The controller records main's receiver soon after it starts. Read after that write, with
-    // the store held still, so both reads see the same rows.
     crate::delivery::until("main's receiver", || {
         w.show()["main_brief"]["main_receiver"]
             .is_object()
@@ -132,7 +130,6 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
     let (mut brief, mut whole) = (focused["main_brief"].clone(), full["main_brief"].clone());
     let rows = |brief: &mut Value| brief["waiting_delivery"].take().as_array().unwrap().clone();
     let (narrow, wide) = (rows(&mut brief), rows(&mut whole));
-    // Only main and whole-workspace reads carry main's receiver.
     assert_eq!(brief["main_receiver"].take(), Value::Null);
     assert!(whole["main_receiver"].take().is_object());
     assert_eq!(brief, whole);

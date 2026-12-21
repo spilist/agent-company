@@ -15,7 +15,10 @@ use serde_json::Value;
 use std::path::Path;
 
 mod tag;
+mod task_reads;
 use tag::tag;
+pub(in crate::workspace) use task_reads::TaskReads;
+use task_reads::{Common, tagged};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
@@ -62,78 +65,6 @@ pub(in crate::workspace) fn conditional_snapshot(
     read(root, |tx| {
         tagged(tx, root, selection, view, revision, None, matches)
     })
-}
-
-/// One open read transaction with what every task read needs from the whole workspace. Task
-/// reads that wait together are projected from it in turn, all from the same snapshot.
-pub(in crate::workspace) struct TaskReads {
-    db: Connection,
-    revision: Option<i64>,
-    common: Common,
-}
-
-struct Common {
-    every: Vec<Thread>,
-    delivery: delivery::Projection,
-}
-
-impl TaskReads {
-    /// `revision` is observed before the transaction, so a commit between them can only make a
-    /// later conditional read miss.
-    pub fn open(root: &Path, revision: Option<i64>) -> Result<Self> {
-        let db = storage::read_database(&root.join("journal.sqlite3"))?;
-        db.execute_batch("BEGIN")?;
-        super::schema(&db)?;
-        let every = threads::all(&db)?;
-        let delivery = delivery::project(&db, None, &every, false)?;
-        let common = Common { every, delivery };
-        Ok(Self {
-            db,
-            revision,
-            common,
-        })
-    }
-
-    pub fn read(
-        &self,
-        root: &Path,
-        selection: Selection<'_>,
-        view: &str,
-    ) -> Result<(String, Option<View>)> {
-        if selection.task.is_none() || selection.session.is_none() || selection.detail {
-            return Err("Only a session's task read shares this transaction".into());
-        }
-        let common = Some(&self.common);
-        tagged(
-            &self.db,
-            root,
-            selection,
-            view,
-            self.revision,
-            common,
-            |_| false,
-        )
-    }
-}
-
-fn tagged(
-    tx: &Connection,
-    root: &Path,
-    selection: Selection<'_>,
-    view: &str,
-    revision: Option<i64>,
-    common: Option<&Common>,
-    matches: impl FnOnce(&str) -> bool,
-) -> Result<(String, Option<View>)> {
-    let observed = Observation::read(tx, root)?;
-    let tag = format!("\"{}\"", tag(tx, root, view, revision, &observed)?);
-    let body = if matches(&tag) {
-        None
-    } else {
-        let selected = (selection, common);
-        Some(project(tx, root, selected, observed, &mut |_| {})?)
-    };
-    Ok((tag, body))
 }
 
 struct Observation {
@@ -328,8 +259,6 @@ fn project(
         }
     };
     measured(Phase::History);
-    // Selecting unread messages is the costliest step. The brief needs main's rows whoever
-    // reads, so the whole projection is made once and a session's rows are taken from it.
     let made = match common {
         Some(_) => None,
         None => Some(delivery::project(tx, None, &every, detail)?),

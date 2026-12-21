@@ -20,7 +20,6 @@ fn run<T>(test: impl Future<Output = T>) -> T {
         .expect("a reader waited for ever")
 }
 
-/// Starts a read whose build blocks until the returned sender speaks.
 async fn hold(
     share: &Arc<Share>,
     key: &'static str,
@@ -103,7 +102,6 @@ fn an_abandoned_reader_builds_nothing_and_a_running_build_keeps_its_permit() {
     run(async {
         let share = Arc::new(Share::with_turns(1, 1));
         let (first, go) = hold(&share, "running", false).await;
-        // Its reader leaves while the build runs: the only permit is still in use.
         first.abort();
         assert!(first.await.unwrap_err().is_cancelled());
         assert_eq!(share.members.available_permits(), 0);
@@ -122,11 +120,9 @@ fn an_abandoned_reader_builds_nothing_and_a_running_build_keeps_its_permit() {
         for reader in &waiting {
             reader.abort();
         }
-        // The commander is answered while every member turn is taken.
         let lead = share.read("board", true, Instant::now(), || answer("board"));
         assert_eq!(lead.await.unwrap().tag, "board");
         go.send(()).unwrap();
-        // The next member gets the freed permit, and a retry never gets the older answer.
         let next = share.read("next", false, Instant::now(), || answer("next"));
         assert_eq!(next.await.unwrap().tag, "next");
         let retry = share.read("running", false, Instant::now(), || answer("rebuilt"));
@@ -189,7 +185,6 @@ fn a_client_that_hangs_up_in_the_queue_never_starts_its_build() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         drop(client);
-        // The queued request owned the only other handle on its turn.
         while share.answers.owners("queued") > 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -224,7 +219,6 @@ fn a_reader_without_gzip_gets_the_same_json() {
         assert!(!plain.headers().contains_key("content-encoding"));
         let body = axum::body::to_bytes(plain.into_body(), 1000).await.unwrap();
         assert_eq!(&body[..], br#"{"tag":"t"}"#);
-        // Unpacking waits for a permit like any other large work; the packed bytes do not.
         let busy = share.permit(false).await.unwrap();
         assert_eq!(reply("gzip").await.headers()["content-encoding"], "gzip");
         let waiting = tokio::time::timeout(Duration::from_millis(30), reply("identity")).await;
@@ -253,7 +247,6 @@ fn different_tasks_that_wait_together_share_one_common_part_and_a_later_one_does
                 read.await.unwrap().tag.clone()
             })
         };
-        // Both arrive while the only permit is taken, so neither can begin early.
         let (running, go) = hold(&share, "running", false).await;
         let arrived = Instant::now();
         let together = [read("one", arrived), read("two", arrived)];
@@ -298,7 +291,6 @@ fn a_shared_transaction_ends_with_its_build_when_the_only_reader_has_hung_up() {
         assert!(reader.await.unwrap_err().is_cancelled());
         assert_eq!(share.tasks.owners("members"), 1, "the build still runs");
         go.send(()).unwrap();
-        // No other request arrives, and nothing may keep the transaction open.
         while share.tasks.owners("members") > 0 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
