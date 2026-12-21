@@ -39,6 +39,19 @@ fn silent_controller_with(peers: &[&str], more: &[&str], silence_seconds: Option
     w
 }
 
+/// Commits a file only the silent machine has and pushes it to HANDOFF on a fresh origin.
+fn push_checkpoint(root: &std::path::Path, handoff: &str) -> String {
+    let (origin, project) = (root.join("origin.git"), root.join("controller-project"));
+    fs::create_dir_all(&origin).unwrap();
+    git(&origin, &["init", "--quiet", "--bare"]);
+    git(&project, &["remote", "add", "origin", origin.to_str().unwrap()]);
+    fs::write(project.join("work-in-progress.txt"), "only on the silent machine\n").unwrap();
+    git(&project, &["add", "work-in-progress.txt"]);
+    git(&project, &["commit", "--quiet", "--message", "Checkpoint"]);
+    git(&project, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{handoff}")]);
+    String::from_utf8(Command::new("git").arg("-C").arg(&project).args(["rev-parse", "HEAD"]).output().unwrap().stdout).unwrap()
+}
+
 fn silent_controller(peers: &[&str], more: &[&str]) -> Workspace {
     silent_controller_with(peers, more, None)
 }
@@ -63,10 +76,6 @@ fn a_silent_peer_loses_its_task_fenced_and_another_host_continues_from_its_pushe
     let peer = Peer::new(&w);
     let root = w.directory.path().to_path_buf();
     let origin = root.join("origin.git");
-    let project = root.join("controller-project");
-    fs::create_dir_all(&origin).unwrap();
-    git(&origin, &["init", "--quiet", "--bare"]);
-    git(&project, &["remote", "add", "origin", origin.to_str().unwrap()]);
     switch(&w, "on", true, &[], 0);
     peer.stand.set(vec![peer.shell()]);
     let start = peer.step(&w);
@@ -76,14 +85,11 @@ fn a_silent_peer_loses_its_task_fenced_and_another_host_continues_from_its_pushe
     let pane = |state: &str| super::pane("%5", "codex", "native-a", state, json!({"pid":123,"started":6,"cwd":peer.slot(),"task":{"finished_at":1}}));
     peer.stand.set(vec![pane("running")]);
     assert_eq!(peer.follow(&w)["act"], "register");
-    w.apply("take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    let taken = w.apply("take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     let sortie = task(&w.show(), TASK)["current_sortie"].clone();
-    let handoff = format!("worker/{name}-{TASK}");
-    fs::write(project.join("work-in-progress.txt"), "only on the silent machine\n").unwrap();
-    git(&project, &["add", "work-in-progress.txt"]);
-    git(&project, &["commit", "--quiet", "--message", "Checkpoint"]);
-    git(&project, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{handoff}")]);
-    let checkpoint = String::from_utf8(Command::new("git").arg("-C").arg(&project).args(["rev-parse", "HEAD"]).output().unwrap().stdout).unwrap();
+    let handoff = taken["result"]["handoff"].as_str().unwrap().to_owned();
+    assert_eq!(handoff, format!("worker/{name}@{TASK}"), "the ref take names");
+    let checkpoint = push_checkpoint(&root, &handoff);
     let now = time();
     set(&w, "silence_since", now - 120 * MINUTE);
     set(&w, "heard_host_fixture", now - 60 * MINUTE);
@@ -176,9 +182,10 @@ fn a_silent_standing_member_gives_back_running_work_task_by_task_and_keeps_its_w
     w.apply("cron-far", "commander", json!({"operation":"register","session":"cron-far","engine":"claude","provider_session":"cron-far","label":"cron-far"}));
     w.apply("cron-far-grant", "commander", json!({"operation":"grant","session":"cron-far","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Standing member"}));
     assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("cron-far").output().unwrap().status.success());
-    for (key, id) in [("take-a", TASK), ("take-b", SECOND)] {
-        w.apply(key, "cron-far", json!({"operation":"take","task":id,"expected":w.basis_for(id)}));
-    }
+    let handoff = w.apply("take-a", "cron-far", json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}))["result"]["handoff"].as_str().unwrap().to_owned();
+    assert_eq!(handoff, format!("worker/cron-far@{TASK}"));
+    let checkpoint = push_checkpoint(w.directory.path(), &handoff);
+    w.apply("take-b", "cron-far", json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
     let opening = w.show()["comments"].as_array().unwrap().iter().find(|c| c["thread"] == SECOND).unwrap().clone();
     w.read_message("cron-far", opening["id"].as_str().unwrap(), opening["body"].as_str().unwrap());
     let second = task(&w.show(), SECOND)["current_sortie"].clone();
@@ -192,7 +199,9 @@ fn a_silent_standing_member_gives_back_running_work_task_by_task_and_keeps_its_w
     assert_eq!(thread(&view, TASK)["session"], MAIN);
     assert_eq!(task(&view, SECOND)["state"]["phase"], "waiting", "a wait holds until its answer");
     assert_eq!(thread(&view, SECOND)["session"], "cron-far");
-    assert!(said(&view, TASK)[0].contains("cron-far has been silent"), "{:?}", said(&view, TASK));
+    let words = said(&view, TASK);
+    assert!(words.len() == 1 && words[0].contains("cron-far has been silent"), "{words:?}");
+    assert!(words[0].contains(&format!("Continue from origin {handoff} at {}", checkpoint.trim())), "the comment names the pushed handoff ref: {words:?}");
     w.apply("answer-b", "commander", json!({"operation":"comment","thread":SECOND,"body":"Decided: go ahead."}));
     until("the answered wait and its conversation to return", || {
         let view = w.show();

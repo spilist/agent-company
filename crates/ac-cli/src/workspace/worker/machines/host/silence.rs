@@ -2,7 +2,7 @@ use super::{super::now, Reservation, Result, ledger, named_row, open, rules};
 use crate::{
     storage,
     workspace::{
-        client, credentials, lifecycle, repositories,
+        client, credentials, lifecycle, report_commit::handoff_branch, repositories,
         worker::{cron_work, reclaim, resume},
     },
 };
@@ -185,7 +185,8 @@ fn check_due(journal: &Connection, session: &str) -> Result<bool> {
     }))
 }
 
-fn checkpoint(view: &Value, task: &str, refs: &[String]) -> String {
+/// BRANCHES are the handoff refs report accepts, in its order of preference.
+fn checkpoint(view: &Value, task: &str, branches: &[String]) -> String {
     let unverified = |why: String| format!("Checkpoint unverified: {why}.");
     let slug = match reclaim::repository(view, &json!(task)) {
         Ok(slug) => slug,
@@ -199,17 +200,13 @@ fn checkpoint(view: &Value, task: &str, refs: &[String]) -> String {
         .current_dir(&path)
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(["ls-remote", "origin"])
-        .args(refs.iter().map(|name| format!("refs/heads/worker/{name}")));
-    let names = refs
-        .iter()
-        .map(|name| format!("worker/{name}"))
-        .collect::<Vec<_>>()
-        .join(" or ");
+        .args(branches.iter().map(|name| format!("refs/heads/{name}")));
+    let names = branches.join(" or ");
     match crate::workspace::landing::bounded_for(command, &[], Duration::from_secs(30)) {
         Ok(out) => {
             let out = String::from_utf8_lossy(&out);
-            let found = refs.iter().find_map(|name| {
-                let wanted = format!("refs/heads/worker/{name}");
+            let found = branches.iter().find_map(|name| {
+                let wanted = format!("refs/heads/{name}");
                 out.lines().find_map(|line| {
                     let (commit, reference) = line.split_once('\t')?;
                     (reference == wanted).then(|| (name, commit.to_owned()))
@@ -217,7 +214,7 @@ fn checkpoint(view: &Value, task: &str, refs: &[String]) -> String {
             });
             match found {
                 Some((name, commit)) => format!(
-                    "Continue from origin worker/{name} at {commit} (`git fetch origin worker/{name}`)."
+                    "Continue from origin {name} at {commit} (`git fetch origin {name}`)."
                 ),
                 None => format!(
                     "No pushed checkpoint: origin has no {names}, so work after the last report stays on the silent machine."
@@ -289,18 +286,11 @@ impl Main<'_> {
                 && reclaim::named(&task["reports"], "sortie", current).is_none())
             .then(|| current.clone())
         });
-        if lost.is_some() {
-            let refs = [format!("{name}-{}", row.task), name.clone()];
-            self.say(&row.task, format!(
-                "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the conversation is back with main and the task is ready again. {}",
-                row.host, checkpoint(&view, &row.task, &refs)))?;
-        } else if live {
-            self.say(&row.task, format!(
-                "{} has been silent since {heard}, so worker {name}'s grant is revoked and its conversation is back with main; the task keeps its state.",
-                row.host))?;
-        }
+        let mut returned = None;
         if let Some(sortie) = &lost {
-            reclaim::return_to_ready(
+            let branches = [handoff_branch(name, &row.task), format!("worker/{name}")];
+            let found = checkpoint(&view, &row.task, &branches);
+            let ready = reclaim::return_to_ready(
                 self.endpoint,
                 &self.key,
                 name,
@@ -309,8 +299,18 @@ impl Main<'_> {
                 false,
                 None,
             )?;
+            returned = ready.then_some(found);
         }
         reclaim::return_threads(self.endpoint, &self.key, name)?;
+        if let Some(found) = returned {
+            self.say(&row.task, format!(
+                "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the conversation is back with main and the task is ready again. {found}",
+                row.host))?;
+        } else if live {
+            self.say(&row.task, format!(
+                "{} has been silent since {heard}, so worker {name}'s grant is revoked and its conversation is back with main; the task keeps its state.",
+                row.host))?;
+        }
         ledger(self.root)?.execute(
             "UPDATE peer_starts SET state='finished' WHERE name=?1 AND state!='finished'",
             [name],
@@ -329,15 +329,8 @@ impl Main<'_> {
         };
         view["actor"] = json!(session);
         for (task, sortie) in cron_work::stopped(&view) {
-            let body = format!(
-                "{session} has been silent since {heard}, so its turn on this task ended: the task is ready again and its conversation goes back to main. {}",
-                checkpoint(&view, &task, &[format!("{session}-{task}")])
-            );
-            if silent()?.is_none() {
-                return Ok(());
-            }
-            self.say(&task, body)?;
-            reclaim::return_to_ready(
+            let found = checkpoint(&view, &task, &[handoff_branch(session, &task)]);
+            let ready = reclaim::return_to_ready(
                 self.endpoint,
                 &self.key,
                 session,
@@ -346,6 +339,11 @@ impl Main<'_> {
                 true,
                 Some(&|| Ok(silent()?.is_some())),
             )?;
+            if ready {
+                self.say(&task, format!(
+                    "{session} has been silent since {heard}, so its turn on this task ended: the task is ready again and its conversation goes back to main. {found}"
+                ))?;
+            }
         }
         let mut view = client::json_call(self.endpoint, &self.key, "state", None)?;
         view["actor"] = json!(session);
@@ -478,3 +476,6 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
         Err(problems.join("; ").into())
     }
 }
+
+#[cfg(test)]
+mod notice_tests;

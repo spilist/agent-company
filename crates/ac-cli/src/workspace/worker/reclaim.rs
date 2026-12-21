@@ -273,6 +273,7 @@ pub fn show_live_agent(
 
 /// After revocation, read again to include any last report. A handover
 /// after that read makes the revision stale, so the worker cannot reset its successor.
+/// True only when the server accepted the revision; a refusal is an error.
 pub(in crate::workspace::worker) fn return_to_ready(
     endpoint: &str,
     starter: &Path,
@@ -281,10 +282,10 @@ pub(in crate::workspace::worker) fn return_to_ready(
     sortie: Option<&Value>,
     wait_ends: bool,
     live: Option<&dyn Fn() -> Result<bool>>,
-) -> Result<()> {
+) -> Result<bool> {
     let view = client::json_call(endpoint, starter, "state", None)?;
     let Some(task) = named(&view["journal"]["tasks"], "id", id) else {
-        return Ok(());
+        return Ok(false);
     };
     let current = &task["current_sortie"];
     if !matches!(task["state"]["phase"].as_str(), Some("running" | "waiting"))
@@ -294,7 +295,7 @@ pub(in crate::workspace::worker) fn return_to_ready(
         || (named(&task["reports"], "sortie", current).is_some()
             && !(wait_ends && task["state"]["phase"] == "waiting"))
     {
-        return Ok(());
+        return Ok(false);
     }
     let thread = named(&view["threads"], "id", id).ok_or("Missing task thread")?;
     let revision = task["revisions"]
@@ -306,11 +307,11 @@ pub(in crate::workspace::worker) fn return_to_ready(
     let digest = crate::storage::digest(format!("{name}\n{id}\n{expected}").as_bytes());
     let key = format!("revise-to-ready-{}", &digest[..32]);
     if !live.map_or(Ok(true), |live| live())? {
-        return Ok(());
+        return Ok(false);
     }
     let request = json!({"key": key, "command": command});
     client::json_call(endpoint, starter, "commands", Some(&request))?;
-    Ok(())
+    Ok(true)
 }
 
 /// Returns every conversation routed to NAME, read fresh, to the current main as KEY.
