@@ -1,4 +1,4 @@
-use super::produced;
+use super::{choose, produced};
 use crate::workspace::verify_environment::{EnvironmentFields, Scope};
 
 fn fields(env: &str) -> EnvironmentFields {
@@ -132,4 +132,37 @@ fn a_documentation_marker_ignores_what_its_scope_never_ran() {
         change(&mut current);
         assert_eq!(produced(&text, &tree, &current.canonical()), None);
     }
+}
+
+/// Another worktree verified the same tree with other settings and rewrote the shared marker
+/// after this one recorded its receipt.
+#[test]
+fn a_recorded_receipt_for_the_own_observation_outranks_the_shared_marker() {
+    let tree = "1".repeat(40);
+    let own = fields("e");
+    let other = fields("c");
+    let text = marker(&tree, &other.canonical());
+    let own_digest = own.scope_digest(Scope::Full);
+    let chosen = choose(&own.canonical(), Some(&text), &tree, |digest| {
+        digest == own_digest
+    });
+    assert_eq!(chosen, own.canonical());
+
+    // With no receipt of its own the report follows the verification recorded here.
+    let chosen = choose(&own.canonical(), Some(&text), &tree, |_| false);
+    assert_eq!(
+        EnvironmentFields::parse(&chosen)
+            .unwrap()
+            .scope_digest(Scope::Full),
+        other.scope_digest(Scope::Full)
+    );
+    // No marker, or one that does not apply, leaves the observation as it is.
+    assert_eq!(
+        choose(&own.canonical(), None, &tree, |_| false),
+        own.canonical()
+    );
+    assert_eq!(
+        choose(&own.canonical(), Some(&text), &"2".repeat(40), |_| false),
+        own.canonical()
+    );
 }

@@ -51,23 +51,49 @@ fn fill(request: &mut crate::workspace::types::ClientRequest) -> Result<()> {
         .into());
     }
     let fresh = crate::workspace::verify_environment::observe(Path::new(&root)).descriptor();
-    let marker = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    let shared = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])
         .ok()
-        .and_then(|common| {
-            let name = head_tree.get(..2)?;
-            std::fs::read_to_string(Path::new(&common).join("ac-verify/reuse").join(name)).ok()
-        });
-    let expected = marker
-        .and_then(|text| produced(&text, &head_tree, &fresh))
-        .unwrap_or(fresh);
+        .map(|common| Path::new(&common).join("ac-verify"));
+    let marker = shared.as_ref().and_then(|shared| {
+        std::fs::read_to_string(shared.join("reuse").join(head_tree.get(..2)?)).ok()
+    });
+    let expected = choose(&fresh, marker.as_deref(), &head_tree, |digest| {
+        shared.as_ref().is_some_and(|shared| {
+            shared
+                .join("receipts")
+                .join(format!("{head_tree}-{digest}"))
+                .is_file()
+        })
+    });
     if let Some(supplied) = &gate.environment {
-        if supplied != &expected {
+        if supplied != &expected && supplied != &fresh {
             return Err("The supplied gate.environment does not match the current checkout environment; omit it or run from the reported environment".into());
         }
     } else {
         gate.environment = Some(expected);
     }
     Ok(())
+}
+
+/// The descriptor a report carries. This process's own observation stands whenever a receipt was
+/// recorded here for it, so another worktree that verified the same tree and rewrote the shared
+/// marker cannot move the report; only when no such receipt exists is the marker consulted.
+fn choose(
+    fresh: &str,
+    marker: Option<&str>,
+    tree: &str,
+    recorded: impl Fn(&str) -> bool,
+) -> String {
+    use crate::workspace::verify_environment::{EnvironmentFields, Scope};
+    let own = EnvironmentFields::parse(fresh).is_ok_and(|fields| {
+        [Scope::Full, Scope::Macos, Scope::Docs]
+            .into_iter()
+            .any(|scope| recorded(&fields.scope_digest(scope)))
+    });
+    marker
+        .filter(|_| !own)
+        .and_then(|text| produced(text, tree, fresh))
+        .unwrap_or_else(|| fresh.to_owned())
 }
 
 /// This process's observation with the `env` digest that `cargo xtask verify` recorded for this

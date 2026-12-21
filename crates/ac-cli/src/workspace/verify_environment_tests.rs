@@ -250,3 +250,14 @@ fn every_scope_binds_the_nose_build_it_runs() {
         browser.scope_digest(super::Scope::Docs)
     );
 }
+
+#[test]
+fn the_recorded_compiler_is_the_one_cargo_is_told_to_run() {
+    use super::verify_observe::compiler;
+    assert_eq!(compiler(None), "rustc");
+    assert_eq!(compiler(Some("".into())), "rustc");
+    assert_eq!(
+        compiler(Some("/opt/other/rustc".into())),
+        "/opt/other/rustc"
+    );
+}

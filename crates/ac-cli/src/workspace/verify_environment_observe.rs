@@ -254,10 +254,19 @@ pub(crate) fn playwright_inputs(
     Ok((version, key))
 }
 
+/// The compiler Cargo runs: `RUSTC` when set, so an override is recorded and meets the tree pin.
+pub(super) fn compiler(rustc: Option<std::ffi::OsString>) -> String {
+    rustc
+        .and_then(|value| value.into_string().ok())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "rustc".into())
+}
+
 pub(crate) fn observe(checkout: &Path) -> Observed {
     let mut raw = Vec::new();
+    let rustc = compiler(env::var_os("RUSTC"));
     for (name, program, args) in [
-        ("rustc", "rustc", &["--version"][..]),
+        ("rustc", rustc.as_str(), &["--version"][..]),
         ("cargo", "cargo", &["--version"][..]),
         ("node", "node", &["--version"][..]),
         ("npm", "npm", &["--version"][..]),
