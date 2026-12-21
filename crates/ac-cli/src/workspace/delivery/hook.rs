@@ -215,7 +215,7 @@ fn safe_command(event: &Value) -> bool {
     })
 }
 
-fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
+pub(super) fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
     let dir = folder(directory)?;
     storage::create_directory(&dir).ok()?;
     fs::OpenOptions::new()
@@ -240,21 +240,7 @@ fn remember(mut file: fs::File, identity: &str) -> std::io::Result<bool> {
 }
 
 pub(super) fn stop_limit(session: &str, identity: &str) -> bool {
-    stop_limit_in("reply-stop", session, Some(identity))
-}
-
-pub(super) fn action_stop_limit(session: &str, identity: Option<&str>) -> bool {
-    stop_limit_in("reply-action-stop", session, identity)
-}
-
-pub(super) fn reset_action_stop(session: &str) {
-    if let Some(path) = folder("reply-action-stop").map(|dir| dir.join(session)) {
-        let _ = fs::remove_file(path);
-    }
-}
-
-fn stop_limit_in(directory: &str, session: &str, identity: Option<&str>) -> bool {
-    let Some(mut file) = reply_file(directory, session) else {
+    let Some(mut file) = reply_file("reply-stop", session) else {
         return false;
     };
     if file.lock().is_err() {
@@ -265,7 +251,6 @@ fn stop_limit_in(directory: &str, session: &str, identity: Option<&str>) -> bool
         return false;
     }
     let (last, count) = old.trim().split_once(' ').unwrap_or(("", "0"));
-    let identity = identity.unwrap_or(if last.is_empty() { "unknown" } else { last });
     let count = if last == identity {
         count.parse::<u32>().unwrap_or(0)
     } else {
@@ -327,6 +312,12 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
         let query =
             |route, payload| client::hook(endpoint, credential.as_ref(), route, payload, recover);
         let mut payload = json!({"session":hook.session,"peer_replies":true});
+        let retry = final_text
+            .as_ref()
+            .and_then(|turn| action::Retry::load(&hook.session, turn.request.as_deref()));
+        if let Some(board) = retry.as_ref().and_then(action::Retry::exhausted) {
+            payload["exhausted_board"] = json!(board);
+        }
         if let Some(turn) = &final_text {
             payload["text"] = json!(turn.text);
         }
@@ -351,6 +342,18 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
             Err(_) => return Some(String::new()),
         };
         let owed = response["owed"].as_array()?;
+        if hook.moment == Moment::Stop && response["commander_action"]["required"] == true {
+            if let Some(retry) = retry {
+                retry.blocked(&response["commander_action"]);
+            }
+            return action::action_block(agent, hook, &response);
+        }
+        if response["commander_action"]["required"] == false
+            && response["commander_action"]["error"].is_null()
+            && let Some(retry) = retry
+        {
+            retry.clear();
+        }
         let routes_work = owed.iter().all(|item| {
             let Some(thread) = item["thread"].as_str() else {
                 return false;
@@ -411,8 +414,7 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
                         None,
                     ));
                 }
-                let request = final_text.as_ref().and_then(|turn| turn.request.as_deref());
-                if let Some(block) = action::action_block(agent, hook, &response, request) {
+                if let Some(block) = action::action_block(agent, hook, &response) {
                     return Some(block);
                 }
             } else if !stop_limit(&hook.session, &identity) {

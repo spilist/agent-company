@@ -384,7 +384,7 @@ fn a_vault_value_cut_in_half_by_truncation_is_never_sent() {
 }
 
 #[test]
-fn stop_limit_is_separate_and_fails_open_with_warning_for_transcript_errors() {
+fn uncovered_action_stays_blocked_but_transcript_errors_warn() {
     let (w, _thread, mock) = setup("claude");
     let count = claude_transcript(
         &w,
@@ -396,18 +396,10 @@ fn stop_limit_is_separate_and_fails_open_with_warning_for_transcript_errors() {
         assert_eq!(stop(&w, &count, "claude")["decision"], "block");
     }
     mock.push(0.9);
-    let warned = stop(&w, &count, "claude");
-    assert!(warned.get("decision").is_none(), "{warned}");
-    assert!(
-        warned["systemMessage"]
-            .as_str()
-            .unwrap()
-            .contains("Stop limit reached")
-            && warned["systemMessage"]
-                .as_str()
-                .unwrap()
-                .contains("Tailscale")
-    );
+    let retry = stop(&w, &count, "claude");
+    assert_eq!(retry["decision"], "block", "{retry}");
+    assert!(retry["reason"].as_str().unwrap().contains("Tailscale"));
+    assert_eq!(mock.requests().len(), 3);
     let dir = w.directory.path().join("not-a-transcript");
     fs::create_dir(&dir).unwrap();
     let error = stop(&w, &dir, "claude");

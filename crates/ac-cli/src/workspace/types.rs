@@ -149,21 +149,9 @@ pub struct Frame {
     pub recorded_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(
-    tag = "kind",
-    content = "id",
-    rename_all = "snake_case",
-    deny_unknown_fields
-)]
-pub enum QuestionSubject {
-    Wiki(String),
-    Thread(String),
-    Issue(String),
-}
-
 pub use super::vault::question_secret::QuestionSecret;
 use super::vault::question_secret::is_zero;
+pub use question::QuestionSubject;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Question {

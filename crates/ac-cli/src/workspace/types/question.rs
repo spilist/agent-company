@@ -1,3 +1,17 @@
+use serde::{Deserialize, Serialize};
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "id",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum QuestionSubject {
+    Wiki(String),
+    Thread(String),
+    Issue(String),
+}
+
 use super::super::wiki::Basis;
 use super::{Question, Target};
 

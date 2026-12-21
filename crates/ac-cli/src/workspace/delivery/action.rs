@@ -1,4 +1,3 @@
-use super::hook::{action_stop_limit, reset_action_stop};
 use super::{
     super::{Result, types::QuestionView},
     action_check,
@@ -6,6 +5,7 @@ use super::{
 use crate::storage;
 use ac_agents::{Agent, Hook, Moment};
 use serde_json::{Value, json};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 pub const COMMANDER_ACTION_THRESHOLD: f64 = 0.25;
@@ -120,7 +120,12 @@ fn judge_input(text: &str, open: &[QuestionView]) -> (String, String, bool) {
     )
 }
 
-pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
+pub fn commander_action(
+    root: &Path,
+    actor: &str,
+    text: &str,
+    exhausted_board: Option<&str>,
+) -> Result<Value> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     super::super::store::schema(&tx)?;
@@ -128,6 +133,11 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
         return Ok(json!({"required": false}));
     }
     let open = action_check::open_questions(&tx)?;
+    let board = storage::digest(&serde_json::to_vec(&open)?);
+    let exhausted = exhausted_board == Some(board.as_str());
+    if exhausted && text.trim() == RETRACTION {
+        return Ok(json!({"required":false}));
+    }
     let (input, full, board_complete) = judge_input(text, &open);
     let seen_turn = fit_tail(text, TURN_BYTES);
     let omitted_len = text.len() - seen_turn.len();
@@ -139,7 +149,7 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
     };
     let complete = board_complete && turn_complete;
     let screen_ok = crate::decisions::screen(&Value::String(full)).is_ok();
-    let probability = if screen_ok {
+    let probability = if screen_ok && !exhausted {
         crate::decisions::predicate(
             &Value::String(input),
             "commander_action_unasked",
@@ -153,7 +163,9 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
     let uncovered = action_check::uncovered(&open, text);
     let covered = action_check::all_covered(&open, text);
     let high = probability.is_some_and(|value| value >= COMMANDER_ACTION_THRESHOLD);
-    let required = if high {
+    let required = if exhausted {
+        true
+    } else if high {
         structural.is_some() || complete || !covered
     } else if probability.is_none() {
         structural.is_some() || uncovered.is_some()
@@ -189,7 +201,7 @@ pub fn commander_action(root: &Path, actor: &str, text: &str) -> Result<Value> {
     Ok(json!({
         "required": true, "matched": false, "kind": kind, "segment": segment,
         "probability": probability, "thread": thread, "local": probability.is_none(),
-        "partial": !complete
+        "partial": !complete, "board":board, "exhausted":exhausted
     }))
 }
 
@@ -225,12 +237,7 @@ pub(super) fn final_message(
     crate::conversations::last_turn(agent, &path).map_err(|error| error.to_string())
 }
 
-pub(super) fn action_block(
-    agent: &dyn Agent,
-    hook: &Hook,
-    response: &Value,
-    request: Option<&str>,
-) -> Option<String> {
+pub(super) fn action_block(agent: &dyn Agent, hook: &Hook, response: &Value) -> Option<String> {
     let action = response["commander_action"].as_object()?;
     if let Some(error) = action.get("error").and_then(Value::as_str) {
         return Some(agent.render(
@@ -240,7 +247,6 @@ pub(super) fn action_block(
         ));
     }
     if action["required"] != true || action["matched"] == true {
-        reset_action_stop(&hook.session);
         return None;
     }
     let thread = action["thread"].as_str().unwrap_or("THREAD");
@@ -256,11 +262,64 @@ pub(super) fn action_block(
     let reason = format!(
         "This turn tells the commander to act or choose ({kind}: {excerpt}) but no matching open commander question is on the board. Open it with `{hint}` before ending the turn."
     );
-    if !action_stop_limit(&hook.session, request) {
-        let warning = format!(
-            "Commander action remains off the board ({kind}: {excerpt}); Stop limit reached."
-        );
-        return Some(agent.render(hook.moment, Some(&warning), None));
-    }
+    let reason = if action["exhausted"] == true {
+        format!(
+            "{reason} The same request is still unresolved. If the instruction was mistaken, retract it by responding only with: {RETRACTION}"
+        )
+    } else {
+        reason
+    };
     Some(format!("{}\n", json!({"decision":"block","reason":reason})))
+}
+
+const RETRACTION: &str = "I withdraw the request. No commander action is needed.";
+
+pub(super) struct Retry {
+    file: std::fs::File,
+    request: String,
+    board: String,
+    count: u8,
+}
+
+impl Retry {
+    pub(super) fn load(session: &str, request: Option<&str>) -> Option<Self> {
+        let mut file = super::hook::reply_file("reply-action-stop", session)?;
+        file.lock().ok()?;
+        let mut old = String::new();
+        file.read_to_string(&mut old).ok()?;
+        let mut parts = old.split_whitespace();
+        let last = parts.next().unwrap_or("unknown");
+        let request = request.unwrap_or(last);
+        let board = parts.next().unwrap_or_default().to_owned();
+        let count = if request == last {
+            parts.next().and_then(|s| s.parse().ok()).unwrap_or(0)
+        } else {
+            0
+        };
+        Some(Self {
+            file,
+            request: request.into(),
+            board,
+            count,
+        })
+    }
+    pub(super) fn exhausted(&self) -> Option<&str> {
+        (self.count >= 3).then_some(&self.board)
+    }
+    pub(super) fn clear(self) {
+        let _ = self.file.set_len(0);
+    }
+    pub(super) fn blocked(mut self, action: &Value) {
+        let Some(board) = action["board"].as_str() else {
+            return;
+        };
+        let count = if board == self.board {
+            self.count.saturating_add(1).min(3)
+        } else {
+            1
+        };
+        if self.file.rewind().is_ok() && self.file.set_len(0).is_ok() {
+            let _ = writeln!(self.file, "{} {board} {count}", self.request);
+        }
+    }
 }

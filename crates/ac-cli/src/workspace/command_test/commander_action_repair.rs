@@ -398,13 +398,7 @@ fn a_vault_value_on_a_standalone_commander_line_is_never_echoed() {
             assert!(!text.contains("test-"), "{output}");
         }
         let output = stop(&w, &transcript, "claude");
-        assert!(output.get("decision").is_none(), "{output}");
-        assert!(
-            output["systemMessage"]
-                .as_str()
-                .is_some_and(|text| text.contains("Stop limit reached")),
-            "{output}"
-        );
+        assert_eq!(output["decision"], "block", "{output}");
         let text = serde_json::to_string(&output).unwrap();
         assert!(!text.contains("test-"), "{output}");
         assert!(
@@ -437,13 +431,7 @@ fn a_multiline_vault_value_is_not_echoed_from_its_first_line() {
         );
     }
     let output = stop(&w, &transcript, "claude");
-    assert!(output.get("decision").is_none(), "{output}");
-    assert!(
-        output["systemMessage"]
-            .as_str()
-            .is_some_and(|text| text.contains("Stop limit reached")),
-        "{output}"
-    );
+    assert_eq!(output["decision"], "block", "{output}");
     assert!(
         !serde_json::to_string(&output)
             .unwrap()

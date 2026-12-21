@@ -17,14 +17,16 @@ pub(super) async fn hook_replies(
     let text = claim["text"].as_str().map(str::to_owned);
     blocking(move || {
         let mut answer = app.replies(actor.0.clone(), provider, peer_replies)?;
-        if let Some(text) = text
-            && answer["owed"].as_array().is_some_and(Vec::is_empty)
-        {
-            answer["commander_action"] =
-                match crate::workspace::delivery::commander_action(&app.root, &actor.0, &text) {
-                    Ok(action) => action,
-                    Err(error) => json!({"required": false, "error": error.to_string()}),
-                };
+        if let Some(text) = text {
+            answer["commander_action"] = match crate::workspace::delivery::commander_action(
+                &app.root,
+                &actor.0,
+                &text,
+                claim["exhausted_board"].as_str(),
+            ) {
+                Ok(action) => action,
+                Err(error) => json!({"required": false, "error": error.to_string()}),
+            };
         }
         Ok(answer)
     })
