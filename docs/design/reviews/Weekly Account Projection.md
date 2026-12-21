@@ -1,3 +1,4 @@
+The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) keeps account identities out of weekly reports.
 The [Google weekly check](../../../crates/ac-cli/src/workspace/worker/usage/google_tests.rs) rejected a public row because its serialized JSON contained the first four digits of a synthetic account identifier.
 The failed run did not retain the exact timestamp.
 
