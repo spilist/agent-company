@@ -115,6 +115,9 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
         let message = u64::try_from(row.get::<_, i64>(0)?)?;
         let actor: String = row.get(1)?;
         let peer = actor != "commander";
+        if peer && main.as_deref() == Some(actor.as_str()) {
+            continue;
+        }
         let follows_main = peer || row.get::<_, bool>(8)?;
         let Some(session) = (if peer { &main } else { &assigned }) else {
             continue;

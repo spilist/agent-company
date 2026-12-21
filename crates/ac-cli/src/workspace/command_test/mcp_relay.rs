@@ -289,3 +289,67 @@ fn the_main_reminder_names_only_the_latest_digest_even_after_a_held_edit() {
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 2);
 }
+
+#[test]
+fn a_legacy_quote_and_goal_proposal_reach_main_as_owed_replies() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let quote = json!({"name":"record_statement","arguments":{"conversation":"grok/only","event":"u1","revision":"1","text":"Update the map by 16:00"}});
+    let goal = json!({"name":"propose_goal","arguments":{"key":"g1","title":"Concept map","intent":"Align three apps"}});
+    let sent = run(&w, &thread, "worker-b", &[quote.clone(), goal.clone()]);
+    sent.iter()
+        .for_each(|r| assert_eq!(r["isError"], false, "{r}"));
+    w.apply(
+        "chatter",
+        "worker-b",
+        json!({"operation":"comment","thread":thread,"body":"Unrelated progress"}),
+    );
+    let debts = peer_debts(&w);
+    assert_eq!(debts.len(), 2, "{debts:?}");
+    let bodies: Vec<_> = debts
+        .iter()
+        .map(|d| d["body"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        bodies[0].starts_with("Unverified user quote relayed by a session"),
+        "{bodies:?}"
+    );
+    assert!(bodies[1].starts_with("Session goal proposal"), "{bodies:?}");
+    assert!(
+        w.show()["owed_replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["actor"] == "worker-b")
+            .count()
+            == 2
+    );
+    assert_eq!(run(&w, &thread, "worker-b", &[quote, goal]).len(), 2);
+    assert_eq!(peer_debts(&w).len(), 2, "A retry never adds a second debt");
+    let first = &debts[0];
+    let mark = |d: &Value| json!({"operation":"acknowledge","thread":thread,"comment":d["comment"],"digest":d["digest"]});
+    w.apply("read", "worker-a", mark(first));
+    w.apply("answer","worker-a",json!({"operation":"comment","thread":thread,"body":"Done","in_reply_to":first["comment"],"reply_digest":first["digest"]}));
+    let left = peer_debts(&w);
+    assert_eq!(left.len(), 1);
+    assert!(
+        left[0]["body"]
+            .as_str()
+            .unwrap()
+            .starts_with("Session goal proposal")
+    );
+    run(
+        &w,
+        &thread,
+        "worker-a",
+        &[json!({"name":"propose_goal","arguments":{"key":"own","title":"Own","intent":"Own"}})],
+    );
+    let owed = w.show()["owed_replies"].clone();
+    assert!(
+        owed.as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["actor"] != "worker-a"),
+        "main owes itself nothing: {owed}"
+    );
+}
