@@ -157,7 +157,7 @@ pub(super) async fn snapshot(
                 let interpretations: Vec<_> = shown.interpretations.iter().filter(|row| row["thread"] == id).collect();
                 let board = crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
                 return Ok(json!({"tag":tag,"view":{"status":{
-                    "thread":thread,"frames":frames,"interpretations":interpretations,"board":board
+                    "thread":thread,"frames":frames,"interpretations":interpretations,"board":board,"viewer":shown.actor
                 }}}));
             }
             return Ok(json!({"tag": tag, "view": view}));
