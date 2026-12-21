@@ -125,6 +125,11 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                     " Outside automatic queue (declared: {}). Respect manual or private delivery. If an authorized handoff was missed, return the latest report for correction before publication.",
                     detail("reason")
                 ),
+                Some("not_queued") if handoff["row"] == "none" => format!(
+                    " Not queued: report not passed ({}) and it carries neither ac:queue nor ac:outside-queue; publication is not inferred. {}",
+                    detail("reason"),
+                    detail("next")
+                ),
                 Some("not_queued") => {
                     format!(" ac:queue present but not queued ({}).", detail("reason"))
                 }

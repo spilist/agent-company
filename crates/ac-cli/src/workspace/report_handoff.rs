@@ -55,10 +55,11 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
         (Some(g), _) if g.status == GateStatus::NotRun => Some("gate not run"),
         _ => None,
     };
-    if unpassed.is_some() && !queued && declared.is_empty() {
-        return Ok(None);
-    }
+    let bare = unpassed.is_some() && !queued && declared.is_empty();
     let not = |reason: &str, row: &str| {
+        if bare {
+            return Ok(None);
+        }
         let row = if queued { row } else { "" };
         Ok(Some(
             json!({"status":"not_applicable","reason":format!("{reason}{row}")}),
@@ -78,6 +79,12 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
     }
     if let (Some(reason), true) = (unpassed, queued) {
         return Ok(Some(json!({"status":"not_queued","reason":reason})));
+    }
+    if let (Some(reason), true) = (unpassed, bare) {
+        return Ok(Some(json!({
+            "status":"not_queued","reason":reason,"row":"none",
+            "next":"Nothing is published or retried. Fix the missing condition and send a passing report with one ac:queue or ac:outside-queue row, or have main decide manual delivery."
+        })));
     }
     let mode = landing::serial::queue_mode(
         evidence

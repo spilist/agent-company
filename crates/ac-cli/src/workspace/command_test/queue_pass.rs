@@ -244,7 +244,14 @@ fn unpassed_reports_are_accepted_and_a_queue_row_is_named_not_queued() {
                 assert_eq!(h, json!({"status":"not_queued","reason":reason}));
                 assert!(c.note().contains(&format!("not queued ({reason})")));
             } else {
-                assert!(h.is_null(), "{status}: {h}");
+                assert_eq!(h["status"], "not_queued", "{status}: {h}");
+                assert_eq!(h["reason"], reason);
+                assert_eq!(h["row"], "none");
+                assert!(h["next"].as_str().unwrap().contains("Nothing is published"));
+                let note = c.note();
+                assert!(note.contains(&format!("report not passed ({reason})")));
+                assert!(note.contains("neither ac:queue nor ac:outside-queue"));
+                assert!(!note.contains("Main must read the external review"));
             }
         }
     }
