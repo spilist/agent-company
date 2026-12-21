@@ -22,7 +22,10 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     cancel(&w, "cancel-mine", &mine);
     w.apply("frame-again", "worker-a", frame(&w, &main));
     w.apply("revise","commander",json!({"operation":"revise","task":theirs,"expected":thread(&w,&theirs)["basis"]["task"]["expected"],"title":"Changed","requirements":"Changed criteria","consumer":"worker-b","reason":"Intent clarified"}));
-    let narrowed = inbox(&w, "worker-a");
+    let narrowed = super::super::delivery::until("main inbox receiver", || {
+        let view = inbox(&w, "worker-a");
+        (view["main_brief"]["main_receiver"]["session"] == "worker-a").then_some(view)
+    });
     let other = inbox(&w, "worker-b");
     let waiting = &narrowed["main_brief"]["waiting_delivery"];
     assert!(!waiting.as_array().unwrap().is_empty());
@@ -51,8 +54,6 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
             .iter()
             .all(|row| row["messages"].is_array())
     );
-    let main_receiver = &narrowed["main_brief"]["main_receiver"];
-    assert!(main_receiver.is_null() || main_receiver["session"] == "worker-a");
     assert!(other["main_brief"]["main_receiver"].is_null());
     assert!(
         other["delivery"]["pending"]
