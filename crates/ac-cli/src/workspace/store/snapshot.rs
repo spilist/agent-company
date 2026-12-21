@@ -13,21 +13,6 @@ use crate::{journal, storage};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::{fs, path::Path};
-/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
-pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(
-        root,
-        Selection {
-            session,
-            viewer,
-            task: None,
-            kind: SnapshotKind::Full,
-            screen: None,
-            detail: true,
-        },
-        &mut |_| {},
-    )
-}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
     Full,

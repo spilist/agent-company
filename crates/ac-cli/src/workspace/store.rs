@@ -27,12 +27,27 @@ pub(super) use seat_view::seat_view;
 pub use session_list::load_session;
 pub(super) use session_list::schema;
 pub(super) use session_list::sessions;
-pub use snapshot::show;
 pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot, snapshot};
 use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub use uncertain::ReceiptUncertain;
 pub(super) use workers_view::workers_view;
+
+/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
+pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
+    snapshot(
+        root,
+        Selection {
+            session,
+            viewer,
+            task: None,
+            kind: SnapshotKind::Full,
+            screen: None,
+            detail: true,
+        },
+        &mut |_| {},
+    )
+}
 
 pub fn initialize(root: &Path) -> Result<()> {
     storage::create_directory(root)?;
