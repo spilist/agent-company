@@ -1,17 +1,14 @@
 use super::super::{
-    Result, authority,
+    Result,
     board::{Goal, GoalWork, generated as board_generated},
-    lifecycle,
     perf::Perf,
-    types::{Capability, QuestionView, Target, Thread},
+    types::{QuestionView, Target, Thread},
 };
-use crate::journal::{
-    Journal,
-    generated::Phase,
-    types::{Mission, MissionRevision, Task},
-};
-use rusqlite::{Connection, OptionalExtension};
+use crate::journal::{Journal, generated::Phase, types::Task};
+use rusqlite::Connection;
 use serde::Serialize;
+
+pub use super::next_create::{Uncovered, open_once, uncovered};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NextWork {
@@ -34,202 +31,7 @@ pub struct NextWork {
     pub revision: Option<u64>,
     pub reason: String,
 }
-/// One numbered condition of a goal's latest revision that no task covers, with what opening it as
-/// work needs: the goal's interpretation thread and its current basis, read in the same snapshot.
-/// The request key is fixed by goal, revision and condition, so every observer opens it once.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Uncovered {
-    pub mission: String,
-    pub title: String,
-    pub revision: u64,
-    pub condition: String,
-    pub thread: String,
-    pub basis: serde_json::Value,
-    pub consumer: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repository: Option<String>,
-    pub key: String,
-}
 
-/// The latest-revision conditions of goals whose work is exhausted that no task covers, in
-/// mission order. A goal qualifies once it has work and all of it is accepted or cancelled, with no
-/// undecided work, no unanswered question on the goal and no later amendment of the message its
-/// latest revision cites; a goal without work, or with work still open, stays main's to plan.
-/// A task whose text holds a condition covers that condition; a task worded otherwise covers every
-/// condition of each goal revision it was planned against, so a condition main already planned in
-/// its own words is not reopened while a task opened for one condition hides no other.
-pub(super) fn uncovered_conditions<'a, C>(
-    journal: &'a Journal,
-    goals: &[Goal],
-    threads: &[Thread<C>],
-    questions: &[QuestionView],
-) -> Vec<(&'a Mission, &'a MissionRevision, String)> {
-    use super::next_create::{normalize, numbered_conditions};
-    let mut ordered: Vec<&Goal> = goals.iter().collect();
-    ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
-    let mut found = Vec::new();
-    for goal in ordered {
-        if !goal.closed
-            || goal.work.iter().any(|work| work.undecided)
-            || goal_question(&goal.mission, threads, questions)
-        {
-            continue;
-        }
-        let Some(mission) = journal.missions.iter().find(|m| m.id == goal.mission) else {
-            continue;
-        };
-        let latest = mission.current();
-        if latest.amended.is_some() {
-            continue;
-        }
-        let tasks: Vec<&Task> = journal
-            .tasks
-            .iter()
-            .filter(|t| t.mission == goal.mission)
-            .collect();
-        let covered = coverage(mission, &tasks);
-        if let Some(condition) = numbered_conditions(&latest.intent)
-            .into_iter()
-            .find(|condition| !covered(&normalize(condition)))
-        {
-            found.push((mission, latest, condition));
-        }
-    }
-    found
-}
-
-/// Whether a normalized condition of `mission` is covered by one of its `tasks`: quoted in a task's
-/// title or requirements, or held by a goal revision a task worded otherwise was planned against.
-pub(super) fn coverage<'a>(mission: &'a Mission, tasks: &[&Task]) -> impl Fn(&str) -> bool + 'a {
-    use super::next_create::{normalize, numbered_conditions};
-    let conditions_of = |number: u64| -> Vec<String> {
-        mission
-            .revisions
-            .iter()
-            .filter(|revision| revision.revision == number)
-            .flat_map(|revision| numbered_conditions(&revision.intent))
-            .map(|condition| normalize(&condition))
-            .collect()
-    };
-    let mut texts = Vec::new();
-    let mut planned = std::collections::HashSet::new();
-    for task in tasks {
-        let latest = task.requirements();
-        let text = normalize(&format!("{} {}", latest.title, latest.requirements));
-        let mut numbers: Vec<u64> = task.revisions.iter().map(|r| r.mission_revision).collect();
-        numbers.dedup();
-        for number in numbers {
-            let held = conditions_of(number);
-            if !held.iter().any(|condition| text.contains(condition)) {
-                planned.extend(held);
-            }
-        }
-        texts.push(text);
-    }
-    move |condition: &str| {
-        planned.contains(condition) || texts.iter().any(|t| t.contains(condition))
-    }
-}
-
-/// Refuses opening a goal condition as work when, at commit, a task of the goal already covers
-/// it: another planner may have opened it after the reader's snapshot, which neither changes the
-/// goal revision nor the thread basis the request carries.
-pub fn open_once(db: &Connection, mission: &str, requirements: &str) -> Result<()> {
-    let Some(condition) = requirements.strip_prefix("1. ") else {
-        return Ok(());
-    };
-    let mission: Mission =
-        crate::journal::store::load(db, "SELECT document FROM missions WHERE id=?1", mission)?;
-    let tasks: Vec<Task> = crate::journal::store::query(
-        db,
-        "SELECT document FROM tasks WHERE json_extract(document,'$.mission')=?1",
-        [&mission.id],
-    )?;
-    let tasks: Vec<&Task> = tasks.iter().collect();
-    if coverage(&mission, &tasks)(&super::next_create::normalize(condition)) {
-        return Err("The goal condition is already covered by a task".into());
-    }
-    Ok(())
-}
-
-fn goal_question<C>(mission: &str, threads: &[Thread<C>], questions: &[QuestionView]) -> bool {
-    let goal = Target::Mission {
-        id: mission.to_owned(),
-    };
-    questions.iter().any(|q| {
-        board_generated::unsettled(q.state)
-            && (q.question.affects.contains(&goal)
-                || threads
-                    .iter()
-                    .any(|t| t.id == q.question.thread && t.target == goal))
-    })
-}
-
-/// The first uncovered condition the viewer may open as work (`create` on the goal; every
-/// condition for an unnamed viewer) whose goal has an interpretation thread to open it on.
-pub fn uncovered<C>(
-    db: &Connection,
-    journal: &Journal,
-    goals: &[Goal],
-    (threads, questions): (&[Thread<C>], &[QuestionView]),
-    mains: &lifecycle::Mains,
-    viewer: Option<&str>,
-) -> Result<Option<Uncovered>> {
-    for (mission, revision, condition) in uncovered_conditions(journal, goals, threads, questions) {
-        if let Some(viewer) = viewer
-            && authority::find(
-                db,
-                viewer,
-                Some(&format!("mission:{}", mission.id)),
-                Capability::Create,
-            )?
-            .is_none()
-        {
-            continue;
-        }
-        let thread: Option<String> = db
-            .query_row(
-                "SELECT thread FROM workspace_interpretations
-                 WHERE json_extract(document,'$.kind')='mission'
-                   AND json_extract(document,'$.object')=?1
-                 ORDER BY rowid DESC LIMIT 1",
-                [&mission.id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(thread) = thread else { continue };
-        // `work` needs `create` on the goal and on the target of the thread it is opened from.
-        if let Some(viewer) = viewer
-            && authority::find(
-                db,
-                viewer,
-                Some(&super::super::threads::target(db, &thread)?.key()),
-                Capability::Create,
-            )?
-            .is_none()
-        {
-            continue;
-        }
-        let basis = serde_json::to_value(super::super::threads::basis(db, &thread)?)?;
-        let digest = crate::storage::digest(
-            format!("{}:{}:{condition}", mission.id, revision.revision).as_bytes(),
-        );
-        return Ok(Some(Uncovered {
-            mission: mission.id.clone(),
-            title: revision.title.clone(),
-            revision: revision.revision,
-            condition,
-            thread,
-            basis,
-            consumer: mains.live.clone().unwrap_or_else(|| "commander".into()),
-            repository: mission.repository.clone(),
-            key: format!("next-{}", &digest[..48]),
-        }));
-    }
-    Ok(None)
-}
-
-/// The board's text lines for the next step and for a goal condition no task covers yet.
 pub fn board_line_of(view: &serde_json::Value) -> Vec<String> {
     let text =
         |value: &serde_json::Value, name: &str| value[name].as_str().unwrap_or("-").to_owned();
@@ -441,7 +243,6 @@ pub fn project<C>(
                     )));
                 }
                 board_generated::Next::Assess => {
-                    // The same authority-aware reviewer the goal's pulse names, or none.
                     if let Some(judge) = reviewers.get(&work.task) {
                         return Ok(Some(make(
                             "assess",
@@ -537,7 +338,6 @@ pub fn project<C>(
             reason: format!("open_without_work:{}", goal.mission),
         }));
     }
-    // With nothing to take, resume or open, a fresh measured degradation is the next work.
     if !perf.stale
         && perf.level == super::super::types::Level::Attention
         && !perf.summary.trim().is_empty()

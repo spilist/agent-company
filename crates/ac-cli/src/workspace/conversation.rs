@@ -351,7 +351,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             require_destination(db, &request.actor, mission, Capability::Create)?;
             super::repositories::require(db, repository)?;
             operations::validate_consumer(db, consumer)?;
-            // A wake's opening of an uncovered goal condition (its fixed `next-` key) is rechecked here.
             if request.key.starts_with("next-") {
                 super::worker::next::open_once(db, mission, requirements)?;
             }

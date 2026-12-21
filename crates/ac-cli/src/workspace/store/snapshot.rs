@@ -273,7 +273,6 @@ fn project(
             (&threads, &frames),
         )?;
     }
-    // Coverage reads every task of a goal, so it is judged before a session view narrows them.
     let uncovered =
         worker::next::uncovered(tx, &journal, &goals, (&every, all_asked), &mains, viewer)?;
     if session.is_some() {

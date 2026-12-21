@@ -45,12 +45,6 @@ pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(us
     Ok((threads.len() - refused.len(), refused))
 }
 
-/// Opens the board's uncovered goal condition as work and reads the board again, so the new task
-/// is ready work this same wake can hand a member. Returns what happened for the wake's record and
-/// the fresh board when a task was opened. The board shows a condition only to a reader with
-/// `create` on its goal and thread target, so an error here is a race, a commit-time recheck or a
-/// lost reply; the fixed key makes the next
-/// wake's retry replay rather than open a second task.
 pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Value, Option<Value>) {
     let mission = &board["uncovered"]["mission"];
     match super::next_create::open(endpoint, key, board) {

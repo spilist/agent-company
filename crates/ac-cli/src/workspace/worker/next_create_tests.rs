@@ -116,7 +116,7 @@ fn revised(first: &str, latest: &str) -> Mission {
 }
 
 fn first(journal: &Journal, goal: &Goal) -> Option<(u64, String)> {
-    super::super::next::uncovered_conditions::<()>(journal, std::slice::from_ref(goal), &[], &[])
+    super::uncovered_conditions::<()>(journal, std::slice::from_ref(goal), &[], &[])
         .into_iter()
         .next()
         .map(|(_, revision, condition)| (revision.revision, condition))
@@ -149,16 +149,12 @@ fn a_condition_the_finished_work_never_quoted_is_found() {
 
 #[test]
 fn a_condition_the_planner_already_saw_is_not_reopened_however_it_was_worded() {
-    // Main wrote the task in its own words against revision 1, which held both conditions: the
-    // live board had four such closed goals that a text match alone would have reopened.
     let j = journal(vec![mission(TWO)], vec![worded_by_main()]);
     assert_eq!(first(&j, &closed_goal()), None);
 }
 
 #[test]
 fn a_goal_revision_reassesses_reopened_work_instead_of_opening_new_work() {
-    // Revising a goal reopens its tasks against the new revision (journal `revise_mission`), so a
-    // task in main's words adopting revision 2 is the work for its added condition.
     let mut adopted = worded_by_main();
     let mut adoption = adopted.revisions[0].clone();
     adoption.revision = 2;

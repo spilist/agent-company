@@ -1,4 +1,16 @@
-use super::super::Result;
+use super::super::{
+    Result, authority,
+    board::Goal,
+    board::generated as board_generated,
+    lifecycle,
+    types::{Capability, QuestionView, Target, Thread},
+};
+use crate::journal::{
+    Journal,
+    types::{Mission, MissionRevision, Task},
+};
+use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -21,9 +33,6 @@ pub(super) fn numbered_conditions(intent: &str) -> Vec<String> {
     found
 }
 
-/// The `work` request that opens the board's uncovered goal condition, or none when the board
-/// shows none. Every field comes from the snapshot that projected it, so a stale board is refused
-/// by the thread basis and the fixed key opens the condition at most once.
 pub(super) fn request(board: &Value) -> Option<Value> {
     let open = board["uncovered"].as_object()?;
     let condition = open.get("condition")?.as_str()?;
@@ -42,9 +51,6 @@ pub(super) fn request(board: &Value) -> Option<Value> {
     }}))
 }
 
-/// Opens the board's uncovered goal condition as work with this member's credential. `Ok(None)`
-/// means the board shows none; a refusal (for a credential without `create` on the goal) is the
-/// error the caller reports.
 pub(super) fn open(endpoint: &str, key: &Path, board: &Value) -> Result<Option<String>> {
     let Some(request) = request(board) else {
         return Ok(None);
@@ -57,6 +63,181 @@ pub(super) fn open(endpoint: &str, key: &Path, board: &Value) -> Result<Option<S
             .unwrap_or_default()
             .to_owned(),
     ))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Uncovered {
+    pub mission: String,
+    pub title: String,
+    pub revision: u64,
+    pub condition: String,
+    pub thread: String,
+    pub basis: serde_json::Value,
+    pub consumer: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    pub key: String,
+}
+
+pub(super) fn uncovered_conditions<'a, C>(
+    journal: &'a Journal,
+    goals: &[Goal],
+    threads: &[Thread<C>],
+    questions: &[QuestionView],
+) -> Vec<(&'a Mission, &'a MissionRevision, String)> {
+    let mut ordered: Vec<&Goal> = goals.iter().collect();
+    ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
+    let mut found = Vec::new();
+    for goal in ordered {
+        if !goal.closed
+            || goal.work.iter().any(|work| work.undecided)
+            || goal_question(&goal.mission, threads, questions)
+        {
+            continue;
+        }
+        let Some(mission) = journal.missions.iter().find(|m| m.id == goal.mission) else {
+            continue;
+        };
+        let latest = mission.current();
+        if latest.amended.is_some() {
+            continue;
+        }
+        let tasks: Vec<&Task> = journal
+            .tasks
+            .iter()
+            .filter(|t| t.mission == goal.mission)
+            .collect();
+        let covered = coverage(mission, &tasks);
+        if let Some(condition) = numbered_conditions(&latest.intent)
+            .into_iter()
+            .find(|condition| !covered(&normalize(condition)))
+        {
+            found.push((mission, latest, condition));
+        }
+    }
+    found
+}
+
+pub(super) fn coverage<'a>(mission: &'a Mission, tasks: &[&Task]) -> impl Fn(&str) -> bool + 'a {
+    let conditions_of = |number: u64| -> Vec<String> {
+        mission
+            .revisions
+            .iter()
+            .filter(|revision| revision.revision == number)
+            .flat_map(|revision| numbered_conditions(&revision.intent))
+            .map(|condition| normalize(&condition))
+            .collect()
+    };
+    let mut texts = Vec::new();
+    let mut planned = std::collections::HashSet::new();
+    for task in tasks {
+        let latest = task.requirements();
+        let text = normalize(&format!("{} {}", latest.title, latest.requirements));
+        let mut numbers: Vec<u64> = task.revisions.iter().map(|r| r.mission_revision).collect();
+        numbers.dedup();
+        for number in numbers {
+            let held = conditions_of(number);
+            if !held.iter().any(|condition| text.contains(condition)) {
+                planned.extend(held);
+            }
+        }
+        texts.push(text);
+    }
+    move |condition: &str| {
+        planned.contains(condition) || texts.iter().any(|t| t.contains(condition))
+    }
+}
+
+pub fn open_once(db: &Connection, mission: &str, requirements: &str) -> Result<()> {
+    let Some(condition) = requirements.strip_prefix("1. ") else {
+        return Ok(());
+    };
+    let mission: Mission =
+        crate::journal::store::load(db, "SELECT document FROM missions WHERE id=?1", mission)?;
+    let tasks: Vec<Task> = crate::journal::store::query(
+        db,
+        "SELECT document FROM tasks WHERE json_extract(document,'$.mission')=?1",
+        [&mission.id],
+    )?;
+    let tasks: Vec<&Task> = tasks.iter().collect();
+    if coverage(&mission, &tasks)(&normalize(condition)) {
+        return Err("The goal condition is already covered by a task".into());
+    }
+    Ok(())
+}
+
+fn goal_question<C>(mission: &str, threads: &[Thread<C>], questions: &[QuestionView]) -> bool {
+    let goal = Target::Mission {
+        id: mission.to_owned(),
+    };
+    questions.iter().any(|q| {
+        board_generated::unsettled(q.state)
+            && (q.question.affects.contains(&goal)
+                || threads
+                    .iter()
+                    .any(|t| t.id == q.question.thread && t.target == goal))
+    })
+}
+
+pub fn uncovered<C>(
+    db: &Connection,
+    journal: &Journal,
+    goals: &[Goal],
+    (threads, questions): (&[Thread<C>], &[QuestionView]),
+    mains: &lifecycle::Mains,
+    viewer: Option<&str>,
+) -> Result<Option<Uncovered>> {
+    for (mission, revision, condition) in uncovered_conditions(journal, goals, threads, questions) {
+        if let Some(viewer) = viewer
+            && authority::find(
+                db,
+                viewer,
+                Some(&format!("mission:{}", mission.id)),
+                Capability::Create,
+            )?
+            .is_none()
+        {
+            continue;
+        }
+        let thread: Option<String> = db
+            .query_row(
+                "SELECT thread FROM workspace_interpretations
+                 WHERE json_extract(document,'$.kind')='mission'
+                   AND json_extract(document,'$.object')=?1
+                 ORDER BY rowid DESC LIMIT 1",
+                [&mission.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(thread) = thread else { continue };
+        if let Some(viewer) = viewer
+            && authority::find(
+                db,
+                viewer,
+                Some(&super::super::threads::target(db, &thread)?.key()),
+                Capability::Create,
+            )?
+            .is_none()
+        {
+            continue;
+        }
+        let basis = serde_json::to_value(super::super::threads::basis(db, &thread)?)?;
+        let digest = crate::storage::digest(
+            format!("{}:{}:{condition}", mission.id, revision.revision).as_bytes(),
+        );
+        return Ok(Some(Uncovered {
+            mission: mission.id.clone(),
+            title: revision.title.clone(),
+            revision: revision.revision,
+            condition,
+            thread,
+            basis,
+            consumer: mains.live.clone().unwrap_or_else(|| "commander".into()),
+            repository: mission.repository.clone(),
+            key: format!("next-{}", &digest[..48]),
+        }));
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
