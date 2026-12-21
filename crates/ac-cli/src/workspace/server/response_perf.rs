@@ -94,7 +94,7 @@ pub(super) async fn raw(request: Request<Body>, next: Next) -> Response {
 
 pub(super) async fn observe(
     State(app): State<Arc<App>>,
-    mut request: Request<Body>,
+    request: Request<Body>,
     next: Next,
 ) -> Response {
     let start = request
@@ -110,18 +110,6 @@ pub(super) async fn observe(
         .to_owned();
     let eligible =
         actor && request.uri().query().is_none() && matches!(view.as_str(), "first" | "board");
-    if eligible
-        && request
-            .headers()
-            .get("accept-encoding")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(accepts_gzip)
-    {
-        request.headers_mut().insert(
-            "accept-encoding",
-            axum::http::HeaderValue::from_static("gzip"),
-        );
-    }
     let response = next.run(request).await;
     if !eligible || response.status() != StatusCode::OK {
         return response;
@@ -154,27 +142,6 @@ pub(super) async fn observe(
         }),
     };
     Response::from_parts(parts, Body::new(tracked))
-}
-
-fn accepts_gzip(header: &str) -> bool {
-    header.split(',').any(|part| {
-        let mut parts = part.trim().split(';');
-        if !parts
-            .next()
-            .is_some_and(|name| name.trim().eq_ignore_ascii_case("gzip"))
-        {
-            return false;
-        }
-        parts
-            .filter_map(|parameter| parameter.trim().split_once('='))
-            .filter(|(name, _)| name.trim().eq_ignore_ascii_case("q"))
-            .all(|(_, value)| {
-                value
-                    .trim()
-                    .parse::<f32>()
-                    .is_ok_and(|q| q > 0.0 && q <= 1.0)
-            })
-    })
 }
 
 struct Counted {

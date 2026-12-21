@@ -47,6 +47,10 @@ pub(super) struct Report {
     samples: Vec<Sample>,
 }
 
+fn compressed(encoding: &str) -> bool {
+    matches!(encoding, "gzip" | "zstd")
+}
+
 impl Report {
     pub(super) fn add(&mut self, sample: Sample) {
         if self
@@ -61,7 +65,7 @@ impl Report {
         if sample.view == "first" {
             self.last_first = sample.at;
         }
-        if sample.encoding == "gzip" {
+        if compressed(&sample.encoding) {
             if sample.view == "first" {
                 self.last_first_gzip = sample.at;
             }
@@ -147,10 +151,10 @@ impl Report {
             }
         }
         let size = vec![latest_spaced_pair(&|s| {
-            s.view == "first" && s.encoding == "gzip"
+            s.view == "first" && compressed(&s.encoding)
         })];
         let board = vec![latest_spaced_pair(&|s| {
-            s.view == "board" && s.encoding == "gzip"
+            s.view == "board" && compressed(&s.encoding)
         })];
         advance(
             &mut self.latency_level,

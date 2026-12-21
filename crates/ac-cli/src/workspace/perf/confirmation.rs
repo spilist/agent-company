@@ -63,17 +63,16 @@ impl Confirmation {
             .map(|_| self.reproduced)
     }
 
-    pub(super) fn slowdown(&self) -> Option<f64> {
-        let mut ratios: Vec<f64> = self
+    pub(super) fn improved(&self) -> bool {
+        let swapped: Vec<Pair> = self
             .pairs
             .iter()
-            .map(|pair| pair.current_us as f64 / pair.previous_us as f64)
+            .map(|pair| Pair {
+                previous_us: pair.current_us,
+                current_us: pair.previous_us,
+            })
             .collect();
-        ratios.sort_by(f64::total_cmp);
-        ratios
-            .get(ratios.len() / 2)
-            .copied()
-            .filter(|_| self.reproduced)
+        classification(&swapped).1
     }
 
     pub(super) fn summary(&self) -> String {
@@ -103,6 +102,10 @@ const ROUNDS: usize = 3;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 fn timed(executable: &Path, store: &Path, current: bool) -> Option<u64> {
+    timed_within(executable, store, current, TIMEOUT)
+}
+
+fn timed_within(executable: &Path, store: &Path, current: bool, limit: Duration) -> Option<u64> {
     let started = Instant::now();
     let mut child = Command::new(executable)
         .args(["workspace", "admin-show"])
@@ -129,13 +132,13 @@ fn timed(executable: &Path, store: &Path, current: bool) -> Option<u64> {
                 return started.elapsed().as_micros().try_into().ok();
             }
             Ok(Some(_)) => return None,
-            Ok(None) if started.elapsed() < TIMEOUT => {
+            Ok(None) if started.elapsed() < limit => {
                 std::thread::sleep(Duration::from_millis(5));
             }
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                return current.then(|| limit.as_micros().try_into().ok()).flatten();
             }
             Err(_) => {
                 let _ = child.kill();
@@ -226,6 +229,18 @@ mod tests {
                 current_us,
             })
             .collect()
+    }
+
+    #[test]
+    fn a_current_release_that_times_out_counts_as_slow() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let hang = dir.path().join("hang");
+        fs::write(&hang, "#!/bin/sh\nexec sleep 5\n").unwrap();
+        fs::set_permissions(&hang, fs::Permissions::from_mode(0o700)).unwrap();
+        let limit = Duration::from_millis(100);
+        assert_eq!(timed_within(&hang, dir.path(), true, limit), Some(100_000));
+        assert_eq!(timed_within(&hang, dir.path(), false, limit), None);
     }
 
     #[test]

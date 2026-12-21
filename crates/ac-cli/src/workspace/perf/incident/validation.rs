@@ -1,7 +1,26 @@
 use super::*;
 
 impl State {
+    fn release_closed(&mut self, root: &Path) {
+        let Some(id) = self.active.as_ref().map(|base| base.id.clone()) else {
+            return;
+        };
+        let closed = storage::read_database(&root.join("journal.sqlite3")).is_ok_and(|db| {
+            db.query_row(
+                "SELECT json_extract(document, '$.state.phase') FROM tasks WHERE id=?1",
+                [format!("ws-{PREFIX}{id}")],
+                |row| row.get::<_, String>(0),
+            )
+            .is_ok_and(|phase| matches!(phase.as_str(), "accepted" | "cancelled"))
+        });
+        if closed {
+            self.active = None;
+            self.pending.retain(|event| event.baseline.id != id);
+        }
+    }
+
     pub(in crate::workspace::perf) fn retry_validation(&mut self, root: &Path) -> Result<()> {
+        self.release_closed(root);
         // An earlier incident may still be awaiting delivery. Only the active
         // opening can absorb a corrected sample, regardless of queue position.
         let opening = self
@@ -36,7 +55,7 @@ impl State {
                     transient: false,
                     replay: true,
                     observation: retry.observation,
-                    slowdown: retry.slowdown,
+                    improved: retry.improved,
                 },
             );
             self.retries.remove(0);

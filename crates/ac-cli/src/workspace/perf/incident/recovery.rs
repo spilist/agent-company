@@ -12,7 +12,7 @@ impl State {
         };
         let base = &event.baseline;
         if let Some(ms) = current.incident_ms(base.median, !base.opened_by_median)
-            && ratio(ms, base.limit_ms()).is_some_and(|r| r <= REGRESSION)
+            && ratio(ms, base.ms).is_some_and(|r| r <= REGRESSION)
             && observation == Some(false)
         {
             return Ok(());

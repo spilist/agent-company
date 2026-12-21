@@ -13,7 +13,7 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
     let mut response = client
         .get(format!("{}/api/state", w.endpoint))
         .header("authorization", &auth)
-        .header("accept-encoding", "gzip, zstd")
+        .header("accept-encoding", "gzip")
         .header("ac-view", "first")
         .call()
         .unwrap();

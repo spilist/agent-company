@@ -57,12 +57,12 @@ fn persisted_old_false_ok_is_unconfirmed_before_another_sample() {
     assert_eq!(report.view(100)["level"], "unknown");
 }
 #[test]
-fn other_encodings_cannot_clear_gzip_size_breach() {
+fn an_uncompressed_read_cannot_clear_a_compressed_size_breach() {
     let mut report = Report::default();
     report.add(sample(10, 100, 1_100_000, "gzip"));
     report.add(sample(20, 100, 1_100_000, "gzip"));
-    report.add(sample(30, 100, 100_000, "zstd"));
-    report.add(sample(40, 100, 100_000, "zstd"));
+    report.add(sample(30, 100, 100_000, "identity"));
+    report.add(sample(40, 100, 100_000, "identity"));
     assert_eq!(report.level, "attention");
 }
 #[test]
@@ -130,7 +130,7 @@ fn an_encoding_no_longer_read_cannot_hold_a_latency_alarm() {
 }
 
 #[test]
-fn zstd_board_reads_cannot_evict_gzip_board_breach_or_recovery() {
+fn identity_board_reads_cannot_evict_gzip_board_breach_or_recovery() {
     let board = |at: i64, encoded_bytes: u64, encoding: &str| {
         let mut row = sample(at, 100, encoded_bytes, encoding);
         row.view = "board".into();
@@ -145,7 +145,7 @@ fn zstd_board_reads_cannot_evict_gzip_board_breach_or_recovery() {
     report.add(board(100, 1_100_000, "gzip"));
     assert_eq!(report.board_size_level, 1);
     for step in 0..60 {
-        report.add(board(110 + step * 10, 100_000, "zstd"));
+        report.add(board(110 + step * 10, 100_000, "identity"));
     }
     report.add(board(710, 1_100_000, "gzip"));
     assert_eq!(report.board_size_level, 3);
@@ -153,7 +153,7 @@ fn zstd_board_reads_cannot_evict_gzip_board_breach_or_recovery() {
     report.add(board(800, 100_000, "gzip"));
     assert_eq!(report.level, "attention");
     for step in 0..60 {
-        report.add(board(810 + step * 10, 100_000, "zstd"));
+        report.add(board(810 + step * 10, 100_000, "identity"));
     }
     report.add(board(1410, 100_000, "gzip"));
     assert_eq!(report.board_size_level, 1);
@@ -281,7 +281,11 @@ fn sparse_reads_cannot_renew_expired_health() {
                     report.add(board(at, 100_000));
                 }
                 if sparse != "first" {
-                    let encoding = if sparse == "board" { "gzip" } else { "zstd" };
+                    let encoding = if sparse == "board" {
+                        "gzip"
+                    } else {
+                        "identity"
+                    };
                     report.add(sample(at, 100, 100_000, encoding));
                 }
             }

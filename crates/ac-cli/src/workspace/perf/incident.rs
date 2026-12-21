@@ -48,7 +48,7 @@ struct Retry {
     #[serde(default)]
     observation: Option<bool>,
     #[serde(default)]
-    slowdown: Option<f64>,
+    improved: bool,
 }
 
 struct RecordFlags {
@@ -56,7 +56,7 @@ struct RecordFlags {
     transient: bool,
     replay: bool,
     observation: Option<bool>,
-    slowdown: Option<f64>,
+    improved: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -122,7 +122,7 @@ impl State {
                 transient,
                 replay: false,
                 observation: None,
-                slowdown: None,
+                improved: false,
             },
         );
     }
@@ -140,7 +140,7 @@ impl State {
             transient,
             replay,
             observation,
-            slowdown,
+            improved,
         } = flags;
         let current_build = current
             .build
@@ -151,7 +151,7 @@ impl State {
             .and_then(|build| build.confirmation.as_ref());
         let observation =
             observation.or_else(|| confirmation.and_then(|value| value.observation()));
-        let slowdown = slowdown.or_else(|| confirmation.and_then(|value| value.slowdown()));
+        let improved = improved || confirmation.is_some_and(|value| value.improved());
         if retry_frozen(self.retry_overflow, replay) {
             self.overflow_pending = true;
             self.overflow_origin = if transient {
@@ -195,7 +195,7 @@ impl State {
                 current: Box::new(current),
                 installed,
                 observation,
-                slowdown,
+                improved,
             });
             return;
         }
@@ -213,7 +213,7 @@ impl State {
                 })
             }),
             SampleBasis::Previous => previous.map(|p| Baseline {
-                paired_ms: None,
+                contradicted: false,
                 median: p.first_ms.is_some(),
                 opened_by_median: false,
                 origin: origin.map(str::to_owned),
@@ -232,15 +232,17 @@ impl State {
         let Some(ms) = current.incident_ms(base.median, first_read) else {
             return;
         };
-        let confirmed = observation.is_some();
         let reproduced = observation == Some(true);
-        if reproduced {
-            base.tighten(ms, slowdown);
+        let ratio = ratio(ms, base.ms);
+        if reproduced && !slow(ratio) {
+            base.contradicted = true;
             if let Some(active) = self.active.as_mut() {
-                active.paired_ms = base.paired_ms;
+                active.contradicted = true;
             }
         }
-        let ratio = ratio(ms, base.limit_ms());
+        let unproven =
+            self.active.is_some() && base.contradicted && !(reproduced || improved || slow(ratio));
+        let confirmed = observation.is_some() && !unproven;
         let confirmed_regression = ratio.is_some() && reproduced;
         if invalid && self.active.is_none() {
             if defer_invalid(installed, confirmed_regression) {
