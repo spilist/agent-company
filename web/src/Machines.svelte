@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
-  import type { Listing, Machine, MachineWork } from './workspace.ts';
+  import type { Listing, Machine, MachineMember, MachineWork } from './workspace.ts';
   import Notice from './Notice.svelte';
   let { data, open, summary, evidence, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
@@ -127,6 +127,15 @@
     if (a.route && a.availability === 'Profile not allowed') return ['Not allowed', 'This profile has no usage reading. To allow starts without one, add the account that ac worker list shows on that machine to its worker-agents.json as an enabled entry.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
+  const kindName = { log: 'turn log', cpu: 'own processes', head: 'commit' };
+  const classes = { running: 'Working', unknown: 'Progress unknown', candidate: 'Stall candidate', recovered: 'Recovered' };
+  const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { timeStyle: 'short' });
+  function progress(member: MachineMember): string {
+    const kinds = member.kinds.map(k => kindName[k]).join(', ');
+    if (member.class === 'unknown') return member.sampled_at ? 'last read ' + stamp(member.sampled_at) : 'not read yet';
+    const since = member.class === 'candidate' ? 'nothing advanced since ' : (kinds || 'evidence') + ' advanced ';
+    return since + time(member.advanced_at) + ' · read ' + time(member.sampled_at);
+  }
   const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : ' bills it, so ac cannot read its usage') : '';
 </script>
 
@@ -143,12 +152,23 @@
   </div>
 {/snippet}
 
+{#snippet member(m: MachineMember)}
+  {@const task = data.journal.tasks.find(t => t.id === m.task)}
+  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === m.task)}
+  <li class:warn={m.class === 'candidate'}>
+    <strong>{classes[m.class]}</strong>
+    · slot {m.slot} · {m.agent ?? 'CLI unknown'}{m.name ? ' · ' + m.name : ' · cron turn'}
+    {#if m.task}· {#if thread}<button class="link" onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? m.task}</button>{:else}{m.task}{/if}{#if !m.sortie} (no current take){/if}{/if}
+    · {progress(m)}
+  </li>
+{/snippet}
+
 {#snippet machine(m: Machine)}
   {@const active = host === m && !cliName}
   {@const issue = m.checked_at == null ? 'No reading' : 'Stale'}
   <button class="host" data-machine={m.host} aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
     aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue)}>
-    <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{/if}
+    <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{:else if m.members?.some(x => x.class === 'candidate')}<span class="stall">{m.members.filter(x => x.class === 'candidate').length} stall?</span>{/if}
   </button>
 {/snippet}
 
@@ -226,6 +246,9 @@
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
           {#if !agent && host.facts}<div>{host.facts.fresh ? 'Observed' : 'Stale, observed'} {stamp(host.facts.observed_at)}</div>{/if}
         </div>
+        {#if !agent && host.members?.length}
+          <ul class="members" aria-label="Members working here">{#each host.members as m (m.slot)}{@render member(m)}{/each}</ul>
+        {/if}
         {#if reading?.host === host.host && !agent}
           <div aria-label="Sessions ac cannot reach">
             {#if reading.failed}<Notice id="machines-stale" class="machine-line line-stale">A later reading at {stamp(reading.failed.at)} failed: {reading.failed.problem} The sessions below were read before it, and what its worker loop last asked is not shown.</Notice>{/if}
@@ -269,7 +292,9 @@
   th .host { padding-inline: var(--g0); }
   strong { color: var(--fg); }
   .ready { color: var(--fg-muted); }
-  .warn { color: var(--err); }
+  .warn, .stall { color: var(--err); }
+  .members { display: grid; gap: var(--g1); margin: 0; padding: 0; list-style: none; font: var(--fs-body)/1.4 var(--sans); }
+  .members button.link { display: inline; width: auto; min-height: 0; text-align: start; }
   table:has(time) td button { min-height: var(--g11); }
   time, .meta { color: var(--dim); }
   time { font-size: var(--fs-tag); }

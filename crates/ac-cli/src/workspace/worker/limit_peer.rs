@@ -34,6 +34,7 @@ pub(super) fn peer_check(
     name: &str,
     token: &str,
     files: &Path,
+    tree: &Path,
     base: &str,
     endpoint: &str,
     key: &Path,
@@ -62,6 +63,7 @@ pub(super) fn peer_check(
             name,
             token,
             files,
+            tree,
         }
         .sync(base, endpoint, key)
     } else {

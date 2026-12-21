@@ -269,13 +269,15 @@ pub fn run(args: &[String]) -> Result<()> {
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
             let request = serde_json::to_value(request)?;
-            print(&client::acting_call(
+            let receipt = client::acting_call(
                 endpoint,
                 Path::new(credential),
                 acting.first().map(Path::new),
                 "commands",
                 Some(&request),
-            )?)?;
+            )?;
+            worker::progress::bind_turn(&request, &receipt);
+            print(&receipt)?;
         }
         ["mcp-check", address, token, thread] => {
             if let Err(fault) = mcp::http::check::run(address, Path::new(token), thread) {

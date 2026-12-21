@@ -52,11 +52,18 @@ pub(super) enum Ended {
     Stalled,
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 pub(super) fn run_bounded(
     mut command: Command,
     log: &Path,
     limits: &Limits,
     started: impl FnOnce(),
+    mut stop: impl FnMut(i32, u64) -> bool,
 ) -> Result<Ended> {
     use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::process::CommandExt;
@@ -73,8 +80,8 @@ pub(super) fn run_bounded(
         .spawn()?;
     started();
     let began = Instant::now();
-    let (mut seen, mut changed) = (0, Instant::now());
-    let group = rustix::process::Pid::from_raw(child.id() as i32);
+    let launcher = i32::try_from(child.id()).unwrap_or(0);
+    let group = rustix::process::Pid::from_raw(launcher);
     loop {
         if let Some(status) = child.try_wait()? {
             if let Some(group) = group {
@@ -85,13 +92,9 @@ pub(super) fn run_bounded(
             }
             return Ok(Ended::Exit(status.code()));
         }
-        let size = fs::metadata(log).map_or(0, |meta| meta.len());
-        if size != seen {
-            (seen, changed) = (size, Instant::now());
-        }
         let ended = if began.elapsed() >= limits.wall {
             Some(Ended::Wall)
-        } else if changed.elapsed() >= limits.stall {
+        } else if stop(launcher, now_ms()) {
             Some(Ended::Stalled)
         } else {
             None
@@ -190,7 +193,16 @@ pub(super) fn tick(
         .as_str()
         .ok_or("claim has no scratch")?
         .to_owned();
-    super::cron_recovery::starting(Path::new(&tree), &token, &owner)?;
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let log = state.join(format!("turn-{token}-{nonce}.log"));
+    super::cron_recovery::starting(Path::new(&tree), &token, &owner, &log)?;
+    let binding = super::progress::cron_file(Path::new(&tree), super::progress::CRON_MEMBER)
+        .ok_or("Slot tree has no parent")?;
+    if let Some((task, sortie)) = stopped.first() {
+        super::progress::write_binding(&binding, task, sortie)?;
+    }
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let prompt = format!(
         "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task and sortie first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Ready now (first {} of {}): {}.",
@@ -201,24 +213,45 @@ pub(super) fn tick(
         tasks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
     );
     let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
-    let log = state.join(format!("turn-{token}-{nonce}.log"));
     let mut command = Command::new(&ac);
     command
         .args(["worker", "cron-supervise"])
         .arg(super::cron_recovery::group_file(Path::new(&tree))?)
         .args(&argv)
+        .env("AC_CRON_MEMBER", &binding)
         .current_dir(&tree);
+    let record = super::progress::cron_file(Path::new(&tree), super::progress::CRON_RECORD)
+        .ok_or("Slot tree has no parent")?;
+    let bound = u64::try_from(limits.stall.as_millis()).unwrap_or(u64::MAX);
     let group = super::cron_recovery::group_file(Path::new(&tree))?;
-    let ended = run_bounded(command, &log, limits, || {
-        let waited = Instant::now();
-        while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        guard.take();
-    });
+    let mut checked = 0;
+    let ended = run_bounded(
+        command,
+        &log,
+        limits,
+        || {
+            let waited = Instant::now();
+            while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            guard.take();
+        },
+        |launcher, now| {
+            if now < checked + 1000 {
+                return false;
+            }
+            checked = now;
+            let claim = super::progress::Claim {
+                token: &token,
+                tree: Path::new(&tree),
+                record: record.clone(),
+                launcher: Some(launcher),
+                excluded: Vec::new(),
+                log: Some(log.clone()),
+            };
+            super::progress::observe(&claim, None, now).is_ok_and(|s| s.stop(now, bound))
+        },
+    );
     guard.take();
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
@@ -311,7 +344,7 @@ mod tests {
             .arg(format!("late={}", late.display()))
             .arg("BEGIN { print \"done\"; system(\"(sleep 2; echo x > \" late \") &\"); exit 3 }");
         let began = Instant::now();
-        let ended = run_bounded(command, &log, &limits(20, 20), || ()).unwrap();
+        let ended = run_bounded(command, &log, &limits(20, 20), || (), |_, _| false).unwrap();
         assert_eq!(ended, Ended::Exit(Some(3)));
         assert!(began.elapsed() < Duration::from_secs(2));
         assert_eq!(fs::read_to_string(&log).unwrap(), "done\n");
@@ -319,16 +352,92 @@ mod tests {
         assert!(!late.exists(), "a child of the turn survived it");
     }
 
+    fn evidence_stop(log: &Path, bound_ms: u64) -> impl FnMut(i32, u64) -> bool + use<> {
+        let log = log.to_owned();
+        let mut state = super::super::progress::State::begin("test");
+        move |launcher, now| {
+            let processes = super::super::progress::Processes::read();
+            let sample = super::super::progress::evidence(
+                &processes,
+                Path::new("/nonexistent-slot-tree"),
+                Some(launcher),
+                &[],
+                Some(&log),
+            );
+            state.fold(&sample, now);
+            state.stop(now, bound_ms)
+        }
+    }
+
     #[test]
-    fn a_silent_or_endless_turn_is_stopped() {
+    fn a_silent_agent_with_nothing_of_its_own_running_is_stopped() {
         let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("a");
         let mut silent = Command::new("sleep");
         silent.arg("30");
-        let ended = run_bounded(silent, &dir.path().join("a"), &limits(20, 1), || ()).unwrap();
+        let began = Instant::now();
+        let ended = run_bounded(
+            silent,
+            &log,
+            &limits(20, 1),
+            || (),
+            evidence_stop(&log, 1000),
+        )
+        .unwrap();
         assert_eq!(ended, Ended::Stalled);
+        assert!(began.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_busy_process_below_a_silent_agent_is_never_stopped_as_stalled() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("busy");
+        let mut busy = Command::new("timeout");
+        busy.args(["30", "timeout", "30", "sha256sum", "/dev/zero"]);
+        let ended =
+            run_bounded(busy, &log, &limits(4, 1), || (), evidence_stop(&log, 1000)).unwrap();
+        assert_eq!(
+            ended,
+            Ended::Wall,
+            "a silent log with working children is not a stall"
+        );
+    }
+
+    #[test]
+    fn a_waiting_process_below_a_silent_agent_is_left_to_the_wall_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("wait");
+        let mut waiting = Command::new("timeout");
+        waiting.args(["30", "timeout", "30", "sleep", "30"]);
+        let ended = run_bounded(
+            waiting,
+            &log,
+            &limits(4, 1),
+            || (),
+            evidence_stop(&log, 1000),
+        )
+        .unwrap();
+        assert_eq!(
+            ended,
+            Ended::Wall,
+            "silence alone never stops a turn with a live process"
+        );
+    }
+
+    #[test]
+    fn an_endless_turn_meets_the_wall_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("b");
         let mut chatty = Command::new("awk");
         chatty.arg("BEGIN { while (1) { print \"x\"; system(\"sleep 0.1\") } }");
-        let ended = run_bounded(chatty, &dir.path().join("b"), &limits(1, 5), || ()).unwrap();
+        let ended = run_bounded(
+            chatty,
+            &log,
+            &limits(1, 5),
+            || (),
+            evidence_stop(&log, 5000),
+        )
+        .unwrap();
         assert_eq!(ended, Ended::Wall);
     }
 }

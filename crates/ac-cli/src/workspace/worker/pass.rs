@@ -148,6 +148,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             name,
             token: &token,
             files: &files,
+            tree: &tree,
         }
         .sync(&base, endpoint, &worker_key)?
     } else if pre_take {
@@ -163,6 +164,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             name,
             token: &token,
             files: &files,
+            tree: &tree,
         }
         .sync(&base, endpoint, &worker_key)?
     } else {

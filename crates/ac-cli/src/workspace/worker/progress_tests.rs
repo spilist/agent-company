@@ -1,0 +1,173 @@
+use super::*;
+use crate::workspace::worker::generated::Progress;
+use std::collections::BTreeMap;
+
+const MIN: u64 = 60_000;
+
+fn sample(log: u64, head: &str, cpu: &[((i32, u64), u64)]) -> Evidence {
+    Evidence {
+        log: Some(log),
+        head: Some(head.to_owned()),
+        cpu: cpu.iter().copied().collect(),
+        readable: true,
+        since: Some(1_000),
+    }
+}
+
+fn started(at: u64) -> State {
+    let mut state = State::begin("1.1");
+    assert!(state.fold(&sample(10, "a", &[((7, 1), 500)]), at));
+    state
+}
+
+#[test]
+fn a_first_sample_only_sets_the_baseline_dated_by_its_log_or_commit() {
+    let state = started(10 * MIN);
+    assert_eq!(state.advanced_at, 1_000);
+    assert!(!state.readable);
+    assert_eq!(state.class(state.sampled_at), Progress::Unknown);
+    assert!(
+        state.quiet(state.sampled_at),
+        "unknown evidence withholds no alert"
+    );
+}
+
+#[test]
+fn a_late_sample_changes_nothing() {
+    let mut state = started(10 * MIN);
+    assert!(state.fold(&sample(11, "a", &[((7, 1), 500)]), 12 * MIN));
+    let kept = state.clone();
+    assert!(!state.fold(&sample(99, "b", &[]), 11 * MIN));
+    assert!(!state.fold(&sample(99, "b", &[]), 12 * MIN));
+    assert_eq!(state, kept);
+}
+
+#[test]
+fn processes_count_by_rate_so_idle_helpers_never_look_like_work() {
+    let mut state = started(MIN);
+    assert!(state.fold(&sample(10, "a", &[((7, 1), 510)]), 6 * MIN));
+    assert!(state.kinds.is_empty());
+    assert_eq!(state.advanced_at, 1_000);
+    assert!(state.fold(&sample(10, "a", &[((7, 1), 2510)]), 7 * MIN));
+    assert_eq!(state.kinds, [Kind::Cpu]);
+    assert_eq!(state.advanced_at, 7 * MIN);
+    let mut fine = started(MIN);
+    assert!(fine.fold(&sample(10, "a", &[((7, 1), 505)]), 3 * MIN + MIN / 2));
+    assert!(fine.fold(&sample(10, "a", &[((7, 1), 510)]), 6 * MIN));
+    assert!(fine.kinds.is_empty());
+    assert!(state.fold(&sample(10, "a", &[((7, 1), 2510), ((9, 2), 300)]), 8 * MIN));
+    assert_eq!(state.kinds, [Kind::Cpu]);
+}
+
+#[test]
+fn a_log_or_commit_change_dates_progress_at_the_sample() {
+    let mut state = started(MIN);
+    assert!(state.fold(&sample(20, "a", &[((7, 1), 500)]), 2 * MIN));
+    assert_eq!(
+        (state.kinds.clone(), state.advanced_at),
+        (vec![Kind::Log], 2 * MIN)
+    );
+    assert!(state.fold(&sample(20, "b", &[((7, 1), 500)]), 3 * MIN));
+    assert_eq!(
+        (state.kinds.clone(), state.advanced_at),
+        (vec![Kind::Head], 3 * MIN)
+    );
+}
+
+#[test]
+fn a_stall_candidate_that_advances_shows_recovered_even_if_seen_only_between_samples() {
+    let mut state = started(MIN);
+    assert!(state.fold(&sample(20, "a", &[]), 2 * MIN));
+    assert_eq!(state.class(state.sampled_at), Progress::Running);
+    assert!(state.fold(&sample(20, "a", &[]), 21 * MIN));
+    assert_eq!(state.class(state.sampled_at), Progress::Running);
+    assert_eq!(state.class(22 * MIN), Progress::Candidate);
+    assert!(state.fold(&sample(30, "a", &[]), 25 * MIN));
+    assert_eq!(state.class(state.sampled_at), Progress::Recovered);
+}
+
+#[test]
+fn quiet_and_stop_follow_the_evidence_and_live_processes() {
+    let mut state = started(MIN);
+    assert!(state.fold(&sample(20, "a", &[((7, 1), 500)]), 2 * MIN));
+    assert!(!state.quiet(10 * MIN));
+    assert!(state.quiet(22 * MIN));
+    assert!(state.alive);
+    assert!(
+        !state.stop(40 * MIN, 30 * MIN),
+        "a live process of its own keeps the turn"
+    );
+    assert!(state.fold(&sample(20, "a", &[]), 3 * MIN));
+    assert!(!state.alive);
+    assert!(!state.stop(31 * MIN, 30 * MIN));
+    assert!(state.stop(32 * MIN, 30 * MIN));
+}
+
+fn process(pid: i32, parent: i32, cwd: &str) -> Process {
+    Process {
+        pid,
+        parent,
+        start: pid as u64,
+        ticks: 100,
+        cwd: Some(cwd.into()),
+    }
+}
+
+#[test]
+fn only_the_members_own_processes_count_and_never_the_agent_itself() {
+    let processes = Processes {
+        list: vec![
+            process(10, 1, "/elsewhere"),
+            process(11, 10, "/slot/tree"),
+            process(12, 11, "/tmp"),
+            process(13, 12, "/tmp"),
+            process(20, 1, "/elsewhere"),
+            process(30, 1, "/slot/tree/web"),
+            process(40, 11, "/slot/tree"),
+        ],
+        readable: true,
+    };
+    let found: Vec<i32> = processes
+        .members(Path::new("/slot/tree"), Some(10), &[40])
+        .keys()
+        .map(|(pid, _)| *pid)
+        .collect();
+    assert_eq!(found, [12, 13, 30]);
+    let none: BTreeMap<_, _> = processes.members(Path::new("/other"), None, &[]);
+    assert!(none.is_empty());
+}
+
+#[test]
+fn a_stat_line_with_spaces_in_its_name_parses_and_a_zombie_is_skipped() {
+    let line = "42 (a b) S 7 42 42 0 -1 0 0 0 0 0 30 12 0 0 20 0 1 0 999 0 0";
+    let p = parse_stat(42, line).unwrap();
+    assert_eq!((p.parent, p.ticks, p.start), (7, 42, 999));
+    assert!(parse_stat(42, &line.replace(") S", ") Z")).is_none());
+}
+
+#[test]
+fn a_record_of_another_claim_is_never_read_as_this_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(RECORD);
+    save(&path, &started(MIN)).unwrap();
+    assert!(load(&path, "1.1").is_some());
+    assert!(load(&path, "1.2").is_none(), "a new claim starts fresh");
+}
+
+#[test]
+fn a_turn_binding_is_written_only_beside_a_cron_marker_for_its_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let binding = dir.path().join(CRON_MEMBER);
+    assert!(
+        write_binding(&binding, "task", "sortie").is_err(),
+        "no marker"
+    );
+    fs::write(dir.path().join("cron-wake.json"), r#"{"token":"3.7"}"#).unwrap();
+    assert!(write_binding(&dir.path().join("elsewhere.json"), "task", "sortie").is_err());
+    write_binding(&binding, "task", "sortie").unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&fs::read(&binding).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({"claim":"3.7","task":"task","sortie":"sortie"})
+    );
+}

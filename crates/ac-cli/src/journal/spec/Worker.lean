@@ -183,8 +183,7 @@ def idle : Phase → Bool
 
 def committedDelivery (delivered committed : Bool) : Bool := delivered && committed
 
-/-- In the same generation, a repair can also end by rejection without a revision.
-A paused task can be cancelled without first returning to ready. -/
+/-- In the same generation, a repair can also end by rejection without a revision. A paused task can be cancelled without first returning to ready. -/
 def overtaken (phase : Phase) (repair paused shipped : Bool) (before current : Nat)
     (sameGeneration : Bool) : Bool :=
   sameGeneration && idle phase && before ≤ current &&
@@ -485,6 +484,10 @@ rust_module rules where
   emit_fn idleTime
   emit_fn observable
   emit_fn observation
+  emit_type Progress "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn progress
+  emit_fn sampled
+  emit_fn turnStop
   emit_fn limitAlert
   emit_fn limitNotice
   emit_fn limitEpisode

@@ -97,6 +97,11 @@ export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
   facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null } | null;
   agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];
+  members?: MachineMember[];
+}
+export interface MachineMember {
+  slot: number; agent: string | null; name: string | null; task: string | null; sortie: string | null;
+  class: 'running' | 'unknown' | 'candidate' | 'recovered'; kinds: ('log' | 'cpu' | 'head')[]; advanced_at: number; sampled_at: number;
 }
 export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }

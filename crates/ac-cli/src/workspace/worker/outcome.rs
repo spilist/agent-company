@@ -148,6 +148,7 @@ pub(super) struct Check<'a> {
     pub(super) name: &'a str,
     pub(super) token: &'a str,
     pub(super) files: &'a std::path::Path,
+    pub(super) tree: &'a std::path::Path,
 }
 
 struct Sample {
@@ -211,11 +212,14 @@ impl Check<'_> {
             Value::Null if working => last.finished,
             at => at.as_u64()?,
         };
+        let slot = self.slot(now);
         let desired = generated::observation(
             standing,
             working,
             limit.is_some(),
             generated::idle_time(millis(taken)?, finished_at, now, Idle::Alert),
+            slot.as_ref().is_none_or(|s| s.quiet(now)),
+            last.finished == finished_at && last.stage == Some(Idle::Alert),
         );
         let idle = WorkerIdle {
             provider_session: provider.to_owned(),
@@ -228,6 +232,25 @@ impl Check<'_> {
         command["worker_idle"] = json!(idle);
         let confirm = first && (working || desired == Idle::Alert);
         sample(idle.key(sortie), command, confirm.then_some(idle))
+    }
+
+    fn slot(&self, now: u64) -> Option<super::progress::State> {
+        let excluded = std::fs::read_to_string(self.files.join("agent"))
+            .ok()
+            .and_then(|t| t.trim().parse().ok())
+            .into_iter()
+            .collect();
+        let claim = super::progress::Claim {
+            token: self.token,
+            tree: self.tree,
+            record: self.files.join(super::progress::RECORD),
+            launcher: self.record["pid"]
+                .as_i64()
+                .and_then(|p| i32::try_from(p).ok()),
+            excluded,
+            log: None,
+        };
+        super::progress::observe(&claim, None, now).ok()
     }
 
     fn current_limit(&self, pane: &overlord::Pane) -> Option<WorkerLimit> {

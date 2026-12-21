@@ -57,7 +57,7 @@ pub(super) fn owner(cli: &str) -> Result<String> {
     Ok(format!("cron2-{}:{start}:{cli}", boot.trim()))
 }
 
-pub(super) fn starting(tree: &Path, token: &str, owner: &str) -> Result<()> {
+pub(super) fn starting(tree: &Path, token: &str, owner: &str, log: &Path) -> Result<()> {
     let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
     let start = start_ticks(&fs::read_to_string("/proc/self/stat")?)?;
     let path = marker(tree)?;
@@ -71,7 +71,7 @@ pub(super) fn starting(tree: &Path, token: &str, owner: &str) -> Result<()> {
     write!(
         file,
         "{}",
-        json!({"token":token,"owner":owner,"boot":boot.trim(),"start":start,"phase":"starting"})
+        json!({"token":token,"owner":owner,"boot":boot.trim(),"start":start,"phase":"starting","log":log})
     )?;
     file.sync_all()?;
     fs::rename(staged, path)?;
@@ -285,11 +285,12 @@ fn recover_slot(slot: &Value, owner: &str) -> Result<Disposition> {
         return Ok(Disposition::Live { pending });
     }
     slots::release(token, false)?;
-    if path.exists() {
-        fs::remove_file(path)?;
-    }
-    if group.exists() {
-        fs::remove_file(group)?;
+    let turn = [super::progress::CRON_MEMBER, super::progress::CRON_RECORD]
+        .map(|name| super::progress::cron_file(tree, name));
+    for file in [Some(path), Some(group)].into_iter().chain(turn).flatten() {
+        if file.exists() {
+            fs::remove_file(file)?;
+        }
     }
     Ok(Disposition::Released)
 }
@@ -302,6 +303,10 @@ mod tests {
         process::{Command, Stdio},
     };
 
+    fn begin(tree: &Path, token: &str, owner: &str) {
+        starting(tree, token, owner, Path::new("/dev/null")).unwrap();
+    }
+
     #[test]
     fn subprocess_helper() {
         let Ok(mode) = std::env::var("AC_CRON_RECOVERY_TEST") else {
@@ -313,7 +318,7 @@ mod tests {
             let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
-            starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+            begin(tree, claim["token"].as_str().unwrap(), &owner);
             let child = Command::new("sleep")
                 .arg("3")
                 .current_dir("/")
@@ -332,7 +337,7 @@ mod tests {
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let token = claim["token"].as_str().unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
-            starting(tree, token, &owner).unwrap();
+            begin(tree, token, &owner);
             spawned(tree, i32::MAX as u32).unwrap();
             fs::write(tree.join("left-by-the-turn"), "edit").unwrap();
             let Disposition::Kept(reason) = settle(token).unwrap() else {
@@ -368,7 +373,7 @@ mod tests {
             let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
-            starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+            begin(tree, claim["token"].as_str().unwrap(), &owner);
             spawned(tree, i32::MAX as u32).unwrap();
             fs::write(tree.join("uncommitted"), "keep me").unwrap();
             let held = recover().unwrap().held;
@@ -385,7 +390,7 @@ mod tests {
             let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
             let tree = Path::new(claim["tree"].as_str().unwrap());
             if mode == "starting" {
-                starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+                begin(tree, claim["token"].as_str().unwrap(), &owner);
             }
             assert_eq!(recover().unwrap().released.len(), 1);
             assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());

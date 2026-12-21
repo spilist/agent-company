@@ -20,8 +20,11 @@ use lane::{Lane, availability, profiled};
 pub(in crate::workspace) use login::{LoginState, LoginWatch, watch as watch_login};
 mod history;
 pub(super) mod host;
+mod members;
 mod reading;
 pub(in crate::workspace) use host::retire;
+use members::MemberView;
+pub(super) use members::reported;
 pub(crate) mod limits;
 pub(super) mod network;
 mod settings;
@@ -89,6 +92,8 @@ pub(super) struct Survey {
     /// What the host read about itself, with its own time; absent from older peers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     machine: Option<facts::Facts>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    members: Vec<super::progress::Member>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -216,6 +221,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             host: roster.local,
             checked_at,
             agents,
+            members: Vec::new(),
         },
         roster.peers.into_keys().collect(),
     ))
@@ -236,6 +242,9 @@ pub(crate) fn start(root: &Path, base: Option<&str>) {
             let mut after = 300;
             if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now())) {
                 after = next;
+                if let Some(((survey, _), _)) = &mut last {
+                    survey.members = super::progress::members(now());
+                }
                 if let Some((reading, _)) = &last
                     && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)
                     && serde_json::to_writer(&mut tmp, reading).is_ok()
@@ -289,6 +298,7 @@ pub(crate) struct Machine {
     /// What the host read about itself; `fresh` judges its own `observed_at`.
     facts: Option<Observed>,
     agents: Vec<Agent>,
+    members: Vec<MemberView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -363,6 +373,10 @@ pub(crate) fn tag(root: &Path) -> String {
                 s.machine
                     .as_ref()
                     .is_some_and(|m| rules::reading_fresh(m.observed_at, time, None)),
+                s.members
+                    .iter()
+                    .map(|m| rules::reading_fresh(m.sampled_at, time, None))
+                    .collect::<Vec<_>>(),
             )
         })
         .collect();
@@ -461,6 +475,7 @@ pub(crate) fn project(
                     }
                 })
                 .collect();
+            let members = members::views(journal, survey.as_ref(), fresh, time);
             Machine {
                 host,
                 local,
@@ -468,6 +483,7 @@ pub(crate) fn project(
                 fresh,
                 facts,
                 agents,
+                members,
             }
         })
         .collect()

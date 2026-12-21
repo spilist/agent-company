@@ -81,7 +81,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ["pull", store, endpoint, key, session] => {
             machines::pull::pull(Path::new(store), endpoint, Path::new(key), session)?
         }
-        ["survey"] => serde_json::to_value(machines::survey(&base()?)?.0)?,
+        ["survey"] => serde_json::to_value(machines::reported(&base()?)?)?,
         ["merged"] => landing::manual::merged()?,
         ["integrations", store] => landing::retire::integrations(Path::new(store))?,
         ["--help" | "-h"] => {

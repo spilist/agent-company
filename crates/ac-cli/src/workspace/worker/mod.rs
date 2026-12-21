@@ -24,6 +24,7 @@ mod lost_seat;
 pub(crate) mod machines;
 pub(super) mod outcome;
 mod pi_setup;
+pub(crate) mod progress;
 mod reclaim;
 mod shortcut;
 mod sweep;
