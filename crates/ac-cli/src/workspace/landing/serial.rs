@@ -265,6 +265,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     {
         return Err("Another landing owns the hold".into());
     }
+    super::screens::validate_reserved(&repo.join(".git"), &hold["screens"])?;
     let checked = manual::check_merged(gh, &pending)?;
     let sha = checked["merged"].as_str().ok_or("No confirmed merge")?;
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
@@ -427,9 +428,15 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
                 let sha = merged.ok_or("Missing installed merge")?;
                 let hold = &facts["hold"];
                 let receipt = &facts["receipt"];
+                let screens = &hold["screens"];
+                let reason = screens["reason"]
+                    .as_str()
+                    .filter(|reason| !reason.trim().is_empty())
+                    .map(|reason| format!(" ({reason})"))
+                    .unwrap_or_default();
                 return Ok(
                     json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":receipt.to_string(),
-                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",receipt["reference"],receipt["observation"],hold["screens"]["outcome"])}),
+                    "review_detail":format!("Installed {sha}. {} {}. Screens {}{reason}",receipt["reference"],receipt["observation"],screens["outcome"])}),
                 );
             }
             _ => return Err("Unexpected ac queue action".into()),

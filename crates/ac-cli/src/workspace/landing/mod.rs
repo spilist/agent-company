@@ -25,7 +25,12 @@ pub(super) mod step;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;
-pub(crate) use bounded::{bounded, bounded_for, bounded_nested};
+#[cfg(not(target_os = "linux"))]
+pub(crate) use bounded::stop_child_now;
+pub(crate) use bounded::{
+    BoundedTail, bounded, bounded_diagnostic_for, bounded_for, bounded_nested, key_text,
+    stop_child, stop_owned_group,
+};
 
 use super::Result;
 use generated::Action;

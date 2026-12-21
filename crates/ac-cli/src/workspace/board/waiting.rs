@@ -162,6 +162,14 @@ pub(in crate::workspace) fn recorded_wait(
     })
 }
 
+fn screen_unavailable(check: &serde_json::Value) -> Option<String> {
+    (check["screens"]["outcome"] == "capture unavailable")
+        .then(|| check["screens"]["reason"].as_str())
+        .flatten()
+        .filter(|reason| !reason.trim().is_empty())
+        .map(|reason| reason.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// The same read transaction supplies the task, gate and publication record.
 /// Compare only with the installed build. A board read never fetches Git or authorizes an action.
 pub(in crate::workspace) fn queue_steps(
@@ -237,6 +245,9 @@ pub(in crate::workspace) fn queue_steps(
             let mut hint = serde_json::json!({"status":status});
             if status == "active" && check.is_object() {
                 hint["publishing"] = (check["publishing"] == true).into();
+                if screen_unavailable(&check).is_some() {
+                    hint["screen"] = check["screens"].clone();
+                }
                 if let (Some(base), Some(head)) =
                     (base, check["head"].as_str().filter(|s| landing::oid(s)))
                 {
@@ -257,6 +268,9 @@ pub(in crate::workspace) fn queue_steps(
         ) {
             row.queued = true;
             row.standing = step;
+        }
+        if let Some(reason) = screen_unavailable(&check) {
+            row.standing = format!("{} · screen unavailable: {reason}", row.standing);
         }
     }
     Ok(())
@@ -452,4 +466,23 @@ pub fn pulse(
         };
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::screen_unavailable;
+    use serde_json::json;
+
+    #[test]
+    fn unavailable_screen_reason_is_board_text() {
+        let check = json!({"screens":{"outcome":"capture unavailable","reason":"Screen browser failed.\nMissing dependency"}});
+        assert_eq!(
+            screen_unavailable(&check).as_deref(),
+            Some("Screen browser failed. Missing dependency")
+        );
+        assert_eq!(
+            screen_unavailable(&json!({"screens":{"outcome":"no visible change"}})),
+            None
+        );
+    }
 }
