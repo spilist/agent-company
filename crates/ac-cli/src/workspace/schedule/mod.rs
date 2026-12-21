@@ -219,9 +219,17 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     };
     let mut failure = None;
     for started in &started {
-        let tx = crate::journal::store::begin(&mut db)?;
-        finish_due(&tx, root, now, started, &mut failure)?;
-        tx.commit()?;
+        let result = (|| -> Result<()> {
+            let tx = crate::journal::store::begin(&mut db)?;
+            finish_due(&tx, root, now, started, &mut failure)?;
+            tx.commit()?;
+            Ok(())
+        })();
+        if let Err(error) = result
+            && failure.is_none()
+        {
+            failure = Some(error.to_string());
+        }
     }
     {
         let tx = crate::journal::store::begin(&mut db)?;
@@ -284,15 +292,22 @@ pub fn project(db: &Connection, show_premortem: bool) -> Result<Vec<ScheduleView
             })
         })?
         .collect::<rusqlite::Result<Vec<ScheduleView>>>()?;
+    let attempt = premortem::latest_attempt(db)?;
+    let pending = dangling(db, DEVICE)?;
     if let Some(view) = views.iter_mut().find(|v| v.device == DEVICE) {
-        match premortem::latest_attempt(db)? {
-            premortem::Latest::Failed => view.status = "uncertain",
-            premortem::Latest::Sample(sample) => {
+        match (pending, attempt) {
+            (true, _) | (_, premortem::Latest::Failed) => {
+                view.status = "uncertain";
+                if show_premortem {
+                    view.premortem = None;
+                }
+            }
+            (false, premortem::Latest::Sample(sample)) => {
                 if show_premortem {
                     view.premortem = Some(sample);
                 }
             }
-            premortem::Latest::None => {
+            (false, premortem::Latest::None) => {
                 if show_premortem {
                     view.premortem = None;
                     if view.last_result.is_some() {

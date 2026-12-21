@@ -787,27 +787,37 @@ test('a goal whose checked work changed shows both states and the sampled hold r
 });
 
 test('a failed scheduled check reads as uncertain without the previous sample on phone and desktop', async ({ browser }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   const f = new Fixture();
   try {
     await f.start();
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Track the release readiness.', session: 'fixture-codex' })).result.thread as string;
     await f.enroll();
     const source = (await f.state()).comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
     const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Release readiness', intent: 'Track readiness.', source, reason: 'Readiness check.' })).result.object as string;
-    await f.stop();
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
-    try {
-      const now = Math.floor(Date.now() / 1000);
-      const at = new Date(now * 1000).toISOString();
-      db.exec("DELETE FROM workspace_schedule_runs WHERE device='goal-premortem'; DELETE FROM workspace_schedules WHERE device='goal-premortem'");
-      db.prepare("INSERT INTO workspace_schedules VALUES ('goal-premortem',10800,?,?,?,?)").run(now + 10800, now, now, 'Premortem sample failed: Missing report');
-      const sample = { at, goals: { [mission]: { open: {} } }, checks: {}, reports: {}, departures: {} };
-      db.prepare("INSERT INTO workspace_schedule_runs VALUES('goal-premortem',?,?,?,?)").run(now - 10, now - 10, now - 10, JSON.stringify(sample));
-      db.prepare("INSERT INTO workspace_schedule_runs VALUES('goal-premortem',?,?,?,?)").run(now - 5, now - 5, now, JSON.stringify({ failed: { error: 'Missing report' } }));
-    } finally { db.close(); }
-    await f.restart();
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Restore readiness', requirements: '1. Check readiness.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const run = async (due: number, corrupt = false) => {
+      await f.stop();
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      try {
+        db.prepare("INSERT INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES('goal-premortem',10800,?) ON CONFLICT(device) DO UPDATE SET next_due_at=excluded.next_due_at").run(due);
+        if (corrupt) db.prepare("UPDATE tasks SET document=json_set(document,'$.state.phase','reported','$.latest_report',null) WHERE id=?").run(task);
+      } finally { db.close(); }
+      await f.restart();
+      await expect.poll(() => {
+        const check = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+        try {
+          const row = check.prepare("SELECT finished_at, result FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=?").get(due) as { finished_at: number | null; result: string | null } | undefined;
+          return row?.finished_at ? row.result ?? '' : '';
+        } finally { check.close(); }
+      }, { timeout: 20000 }).toContain(corrupt ? '"failed"' : '"goals"');
+    };
+    await run(1);
+    await run(2);
+    const before = ((await f.state()) as any).home.goals.find((g: any) => g.mission === mission)!.check;
+    expect(before.state).not.toBe('uncertain');
+    await run(3, true);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await f.connect(page);
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
@@ -819,6 +829,9 @@ test('a failed scheduled check reads as uncertain without the previous sample on
       await expect(check).toContainText('Last check failed or unfinished');
       await expect(check).toContainText('no completed sample');
       await expect(check).not.toContainText('Nothing unfinished');
+      await expect(check).not.toContainText('sampled');
+      await card.locator('details summary').first().click();
+      await expect(card).not.toContainText('advice then');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
   } finally { await f.close(); }

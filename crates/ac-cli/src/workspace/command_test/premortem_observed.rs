@@ -238,6 +238,11 @@ fn a_failed_sample_is_recorded_and_marks_the_goal_uncertain_until_the_next_sampl
     assert!(before["at"].is_string());
     w.stop();
     db.execute(
+        "DELETE FROM workspace_threads WHERE id='main-operations-thread'",
+        [],
+    )
+    .unwrap();
+    db.execute(
         "INSERT INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES ('retro-isolated',60,unixepoch('now')-100)",
         [],
     )
@@ -267,20 +272,28 @@ fn a_failed_sample_is_recorded_and_marks_the_goal_uncertain_until_the_next_sampl
             .unwrap()
             .then_some(())
     });
-    let (result, finished, last_result, open): (String, i64, String, i64) = db
+    let (result, finished, last_result, open, advance): (String, i64, String, i64, i64) = db
         .query_row(
-            "SELECT r.result, r.finished_at, s.last_result, (SELECT count(*) FROM workspace_schedule_runs WHERE device='goal-premortem' AND finished_at IS NULL) FROM workspace_schedule_runs r JOIN workspace_schedules s ON s.device=r.device WHERE r.device='goal-premortem' AND r.due_at=?1",
+            "SELECT r.result, r.finished_at, s.last_result, (SELECT count(*) FROM workspace_schedule_runs WHERE device='goal-premortem' AND finished_at IS NULL), s.next_due_at FROM workspace_schedule_runs r JOIN workspace_schedules s ON s.device=r.device WHERE r.device='goal-premortem' AND r.due_at=?1",
             [2 * 10800],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .unwrap();
     assert!(result.contains("\"failed\""), "{result}");
     assert!(finished > 0);
+    assert_eq!(advance, finished + 10800);
     assert!(
         last_result.contains("Premortem sample failed"),
         "{last_result}"
     );
     assert_eq!(open, 0);
+    assert!(
+        !db.prepare("SELECT 1 FROM workspace_threads WHERE id='main-operations-thread'")
+            .unwrap()
+            .exists([])
+            .unwrap(),
+        "partial sample write must roll back"
+    );
     let isolated: String = db
         .query_row(
             "SELECT result FROM workspace_schedule_runs WHERE device='retro-isolated'",
@@ -340,4 +353,72 @@ fn a_failed_sample_is_recorded_and_marks_the_goal_uncertain_until_the_next_sampl
     let recovered = goal_check(&w, &mission);
     assert_ne!(recovered["state"], "uncertain", "{recovered}");
     assert!(recovered["at"].is_string());
+    assert!(
+        db.prepare("SELECT 1 FROM workspace_threads WHERE id='main-operations-thread'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}
+#[test]
+fn a_started_sample_survives_a_finish_failure_as_uncertain_without_refire() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    until("premortem registration", || {
+        db.prepare("SELECT 1 FROM workspace_schedules WHERE device='goal-premortem'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+            .then_some(())
+    });
+    sample(&mut w, 1);
+    assert_eq!(goal_check(&w, &mission)["state"], "clear");
+    w.stop();
+    db.execute_batch(
+        "CREATE TRIGGER fail_finish BEFORE UPDATE OF finished_at ON workspace_schedule_runs BEGIN SELECT RAISE(ABORT,'finish failed'); END;",
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_schedules SET next_due_at=?1 WHERE device='goal-premortem'",
+        [2 * 10800],
+    )
+    .unwrap();
+    w.start();
+    until("dangling started run", || {
+        db.prepare("SELECT 1 FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=?1 AND finished_at IS NULL")
+            .unwrap()
+            .exists([2 * 10800])
+            .unwrap()
+            .then_some(())
+    });
+    let check = goal_check(&w, &mission);
+    assert_eq!(check["state"], "uncertain");
+    assert!(check["at"].is_null());
+    let schedule = w.show()["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["device"] == "goal-premortem")
+        .unwrap()
+        .clone();
+    assert_eq!(schedule["status"], "uncertain");
+    assert!(schedule["premortem"].is_null());
+    w.stop();
+    w.start();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (runs, open): (i64, i64) = db
+        .query_row(
+            "SELECT count(*), (SELECT count(*) FROM workspace_schedule_runs WHERE device='goal-premortem' AND finished_at IS NULL) FROM workspace_schedule_runs WHERE device='goal-premortem'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(runs, 2);
+    assert_eq!(open, 1);
+    assert_eq!(goal_check(&w, &mission)["state"], "uncertain");
 }
