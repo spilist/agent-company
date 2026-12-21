@@ -223,7 +223,11 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     }
     const before = await f.state();
     expect(before.comments).toHaveLength(2);
-    expect(before.owed_replies?.filter(r => r.actor === 'fixture-claude')).toHaveLength(0);
+    // The legacy entry's quote is owed to main too, still as an unverified quote and not as a dedicated relay.
+    const owedLegacy = before.owed_replies?.filter(r => r.actor === 'fixture-claude') ?? [];
+    expect(owedLegacy).toHaveLength(1);
+    expect(owedLegacy[0].body).toContain('Unverified user quote relayed by a session');
+    expect(before.comments.filter(c => c.relay)).toHaveLength(0);
     const corrected = { ...original, revision: 'edit', previous_revision: '1', text: 'Correction. Keep both legends.' };
     const receipt = await call(original);
     expect(receipt.isError).toBe(false);
@@ -243,7 +247,7 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     const hook = await fetch(f.origin + '/agent-company/api/hook-replies', { method: 'POST', headers: { Authorization: 'Bearer ' + readFileSync(key('fixture-codex'), 'utf8').trim(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ session: 'test-fixture-codex', peer_replies: true }) });
     const { owed } = await hook.json();
-    const pending = owed.filter((r: { actor: string }) => r.actor === 'fixture-claude');
+    const pending = owed.filter((r: { actor: string; comment: string }) => r.actor === 'fixture-claude' && r.comment !== owedLegacy[0].comment);
     expect(pending.map((r: { comment: string }) => r.comment).sort()).toEqual([one.id, two.id].sort());
     const first = pending.find((r: { comment: string }) => r.comment === one.id);
     expect(first.digest).toBe(one.amended!.digest);
