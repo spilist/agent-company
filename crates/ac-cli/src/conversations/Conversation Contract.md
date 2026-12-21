@@ -207,7 +207,10 @@ Both scans must identify the same event with complete text and a known sender.
 A structured command, read through the adapter's `command_surface`, must reproduce the command name and arguments, including corrections.
 Each event can account for only one receipt across sources.
 Both sides must have dates and their matched time spans must overlap, since an entirely earlier or later sequence could be a separate use of the same words.
-A single isolated match therefore requires a common second.
+Only unique matches within 25 seconds contribute to those spans for the same provider and path.
+A receipt later than the last such archived event remains unmatched until the archive catches up, even if earlier pairs overlap.
+An isolated match therefore requires a common second.
+An automated or withdrawn record cannot resolve a disputed match outside those spans.
 
 `captured_later` is zero only for a stable readable hook with at least one receipt, all sources present and verified, no recorded gaps, the delivery table read and every receipt accounted for.
 Otherwise it is null, `unread` gives the reason and stderr carries a coverage warning.

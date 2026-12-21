@@ -295,3 +295,23 @@ fn the_window_includes_its_limit_and_tied_receipts_pair_once_each() {
     );
     assert_eq!(accounted(&shown), [2, 3]);
 }
+
+#[test]
+fn isolated_repeats_need_a_common_second_even_with_old_meta_evidence() {
+    let old = person("old", 2, "again");
+    let rows = std::slice::from_ref(&old);
+    for second in [27, 3, 1] {
+        let (shown, warning) = read_both(rows, &[(second, "again")]);
+        unknown(&shown, &[1]);
+        assert!(warning.contains("could not be matched"), "{warning}");
+        assert_eq!(events(&shown), ["old"]);
+    }
+    assert_eq!(
+        read(rows, &[(2, "again")])["freshness"]["captured_later"],
+        0
+    );
+    let twin = [old, meta("meta", 3, "again")];
+    for second in [27, 28] {
+        unknown(&read(&twin, &[(second, "again")]), &[1]);
+    }
+}

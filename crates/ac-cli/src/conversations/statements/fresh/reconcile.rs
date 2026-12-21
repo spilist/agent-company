@@ -34,7 +34,7 @@ impl Captures {
     }
 }
 
-const EVIDENCE_WINDOW: i64 = 60;
+const EVIDENCE_WINDOW: u64 = 60;
 const MATCH_WINDOW: u64 = 25;
 
 fn account(
@@ -55,7 +55,7 @@ fn account(
                     && record.id.as_deref().is_none_or(|id| !stored.contains(id))
                     && record
                         .second
-                        .is_some_and(|second| (second - at).abs() <= EVIDENCE_WINDOW)
+                        .is_some_and(|second| second.abs_diff(at) <= EVIDENCE_WINDOW)
             })?;
             let found = cursor[source] + offset;
             cursor[source] = found + 1;
@@ -116,16 +116,7 @@ fn align(
             continue;
         };
         end = event;
-        let entry = &archived[event];
-        let Some((at, time)) = row.at.zip(instant(&entry.time)) else {
-            matches[index] = None;
-            continue;
-        };
-        if matches[index] != Some(event) || entry.sender == Sender::Unknown {
-            matches[index] = None;
-            continue;
-        }
-        if at.abs_diff(time.unix_timestamp()) > MATCH_WINDOW {
+        if matches[index] != Some(event) {
             matches[index] = None;
         }
     }
@@ -144,32 +135,47 @@ pub(super) fn reconcile(
     for &event in matches.iter().flatten() {
         uses[event] += 1;
     }
-    let senders: Vec<_> = matches
-        .into_iter()
-        .map(|matched| {
-            matched
-                .filter(|&index| uses[index] == 1)
-                .map(|index| archived[index].sender)
-                .filter(|sender| *sender != Sender::Unknown)
+    let mut spans = vec![(i64::MAX, i64::MIN, i64::MIN); hooks.source_pairs.len()];
+    let senders: Vec<_> = hooks
+        .rows
+        .iter()
+        .zip(&matches)
+        .map(|(row, matched)| {
+            let index = matched.filter(|&index| uses[index] == 1)?;
+            let entry = &archived[index];
+            let second = instant(&entry.time)?.unix_timestamp();
+            let at = row.at?;
+            if entry.sender == Sender::Unknown || at.abs_diff(second) > MATCH_WINDOW {
+                return None;
+            }
+            let (first, last, receipt) = &mut spans[row.source?];
+            *first = (*first).min(second);
+            *last = (*last).max(second);
+            *receipt = (*receipt).max(at);
+            Some(entry.sender)
         })
         .collect();
     let open: Vec<usize> = (0..hooks.rows.len())
-        .filter(|&index| senders[index].is_none())
+        .filter(|&index| matches[index].is_none())
         .collect();
     let mut accounted = open
         .iter()
         .copied()
-        .zip(account(hooks, archived, &open, evidence));
+        .zip(account(hooks, archived, &open, evidence))
+        .peekable();
     let mut result = Captures::default();
     for (index, (row, sender)) in hooks.rows.iter().zip(senders).enumerate() {
-        match sender {
+        let covered = row.source.zip(row.at).is_some_and(|(source, at)| {
+            let (first, last, receipt) = spans[source];
+            first <= receipt && at <= last
+        });
+        match sender.filter(|_| covered) {
             Some(Sender::Person) => result.person += 1,
             Some(Sender::SentByAc) => result.sent_by_ac += 1,
             Some(Sender::Automated) => result.automated += 1,
             _ => {
                 let basis = accounted
-                    .next()
-                    .filter(|(open, _)| *open == index)
+                    .next_if(|(open, _)| *open == index)
                     .and_then(|(_, basis)| basis);
                 match basis {
                     Some(Basis::Automated(label)) => result.unarchived.push(Unarchived {

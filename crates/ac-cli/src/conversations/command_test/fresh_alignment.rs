@@ -65,9 +65,9 @@ fn codex_preserves_all_receipts_across_context_and_compaction() {
     let shown = status(&store, &state, SESSION);
     assert_eq!(shown["statements"].as_array().unwrap(), &expected);
     let fresh = &shown["freshness"];
-    assert_eq!(fresh["captured_later"], 0, "{fresh}");
-    assert_eq!(fresh["captures"]["person"], 14);
-    assert_eq!(fresh["captures"]["unmatched_ids"], json!([]));
+    assert!(fresh["captured_later"].is_null());
+    assert_eq!(fresh["captures"]["person"], 13);
+    assert_eq!(fresh["captures"]["unmatched_ids"], json!([14]));
     capture(&state, &log, "codex", 41, "incomplete");
     let mut partial = fs::read(&log).unwrap();
     partial.extend_from_slice(b"{\"type\":");
@@ -77,8 +77,8 @@ fn codex_preserves_all_receipts_across_context_and_compaction() {
     let fresh = &shown["freshness"];
     assert!(fresh["captured_later"].is_null());
     assert!(fresh["unread"].to_string().contains("deferred bytes"));
-    assert_eq!(fresh["captures"]["person"], 14);
-    assert_eq!(fresh["captures"]["unmatched_ids"], json!([15]));
+    assert_eq!(fresh["captures"]["person"], 13);
+    assert_eq!(fresh["captures"]["unmatched_ids"], json!([14, 15]));
     rows.push(codex(42, "incomplete", "user"));
     write_log(&log, &rows);
     let recovered = status(&store, &state, SESSION);
@@ -369,12 +369,12 @@ fn a_late_repetition_after_a_partly_overlapping_history_stays_unknown() {
     assert!(shown["freshness"]["captured_later"].is_null());
     assert_eq!(shown["freshness"]["captures"]["unmatched_ids"], json!([2]));
     assert_eq!(shown["freshness"]["captures"]["person"], 1);
-    for second in [40, 28] {
+    for second in [40, 28, 27, 3] {
         let shown = observed_at(&rows, &[(1, "first"), (second, "again")]);
         assert!(shown["freshness"]["captured_later"].is_null(), "{second}");
         assert_eq!(shown["freshness"]["captures"]["unmatched_ids"], json!([2]));
     }
-    let shown = observed_at(&rows, &[(1, "first"), (27, "again")]);
+    let shown = observed_at(&rows, &[(1, "first"), (2, "again")]);
     assert_eq!(shown["freshness"]["captured_later"], 0);
     assert_eq!(shown["freshness"]["captures"]["unmatched_ids"], json!([]));
 }
