@@ -189,7 +189,7 @@ fn a_checkpoint_origin_never_received_is_said_to_be_unfetchable() {
     let summary = handed(&f, &r.primary);
     assert!(
         summary.contains(&format!(
-            "{checkpoint}은 이 기기에서 본 origin의 어느 참조에도 없습니다"
+            "{checkpoint}은 방금 가져온 origin의 어느 대원 인계 참조에도 없습니다"
         )),
         "{summary}"
     );
@@ -199,4 +199,64 @@ fn a_checkpoint_origin_never_received_is_said_to_be_unfetchable() {
     );
     never_the_session_ref(&summary);
     assert_eq!(r.fetch_fresh(&checkpoint), None);
+}
+
+#[test]
+fn a_task_ref_deleted_from_origin_after_an_earlier_fetch_is_not_named() {
+    let r = Remote::new();
+    let task_ref = format!("worker/worker-a@{TASK}");
+    let checkpoint = r.on(&r.author, &task_ref, "checkpoint", true);
+    git(
+        &r.primary,
+        &[
+            "fetch",
+            "-q",
+            "origin",
+            "+refs/heads/worker/*:refs/remotes/origin/worker/*",
+        ],
+    );
+    git(&r.author, &["push", "-q", "origin", "--delete", &task_ref]);
+    let f = Fixture::reporting("main", &checkpoint);
+    let summary = handed(&f, &r.primary);
+    assert!(!summary.contains("가리킵니다"), "{summary}");
+    assert!(
+        summary.contains(&format!(
+            "{checkpoint}은 방금 가져온 origin의 어느 대원 인계 참조에도 없습니다"
+        )),
+        "{summary}"
+    );
+    assert_eq!(r.fetch_fresh(&task_ref), None);
+}
+
+#[test]
+fn an_unreachable_origin_leaves_the_checkpoint_unchecked() {
+    let r = Remote::new();
+    let task_ref = format!("worker/worker-a@{TASK}");
+    let checkpoint = r.on(&r.author, &task_ref, "checkpoint", true);
+    let gone = r.dir.path().join("gone");
+    git(
+        &r.primary,
+        &["remote", "set-url", "origin", gone.to_str().unwrap()],
+    );
+    let f = Fixture::reporting("main", &checkpoint);
+    let summary = handed(&f, &r.primary);
+    assert!(
+        summary.contains(
+            "origin에 있는지 확인하지 못했습니다: origin의 인계 참조를 가져오지 못했습니다"
+        ),
+        "{summary}"
+    );
+    assert!(
+        !summary.contains("어느 대원 인계 참조에도 없습니다"),
+        "{summary}"
+    );
+    let evidence = task(&f.db)["assessments"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["evidence"][1]["observation"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(evidence.contains("origin unchecked"), "{evidence}");
 }

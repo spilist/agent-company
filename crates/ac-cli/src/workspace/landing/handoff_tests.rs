@@ -100,15 +100,14 @@ impl Fixture {
     }
 
     fn sweep(&self, holders: Option<&Holders>) -> Vec<String> {
-        run(&self.db, &self.root, "main", None, holders, &|_| None).unwrap()
+        let reaches = observe(&self.db, None, holders, &|_| None).unwrap();
+        run(&self.db, &self.root, "main", None, holders, &reaches).unwrap()
     }
 
     fn sweep_in(&self, checkout: &std::path::Path) -> Vec<String> {
         let checkout = checkout.to_owned();
-        run(&self.db, &self.root, "main", None, NEVER, &move |_| {
-            Some(checkout.clone())
-        })
-        .unwrap()
+        let reaches = observe(&self.db, None, NEVER, &move |_| Some(checkout.clone())).unwrap();
+        run(&self.db, &self.root, "main", None, NEVER, &reaches).unwrap()
     }
 
     fn phase(&self) -> String {
