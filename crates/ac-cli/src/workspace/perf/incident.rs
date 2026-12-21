@@ -26,6 +26,10 @@ pub(crate) fn automatic(task: &str) -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Baseline {
+    #[serde(default)]
+    median: bool,
+    #[serde(default)]
+    opened_by_median: bool,
     origin: Option<String>,
     id: String,
     rev: String,
@@ -106,18 +110,13 @@ impl State {
             self.retire(&id);
         }
         while let Some(retry) = self.retries.first().cloned() {
-            let valid = match retry.origin.as_deref() {
-                Some(origin) => valid_origin(&db, origin)?,
-                None => false,
-            };
-            if retry.origin.is_some() && !valid {
-                eprintln!(
-                    "Invalid AC_PERF_ORIGIN: {}",
-                    retry.origin.as_deref().unwrap()
-                );
+            let origin = retry.origin.as_deref();
+            let valid = origin.map_or(Ok(false), |o| valid_origin(&db, o))?;
+            if let Some(origin) = origin.filter(|_| !valid) {
+                eprintln!("Invalid AC_PERF_ORIGIN: {origin}");
             }
             self.record_inner(
-                if valid { retry.origin.as_deref() } else { None },
+                if valid { origin } else { None },
                 retry.previous.as_deref(),
                 &retry.current,
                 retry.installed,
@@ -245,6 +244,8 @@ impl State {
                 })
             }),
             SampleBasis::Previous => previous.map(|p| Baseline {
+                median: p.first_ms.is_some(),
+                opened_by_median: false,
                 origin: origin.map(str::to_owned),
                 id: current.id.clone(),
                 rev: p.rev.clone(),
@@ -252,8 +253,12 @@ impl State {
                 at: p.at,
             }),
         };
-        let Some(base) = baseline else { return };
-        let ratio = ratio(current.ms, base.ms);
+        let Some(mut base) = baseline else { return };
+        let first_read = self.active.as_ref().is_some_and(|a| !a.opened_by_median);
+        let Some(ms) = current.incident_ms(base.median, first_read) else {
+            return;
+        };
+        let ratio = ratio(ms, base.ms);
         if invalid && self.active.is_none() {
             if defer_invalid(installed, slow(ratio)) {
                 self.deferred = Some(base);
@@ -280,6 +285,7 @@ impl State {
             SampleAction::Skip => return,
             SampleAction::OpenWork => {
                 self.deferred = None;
+                base.opened_by_median = current.first_ms.is_some();
                 self.active = Some(base.clone());
             }
             SampleAction::Recover => self.active = None,
@@ -289,7 +295,7 @@ impl State {
             id: current.id.clone(),
             rev: current.rev.clone(),
             at: current.at,
-            ms: current.ms,
+            ms,
             baseline: base,
             recovered: matches!(action, SampleAction::Recover),
         });

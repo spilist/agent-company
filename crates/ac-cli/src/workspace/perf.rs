@@ -68,9 +68,24 @@ struct Row {
     // phase maps on every board and ETag read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     build: Option<Box<RawValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_ms: Option<f64>,
     rev: String,
     at: i64,
     ms: f64,
+}
+
+impl Row {
+    fn incident_ms(&self, median: bool, first_read: bool) -> Option<f64> {
+        if median {
+            return self.first_ms.map(|_| self.ms);
+        }
+        Some(if first_read {
+            self.first_ms.unwrap_or(self.ms)
+        } else {
+            self.ms
+        })
+    }
 }
 
 fn optional<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
@@ -222,7 +237,7 @@ fn append_with_validation(
     origin: Option<&str>,
     invalid: bool,
     transient: bool,
-    build: Option<timing::Build>,
+    build: Option<(f64, timing::Build)>,
 ) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
@@ -255,7 +270,8 @@ fn append_with_validation(
     let mut current = Row {
         id,
         state: None,
-        build: build.and_then(|b| to_raw_value(&b).ok()),
+        first_ms: build.as_ref().map(|b| b.0),
+        build: build.and_then(|(_, b)| to_raw_value(&b).ok()),
         local_ms,
         ci,
         rev: revision.to_string(),
@@ -335,6 +351,7 @@ pub(crate) fn status(store: &Path) -> Perf {
     for row in &mut history {
         row.state = None;
         row.build = None;
+        row.first_ms = None;
         row.id.clear();
     }
     let mut result = Perf {
@@ -406,7 +423,7 @@ pub(crate) fn status(store: &Path) -> Perf {
     let (level, summary) = match ratio {
         Some(r) if slow(ratio) => (
             Level::Attention,
-            format!("state-build: regression {pair} = {r:.1}x (quiet store, show once)"),
+            format!("state-build: regression {pair} = {r:.1}x"),
         ),
         Some(r) => (Level::Ok, format!("state-build: {pair} = {r:.1}x")),
         None => (
