@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn close(fd: i32) -> i32;
 }
 
+mod browser_lean;
 #[path = "isolated/portable.rs"]
 mod portable;
 #[cfg(test)]
@@ -21,7 +22,6 @@ mod portable_tests;
 #[cfg(test)]
 #[path = "isolated/tests.rs"]
 mod tests;
-mod browser_lean;
 const CLIENTS: [&str; 3] = ["ac", "overlord", "tmux"];
 const PRIVATE: &str = "/tmp/home";
 
