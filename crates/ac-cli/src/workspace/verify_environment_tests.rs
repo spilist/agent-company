@@ -56,7 +56,7 @@ fn descriptor_worst_case_stays_within_the_carried_receipt_bound() {
     };
     let receipt = format!(
         "{}\n{}\n{}\n{}\n",
-        "1".repeat(40),
+        "1".repeat(64),
         u64::MAX,
         "macos",
         fields.canonical()

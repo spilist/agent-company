@@ -187,6 +187,18 @@ fn macos_scope_ignores_unrun_lake_playwright_and_chromium_but_keeps_own_pins() {
     write_receipt(repo, &tree, &receipt_text(&tree, &fields, "macos", 123));
     let accepted = admission(repo, Some(&commit), Some(&fields.canonical()));
     assert!(accepted.receipt.is_some(), "{:?}", accepted.reason);
+    let mut macos_package = fields.clone();
+    macos_package.playwright = "1.60.0".into();
+    write_receipt(
+        repo,
+        &tree,
+        &receipt_text(&tree, &macos_package, "macos", 123),
+    );
+    assert!(
+        admission(repo, Some(&commit), Some(&macos_package.canonical()))
+            .receipt
+            .is_some()
+    );
     let mut wrong = fields.clone();
     wrong.rustc = "1.99.0".into();
     write_receipt(repo, &tree, &receipt_text(&tree, &wrong, "macos", 123));

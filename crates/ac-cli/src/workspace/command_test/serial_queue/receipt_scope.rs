@@ -30,7 +30,7 @@ fn a_stale_environment_receipt_stays_out_and_one_repair_comment_asks_for_a_new_r
     w.stop();
     w.start();
     let current = fixture_environment();
-    let stale = current.replace("playwright=1.65.2", "playwright=1.65.1");
+    let stale = current.replace("node=26.14.0", "node=26.14.1");
     let mut request = report_request(&task, "stale", &commit, expected);
     request["gate"]["environment"] = json!(stale);
     w.apply("stale-report", "worker-a", request);

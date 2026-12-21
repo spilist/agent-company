@@ -170,7 +170,7 @@ pub(super) fn reason(
             }
         }
         Some((Some(_), _, _, _)) => Some(MISSING.into()),
-        Some((None, _, _, _)) => Some(MISSING.into()),
+        Some((None, _, _, _)) => Some(OUTDATED.into()),
         _ => Some(MISSING.into()),
     })
 }

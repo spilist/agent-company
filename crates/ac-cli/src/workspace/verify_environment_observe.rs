@@ -64,7 +64,9 @@ fn relevant_env_digest() -> String {
                 k.as_str(),
                 "RUSTFLAGS"
                     | "CARGO_ENCODED_RUSTFLAGS"
+                    | "RUSTC"
                     | "RUSTC_WRAPPER"
+                    | "RUSTUP_HOME"
                     | "RUSTUP_TOOLCHAIN"
                     | "NODE_OPTIONS"
                     | "NODE_ENV"
@@ -76,7 +78,10 @@ fn relevant_env_digest() -> String {
                     | "TZ"
                     | "LANG"
                     | "LC_ALL"
-            ) || k.starts_with("CARGO_BUILD_");
+            ) || (k.starts_with("CARGO_")
+                && k != "CARGO_MANIFEST_DIR"
+                && k != "CARGO_MANIFEST_PATH"
+                && !k.starts_with("CARGO_PKG_"));
             include.then_some((k, v))
         })
         .collect();

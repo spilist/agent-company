@@ -195,7 +195,13 @@ impl EnvironmentFields {
                                 .bytes()
                                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
                 }
-                "tlc" | "nose" | "env" => {
+                "env" => {
+                    value.len() == 16
+                        && value
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                }
+                "tlc" | "nose" => {
                     value == "missing"
                         || (value.len() == 16
                             && value
@@ -319,6 +325,8 @@ impl EnvironmentFields {
                 self.require(
                     scope,
                     &[
+                        ("arch", &self.arch),
+                        ("env", &self.env),
                         ("rustc", &self.rustc),
                         ("cargo", &self.cargo),
                         ("node", &self.node),
@@ -351,6 +359,8 @@ impl EnvironmentFields {
                 self.require(
                     scope,
                     &[
+                        ("arch", &self.arch),
+                        ("env", &self.env),
                         ("rustc", &self.rustc),
                         ("cargo", &self.cargo),
                         ("node", &self.node),
@@ -373,6 +383,8 @@ impl EnvironmentFields {
                 self.require(
                     scope,
                     &[
+                        ("arch", &self.arch),
+                        ("env", &self.env),
                         ("rustc", &self.rustc),
                         ("cargo", &self.cargo),
                         ("node", &self.node),
@@ -409,10 +421,7 @@ impl EnvironmentFields {
                 self.node, pins.node
             ));
         }
-        if scope != Scope::Docs
-            && self.playwright != "missing"
-            && self.playwright != pins.playwright
-        {
+        if scope == Scope::Full && self.playwright != pins.playwright {
             return Err(format!(
                 "verification receipt playwright {} does not match the report tree pin {}",
                 self.playwright, pins.playwright
