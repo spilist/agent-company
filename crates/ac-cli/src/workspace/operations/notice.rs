@@ -117,9 +117,10 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                     detail("mode")
                 ),
                 Some("outside_queue") if handoff["unpassed"].is_string() => format!(
-                    " Outside automatic queue (declared: {}); report not passed ({}), so no automatic retry or publication follows. Return the task for a passing report or decide manual delivery.",
+                    " Outside automatic queue (declared: {}); report not passed ({}). {}",
                     detail("reason"),
-                    detail("unpassed")
+                    detail("unpassed"),
+                    detail("next")
                 ),
                 Some("outside_queue") => format!(
                     " Outside automatic queue (declared: {}). Respect manual or private delivery. If an authorized handoff was missed, return the latest report for correction before publication.",
@@ -130,12 +131,11 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                     detail("reason"),
                     detail("next")
                 ),
-                Some("not_queued") if handoff["next"].is_string() => {
-                    format!(" Not queued ({}). {}", detail("reason"), detail("next"))
-                }
-                Some("not_queued") => {
-                    format!(" ac:queue present but not queued ({}).", detail("reason"))
-                }
+                Some("not_queued") => format!(
+                    " ac:queue present but not queued ({}). {}",
+                    detail("reason"),
+                    detail("next")
+                ),
                 Some("not_applicable") => format!(
                     " Automatic queue not applicable ({}).{}",
                     detail("reason"),

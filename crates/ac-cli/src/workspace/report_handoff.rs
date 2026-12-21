@@ -82,30 +82,42 @@ fn check(db: &Connection, command: &Command) -> Result<Option<Value>> {
             .iter()
             .map(|e| (Some(e.reference.as_str()), Some(e.observation.as_str()))),
     );
-    if let (Some(reason), true) = (unpassed, queued) {
-        if mode.is_none() {
-            return Ok(Some(json!({
-                "status":"not_queued","reason":format!("{reason} and duplicate ac:queue rows"),
-                "next":"No automatic retry or publication follows. Main must return the task for a passing report with exactly one authorized ac:queue row or one ac:outside-queue reason."
-            })));
-        }
-        return Ok(Some(json!({"status":"not_queued","reason":reason})));
-    }
-    if let (Some(reason), true) = (unpassed, bare) {
-        return Ok(Some(json!({
-            "status":"not_queued","reason":reason,"row":"none",
-            "next":"Nothing is published or retried. Fix the missing condition and send a passing report with one ac:queue or ac:outside-queue row, or have main decide manual delivery."
-        })));
-    }
-    if declared.is_empty() && landing::generated::serial_entry(true, mode.is_some(), &mode) {
-        return Ok(Some(json!({"status":"handoff_recorded","mode":mode})));
-    }
-    if let [reason] = declared[..] {
-        let mut held = json!({"status":"outside_queue","reason":reason});
-        if let Some(unpassed) = unpassed {
-            held["unpassed"] = json!(unpassed);
+    let valid = landing::generated::serial_entry(true, mode.is_some(), &mode);
+    if let [why] = declared[..] {
+        let mut held = json!({"status":"outside_queue","reason":why});
+        if let Some(reason) = unpassed {
+            held["unpassed"] = json!(reason);
+            held["next"] = json!(
+                "There is no automatic retry or publication. Main must return the task for verification or decide manual delivery."
+            );
         }
         return Ok(Some(held));
+    }
+    if let (Some(reason), true) = (unpassed, declared.is_empty()) {
+        let mut held = json!({"status":"not_queued","reason":reason});
+        if bare {
+            held["row"] = json!("none");
+        } else if mode.is_none() {
+            held["reason"] = json!(format!("{reason} and duplicate ac:queue rows"));
+        } else if !valid {
+            held["reason"] = json!(format!("{reason} and invalid ac:queue mode"));
+        }
+        held["next"] = if commit.is_some()
+            && gate.as_ref().is_some_and(|g| g.status == GateStatus::Fail)
+            && mode.is_some()
+        {
+            json!(
+                "Check for one automatic retry per task and commit. Main must return the task if no retry follows. Verify and resubmit with a passing gate and a valid handoff choice."
+            )
+        } else {
+            json!(
+                "No automatic retry or publication follows. Main must return the task so the worker can verify the commit and resubmit with a passing gate and exactly one authorized ac:queue row or one ac:outside-queue reason."
+            )
+        };
+        return Ok(Some(held));
+    }
+    if valid {
+        return Ok(Some(json!({"status":"handoff_recorded","mode":mode})));
     }
     Err(refusal(match (queued, declared.len()) {
         (true, _) => "duplicate or invalid ac:queue",

@@ -222,12 +222,12 @@ fn nonqueue_submissions_remain_ordinary_reports() {
 #[test]
 fn unpassed_reports_are_accepted_and_a_queue_row_is_named_not_queued() {
     for (status, reason) in [
-        ("fail", "gate failed"),
         ("not_run", "gate not run"),
         ("omitted", "gate not supplied"),
         ("no-commit", "no commit"),
+        ("fail", "gate failed"),
     ] {
-        for row in [false, true] {
+        for row in [true, false] {
             let c = open(true, false);
             let mut r = c.report(if row { &["routine"] } else { &[] });
             match status {
@@ -239,22 +239,38 @@ fn unpassed_reports_are_accepted_and_a_queue_row_is_named_not_queued() {
                 }
                 _ => r["gate"]["status"] = json!(status),
             }
-            let h = handoff(c.submit(r));
-            if row {
-                assert_eq!(h, json!({"status":"not_queued","reason":reason}));
-                assert!(c.note().contains(&format!("not queued ({reason})")));
+            let h = handoff(c.submit(r.clone()));
+            assert_eq!(h["status"], "not_queued", "{status}: {h}");
+            assert_eq!(h["reason"], reason);
+            let next = h["next"].as_str().expect("missing handoff next step");
+            let note = c.note();
+            assert!(note.contains(next) && note.contains(reason), "{note}");
+            assert!(!note.contains("Main must read the external review"));
+            if row && status == "fail" {
+                assert!(next.contains("one automatic retry") && next.contains("if no retry"));
             } else {
-                assert_eq!(h["status"], "not_queued", "{status}: {h}");
-                assert_eq!(h["reason"], reason);
-                assert_eq!(h["row"], "none");
-                assert!(h["next"].as_str().unwrap().contains("Nothing is published"));
-                let note = c.note();
-                assert!(note.contains(&format!("report not passed ({reason})")));
-                assert!(note.contains("neither ac:queue nor ac:outside-queue"));
-                assert!(!note.contains("Main must read the external review"));
+                assert!(next.contains("No automatic retry") && next.contains("Main must return"));
+                assert!(next.contains("verify") && next.contains("resubmit"));
             }
+            if row {
+                assert!(note.contains("ac:queue present"));
+            } else {
+                assert_eq!(h["row"], "none");
+                assert!(note.contains("neither ac:queue nor ac:outside-queue"));
+            }
+            assert_eq!(handoff(c.submit(r)), h);
         }
     }
+}
+#[test]
+fn invalid_mode_needs_correction_even_when_a_failed_gate_can_retry() {
+    let c = open(true, false);
+    let mut r = c.report(&["routine "]);
+    r["gate"]["status"] = json!("fail");
+    let h = handoff(c.submit(r));
+    assert_eq!(h["reason"], "gate failed and invalid ac:queue mode");
+    assert!(h["next"].as_str().unwrap().contains("one automatic retry"));
+    assert!(c.note().contains("invalid ac:queue mode"));
 }
 #[test]
 fn duplicate_queue_rows_explain_why_a_failed_gate_will_not_retry() {
@@ -295,15 +311,14 @@ fn unpassed_report_with_a_declared_hold_keeps_the_declaration_and_names_the_next
             _ => r["gate"]["status"] = json!(status),
         }
         let h = handoff(c.submit(r));
-        assert_eq!(
-            h,
-            json!({"status":"outside_queue","reason":DECLARED,"unpassed":reason}),
-            "{status}"
-        );
+        assert_eq!(h["status"], "outside_queue");
+        assert_eq!(h["reason"], DECLARED);
+        assert_eq!(h["unpassed"], reason);
+        assert!(c.note().contains(h["next"].as_str().unwrap()));
         let note = c.note();
         assert!(note.contains(&format!("Outside automatic queue (declared: {DECLARED})")));
         assert!(note.contains(&format!("report not passed ({reason})")));
-        assert!(note.contains("no automatic retry or publication follows"));
+        assert!(note.contains("no automatic retry or publication"));
         assert!(!note.contains("Main must read the external review"));
     }
     let c = open(false, false);

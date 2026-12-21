@@ -104,7 +104,13 @@ Never include the row for private work or when publication is forbidden.
 A recorded report without this handoff stays outside the queue, including PRs opened before activation.
 While the queue is enabled, the server refuses an ac report with a passing gate and a full commit that has neither a valid row nor exactly one `{"reference":"ac:outside-queue","observation":"<why>"}` row; nothing is recorded, the take stays open and the corrected request can reuse its key.
 Use the `ac:outside-queue` row for intended manual, private or unapproved delivery, never both rows; a report with both is refused whether or not the queue is enabled.
-The receipt's `result.handoff.status` says `handoff_recorded`, `outside_queue`, `not_queued` (an `ac:queue` row, or no handoff row at all, without a passing gate or commit; the no-row case adds `row: none` and a `next` step, and the report is still accepted with no publication inferred) or `not_applicable`, and main's report notice names the same state before the summary. An unpassed report (failed or unrun gate, omitted gate, no commit) that carries one `ac:outside-queue` row keeps `outside_queue` with the extra `unpassed` reason, and main's notice says no automatic retry or publication follows, so main returns the task or decides manual delivery.
+The receipt's `result.handoff.status` says `handoff_recorded`, `outside_queue`, `not_queued` or `not_applicable`.
+Main's report notice names the same state before the summary.
+For every `not_queued` report, read `result.handoff.next` or the same instruction in the notice.
+A missing commit, omitted gate, unrun gate or missing handoff row requires main to return the task for verification and resubmission.
+For a failed gate with a commit and a single queue row, check for the same-commit retry before returning the task.
+An unpassed report with one `ac:outside-queue` row keeps the declared reason and adds `unpassed` and `next`.
+Main can return the task or decide manual delivery while respecting the hold.
 With duplicate `ac:queue` rows, an unpassed report is accepted as `not_queued`. The receipt and notice name both problems and explain that main must return the task for correction because automatic retry requires a single row.
 A recorded handoff is not yet a queue result; follow the task for it.
 If an authorized handoff was missed, the consumer can return the current report with the specific gap and request fresh verification from its checkpoint.
