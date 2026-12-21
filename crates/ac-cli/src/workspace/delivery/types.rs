@@ -1,4 +1,4 @@
-use super::generated::Receiver;
+use super::generated::{Receiver, Refusal};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -45,9 +45,26 @@ pub struct Observation {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
     pub detail: String,
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub blocked: bool,
     pub observed_at: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<Message>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<Refusal>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct PendingMessage {
+    pub id: String,
+    pub actor: String,
+    pub recorded_at: String,
+    pub body: String,
+    pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amended_at: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -57,6 +74,8 @@ pub struct Pending {
     pub count: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub commander: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub messages: Vec<PendingMessage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_at: Option<String>,
 }
