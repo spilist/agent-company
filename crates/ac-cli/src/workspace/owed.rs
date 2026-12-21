@@ -77,7 +77,8 @@ fn commander_settlements(
 ) -> Result<HashMap<String, (u64, u64)>> {
     let mut events = db.prepare(&format!(
         "WITH scope AS (SELECT id FROM workspace_threads WHERE ?1 IS NULL OR session=?1)
-         SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post' ELSE 'plain' END,
+         SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post'
+                     WHEN json_type(c.source,'$.record.receiver') IS NULL THEN 'legacy' ELSE 'plain' END,
                 c.id,c.digest,c.actor
          FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
          WHERE c.thread IN (SELECT thread FROM workspace_comments WHERE actor='commander' AND thread IN scope)
@@ -103,7 +104,7 @@ fn commander_settlements(
          SELECT o.thread,r.sequence,o.kind,o.source,
                 CASE WHEN o.kind='resolved' THEN json_extract(r.request,'$.command.digest')
                      ELSE COALESCE(json_extract(r.request,'$.command.reply_digest'),
-                         (SELECT digest FROM workspace_comments WHERE id=o.source AND o.id=o.reference)) END,NULL
+                         (SELECT digest FROM workspace_comments WHERE id=o.source)) END,NULL
          FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
          JOIN workspace_threads t ON t.id=o.thread
          WHERE o.thread IN scope AND ((o.kind IN ('answered','declined') AND EXISTS(
@@ -115,7 +116,7 @@ fn commander_settlements(
     ))?;
     let mut rows = events.query([only])?;
     let mut settled = HashMap::new();
-    let mut pending = BTreeMap::<String, (String, HashSet<String>)>::new();
+    let mut pending = BTreeMap::<String, (String, bool, HashSet<String>)>::new();
     let mut thread = String::new();
     let mut versions = 0_u64;
     while let Some(row) = rows.next()? {
@@ -127,11 +128,12 @@ fn commander_settlements(
         }
         let order = u64::try_from(row.get::<_, i64>(1)?)?;
         let kind: String = row.get(2)?;
-        if kind == "plain" {
-            if let Some((id, (_, readers))) = pending.first_key_value()
+        if kind == "plain" || kind == "legacy" {
+            if let Some((id, (_, edited, readers))) = pending.first_key_value()
                 && generated::plain_reply_settles(
                     pending.len() as u64,
                     versions == 1,
+                    kind == "legacy" && !edited,
                     readers.contains(&row.get::<_, String>(5)?),
                 )
             {
@@ -149,8 +151,8 @@ fn commander_settlements(
                 pending.clear();
             }
             versions += 1;
-            pending.insert(id, (digest, HashSet::new()));
-        } else if let Some((current, readers)) = pending.get_mut(&id)
+            pending.insert(id, (digest, kind == "edit", HashSet::new()));
+        } else if let Some((current, _, readers)) = pending.get_mut(&id)
             && generated::reply_matches(&id, current, &id, &digest)
         {
             if kind == "read" {

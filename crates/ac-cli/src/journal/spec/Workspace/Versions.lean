@@ -25,17 +25,23 @@ theorem an_unknown_digest_is_not_a_version (versions : List String) (digest : St
   unknown
 
 /-- A plain comment can settle only the sole pending commander target at that point
-in request order. Other than the original singleton, the author must have read its version. -/
-def plainReplySettles (pending : Nat) (singleUnamended acknowledgedLatest : Bool) : Bool :=
-  pending == 1 && (singleUnamended || acknowledgedLatest)
+in request order. Other than the original singleton, the author must have read its version,
+or the comment predates write-time responsibility records and the target is still unamended. -/
+def plainReplySettles (pending : Nat) (singleUnamended legacyUnamended acknowledgedLatest : Bool) : Bool :=
+  pending == 1 && (singleUnamended || legacyUnamended || acknowledgedLatest)
 
-theorem plain_reply_needs_a_unique_read_target (pending : Nat) (singleUnamended acknowledgedLatest : Bool) :
-    plainReplySettles pending singleUnamended acknowledgedLatest = true ↔
-      pending = 1 ∧ (singleUnamended = true ∨ acknowledgedLatest = true) := by
-  simp [plainReplySettles]
+theorem plain_reply_needs_a_unique_read_target (pending : Nat)
+    (singleUnamended legacyUnamended acknowledgedLatest : Bool) :
+    plainReplySettles pending singleUnamended legacyUnamended acknowledgedLatest = true ↔
+      pending = 1 ∧ (singleUnamended = true ∨ legacyUnamended = true ∨ acknowledgedLatest = true) := by
+  simp [plainReplySettles, or_assoc]
 
-theorem reading_both_does_not_choose_a_target (pending : Nat) (multiple : 1 < pending) :
-    plainReplySettles pending false true = false := by
+theorem reading_both_does_not_choose_a_target (pending : Nat) (legacy : Bool) (multiple : 1 < pending) :
+    plainReplySettles pending false legacy true = false := by
   simp [plainReplySettles, Nat.ne_of_gt multiple]
+
+theorem a_new_note_after_a_follow_up_needs_a_read (pending : Nat) :
+    plainReplySettles pending false false false = false := by
+  simp [plainReplySettles]
 
 end AcWorkspace

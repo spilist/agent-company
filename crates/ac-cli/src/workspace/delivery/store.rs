@@ -195,7 +195,11 @@ pub(super) fn claim(
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
     let commander = kind == "main" && rows.iter().any(|r| r.actor == "commander");
-    let reply = render::reply(&thread, commander);
+    let reply = render::reply(
+        &thread,
+        commander,
+        rows.iter().any(|r| r.actor == "commander"),
+    );
     let mut blocks = vec![];
     for row in &rows {
         blocks.push(render::block(

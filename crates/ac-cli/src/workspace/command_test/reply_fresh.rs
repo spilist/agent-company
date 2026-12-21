@@ -352,3 +352,40 @@ fn an_exact_resolution_and_the_note_it_left_unambiguous_survive_reassignment() {
     w.apply("return", "worker-a", json!({"operation":"return_thread","thread":thread,"generation":generation(),"session":"worker-b"}));
     assert_eq!(w.show()["owed_replies"], json!([]));
 }
+
+#[test]
+fn a_note_saved_before_receivers_were_recorded_keeps_answering_the_sole_unamended_request() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    w.apply("first-answer", "worker-a", json!({"operation":"comment","thread":thread,"body":"Answering the first request."}));
+    w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
+    w.apply("second-answer", "worker-a", json!({"operation":"comment","thread":thread,"body":"Answering the follow-up."}));
+    assert!(owed(&w.show(), "follow").is_some(), "a new note after a follow-up needs a read of that text");
+    let legacy = |ids: &[&str]| {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        for id in ids {
+            db.execute("UPDATE workspace_comments SET source=json_remove(source,'$.record.receiver') WHERE id=?1", [id]).unwrap();
+        }
+    };
+    legacy(&["first-answer", "second-answer"]);
+    assert_eq!(w.show()["owed_replies"], json!([]), "upgrading does not reopen what the old rule settled");
+    w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"follow","body":"Corrected follow-up."}));
+    w.apply("third-answer", "worker-a", json!({"operation":"comment","thread":thread,"body":"Old-style note."}));
+    legacy(&["third-answer"]);
+    assert!(owed(&w.show(), "follow").is_some(), "a legacy note never settles a corrected text");
+}
+
+#[test]
+fn an_explicit_outcome_link_closes_the_unamended_request_it_names() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    w.apply("follow", "commander", json!({"operation":"comment","thread":thread,"body":"A separate request."}));
+    w.apply("note", "worker-a", json!({"operation":"comment","thread":thread,"body":"Not doing this one."}));
+    assert!(owed(&w.show(), "follow").is_some());
+    w.apply("link", "worker-a", json!({"operation":"message_outcome","thread":thread,"source":"follow","kind":"declined","reference":"note","reason":"Out of scope."}));
+    let view = w.show();
+    assert_eq!(view["owed_replies"], json!([]));
+    assert_eq!(outcomes(&view, "follow")[0]["kind"], "declined");
+    w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"follow","body":"Corrected follow-up."}));
+    assert!(owed(&w.show(), "follow").is_some(), "a correction reopens what the link closed");
+}

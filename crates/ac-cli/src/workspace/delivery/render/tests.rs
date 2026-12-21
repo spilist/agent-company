@@ -1,4 +1,4 @@
-use super::{Entry, block, heading, text};
+use super::{Entry, block, heading, reply, text};
 use crate::workspace::delivery::{generated, mention};
 
 fn entry(body: &str) -> Entry<'_> {
@@ -113,4 +113,22 @@ fn a_correction_says_whose_it_is_and_what_it_replaces() {
         )
     );
     assert_eq!(text.lines().nth(2), Some("> the fixed text"));
+}
+
+#[test]
+fn only_a_batch_holding_a_commander_message_prescribes_the_exact_reply() {
+    let owed = reply("t", false, true);
+    assert!(
+        owed.contains("ac workspace reply --to t COMMENT DIGEST 'TEXT'"),
+        "{owed}"
+    );
+    let plain = reply("t", false, false);
+    assert!(
+        plain.contains("Reply on the page: ac workspace reply t 'TEXT'"),
+        "{plain}"
+    );
+    assert!(
+        !plain.contains("--to"),
+        "nothing is owed for a message without the commander: {plain}"
+    );
 }

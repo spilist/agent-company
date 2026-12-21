@@ -230,7 +230,10 @@ A commander message is selected by its latest original comment order.
 An amendment requested after that latest message opens its message's debt without displacing a newer follow-up.
 A legacy reply or promise recorded with its own target but no author-supplied digest can identify only the unamended original.
 A plain comment can settle only the sole pending commander message when that comment was recorded, in workspace request order.
-It requires either a single unamended commander message in the conversation or the author's prior hand acknowledgement of that exact version.
+It requires a single unamended commander message in the conversation, the author's prior hand acknowledgement of that exact version, or a comment recorded before the `receiver` field whose sole pending target is still unamended, so upgrading reopens nothing the earlier order rule settled.
+Only `comment` operations count; the comment a promise resolution or another operation writes answers nothing.
+An explicit `message_outcome` link without a digest applies to the source's original text, so it closes an unamended request and a later amendment reopens it.
+A resolution is checked against the owed session and exact version when written and later route changes do not undo it.
 When two messages are pending, even reading both leaves both open until a reply or resolution identifies its target.
 A comment counts as a reply only when its author was the conversation's receiver when it was written; the comment's record keeps that fact as `receiver`, and a comment recorded before that field falls back to the current route.
 A later answer or correction cannot assign an earlier comment to a different target.
