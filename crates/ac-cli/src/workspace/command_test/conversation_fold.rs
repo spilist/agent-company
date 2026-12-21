@@ -244,3 +244,44 @@ fn explicit_outcome_digest_is_current_only_for_the_amended_text() {
     db.execute("UPDATE workspace_requests SET request=json_set(request,'$.command.reply_digest','old-digest') WHERE key='reply'", []).unwrap();
     assert_eq!(thread_view(&w, &main)["finished"], json!(false));
 }
+
+#[test]
+fn open_promise_against_a_decision_answer_keeps_an_agent_started_thread_unfinished() {
+    let w = Workspace::new();
+    start(&w);
+    let thread = w.apply(
+        "agent-thread",
+        "worker-a",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Which road?","session":"worker-a"}),
+    )["result"]["thread"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let asked = w.apply(
+        "ask",
+        "worker-a",
+        json!({"operation":"question","thread":thread,"basis":thread_view(&w,&thread)["basis"],"body":"Choose A or B.","options":["A","B"],"respondent":"commander","affects":[],"supersedes":null}),
+    )["result"]
+        .clone();
+    let answer = w.apply(
+        "answer",
+        "commander",
+        json!({"operation":"answer","thread":thread,"question":asked["id"],"basis":asked["response_basis"],"body":"A"}),
+    );
+    let answer_id = answer["result"]["answer"].as_str().unwrap().to_owned();
+    assert_eq!(thread_view(&w, &thread)["finished"], json!(true));
+    w.apply(
+        "promise",
+        "worker-a",
+        json!({"operation":"promise","thread":thread,"source":answer_id,"body":"Deliver A tomorrow.","deadline":"2099-01-01T00:00:00Z"}),
+    );
+    assert_eq!(thread_view(&w, &thread)["finished"], json!(false));
+    assert_eq!(thread_view(&w, &thread)["done"], json!(false));
+    w.apply(
+        "withdraw",
+        "worker-a",
+        json!({"operation":"resolve_promise","thread":thread,"promise":"promise","evidence":null,"reason":"No longer needed."}),
+    );
+    assert_eq!(thread_view(&w, &thread)["finished"], json!(true));
+    assert_eq!(thread_view(&w, &thread)["done"], json!(true));
+}

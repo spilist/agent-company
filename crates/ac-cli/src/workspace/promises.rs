@@ -31,6 +31,12 @@ pub struct Promise {
     alert: bool,
 }
 
+impl Promise {
+    pub(crate) fn source(&self) -> &str {
+        &self.source
+    }
+}
+
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     super::owed::check_request(db, request, facts.session)?;
     if let Command::ResolvePromise {

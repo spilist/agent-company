@@ -9,6 +9,7 @@ pub(crate) struct Completion<'a> {
     outcomes: HashMap<&'a str, Vec<&'a Outcome>>,
     phases: HashMap<&'a str, Phase>,
     open: HashSet<&'a str>,
+    open_sources: HashSet<&'a str>,
 }
 
 fn is_decision(comment: &Comment, questions: &[QuestionView]) -> bool {
@@ -45,6 +46,11 @@ impl<'a> Completion<'a> {
                 .filter(|p| p.status == "open")
                 .map(|p| p.id.as_str())
                 .collect(),
+            open_sources: promises
+                .iter()
+                .filter(|p| p.status == "open")
+                .map(|p| p.source())
+                .collect(),
         }
     }
 
@@ -78,8 +84,17 @@ impl<'a> Completion<'a> {
         comments: &[Comment],
         questions: &[QuestionView],
     ) -> bool {
+        if self.open_sources.contains(comment.id.as_str()) {
+            return false;
+        }
         if is_decision(comment, questions) {
-            return true;
+            return self
+                .outcomes
+                .get(comment.id.as_str())
+                .into_iter()
+                .flatten()
+                .filter(|row| applies(comment, row))
+                .all(|row| self.handled(thread, row, comments));
         }
         if is_question_body(comment, questions) {
             if comment.actor == "commander" {

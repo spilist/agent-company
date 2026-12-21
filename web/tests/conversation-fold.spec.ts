@@ -348,6 +348,69 @@ test('Recent pairs each answer with its remark, distinguishes work and declined,
   } finally { await f.close(); }
 });
 
+test('an open promise against a decision answer keeps the conversation unfolded until it closes', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.start();
+    await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Seed message', session: 'fixture-codex' });
+    await f.enroll();
+    const thread = (await f.apply('fixture-codex', { operation: 'discuss', target: { kind: 'main' }, body: 'Agent started decision with promise', session: 'fixture-codex' })).result.thread as string;
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Choose a road?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null });
+    const answer = await f.apply('commander', { operation: 'answer', thread, question: asked.result.id, basis: asked.result.response_basis, body: 'A' });
+    const answerId = answer.result.answer as string;
+    const promise = await f.apply('fixture-codex', { operation: 'promise', thread, source: answerId, body: 'Deliver A tomorrow.', deadline: '2099-01-01T00:00:00Z' });
+    expect((await f.thread(thread)).finished).toBe(false);
+    expect((await f.thread(thread)).done).toBe(false);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    let card = page.locator(`[data-recent="${thread}"]`);
+    await expect(card).toBeVisible();
+    const row = card.locator(`[data-said="${answerId}"]`);
+    await expect(row).toContainText('Decision');
+    await expect(row).toContainText('Promise · open');
+    await expect(row).toContainText('Deliver A tomorrow.');
+    await f.apply('fixture-codex', { operation: 'resolve_promise', thread, promise: promise.result.promise, evidence: null, reason: 'No longer needed.' });
+    expect((await f.thread(thread)).finished).toBe(true);
+    expect((await f.thread(thread)).done).toBe(true);
+    await page.reload();
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    await expect(page.locator(`[data-recent="${thread}"]`)).toHaveCount(0);
+    await page.locator('details.finished summary').click();
+    card = page.locator(`[data-recent="${thread}"]`);
+    await expect(card).toContainText('Decision');
+    await expect(card).not.toContainText('Promise · open');
+  } finally { await f.close(); }
+});
+
+test('an amended request marks a linked old outcome Earlier text while an untargeted post stays an ordinary message', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Original request', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const request = (await f.state()).comments.find(c => c.thread === thread && c.body === 'Original request')!;
+    const answer = await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answer before edit' });
+    await f.apply('fixture-codex', { operation: 'message_outcome', thread, source: request.id, kind: 'answered', reference: answer.result.comment });
+    await f.apply('commander', { operation: 'amend', thread, comment: request.id, body: 'Amended request' });
+    const untargeted = await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Untargeted note after edit' });
+    expect((await f.thread(thread)).finished).toBe(false);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const row = page.locator(`[data-recent="${thread}"] [data-said="${request.id}"]`);
+    await expect(row).toContainText('Edited');
+    await expect(row).toContainText('Earlier text · Answered');
+    await expect(row).toContainText('Answer before edit');
+    await expect(row).toContainText('No outcome yet');
+    await expect(page.locator(`[data-recent="${thread}"]`)).not.toContainText('Untargeted note after edit');
+    await page.locator(`[data-recent="${thread}"]`).getByRole('link').click();
+    const conversation = page.getByRole('complementary', { name: 'Selected conversation' });
+    const ordinary = conversation.locator(`[data-entry="message:${untargeted.result.comment}"]`);
+    await expect(ordinary).toContainText('Untargeted note after edit');
+    await expect(ordinary.locator('[data-outcome-detail]')).toHaveCount(0);
+  } finally { await f.close(); }
+});
+
 test('generated outcome rule matches every kind and flag combination', () => {
   for (const kind of ['answered', 'declined', 'resolved', 'work', 'other', 'unknown']) {
     for (const current of [false, true]) {

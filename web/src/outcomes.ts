@@ -74,14 +74,6 @@ function questionView(data: Workspace, comment: Comment, question: Question): Ha
 
 export function messageHandling(data: Workspace, comment: Comment): { decision?: Question; current: HandlingView[]; earlier: HandlingView[]; handled: boolean } {
   const decision = decisionOf(data, comment);
-  if (decision) {
-    return {
-      decision,
-      current: [{ key: `decision:${comment.id}`, kind: 'decision', label: 'Decision', detail: firstLine(decision.body, 140), actor: null, applies: true, handled: true, tone: 'decision', question: decision }],
-      earlier: [],
-      handled: true,
-    };
-  }
   const question = questionOf(data, comment);
   if (question && comment.actor === 'commander') {
     const view = questionView(data, comment, question);
@@ -91,16 +83,18 @@ export function messageHandling(data: Workspace, comment: Comment): { decision?:
   const views = messageOutcomes(data, comment.id).map((outcome, index) => ({ ...outcomeView(data, comment, outcome), key: String(index) }));
   const current = views.filter(view => view.applies);
   const earlier = views.filter(view => !view.applies);
+  if (decision) {
+    current.unshift({ key: `decision:${comment.id}`, kind: 'decision', label: 'Decision', detail: firstLine(decision.body, 140), actor: null, applies: true, handled: true, tone: 'decision', question: decision });
+  }
   if (task && !comment.amended) {
     const finished = phaseFinished(task.state.phase);
     current.unshift({ key: `task:${task.id}`, kind: 'work', label: `Work · ${phaseLabel(task.state.phase)}`, detail: firstLine(task.revisions.at(-1)?.title ?? task.id, 180), actor: null, applies: true, handled: finished, tone: finished ? 'work-done' : 'work' });
   }
-  return { current, earlier, handled: current.length > 0 && current.every(view => view.handled) };
+  return { decision, current, earlier, handled: current.length > 0 && current.every(view => view.handled) };
 }
 
 export function messageOutcomeSummary(data: Workspace, comment: Comment): string {
   const handling = messageHandling(data, comment);
-  if (handling.decision) return 'Decision';
   if (!handling.current.length) {
     const owed = data.owed_replies?.find(r => r.comment === comment.id);
     return owed ? `No outcome yet · Reply owed by ${actorName(data, owed.session)}` : outcomeLabel('none');
