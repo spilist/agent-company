@@ -457,3 +457,33 @@ fn simultaneous_comments_on_two_issues_reach_only_their_own_questions() {
     assert!(on43[0].2.contains("only on 43"));
     assert!(!on43[0].2.contains("only on 42"));
 }
+
+#[test]
+fn closed_issue_with_failing_comment_read_stops_without_fetching_comments() {
+    let f = Fixture::new(state(vec![comment(10, "2026-12-20T00:00:00Z", "baseline")]));
+    f.open();
+    f.ask("ask-q1").unwrap();
+    let before = f.calls();
+    let mut closed = state(vec![
+        comment(10, "2026-12-20T00:00:00Z", "baseline"),
+        comment(11, "2026-12-20T00:01:00Z", "arrived while closed"),
+    ]);
+    closed["issues"]["example/project#42"]["state"] = json!("closed");
+    closed["fail_comments"] = json!("HTTP 500: comment listing failed");
+    f.set_state(closed);
+    tick_at(&f.root, &f.fake, Some(2000)).unwrap();
+    let watch = f.watch("ask-q1");
+    assert_eq!(watch["stop_reason"], "issue_closed");
+    assert!(!watch["stopped_at"].is_null());
+    assert_eq!(f.calls(), before + 1, "closed issue reads no comments");
+    let mut reopened = state(vec![
+        comment(10, "2026-12-20T00:00:00Z", "baseline"),
+        comment(11, "2026-12-20T00:01:00Z", "arrived while closed"),
+        comment(12, "2026-12-20T00:02:00Z", "after reopen"),
+    ]);
+    reopened["issues"]["example/project#42"]["state"] = json!("open");
+    f.set_state(reopened);
+    tick_at(&f.root, &f.fake, Some(2060)).unwrap();
+    assert_eq!(f.notices().len(), 0, "reopened issue does not notify");
+    assert_eq!(f.calls(), before + 1, "stopped watch is not polled");
+}

@@ -66,6 +66,13 @@ fn issue_watch(dir: &Path, args: &[&str]) {
         exit(1);
     }
     if comments {
+        if let Some(fail) = state["fail_comments"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+        {
+            eprintln!("GitHub {fail}");
+            exit(1);
+        }
         println!("{}", issue["comments"]);
     } else {
         let mut out = serde_json::Map::new();

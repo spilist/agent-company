@@ -173,6 +173,9 @@ pub(crate) fn fetch(
     };
     let issue = github.issue(reference.number)?;
     let stop = issue_stop(&issue)?;
+    if stop.is_some() {
+        return Ok((stop, Vec::new()));
+    }
     let comments = github.issue_comments_to(reference.number, MAX_COMMENT_PAGES)?;
     let comments = comments
         .iter()
