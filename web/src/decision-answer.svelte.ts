@@ -15,6 +15,7 @@ export class DecisionAnswer {
   problem = $state('');
   loaded = $state(false);
   input = $state<AnswerInput>();
+  keyboard = $state(false);
   constructor(private readonly source: () => Source) {}
 
   get question() { return this.source().question; }

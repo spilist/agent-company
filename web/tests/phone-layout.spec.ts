@@ -266,7 +266,8 @@ test.describe('phone workspace', () => {
       await shot(page, info, browserName + '-reading-decision');
       await answer.tap();
       await docked(page);
-      expect(await answer.evaluate(el => getComputedStyle(el, '::placeholder').color)).toBe('rgba(0, 0, 0, 0)');
+      // The one bottom input keeps its hint on focus, like the request and message inputs.
+      expect(await answer.evaluate(el => getComputedStyle(el, '::placeholder').color)).not.toBe('rgba(0, 0, 0, 0)');
       const keys = page.locator('.vkb-bottom');
       await expect(keys).toBeVisible();
       await shot(page, info, browserName + '-decision');
@@ -283,7 +284,6 @@ test.describe('phone workspace', () => {
       expect(await keys.boundingBox()).toEqual(top);
       expect(await scroll(page.locator('.stage'))).toBe(behind);
       expect(await page.evaluate(() => scrollY)).toBe(0);
-      await pane(page).getByRole('button', { name: 'Move now' }).scrollIntoViewIfNeeded();
       await expect(pane(page).getByRole('button', { name: 'Move now' })).toBeInViewport({ ratio: 1 });
       await expect(answer).toBeFocused();
       await page.locator('.vkb-letters button').first().tap();
@@ -304,6 +304,39 @@ test.describe('phone workspace', () => {
       await answer.tap();
       await docked(page);
       await expect(retry).toBeInViewport({ ratio: 1 });
+    } finally { await f.close(); }
+  });
+
+  test('opening the keyboard on a decision brings its choices above the input once', async ({ page, browserName }, info) => {
+    const f = await started(page);
+    try {
+      const thread = (await f.state()).comments[0].thread;
+      await f.enroll();
+      await f.frame(thread);
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(20) });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'When should we move the board?', options: ['Move now', 'Wait until tomorrow'], respondent: 'commander', affects: [], supersedes: null });
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Later discussion.\n'.repeat(45) });
+      await page.reload();
+      await open(page, 'First use, without the friction');
+      const reader = pane(page).locator('.pane-body');
+      const choices = ['Move now', 'Wait until tomorrow'].map(name => pane(page).getByRole('button', { name }));
+      // The commander is reading with the choices at the reader's bottom edge, later messages below.
+      await choices[0].evaluate(el => {
+        const box = el.closest('.pane-body')!;
+        box.scrollTop += el.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      });
+      for (const choice of choices) await expect(choice).toBeInViewport({ ratio: 1 });
+      const answer = pane(page).getByLabel('Your answer', { exact: true });
+      await answer.tap();
+      await docked(page);
+      await shot(page, info, browserName + '-choices-above-input');
+      for (const choice of choices) await expect(choice).toBeInViewport({ ratio: 1 });
+      // Scrolling stays the commander's: toward later messages and past the decision, nothing snaps back.
+      const opened = await scroll(reader);
+      for (let i = 0; i < 7; i++) await move(page, reader, 1, browserName === 'chromium');
+      await expect.poll(() => scroll(reader)).toBeGreaterThan(opened + 400);
+      await expect(choices[0]).not.toBeInViewport();
+      await expect(answer).toBeFocused();
     } finally { await f.close(); }
   });
 

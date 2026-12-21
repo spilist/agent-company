@@ -54,7 +54,8 @@ async function checkStack(page: Page, atlas = false) {
     }
     // The request uses the shared frame: its controls follow the input in the same column as the conversation and decision composers.
     const text = root.querySelector('.composer:not(.board-keyboard) .text'), row = root.querySelector('.composer:not(.board-keyboard) .row');
-    if (text && row && row.getBoundingClientRect().top < text.getBoundingClientRect().bottom - 1) errors.push('request controls do not follow the input');
+    const gap = text && row ? row.getBoundingClientRect().top - text.getBoundingClientRect().bottom : 0;
+    if (gap < -1 || gap > 16) errors.push('request controls do not follow the input');
     return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
   });
   if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);

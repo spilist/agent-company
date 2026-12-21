@@ -1,6 +1,7 @@
 <script lang="ts">
   import DecisionSubject from './DecisionSubject.svelte';
   import { onMount, tick } from 'svelte';
+  import { shiftConversation, syncConversationLayout } from './reading.ts';
   import DecisionInput from './DecisionInput.svelte';
   import { DecisionAnswer, decisionDock } from './decision-answer.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
@@ -22,6 +23,23 @@
     lastQuestion = question.id;
   });
   let card: HTMLElement;
+  let options = $state<HTMLElement>();
+  let pinned = $state(false);
+  $effect(() => {
+    if (!docked || dock?.model !== m || !m.keyboard) return;
+    const frame = requestAnimationFrame(() => {
+      const box = options?.closest('.pane-body');
+      if (!options || !box) return;
+      syncConversationLayout(box);
+      const view = box.getBoundingClientRect(), row = options.getBoundingClientRect();
+      if (row.height > view.height) return;
+      const hidden = row.bottom > view.bottom ? row.bottom - view.bottom : Math.min(0, row.top - view.top);
+      if (hidden) shiftConversation(box, Math.sign(hidden) * Math.ceil(Math.abs(hidden)));
+      syncConversationLayout(box);
+      pinned = row.height <= view.height / 2;
+    });
+    return () => { cancelAnimationFrame(frame); pinned = false; };
+  });
   const id = $derived(question.id);
   let showGrounds = $state(false);
   let evidence = $state('');
@@ -94,7 +112,7 @@
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}
     <p class="muted">Answers close this decision. Main reviews comments. Notes keep it open.</p>
-    <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void m.respondWithSelection(option)}>{option}</button>{/each}</div>
+    <div class="options" class:pinned bind:this={options}>{#each question.options as option}<button disabled={disabled} onclick={() => void m.respondWithSelection(option)}>{option}</button>{/each}</div>
     {#if !docked || (dock?.model && dock.model !== m)}<DecisionInput model={m} {loadImage} thread={false} />{/if}
     {/if}
   {/if}
@@ -102,7 +120,7 @@
 </section>
 <style>
   .reason { overflow-wrap: anywhere; white-space: pre-wrap; }
-.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options.pinned { position: sticky; bottom: 0; z-index: 1; background: var(--row); }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   .choices { margin: var(--g3) 0; padding-left: var(--g7); font-size: var(--fs-read); line-height: 1.6; overflow-wrap: anywhere; }
   .elsewhere { min-height: var(--tap); padding: var(--g2) var(--g5); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg); }
   :global(.question-saved-answer) { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }

@@ -6,6 +6,7 @@
   import type { DecisionAnswer } from './decision-answer.svelte.ts';
   let { model, loadImage, thread = true }: { model: DecisionAnswer; loadImage: (id: string) => Promise<string>; thread?: boolean } = $props();
   let open = $state(false);
+  $effect(() => { model.keyboard = open; return () => { model.keyboard = false; }; });
   let files: HTMLInputElement;
   const plus = 'M12 5v14M5 12h14';
 </script>
