@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Notice from './Notice.svelte';
   import { addressOf, isSettled, placeOf, repositoryAddress, stamp, type Workspace } from './workspace.ts';
   import { latestShown, moreShown, productDetail } from './board.generated.ts';
   import { products, type Placed, type Product } from './products.ts';
@@ -36,7 +37,7 @@
           <li data-history={goal.mission}>
             {#if data.boards.list.some(b => b.key === key)}
               <a href={addressOf(data, root, key)} onclick={e => inside(e, () => zoom(key))}>{goal.title}</a>
-            {:else}{goal.title} · Board unavailable{/if}
+            {:else}{goal.title} <Notice id="product-board-missing" tag="span">Board unavailable</Notice>{/if}
             <span class="fact">{area?.title ?? (areasKnown ? 'No area' : 'Areas unknown')} · {goal.met} accepted · {goal.dropped} cancelled</span>
             {#if goal.pulse?.last}
               {goal.pulse.latest_known ? ' · Last accepted' : ' · Accepted'}
