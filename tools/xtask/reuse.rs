@@ -51,7 +51,10 @@ pub(super) fn scope_token(scope: &str) -> Result<environment::Scope> {
 
 fn fingerprint_for(slot: bool, scope: &str, observed: &environment::Observed) -> Option<String> {
     let kind = environment::Scope::from_long(scope)?;
-    if kind != environment::Scope::Docs && (observed.playwright_raw.trim().is_empty() || observed.playwright_raw.trim() == "missing") {
+    if kind != environment::Scope::Docs
+        && (observed.playwright_raw.trim().is_empty()
+            || observed.playwright_raw.trim() == "missing")
+    {
         return None;
     }
     if kind == environment::Scope::Full && observed.browser.is_none() {
@@ -324,7 +327,8 @@ pub(super) fn cases() -> Result {
     observed.browser = Some("browser".into());
     let macos = "macOS verification scope: fixture";
     let docs = "documentation-only scope: fixture";
-    let mac_fingerprint = fingerprint_for(false, macos, &observed).ok_or("macOS fingerprint missing")?;
+    let mac_fingerprint =
+        fingerprint_for(false, macos, &observed).ok_or("macOS fingerprint missing")?;
     observed.browser = None;
     assert!(fingerprint_for(false, macos, &observed).is_some());
     assert!(fingerprint_for(false, "full verification", &observed).is_none());
@@ -332,7 +336,10 @@ pub(super) fn cases() -> Result {
     assert!(fingerprint_for(false, macos, &observed).is_none());
     assert!(fingerprint_for(false, docs, &observed).is_some());
     observed.playwright_raw = "Version 1.65.1".into();
-    assert_ne!(Some(mac_fingerprint), fingerprint_for(false, macos, &observed));
+    assert_ne!(
+        Some(mac_fingerprint),
+        fingerprint_for(false, macos, &observed)
+    );
     let tree = "a".repeat(40);
     let other = "b".repeat(40);
     let dir = tempfile::tempdir()?;
