@@ -3,6 +3,8 @@ use crate::workspace::{delivery, store, threads, types::Request};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
+mod pagination_tests;
+
 const URL: &str = "https://github.com/example/project/issues/42";
 
 fn comment(id: u64, updated: &str, body: &str) -> Value {

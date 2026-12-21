@@ -55,17 +55,27 @@ fn issue_watch(dir: &Path, args: &[&str]) {
         exit(1);
     };
     let repository = prefix.strip_prefix("repos/").unwrap();
-    let (number, comments) = match rest.split_once('/') {
-        Some((number, "comments?per_page=100&page=1")) => (number, true),
-        None => (rest, false),
-        _ => exit(1),
+    let (number, page) = match rest.split_once('/') {
+        Some((number, query)) => {
+            let Some(page) = query.strip_prefix("comments?per_page=100&page=") else {
+                exit(1);
+            };
+            let Ok(page) = page.parse::<usize>() else {
+                exit(1);
+            };
+            if page == 0 {
+                exit(1);
+            }
+            (number, Some(page))
+        }
+        None => (rest, None),
     };
     let issue = &state["issues"][&format!("{repository}#{number}")];
     if issue.is_null() {
         eprintln!("GitHub HTTP 404: Not Found");
         exit(1);
     }
-    if comments {
+    if let Some(page) = page {
         if let Some(fail) = state["fail_comments"]
             .as_str()
             .filter(|value| !value.is_empty())
@@ -73,7 +83,10 @@ fn issue_watch(dir: &Path, args: &[&str]) {
             eprintln!("GitHub {fail}");
             exit(1);
         }
-        println!("{}", issue["comments"]);
+        let items = issue["comments"].as_array().unwrap_or_else(|| exit(1));
+        let start = (page - 1) * 100;
+        let page_items: Vec<Value> = items.iter().skip(start).take(100).cloned().collect();
+        println!("{}", Value::Array(page_items));
     } else {
         let mut out = serde_json::Map::new();
         out.insert("number".into(), json!(number.parse::<u64>().unwrap()));

@@ -109,7 +109,7 @@ impl GitHub<'_> {
             return Err("Issue number must be positive".into());
         }
         let mut all = Vec::new();
-        for page in 1..=max_pages {
+        for page in 1..=max_pages.saturating_add(1) {
             let path = format!(
                 "repos/{}/issues/{number}/comments?per_page=100&page={page}",
                 self.repo()?
@@ -119,6 +119,12 @@ impl GitHub<'_> {
                 .as_array()
                 .cloned()
                 .ok_or("GitHub issue comments are invalid")?;
+            if page > max_pages {
+                if items.is_empty() {
+                    return Ok(all);
+                }
+                break;
+            }
             let n = items.len();
             all.extend(items);
             if n < 100 {
