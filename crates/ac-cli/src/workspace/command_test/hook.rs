@@ -426,7 +426,11 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     std::fs::write(&missing, "invalid").unwrap();
     check_warning(read(), "HTTP 401");
     std::fs::copy(&marker, pending.join(OWN)).unwrap();
-    check_warning(read(), "reply route");
+    assert_eq!(
+        said(read()),
+        "",
+        "a held route stays remembered across outage recovery"
+    );
     std::fs::write(pending.join(OWN), alternate).unwrap();
     check_warning(read(), "HTTP 401");
     let denied: Value = serde_json::from_str(&said(hook(

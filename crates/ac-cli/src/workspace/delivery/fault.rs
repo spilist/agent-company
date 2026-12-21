@@ -77,11 +77,7 @@ pub(super) fn settle(session: &str, stop: bool, kind: &str, details: &[String]) 
     let keeps = |line: &&str| {
         let mut words = line.splitn(3, ' ');
         let (line_kind, detail) = (words.nth(1), words.next().unwrap_or(""));
-        if line_kind == Some(kind) {
-            details.iter().any(|d| one_line(d) == detail)
-        } else {
-            details.is_empty()
-        }
+        line_kind != Some(kind) || details.iter().any(|d| one_line(d) == detail)
     };
     let mut lines: Vec<&str> = old.lines().filter(keeps).collect();
     let fresh: Vec<String> = details

@@ -116,6 +116,121 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
 }
 
 #[test]
+fn a_held_route_is_not_told_again_after_an_outage_or_path_fault() {
+    let (mut w, _stand, good) = begun(
+        "claude",
+        vec![pane("%1", "claude", OWN, "working", json!({}))],
+    );
+    bind_main(&w);
+    w.apply("second","commander",json!({"operation":"open","title":"Second","body":"Second body","requirements":"x","session":"worker-a","consumer":"commander"}));
+    w.stop();
+    w.start();
+    let _ = handed(&w);
+    let held = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_owned())
+        .find(|id| *id != good)
+        .unwrap();
+    age_reply(&w, "request");
+    let run = w.directory.path().join("run/agent-company");
+    let partial = w.directory.path().join("partial");
+    std::fs::create_dir_all(partial.join("agent-company/pending")).unwrap();
+    let marker = partial.join("agent-company/pending").join(OWN);
+    std::fs::copy(run.join("pending").join(OWN), &marker).unwrap();
+    let good_marker = std::fs::read(&marker).unwrap();
+    copy_dir(
+        &run.join("replies").join(&good),
+        &partial.join("agent-company/replies").join(&good),
+    );
+    let stop = || {
+        let output = said(hook_in(&w, "Stop", json!({}), &partial));
+        let _ = std::fs::remove_file(partial.join("agent-company/reply-stop").join(OWN));
+        output
+    };
+    let first = stop();
+    assert!(
+        told(&first).is_some_and(|m| m.contains(&held) && m.contains("reply route")),
+        "{first}"
+    );
+    let repeat = stop();
+    assert!(told(&repeat).is_none(), "same held route: {repeat}");
+
+    let missing = partial.join("missing-credential");
+    let alternate = format!("{}\n{}\nmain\n", w.endpoint, missing.display());
+    std::fs::write(&marker, &alternate).unwrap();
+    let down = stop();
+    assert!(
+        told(&down).is_some_and(|m| m.contains("Reply check skipped") && m.contains("credential")),
+        "{down}"
+    );
+    std::fs::write(&marker, &good_marker).unwrap();
+    let recovered = stop();
+    assert!(
+        told(&recovered).is_none(),
+        "held route after outage recovery: {recovered}"
+    );
+    std::fs::write(&marker, &alternate).unwrap();
+    let down_again = stop();
+    assert!(
+        told(&down_again).is_some_and(|m| m.contains("Reply check skipped")),
+        "{down_again}"
+    );
+    std::fs::write(&marker, &good_marker).unwrap();
+    let recovered_again = stop();
+    assert!(
+        told(&recovered_again).is_none(),
+        "held route after second outage recovery: {recovered_again}"
+    );
+
+    let path_ac = w.directory.path().join("hook-bin/ac");
+    std::fs::remove_file(&path_ac).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/false", &path_ac).unwrap();
+    let path_fault = stop();
+    assert!(
+        told(&path_fault).is_some_and(|m| m.contains("ac on PATH")),
+        "{path_fault}"
+    );
+    std::fs::remove_file(&path_ac).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &path_ac).unwrap();
+    let path_recovered = stop();
+    assert!(
+        told(&path_recovered).is_none(),
+        "held route after PATH recovery: {path_recovered}"
+    );
+
+    let pre = || {
+        said(hook_in(
+            &w,
+            "PreToolUse",
+            json!({"tool_name":"Read"}),
+            &partial,
+        ))
+    };
+    let tool_route = pre();
+    assert!(
+        told(&tool_route).is_some_and(|m| m.contains(&held) && m.contains("reply route")),
+        "{tool_route}"
+    );
+    assert!(told(&pre()).is_none(), "same tool route fault");
+    std::fs::remove_file(&path_ac).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/false", &path_ac).unwrap();
+    let tool_path_fault = pre();
+    assert!(
+        told(&tool_path_fault).is_some_and(|m| m.contains("ac on PATH")),
+        "{tool_path_fault}"
+    );
+    std::fs::remove_file(&path_ac).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &path_ac).unwrap();
+    let tool_path_recovered = pre();
+    assert!(
+        told(&tool_path_recovered).is_none(),
+        "held tool route after PATH recovery: {tool_path_recovered}"
+    );
+}
+
+#[test]
 fn ending_a_session_removes_only_its_fault_state() {
     use sha2_10::{Digest, Sha256};
     let (w, _stand, _thread) = begun("codex", vec![]);
