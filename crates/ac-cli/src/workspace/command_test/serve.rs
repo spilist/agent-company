@@ -105,9 +105,8 @@ impl Workspace {
         if self.directory.path().join("silence-fast").exists() {
             server.env("AC_WORKER_SILENCE_TICK_SECONDS", "1");
         }
-        if let Ok(seconds) = std::fs::read_to_string(self.directory.path().join("silence-seconds"))
-        {
-            server.env("AC_WORKER_SILENCE_SECONDS", seconds.trim());
+        if let Ok(v) = std::fs::read_to_string(self.directory.path().join("silence-seconds")) {
+            server.env("AC_WORKER_SILENCE_SECONDS", v.trim());
         }
         if self.directory.path().join("login-fast").exists() {
             server.env("AC_LOGIN_TICK_SECONDS", "1");
