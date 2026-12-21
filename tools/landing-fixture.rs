@@ -62,8 +62,16 @@ fn github(dir: &Path, args: &[&str]) {
         exit(1);
     }
     let key = match (*method, path, rest) {
-        ("GET", "pulls/7/reviews?per_page=1" | "pulls/8/reviews?per_page=1", []) => "reviews",
-        ("GET", "pulls/7/comments?per_page=1" | "pulls/8/comments?per_page=1", []) => "inline",
+        (
+            "GET",
+            "pulls/7/reviews?per_page=1" | "pulls/8/reviews?per_page=1",
+            ["--jq", "map({id})"],
+        ) => "reviews",
+        (
+            "GET",
+            "pulls/7/comments?per_page=1" | "pulls/8/comments?per_page=1",
+            ["--jq", "map({id})"],
+        ) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
             if let Ok(phase) = fs::read_to_string(dir.join("advance-on")) {
                 let git = |args: &[&str]| {
@@ -120,7 +128,10 @@ fn github(dir: &Path, args: &[&str]) {
         (
             "GET",
             "issues/7/comments?per_page=100&page=1" | "issues/8/comments?per_page=100&page=1",
-            [],
+            [
+                "--jq",
+                "map({id, body, updated_at, html_url, user: {login: .user.login}})",
+            ],
         ) => {
             if !queue {
                 writeln!(append(&dir.join("review-reads")), "read").unwrap();
