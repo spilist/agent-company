@@ -149,6 +149,48 @@ Check that slots work there:
 ac slot list
 ```
 
+## Supervise a local MCP entry
+
+On Linux install the [MCP user unit](../deploy/agent-company-mcp@.service) alongside the [watch unit](../deploy/agent-company-watch@.service) in `~/.config/systemd/user/`.
+For each approved entry copy its existing arguments into `~/.config/agent-company/mcp/NAME.env` with private permissions.
+Use absolute file paths and preserve the existing mode, session and loopback address.
+
+```ini
+AC_MCP_ADDRESS=127.0.0.1:4819
+AC_MCP_TOKEN_FILE=/path/to/token
+AC_WORKSPACE_ENDPOINT=http://127.0.0.1:4817/agent-company
+AC_SESSION_CREDENTIAL=/path/to/session.key
+AC_MCP_THREAD=THREAD
+AC_MCP_MODE=read
+```
+
+After approval for the cutover, retire the old listener once, run `systemctl --user daemon-reload` and `systemctl --user enable --now agent-company-mcp@NAME`.
+The [upgrader](../crates/ac-cli/src/workspace/upgrade.rs) cycles active units with this prefix on each release.
+A manually launched bridge can keep running a deleted executable.
+Add this check to the existing [watch configuration](../web/Workspace.md#show-standing-conditions) and restart its watch unit to load it.
+Replace the example command path with the absolute path through `runtime/current/ac` on the same host, and substitute the matching address, token file and thread.
+Use the existing reporter credential and choose a registered owner with a conversation, or omit `owner` for main.
+`mcp-check` also accepts an HTTPS fixed address ending `/mcp` (or a loopback HTTP URL in an isolated route), an optional `read|write` entry mode and an optional expected session after the mode; the session compares the status viewer, and a fixed-address check proves only that checking host's approved path.
+
+```json
+{"every_seconds":120,"valid_seconds":600,"checks":[
+  {"subject":"Local MCP status","owner":"OWNER","notify_main_if_unowned":true,
+   "command":["/path/to/runtime/current/ac","workspace","mcp-check","127.0.0.1:4819","/path/to/token","THREAD"]}
+]}
+```
+
+Run the check after each cutover and confirm the condition returns to OK through the watch settlement interval.
+If the executable differs, check the unit and its arguments, then have the operator restart only that entry from the current release.
+During a cutover a refused initial connection shows as unknown until the listener answers.
+A sustained refusal reaches the owner after the existing watch unknown deadline (900 seconds by default) on a subsequent check.
+Confirmed failures still raise attention immediately. Each open occurrence posts once, so use the latest board diagnosis before acting.
+If the entry never starts listening, check its unit log. It verifies the connected read before binding, except that a controller lacking compact status leaves the authenticated endpoint available to report the upgrade diagnosis.
+When that log or the local check reports compact status unavailable, upgrade the workspace controller, restart the bridge and retry with the same entry settings.
+A 16 MiB check limit leaves the local read unverified. Inspect the response size separately from any workspace read limit reported by the tool.
+Keep the token private and preserve the approved route.
+A local pass confirms one read by the monitor. Confirm a remote read separately by asking the connected client to return a known current thread fact.
+A request log, account setting or Bot-side 404 cannot establish that result.
+
 ## Remote MCP by farm name and board-approved access
 
 The HTTP MCP entry stays `ac workspace mcp-http` on a loopback port with its token, thread and `read`/`write` mode. To reach it through a tailnet without tying the client to a machine name, use a Tailscale Service (`svc:NAME`) and let the board apply the access rule:
@@ -163,7 +205,7 @@ ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-comp
    ac tailscale service propose ENDPOINT KEY THREAD svc:ac 10000 TAILNET
    ```
 
-   Follow its exact steps: define Service `svc:ac` with endpoint `tcp:10000` in the Tailscale Services page (or the services API with `services` scope), tag the host device because a Service host must use a tagged identity, approve the host if needed, and on the host run:
+   Follow its exact steps: define Service `svc:ac` with endpoint `tcp:10000` in the Tailscale Services page (or the services API with `services` scope); prepare the candidate host's approved tag identity; start and check the candidate MCP entry before advertising a handler (see **Take over the fixed address on another host** below); then on the host run the serve command below to advertise it, and approve the pending advertisement as a service host if the tailnet does not auto-approve it:
 
    ```sh
    sudo tailscale serve --bg --service=svc:ac --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
@@ -180,6 +222,32 @@ ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-comp
    The decision card shows the changed policy lines before anything is sent. Selecting `적용` applies the grant `src: tag:grokbot`, `dst: svc:ac`, `ip: tcp:10000` while preserving existing `acls`, `tagOwners`, groups and the existing `tag:grokbot` rule. The update is sent with the approved ETag and `If-Match`; if another change wins first, ac does not overwrite it and opens a new decision with the newly computed diff. The OAuth secret and access token never enter the journal or board; only the vault and the API request hold them. `나중에` applies nothing.
 
 3. Give the client the fixed URL and the token header `Authorization: Bearer TOKEN`. Keep the token in a file readable only by its owner; removing it closes the entry. From the client side check that no header and a wrong token return `401` and the right token returns the result. The existing machine-name Serve path in the operations guide remains valid for existing deployments.
+
+### Take over the fixed address on another host
+
+A fixed URL does not by itself make every host a provider. The serving host must have an already-approved tagged identity and service-host approval, the `tailscale serve --service=svc:ac` handler above, and a running `ac workspace mcp-http` entry with a `TOKEN_FILE` whose contents equal the client token, a credential for the same registered session, an `AC_WORKSPACE_ENDPOINT` that reaches the one authoritative workspace controller (the controller's HTTPS tailnet address when it runs on another host; loopback only when the entry runs on the controller host), and the same `AC_MCP_THREAD` and `AC_MCP_MODE` as the active entry. If the token file is absent on the new host, `mcp-http` creates a new token and the existing client gets `401`; if the endpoint points at loopback on another host, the controller is unreachable; if the thread, mode or session differs, clients read another conversation, lose tools or write as another actor.
+
+Never copy a token, key or login from `MAIN` to `NEW` as an onboarding agent. Providing the matching token file and session credential on an additional serving host is a commander/operator step through the approved secret channel; without it the host cannot take over.
+
+Prepare the candidate host's approved tag identity without publishing a handler, then start its entry and check it before advertising it. Tailscale may require the advertisement before a pending service host can be approved, so the order is: loopback check, then `tailscale serve --service` advertises the handler, then approve the pending advertisement if needed. Run on the candidate host with the client's expected token file, thread, mode and session (not the candidate's own newly created token); this verifies the effective session from the status viewer:
+
+```sh
+ac workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION
+```
+
+Only after that passes, run the `tailscale serve --bg --service=svc:ac ...` command and approve the host in Services if your tailnet does not auto-approve it.
+
+<!-- service-takeover -->
+1. On the old host run `sudo tailscale serve drain svc:ac` to stop new connections. Keep the handler, entry and token intact.
+2. From a host already authorized for the service, open a fresh connection with `ac workspace mcp-check https://ac.TAILNET:10000/mcp EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION`. Choose the expected mode. Check that the candidate handled the request if other providers could answer.
+3. On failure or uncertainty, restore the old host with `sudo tailscale serve advertise svc:ac`, drain the candidate, repeat the fixed-address check and stop here.
+4. Only on confirmed success, wait for existing connections on the old host to finish. If unsure, defer cleanup.
+5. On the old host run `sudo tailscale serve clear svc:ac`. Confirm removal in `tailscale serve status` and the Services page. Remove any separate machine-name handler with `sudo tailscale serve --https=10000 --set-path /mcp off`, then stop the old entry and remove its token copy.
+<!-- /service-takeover -->
+
+The fixed-address check sends real `initialize`, `tools/list` and `status` requests and, with the expected session, compares the status viewer. It proves that the checking host's existing path reaches an entry configured for the expected token, thread, mode and session; it cannot identify the serving host or prove another client’s path. Without the expected session argument the check does not identify the effective session; pass it for takeover. Service definitions, tags, grants, unit files and `ac tailscale url` are configuration, not connectivity. A stopped entry, a Tailscale Serve error, an unreachable controller and a policy denial can all appear as no answer; read the serving host's entry startup standard error and local watch check to separate an unreachable controller that prevented startup from a stopped entry or handler. The isolated repository tests use a loopback HTTP router; run the fixed-address command from an allowed host to observe the HTTPS/Tailscale path.
+
+Use one authoritative workspace controller and journal. Do not point two providers at copied stores: the check cannot verify controller identity, and copied stores can split writes and request-key replay receipts. If the controller host itself stops, this procedure does not make another host provide the same journal. Rotate a token by replacing it on every serving host and updating the client; rollback requires checking every remaining handler, token copy and entry.
 
 ## This machine's CLI and account
 
@@ -215,6 +283,13 @@ Keep the executable and its runtime visible to both services and repeat the [loc
 `CLIS` and `ACCOUNT` in `workspace.env` are optional inventory labels and have no effect on rotation.
 
 Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
+
+## Wake members on a timer
+
+Install the [member service](../deploy/agent-company-member@.service) and [member timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`, then run `systemctl --user daemon-reload`.
+Each instance is one wake that starts at most one member; enable one instance per work slot, for example `systemctl --user enable --now agent-company-member@{1..16}.timer` with `AC_SLOT_COUNT=16`.
+An instance starts a member only while a slot is free and the ready tasks outnumber the members still starting (a started member has taken its task off the ready list), so a machine runs as many members at once as it has slots and ready work.
+Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
 
 ## Let NEW start workers itself
 

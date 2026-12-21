@@ -37,6 +37,7 @@ mod readings;
 mod reply_config;
 mod report_commit;
 mod repository_rules;
+mod work_index;
 pub(crate) use repository_rules::return_rules;
 mod repositories;
 mod retro;
@@ -105,6 +106,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
+       ac workspace mcp-check TARGET TOKEN_FILE THREAD [read|write [SESSION]]
        ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write
        ac workspace reply [--request] THREAD TEXT
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
@@ -112,6 +114,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
+       ac workspace waits ENDPOINT CREDENTIAL_FILE
        ac workspace task ENDPOINT CREDENTIAL_FILE TASK
        ac workspace look ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
@@ -126,6 +129,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace source-inventory STORE [grants|commissions:ROWID]
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
+       ac workspace work-index PAGE (HOLDER | ENGINE PROVIDER_SESSION) < SNAPSHOT
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
        ac workspace reach ENDPOINT CREDENTIAL_FILE [HOST]
 
@@ -167,6 +171,7 @@ Its observations do not establish human origin, current authority or a complete 
 source-digest validates a preserved event and computes the attestation content digest.
 source-observation retrieves a retained attestation for the authenticated commander.
 
+waits reads the current waiting and uncertain reports in one show snapshot, independently of notice delivery.
 inbox filters the shared snapshot to a registered session's assignments.
 WAIT_SECONDS (0..60) waits for ready work or unacknowledged input from another actor.
 Reading or acknowledging an inbox does not wake a provider or incorporate a message.
@@ -276,6 +281,15 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             )?)?;
         }
+        ["mcp-check", target, token, thread, tail @ ..] => {
+            match mcp::http::check::run_args(target, token, thread, tail) {
+                Ok(message) => println!("{message}"),
+                Err(fault) => {
+                    println!("{}", fault.message());
+                    std::process::exit(fault.code());
+                }
+            }
+        }
         ["mcp", endpoint, credential, thread] => mcp::run(endpoint, Path::new(credential), thread)?,
         [
             "mcp-http",
@@ -351,12 +365,12 @@ pub fn run(args: &[String]) -> Result<()> {
                 format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
             })?;
         }
-        ["show", endpoint, credential] => print(&client::call(
-            endpoint,
-            Path::new(credential),
-            "state",
-            None,
-        )?)?,
+        ["work-index", page, who @ ..] => work_index::run(page.parse()?, who)?,
+        ["show", e, k] => print(&client::call(e, Path::new(k), "state", None)?)?,
+        ["waits", endpoint, credential] => {
+            let view = client::call(endpoint, Path::new(credential), "state", None)?;
+            print(&brief::waits(&view)?)?;
+        }
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => {
             let view = client::board_call(endpoint, Path::new(credential))?;

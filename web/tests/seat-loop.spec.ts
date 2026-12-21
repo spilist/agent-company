@@ -294,7 +294,7 @@ for (const width of [390, 1280]) {
       await expect(code.locator('time')).toHaveText(/^\d+\/\d+$/);
       await expect(code).toHaveAccessibleName(/^laptop Codex, Ready, Last report [^·]+, Auto off$/);
       // The controller registered this peer start, so the report is marked as automatic.
-      const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
+      const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
       ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
       ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
       ledger.close();
@@ -364,7 +364,7 @@ for (const width of [390, 1280]) {
       await expect(detail).toContainText('No current CLI check');
       await shot(page, info, `no-reading-report-${width}`);
       // Moving the run to this machine drops the peer start it no longer matches.
-      const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
+      const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
       cleared.exec('DELETE FROM peer_starts');
       cleared.close();
       write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
@@ -554,7 +554,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await summary.click();
     expect(await (await response).text()).not.toContain('never render');
     const panel = page.getByRole('region', { name: 'Usage breakdown' });
-    await expect(panel).toContainText('143 observed tokens');
+    await expect(panel).toContainText('≥ 143 observed tokens');
     await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
     const totals = panel.locator('.total');
@@ -565,7 +565,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel).toContainText('Missing fields');
     await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
     await expect(panel).toContainText('No weekly readings');
-    await expect(totals).toHaveText(['main47', 'worker32', 'subagent32', 'unknown32']);
+    await expect(totals).toHaveText(['main≥ 47', 'worker32', 'subagent32', 'unknown32']);
     await expect(panel).toContainText('Of worker 32');
     await expect(panel).toContainText('claude · anthropic / example · of worker');
     await totals.nth(0).scrollIntoViewIfNeeded();
@@ -580,13 +580,24 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     db.exec("INSERT INTO accounts VALUES (1,'codex','private')");
     const insert = db.prepare('INSERT INTO samples VALUES (?,?,?,?,?)');
     for (const [age, used] of [[90000, 48], [10000, 50]]) insert.run('codex', 'private', now - age, now + 3600000, used);
+    const localSurvey = { host: 'localbox', checked_at: now, agents: { codex: { profile: 'recognized', observer: true, configured: true,
+      quota: { positive: true, updated_at: now - 7200000, reset_at: now + 3600000 } } } };
+    writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([localSurvey, ['peerbox']]));
+    const peerSurvey = { host: 'peerbox', checked_at: now - 1000, agents: { claude: { profile: 'recognized', observer: true, configured: true,
+      quota: { positive: false, updated_at: now - 1000, reset_at: now + 3600000 } } } };
+    writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({ peerbox: peerSurvey }));
     await f.restart();
     const hour = panel.getByRole('button', { name: '1h', exact: true });
     db.exec('BEGIN IMMEDIATE');
     await hour.click();
     await expect(panel.getByText(/Refresh blocked/)).toBeInViewport();
-    await expect(panel).toContainText('111 observed tokens');
-    await expect(panel).toContainText('Of worker 32');
+    await expect(panel).toContainText('≥ 111 observed tokens');
+    await expect(panel).toContainText('Of worker ≥ 32');
+    const rows = panel.locator('.device');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'localbox · this machine' })).toContainText('≥ 111 observed tokens');
+    await expect(rows.filter({ hasText: 'peerbox' })).toContainText('— tokens unobserved');
+    await expect(panel).toContainText('claude · At limit');
     db.exec('ROLLBACK');
     // Hold the provider read until the old request owns the usage writer.
     const provider = new DatabaseSync(join(codex, 'state_5.sqlite'));
@@ -617,8 +628,11 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     await expect(panel).not.toContainText('Refresh blocked');
     await expect(panel).toContainText('111 observed tokens');
     await expect(panel).toContainText('50% · +2 pp');
+    await expect(panel).toContainText('codex · Expired');
+    await expect(panel).toContainText('before this period');
     await panel.getByText(/2 accepted/).click();
-    await expect(panel).toContainText('56 observed tokens per verified change');
+    await expect(panel).toContainText('2 consumer-named product outcomes');
+    await expect(panel).toContainText('≥ 55.5 observed tokens per verified change');
     await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(search.task + '$'));
     await expect(panel).not.toContainText('private');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

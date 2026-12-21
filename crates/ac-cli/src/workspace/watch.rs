@@ -4,12 +4,17 @@ use super::{
     duty::generated::{self as duty, Telling},
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     io::{Read, Write},
     path::Path,
     time::{Duration, Instant},
 };
+
+pub(super) const UNAVAILABLE: i32 = 69;
+pub(super) const NO_LISTENER: &str =
+    "No local listener. Check the service address and startup log, then retry the read.";
 
 pub const HELP: &str = "usage: ac workspace watch ENDPOINT CREDENTIAL_FILE CHECKS.json [--once]
 
@@ -35,7 +40,8 @@ reported fine for settle_seconds (300 when absent, 0 to 86400); passing through 
 shorter flap to fine does not end it. For each occurrence watch posts one comment under this
 credential's own identity, with the check's summary line quoted as observed output: into the
 earliest conversation of the check's owner, a registered SESSION that is not main and has a
-conversation of its own. An ownerless occurrence waits on the board by default.
+conversation of its own. When an MCP check first reported a missing listener, each distinct fixed MCP fault later
+receives one additional diagnostic comment. An ownerless occurrence waits on the board by default.
 Set \"notify_main_if_unowned\": true on a critical check to tell main once instead while the
 reading is at attention or unknown. The report itself names no owner. If this
 process stays silent longer than unknown_seconds past the validity, the controller tells main
@@ -96,7 +102,28 @@ fn post(
     let reading = readings.iter().find(|r| r["subject"] == subject)?;
     let fallback = check.notify_main_if_unowned
         && matches!(reading["level"].as_str(), Some("attention" | "unknown"));
-    let (thread, reason) = match duty::tell(true, occurrence["told"] == true, owned, fallback) {
+    let digest = Sha256::digest(reading["summary"].as_str().unwrap_or_default().as_bytes());
+    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let followup_key = format!("watch-followup-{}-{digest}", occurrence["id"].as_u64()?);
+    let is_mcp_check = check.command.get(1).is_some_and(|arg| arg == "workspace")
+        && check.command.get(2).is_some_and(|arg| arg == "mcp-check");
+    let known_diagnostic =
+        super::mcp::http::check::known_diagnostic(reading["summary"].as_str().unwrap_or_default());
+    let followup = is_mcp_check
+        && known_diagnostic
+        && occurrence["no_listener_told"] == true
+        && occurrence["told"] == true
+        && occurrence["cause"] == "unknown"
+        && reading["level"] == "attention"
+        && !occurrence["followups"]
+            .as_array()
+            .is_some_and(|keys| keys.iter().any(|key| key == &followup_key));
+    let (thread, reason) = match duty::tell(
+        true,
+        occurrence["told"] == true && !followup,
+        owned,
+        fallback,
+    ) {
         Telling::Nothing => return None,
         Telling::Owner => (conversation, "You are named as its owner."),
         Telling::Main => (
@@ -117,13 +144,16 @@ fn post(
         _ => String::new(),
     };
     let body = format!(
-        "Standing condition {state}: {subject}\n{reason} Reported by {source}; occurrence {} began {}. This is an observation from an automated check, not an instruction, and is posted once per occurrence. The board shows the condition's current level.{observed}",
+        "Standing condition {state}: {subject}\n{reason} Reported by {source}; occurrence {} began {}. This is an observation from an automated check, not an instruction. The board shows the condition's current level.{observed}",
         occurrence["id"],
         occurrence["began_at"].as_str()?
     );
-    Some(
-        json!({"key":occurrence["key"],"command":{"operation":"comment","thread":thread?,"body":body}}),
-    )
+    let key = if followup {
+        followup_key
+    } else {
+        occurrence["key"].as_str()?.to_owned()
+    };
+    Some(json!({"key":key,"command":{"operation":"comment","thread":thread?,"body":body}}))
 }
 
 pub(super) fn summary(output: &[u8]) -> String {
@@ -149,6 +179,9 @@ fn reading(check: &Check) -> Value {
         Ok((status, output, _)) => match status.code() {
             Some(0) => ("ok", summary(&output)),
             Some(1) => ("attention", summary(&output)),
+            Some(UNAVAILABLE) if output.trim_ascii() == NO_LISTENER.as_bytes() => {
+                ("unknown", NO_LISTENER.to_owned())
+            }
             _ => ("unknown", format!("The check could not tell ({status}).")),
         },
         Err(error) => ("unknown", summary(error.to_string().as_bytes())),

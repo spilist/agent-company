@@ -118,7 +118,7 @@ pub(super) fn until(what: &str, seconds: u64, done: impl Fn() -> bool) {
     }
 }
 
-fn conversation(w: &Workspace, key: &str, session: &str) -> String {
+pub(super) fn conversation(w: &Workspace, key: &str, session: &str) -> String {
     w.apply(key,"commander",json!({"operation":"discuss","target":{"kind":"session","id":session},"body":"Standing conversation for this session's conditions","session":session}))["result"]["thread"].as_str().unwrap().to_owned()
 }
 
@@ -273,7 +273,7 @@ fn delivered_once(stand: &delivery::Overlord, subject: &str) {
 }
 
 // Move the fixture's initial report as a whole, without changing any timer.
-fn age_first_report(w: &Workspace, seconds: u32, timers: [u32; 3]) {
+pub(super) fn age_first_report(w: &Workspace, seconds: u32, timers: [u32; 3]) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(Duration::from_secs(10)).unwrap();
     let [valid, unknown, settle] = timers;
@@ -426,18 +426,18 @@ fn silence_past_the_limit_is_told_once_per_outage_and_brief_silence_never() {
     assert_eq!(view["occurrences"]["open"], 1);
     assert_eq!(notices(), [post]);
 }
-
 #[test]
 fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
     let mut w = Workspace::new();
     main(&w);
-    let report = json!({"operation":"observe","valid_seconds":1,"unknown_seconds":4,"settle_seconds":0,"readings":[
+    let mut report = json!({"operation":"observe","valid_seconds":1,"unknown_seconds":4,"settle_seconds":0,"readings":[
         {"subject":"probe","level":"unknown","summary":""}]});
     w.apply("first", "worker-a", report.clone());
     // Force Outage.tla's Return before Tick. Only the returning transaction
     // can notice and announce the silence before overwriting the last reading.
     w.stop();
     age_first_report(&w, 7, [1, 4, 0]);
+    report["valid_seconds"] = json!(30);
     let path = super::requests::write(w.directory.path(), "back", "worker-a", report.clone());
     let mut back = Command::new(env!("CARGO_BIN_EXE_ac"));
     back.args(["workspace", "admin-apply"])
@@ -445,19 +445,20 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
         .arg(path);
     let receipt = super::success(back.output().unwrap());
     assert_eq!(receipt["result"]["readings"], 1);
-    let returned = Instant::now();
+    assert_eq!(receipt["result"]["occurrences"]["open"], json!([]));
     w.start();
-    assert_eq!(w.show()["occurrences"]["began"], 0);
     assert_eq!(posts_by(&w, "controller").len(), 1);
-    sustain(
-        returned,
-        4,
-        |key| w.apply(key, "worker-a", report.clone()),
-        || w.show()["occurrences"]["began"] != 0,
-    );
+    let round = std::cell::Cell::new(0);
+    until("the condition begins", 30, || {
+        round.set(round.get() + 1);
+        let key = format!("steady-{}", round.get());
+        w.apply(&key, "worker-a", report.clone());
+        w.show()["occurrences"]["began"] != 0
+    });
+    let age = "SELECT CAST(ROUND((julianday(began_at)-julianday(resumed_at))*86400000) AS INTEGER) FROM workspace_occurrences JOIN workspace_readings USING(source,subject) WHERE kind='condition'";
+    assert!(stored(&w, age) >= 4000);
     assert_eq!(w.show()["conditions"][0]["occurrence"]["cause"], "unknown");
 }
-
 #[test]
 fn the_record_drops_ended_occurrences_that_are_old_or_beyond_the_newest() {
     let w = Workspace::new();

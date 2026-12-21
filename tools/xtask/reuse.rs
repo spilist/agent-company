@@ -27,19 +27,39 @@ fn tool_version(program: &str, args: &[&str]) -> String {
         .unwrap_or_else(|| "missing".into())
 }
 
-fn scope() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "macOS verification scope: Rust format, documentation, structural and web checks. Doctor, Lean/TLA+, isolated Rust, native observers, Playwright, Clippy, hooks and generated freshness NOT run"
-    } else {
+fn scope_for(os: &str) -> &'static str {
+    if os == "linux" {
         "full verification"
+    } else {
+        include_str!("../verification_scope.txt").trim()
     }
 }
 
+pub(super) fn full_scope() -> &'static str {
+    scope_for(env::consts::OS)
+}
+
+fn browser_root_for(
+    home: Option<PathBuf>,
+    configured: Option<PathBuf>,
+    macos: bool,
+) -> Result<PathBuf> {
+    let default = home.map(|home| {
+        if macos {
+            home.join("Library/Caches/ms-playwright")
+        } else {
+            home.join(".cache/ms-playwright")
+        }
+    });
+    configured.or(default).ok_or("missing browser root".into())
+}
+
 fn browser_install() -> Result<PathBuf> {
-    let root = env::var_os("PLAYWRIGHT_BROWSERS_PATH")
-        .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|home| home.join(".cache/ms-playwright")))
-        .ok_or("missing browser root")?;
+    let root = browser_root_for(
+        env::home_dir(),
+        env::var_os("PLAYWRIGHT_BROWSERS_PATH").map(PathBuf::from),
+        cfg!(target_os = "macos"),
+    )?;
     shell_path(
         root,
         &fs::read("web/node_modules/playwright-core/browsers.json")?,
@@ -98,7 +118,18 @@ fn installed(hash: &mut Sha256, path: &Path) -> Result {
     Ok(())
 }
 
-pub(super) fn fingerprint(slot: bool) -> Option<String> {
+fn playwright_version(path: &Path) -> Option<String> {
+    let version = output(command(path.to_str()?).arg("--version")).ok()?;
+    (!version.trim().is_empty()).then_some(version)
+}
+
+fn browser_inputs(browser: Result<PathBuf>, cli: &Path) -> Option<(String, String)> {
+    let version = playwright_version(cli)?;
+    let key = browser_key(&browser.ok()?).ok()?;
+    Some((version, key))
+}
+
+pub(super) fn fingerprint_for(slot: bool, scope: &str) -> Option<String> {
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
         hash.update(name.as_bytes());
@@ -106,7 +137,7 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
         hash.update(value.trim().as_bytes());
         hash.update([0]);
     };
-    add("scope", scope().to_owned());
+    add("scope", scope.to_owned());
     add("playwright-scope", super::ci::local_playwright_scope());
     add(
         "worktree",
@@ -142,16 +173,12 @@ pub(super) fn fingerprint(slot: bool) -> Option<String> {
     ] {
         add(name, tool_version(program, args));
     }
-    if !cfg!(target_os = "macos") {
-        add(
-            "playwright",
-            output(command("web/node_modules/.bin/playwright").arg("--version")).ok()?,
-        );
-        add(
-            "chromium-headless-shell",
-            browser_key(&browser_install().ok()?).ok()?,
-        );
-    }
+    let (playwright, browser) = browser_inputs(
+        browser_install(),
+        Path::new("web/node_modules/.bin/playwright"),
+    )?;
+    add("playwright", playwright);
+    add("chromium-headless-shell", browser);
     Some(format!("{:x}", hash.finalize()))
 }
 
@@ -171,17 +198,18 @@ fn reuse_ok(
     )
 }
 
-fn read_marker(dir: &Path, tree: &str) -> Option<(String, String, String)> {
+fn read_marker(dir: &Path, tree: &str) -> Option<(String, String, String, String)> {
     let text = fs::read_to_string(dir.join(&tree[..2])).ok()?;
     let mut lines = text.lines();
     Some((
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
+        lines.next().unwrap_or_default().to_owned(),
     ))
 }
 
-pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> {
+pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> Result<bool> {
     let Some(tree) = tree else {
         return Ok(false);
     };
@@ -189,10 +217,12 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
     if !not_forced {
         return Ok(false);
     }
-    let Some((saved_tree, saved_fingerprint, millis)) = read_marker(&directory()?, tree) else {
+    let Some((saved_tree, saved_fingerprint, millis, saved_scope)) =
+        read_marker(&directory()?, tree)
+    else {
         return Ok(false);
     };
-    let Some(fingerprint) = fingerprint(slot) else {
+    let Some(fingerprint) = fingerprint_for(slot, scope) else {
         return Ok(false);
     };
     if reuse_ok(
@@ -202,39 +232,33 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool) -> Result<bool> 
         &fingerprint,
         super::clean_tree().as_ref() == Some(tree),
         not_forced,
-    ) {
+    ) && saved_scope == scope
+    {
         eprintln!(
             "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
-            scope()
+            scope
         );
         return Ok(true);
     }
     Ok(false)
 }
 
-pub(super) fn record(tree: &str, slot: bool, millis: u128, before: Option<String>) -> Result<()> {
+pub(super) fn record(
+    tree: &str,
+    slot: bool,
+    millis: u128,
+    before: Option<String>,
+    scope: &str,
+) -> Result<()> {
     let Some(key) = before else { return Ok(()) };
-    if fingerprint(slot).as_ref() != Some(&key) {
+    if fingerprint_for(slot, scope).as_ref() != Some(&key) {
         return Ok(());
     }
     let dir = directory()?;
     fs::create_dir_all(&dir)?;
     let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n"))?;
+    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n{scope}\n"))?;
     file.persist(dir.join(&tree[..2]))?;
-    Ok(())
-}
-
-#[allow(dead_code)]
-pub(super) fn verify_macos() -> Result {
-    if super::slot()? {
-        super::prepare::own_tools()?;
-        super::prepare::tools_share()?;
-    }
-    super::phase("Rust format", super::format_rust)?;
-    let binary = super::verify_docs()?;
-    super::phase("Web checks", || super::web::checks_with(&binary))?;
-    eprintln!("Passed {}", scope());
     Ok(())
 }
 
@@ -243,12 +267,19 @@ pub(super) fn cases() -> Result {
     let other = "b".repeat(40);
     let dir = tempfile::tempdir()?;
     let marker = dir.path().join(&tree[..2]);
-    fs::write(&marker, format!("{tree}\nfp1\n123\n"))?;
-    let (saved, saved_fp, millis) = read_marker(dir.path(), &tree).ok_or("missing marker")?;
+    fs::write(&marker, format!("{tree}\nfp1\n123\nfull verification\n"))?;
+    let (saved, saved_fp, millis, saved_scope) =
+        read_marker(dir.path(), &tree).ok_or("missing marker")?;
     assert_eq!(
-        (saved.as_str(), saved_fp.as_str(), millis.as_str()),
-        (tree.as_str(), "fp1", "123")
+        (
+            saved.as_str(),
+            saved_fp.as_str(),
+            millis.as_str(),
+            saved_scope.as_str()
+        ),
+        (tree.as_str(), "fp1", "123", "full verification")
     );
+    assert_ne!(saved_scope, "documentation-only scope");
     assert!(reuse_ok(&saved, &tree, &saved_fp, "fp1", true, true));
     assert!(
         !reuse_ok(&saved, &other, &saved_fp, "fp1", true, true),
@@ -268,9 +299,50 @@ pub(super) fn cases() -> Result {
     let original = observe()?;
     fs::write(&executable, "new")?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
-    fs::remove_file(executable)?;
+    fs::remove_file(&executable)?;
     assert!(!reuse_ok(&saved, &tree, &original, &observe()?, true, true));
     fs::remove_dir(&shell)?;
     assert!(observe().is_err());
+    assert_eq!(scope_for("linux"), "full verification");
+    let mac = scope_for("macos");
+    assert!(mac.contains("deferred to Linux CI"), "{mac}");
+    assert!(mac.contains("isolation proof"), "{mac}");
+    assert!(mac.contains("not claimed passed"), "{mac}");
+    assert!(!mac.contains("full verification"), "{mac}");
+    let home = PathBuf::from("/tmp/example");
+    assert_eq!(
+        browser_root_for(Some(home.clone()), None, false)?,
+        home.join(".cache/ms-playwright")
+    );
+    assert_eq!(
+        browser_root_for(Some(home), None, true)?,
+        PathBuf::from("/tmp/example/Library/Caches/ms-playwright")
+    );
+    assert_eq!(
+        browser_root_for(None, Some(PathBuf::from("/cache")), true)?,
+        PathBuf::from("/cache")
+    );
+    assert!(browser_root_for(None, None, true).is_err());
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let script = dir.path().join("echo");
+    symlink("/bin/echo", &script)?;
+    assert!(playwright_version(&script).is_some_and(|version| !version.is_empty()));
+    assert!(playwright_version(&dir.path().join("missing")).is_none());
+    let broken = dir.path().join("false");
+    symlink("/usr/bin/false", &broken)?;
+    assert!(playwright_version(&broken).is_none());
+    let browser = dir.path().join("browser");
+    fs::create_dir(&browser)?;
+    let file = browser.join("chrome-headless-shell");
+    fs::write(&file, "fixture")?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+    assert!(browser_inputs(Ok(browser.clone()), &script).is_some());
+    assert!(browser_inputs(Ok(browser.clone()), &dir.path().join("missing")).is_none());
+    assert!(browser_inputs(Ok(browser.clone()), &broken).is_none());
+    assert!(browser_inputs(Err("missing browser root".into()), &script).is_none());
+    let empty = dir.path().join("empty");
+    fs::write(&empty, concat!("#", "!/bin/sh\nexit 0\n"))?;
+    fs::set_permissions(&empty, fs::Permissions::from_mode(0o755))?;
+    assert!(browser_inputs(Ok(browser), &empty).is_none());
     Ok(())
 }
