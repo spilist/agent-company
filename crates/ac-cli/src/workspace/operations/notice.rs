@@ -49,7 +49,8 @@ fn title(tx: &Connection, task: &str) -> String {
     })
     .unwrap_or_else(|| task.to_string())
 }
-pub fn insert(tx: &Connection, request: &Request, at: &str) {
+const MERGE: &str = " Main must read the external review and replies and record pass/blocker/unknown before GitHub merge (docs/Landing.md).";
+pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
     match &request.command {
         Command::Report {
             task,
@@ -108,10 +109,40 @@ pub fn insert(tx: &Connection, request: &Request, at: &str) {
                     .ok();
                 gate.unwrap_or_else(|| ("not_run".into(), "gate not recorded".into()))
             };
-            let action = if commit.is_some() {
-                " Main must read the external review and replies and record pass/blocker/unknown before GitHub merge (docs/Landing.md)."
-            } else {
-                ""
+            let handoff = &result["handoff"];
+            let detail = |key: &str| excerpt(handoff[key].as_str().unwrap_or(""), 300);
+            let action = match handoff["status"].as_str() {
+                Some("handoff_recorded") => format!(
+                    " Automatic queue handoff recorded ({}); the queue owns the PR, external review and installation.",
+                    detail("mode")
+                ),
+                Some("outside_queue") if handoff["unpassed"].is_string() => format!(
+                    " Outside automatic queue (declared: {}); report not passed ({}). {}",
+                    detail("reason"),
+                    detail("unpassed"),
+                    detail("next")
+                ),
+                Some("outside_queue") => format!(
+                    " Outside automatic queue (declared: {}). Respect manual or private delivery. If an authorized handoff was missed, return the latest report for correction before publication.",
+                    detail("reason")
+                ),
+                Some("not_queued") if handoff["row"] == "none" => format!(
+                    " Not queued: report not passed ({}) and it carries neither ac:queue nor ac:outside-queue; publication is not inferred. {}",
+                    detail("reason"),
+                    detail("next")
+                ),
+                Some("not_queued") => format!(
+                    " ac:queue present but not queued ({}). {}",
+                    detail("reason"),
+                    detail("next")
+                ),
+                Some("not_applicable") => format!(
+                    " Automatic queue not applicable ({}).{}",
+                    detail("reason"),
+                    if commit.is_some() { MERGE } else { "" }
+                ),
+                _ if commit.is_some() => MERGE.to_owned(),
+                _ => String::new(),
             };
             let body = format!(
                 "Report task:{task} title:{} worker:{} report:{report}{action} {} commit:{} gate:{gs} {} evidence:[{ev}]",
