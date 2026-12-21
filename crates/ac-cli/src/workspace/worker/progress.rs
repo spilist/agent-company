@@ -233,6 +233,9 @@ pub(super) struct State {
     pub alive: bool,
     #[serde(default)]
     settled: bool,
+    /// The last sample read everything, so what it did not show was absent, not unseen.
+    #[serde(default)]
+    baseline: bool,
     #[serde(default)]
     log: Option<u64>,
     #[serde(default)]
@@ -265,7 +268,13 @@ impl State {
             .collect();
         now.cpu
             .iter()
-            .map(|(id, &ticks)| ticks.saturating_sub(before.get(id).copied().unwrap_or(0)))
+            .map(|(id, &ticks)| match before.get(id) {
+                Some(&was) => ticks.saturating_sub(was),
+                // A process the last sample could not have listed was not in its baseline:
+                // its accumulated ticks are not work done since.
+                None if self.baseline => ticks,
+                None => 0,
+            })
             .sum()
     }
 
@@ -279,7 +288,7 @@ impl State {
         if self.head.is_some() && now.head.is_some() && now.head != self.head {
             kinds.push(Kind::Head);
         }
-        if now.turn.is_some() && now.turn != self.turn {
+        if (self.turn.is_some() || self.baseline) && now.turn.is_some() && now.turn != self.turn {
             kinds.push(Kind::Turn);
         }
         let reference = self
@@ -322,6 +331,7 @@ impl State {
         self.sampled_at = time;
         self.readable = now.readable && !first;
         self.supported = now.supported;
+        self.baseline = now.readable;
         // The last successful reading survives a failed one, so A, unreadable, A is no change.
         if now.log.is_some() {
             self.log = now.log;

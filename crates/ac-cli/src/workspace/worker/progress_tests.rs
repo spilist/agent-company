@@ -517,3 +517,30 @@ fn a_baseline_that_never_read_a_head_or_log_is_nothing_to_compare_with() {
         "the first successful reading is a baseline, not progress"
     );
 }
+
+#[test]
+fn evidence_first_read_after_a_blind_sample_is_a_baseline_for_turn_and_processes() {
+    let blind = Evidence {
+        readable: false,
+        turn: None,
+        ..sample(10, "a", &[])
+    };
+    let mut state = State::begin("1.1");
+    assert!(state.fold(&blind, MIN));
+    let seen = Evidence {
+        turn: Some(90_000),
+        ..sample(10, "a", &[((7, 1), 5_000)])
+    };
+    assert!(state.fold(&seen, 2 * MIN));
+    assert!(
+        state.kinds.is_empty() && state.advanced_at == 1_000,
+        "a turn and accumulated ticks first seen after a blind sample moved nothing: {:?}",
+        state.kinds
+    );
+    let more = Evidence {
+        turn: Some(90_000),
+        ..sample(10, "a", &[((7, 1), 5_200)])
+    };
+    assert!(state.fold(&more, 3 * MIN));
+    assert!(state.kinds.contains(&Kind::Cpu), "later ticks still count");
+}
