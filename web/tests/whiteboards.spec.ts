@@ -277,20 +277,21 @@ test.describe('access key form', () => {
     } finally { await f.closeRouted(page); }
   });
 
-  test('a stored key whose first board reads get 502 keeps connecting and opens without the key form', async ({ page }) => {
+  test('a stored key whose first board reads time out, are refused a connection or get 502 keeps connecting and opens without the key form', async ({ page }) => {
     const f = new Fixture();
-    try {
+    test.slow();
+      try {
       await f.start();
       await page.setViewportSize({ width: 390, height: 844 });
       const form = await watchFormEverDrawn(page);
       await page.addInitScript(([name, value]) => sessionStorage.setItem(name!, value!), [workspaceAccessKey, f.token]);
-      await answers(page, '**/api/state', [badGateway, badGateway, route => route.continue()]);
+      await answers(page, '**/api/state', [neverAnswers, refusedConnection, badGateway, route => route.continue()]);
       await page.goto(`${f.origin}/agent-company/`);
-      await expect(connecting(page)).toBeVisible();
+      await expect(connecting(page)).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Workspace unavailable (502).')).toHaveCount(1);
       await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
       expect(await form()).toBeNull();
-    } finally { await f.closeRouted(page); }
+    } finally { await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
   });
 
   test('a stored key the server rejects is replaced by the identity once it answers, without the key form', async ({ page }) => {
@@ -424,4 +425,37 @@ test.describe('access key form', () => {
       await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
     } finally { await f.closeRouted(page); }
   });
+
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    test(`${size.width}px: a settings save that gets no answer says so on the settings screen and can be retried`, async ({ page }, info) => {
+      const f = new Fixture();
+      try {
+        await f.start();
+        await page.setViewportSize(size);
+        await f.connect(page);
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        const seat = page.locator('form', { has: page.getByRole('button', { name: 'Save seat loop' }) });
+        await seat.getByLabel('On', { exact: true }).check();
+        await seat.getByLabel('Reason').fill('Unanswered save');
+        await page.route('**/api/commands', badGateway);
+        await page.route('**/api/state', badGateway);
+        const save = seat.getByRole('button', { name: 'Save seat loop' });
+        await save.click();
+        const notice = page.locator('.company-settings [data-notice="workspace-pending"]');
+        await expect(notice).toContainText('This change is not confirmed saved.');
+        await save.scrollIntoViewIfNeeded();
+        await expect(notice).toBeInViewport();
+        await expect(save).toBeDisabled();
+        await page.screenshot({ path: info.outputPath(`unconfirmed-save-${size.width}.png`) });
+        expect((await f.state()).seat?.enabled ?? false).toBe(false);
+        await page.unroute('**/api/commands');
+        await page.unroute('**/api/state');
+        const retry = notice.getByRole('button', { name: 'Retry saved submission', exact: true });
+        await retry.click();
+        await expect(page.locator('[data-notice="workspace-pending"]')).toHaveCount(0);
+        expect((await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
+        await expect(key(page)).toHaveCount(0);
+      } finally { await f.closeRouted(page); }
+    });
+  }
 });
