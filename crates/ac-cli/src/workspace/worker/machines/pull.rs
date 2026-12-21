@@ -1,5 +1,5 @@
 //! An offer can reserve one assignment for a registered peer. Only that peer can take it.
-use super::{Result, Survey, history, load, now, overlord, rules, seat, survey};
+use super::{Result, Survey, history, load, now, overlord, rules, seat};
 use crate::{
     storage,
     workspace::{
@@ -57,7 +57,7 @@ struct Offer {
 
 pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str]) -> Result<Value> {
     let base = base()?;
-    let (survey, _) = survey(&base)?;
+    let (survey, _) = super::survey_with(&base, false)?;
     let panes = overlord::sessions(&base)?;
     let matching: Vec<_> = panes
         .iter()
