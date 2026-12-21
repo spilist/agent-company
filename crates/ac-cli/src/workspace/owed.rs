@@ -46,7 +46,7 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
         return Ok(());
     };
     let asking = *request_reply == Some(true);
-    if !asking && reply_digest.is_none() {
+    if !asking && reply_digest.is_none() && outcome.is_none() && reason.is_none() {
         return Ok(());
     }
     super::operations::nonblank(body, "Message")?;
@@ -67,8 +67,14 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     {
         return Err("A peer request or reply must stand alone".into());
     }
+    if outcome.is_some() && in_reply_to.is_none() {
+        return Err("A response outcome needs its request message".into());
+    }
     if reason.is_some() && outcome.is_none() {
         return Err("A reply reason requires an outcome".into());
+    }
+    if outcome.is_some() && reply_digest.is_none() && !commander_source {
+        return Err("A peer outcome needs the exact reply digest".into());
     }
     if asking {
         check_peer(db, request, session, thread)?;

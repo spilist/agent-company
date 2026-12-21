@@ -545,3 +545,23 @@ fn digestless_or_unowned_peer_outcomes_and_reason_only_notes_are_refused() {
     w.reject("legacy-peer-link", "worker-a", json!({"operation":"message_outcome","thread":thread,"source":"peer-req","kind":"declined","reference":"peer-req","reason":"Legacy link."}));
     assert!(outcomes(&w.show(), "peer-req").is_empty());
 }
+
+#[test]
+fn a_peer_decline_by_main_after_reassignment_is_not_marked_unassigned() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    success(send(&w, "worker-b", "peer-req", &["reply", "--request", &thread, "Check the rollout."]));
+    let view = w.show();
+    let peer = owed(&view, "peer-req").unwrap();
+    let digest = peer["digest"].as_str().unwrap().to_owned();
+    let generation = view["threads"].as_array().unwrap().iter().find(|t| t["id"] == thread).unwrap()["generation"].clone();
+    w.apply("delegate", "worker-a", json!({"operation":"assign","thread":thread,"generation":generation,"session":"worker-b","reason":"Own the request."}));
+    let view = w.show();
+    assert_eq!(owed(&view, "peer-req").unwrap()["session"], "worker-a", "a peer request stays with the bound main after reassignment");
+    success(send(&w, "worker-a", "peer-decline", &["reply", "--decline", &thread, "peer-req", &digest, "Not applicable.", "Cannot do this."]));
+    let view = w.show();
+    assert!(owed(&view, "peer-req").is_none());
+    let linked = outcomes(&view, "peer-req");
+    assert_eq!(linked.len(), 1);
+    assert!(linked[0]["unassigned"].is_null(), "main's peer decline is assigned even when the conversation moved: {}", linked[0]);
+}

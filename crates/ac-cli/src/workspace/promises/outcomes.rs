@@ -24,7 +24,13 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
                           WHERE p.id=o.id AND p.source_digest=c.digest)),
                 o.kind IN ('answered','declined') AND EXISTS (
                     SELECT 1 FROM workspace_comments c WHERE c.id=o.reference AND c.thread=o.thread
-                    AND json_extract(c.source,'$.record.receiver') IS 0)
+                    AND CASE
+                        WHEN EXISTS(SELECT 1 FROM workspace_comments s WHERE s.id=o.source AND s.thread=o.thread AND s.actor='commander')
+                        THEN json_extract(c.source,'$.record.receiver') IS 0
+                        WHEN json_type(c.source,'$.record.main') IS NOT NULL
+                        THEN json_extract(c.source,'$.record.main') IS NOT 1
+                        ELSE json_extract(c.source,'$.record.receiver') IS 0
+                    END)
          FROM workspace_message_outcomes o LEFT JOIN workspace_requests r ON r.key=o.id
          ORDER BY o.rowid",
     )?;

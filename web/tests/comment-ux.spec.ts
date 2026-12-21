@@ -422,6 +422,24 @@ test('touch edits use Overlord keyboard, commit Korean composition and discard c
   } finally { await context.close(); await f.close(); }
 });
 
+test('a peer decline keeps its reason and settles only that exact text', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const thread = await f.say(page, 'Commander request');
+    await f.enroll();
+    const peer = await f.apply('fixture-claude', { operation: 'comment', thread, body: 'Peer request', request_reply: true });
+    const request = (await f.state()).comments.find(c => c.id === peer.key)!;
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Cannot do this.', in_reply_to: peer.key, reply_digest: request.amended?.digest ?? request.source.snapshot, outcome: 'declined', reason: 'Not applicable.' });
+    expect((await f.state()).owed_replies!.some(o => o.comment === peer.key)).toBe(false);
+    await page.reload();
+    const peerArticle = pane(page).getByRole('article').filter({ hasText: 'Peer request' });
+    await expect(peerArticle).toContainText('Declined');
+    await expect(peerArticle).toContainText('Not applicable.');
+  } finally { await f.close(); }
+});
+
 test('an exact peer answer stays current without answering the commander', async ({ page }) => {
   const f = new Fixture();
   try {
@@ -434,7 +452,7 @@ test('an exact peer answer stays current without answering the commander', async
     const edited = (await f.state()).comments.find(c => c.id === peer.key)!;
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Verified.', in_reply_to: edited.id, reply_digest: edited.amended!.digest });
     await page.reload();
-    const verified = pane(page).getByRole('article').filter({ hasText: 'Verified.' });
+    const verified = pane(page).getByRole('article').filter({ has: page.locator('p.prose', { hasText: 'Verified.' }) });
     await expect(verified).toBeVisible();
     await expect(verified).not.toContainText('Earlier text');
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
