@@ -61,12 +61,15 @@ fn reviewed_off_lane(w: &mut Workspace) {
     deliver(w, &repo, "clean", "main", &["clean"]);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let exists = |sql: String| db.prepare(&sql).unwrap().exists([]).unwrap();
-    for name in ["blocked", "clash"] {
+    for (name, cause) in [
+        ("blocked", "retry loses the marker"),
+        ("clash", "conflicts with main"),
+    ] {
         wait(&root, "repair off the lane", || {
             exists(format!(
                 "SELECT 1 FROM landing_progress WHERE report='ws-{name}-report' AND status='retry'"
             )) && exists(format!(
-                "SELECT 1 FROM workspace_comments WHERE thread='ws-{name}-task'"
+                "SELECT 1 FROM workspace_comments WHERE thread='ws-{name}-task' AND id GLOB 'repair-*' AND instr(body,'{cause}')"
             ))
         });
     }
