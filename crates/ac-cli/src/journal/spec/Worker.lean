@@ -367,7 +367,9 @@ def peerStand (f : Facts) (retiring : Bool) : Standing :=
     else if !f.exited then .vanished
     else if f.dirty then .leftWork else .released
   else stand f
-
+def silentPeerStand (f : Facts) (fenced : Bool) : Standing :=
+  if fenced && !f.dirty && f.matching && !f.gone then .ended
+  else if fenced && !f.dirty && f.gone then .released else peerStand f fenced
 theorem recalled_peer_release (f : Facts) :
     (peerStand f true).act = .release ↔ f.gone = true ∧ f.exited = true ∧ f.dirty = false := by
   unfold peerStand
@@ -478,6 +480,7 @@ rust_module rules where
   emit_type ExitRefusal
   emit_fn exitRefusal
   emit_fn peerStand
+  emit_fn silentPeerStand
   emit_fn restartStanding
   emit_type Idle "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn advance

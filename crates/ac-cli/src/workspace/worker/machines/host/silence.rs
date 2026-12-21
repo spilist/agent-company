@@ -365,7 +365,17 @@ fn stamp(db: &Connection, ms: u64) -> String {
     .unwrap_or_else(|_| "an unknown time".into())
 }
 
-pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<Duration>> {
+fn observation_gap_ms(tick_seconds: u64) -> u64 {
+    tick_seconds
+        .saturating_mul(1000)
+        .saturating_add(OUTAGE_RESTARTS_OBSERVATION_MS)
+}
+
+pub(in crate::workspace) fn tick(
+    root: &Path,
+    endpoint: &str,
+    tick_seconds: u64,
+) -> Result<Option<Duration>> {
     let db = state(root, Duration::from_secs(5))?;
     let now = now();
     let alive = read(&db, "silence_alive_at")?.unwrap_or(0);
@@ -374,7 +384,7 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
         alive,
         recorded.unwrap_or(now),
         now,
-        OUTAGE_RESTARTS_OBSERVATION_MS,
+        observation_gap_ms(tick_seconds),
     );
     db.execute_batch("BEGIN IMMEDIATE")?;
     let marked = write(&db, "silence_alive_at", now).and_then(|_| {
@@ -475,3 +485,6 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
 mod notice;
 #[cfg(test)]
 mod notice_tests;
+
+#[cfg(test)]
+mod gap_tests;

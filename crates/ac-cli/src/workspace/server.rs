@@ -193,7 +193,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         silence_seconds,
         state.clone(),
         "return work of silent machines",
-        move |store| super::worker::machines::silence::tick(store, &silence_endpoint),
+        move |store| {
+            super::worker::machines::silence::tick(store, &silence_endpoint, silence_seconds)
+        },
     );
     every(
         2,
