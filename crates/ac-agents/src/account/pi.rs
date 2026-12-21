@@ -4,7 +4,8 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 const PROVIDER: &str = "opengateway";
-const MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
+pub const MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
+pub const CREDITS_URL: &str = "https://apis.opengateway.ai/v1/credits";
 const BASE_URL: &str = "https://apis.opengateway.ai/v1";
 const KEY: &str = "OPENGATEWAY_API_KEY";
 

@@ -165,6 +165,14 @@ Unrecognized bucket names receive numbered labels to keep private text off the w
 The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
 The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
 After a failed read it marks retained data stale until recovery and clears it on denied access.
+The Pi summary identifies the latest fresh OpenGateway balance from a machine reporting Pi as **Fit**.
+A newer failed check remains visible in the warning count and machine details. A successful zero or suspended balance still counts as a reading.
+If all matching readings belong to ineligible machines, the summary shows **No eligible reading** and the individual cells retain their evidence.
+The summary and cells show available USD, labelled **Available** when it differs from the general balance.
+Selecting a cell shows that machine's general balance, credit line, available balance, applicable `deepseek/deepseek-v4.1-flash-eco` model credits with expiry, key status and reason, each spending window's limit, spent, remaining and reset time, the separate spend `as_of` time and local observation time.
+A fresh suspended or empty credit shows **Suspended** or **No credit**.
+**Credits failed** and **Stale** clear on the next successful survey.
+The workspace uses stored machine surveys, preserves the existing allowlist admission rules and never sums machine values or converts them to percentages.
 
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
 While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
