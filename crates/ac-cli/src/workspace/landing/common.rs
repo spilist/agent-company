@@ -473,7 +473,7 @@ pub(in crate::workspace) fn requested(db: &Connection, task: &str, report: &str)
     Ok(db
         .prepare(
             "SELECT 1 FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
-        JOIN workspace_requests w ON 'ws-'||w.key=?3
+        JOIN workspace_requests w ON w.key=substr(?3,4) AND substr(?3,1,3)='ws-'
         WHERE c.thread=?1 AND c.id=?2 AND (c.actor='commander' OR json_type(c.source,'$.record.main')='true')
           AND json_extract(w.request,'$.command.operation')='report' AND r.sequence>w.sequence
           AND json_extract(r.receipt,'$.boundary')='authenticated_workspace'
