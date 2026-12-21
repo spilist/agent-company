@@ -14,6 +14,50 @@ fn valid_origins(root: &Path, ids: &[&str]) {
 }
 
 #[test]
+fn legacy_baseline_opening_uses_the_median() {
+    let mut state = State::default();
+    let previous = Row {
+        id: "previous".into(),
+        state: None,
+        local_ms: None,
+        ci: None,
+        build: None,
+        first_ms: None,
+        rev: "previous".into(),
+        at: now_secs(),
+        ms: 550.,
+    };
+    let current = Row {
+        id: "installed".into(),
+        state: None,
+        local_ms: None,
+        ci: None,
+        build: None,
+        first_ms: Some(800.),
+        rev: "installed".into(),
+        at: now_secs(),
+        ms: 950.,
+    };
+    state.record(
+        Some("origin"),
+        Some(&previous),
+        &current,
+        true,
+        false,
+        false,
+    );
+    let event = state
+        .pending
+        .first()
+        .expect("a sustained median opens work against a legacy baseline");
+    assert_eq!(event.ms, 950.);
+    assert_eq!(event.baseline.ms, 550.);
+    assert!(!event.baseline.median);
+    assert!(!event.recovered);
+    assert_eq!(state.active.as_ref().unwrap().ms, 550.);
+}
+
+#[test]
 fn transient_validation_failure_does_not_pause_pending_work() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -85,6 +129,7 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
         local_ms: None,
         ci: None,
         build: None,
+        first_ms: None,
         rev: "same".into(),
         at: now_secs(),
         ms: 850.,
