@@ -362,9 +362,37 @@ pub fn project(
     })
 }
 
-/// What the board says about main's receiver and the messages waiting for it; a screen refresh
-/// that skips the rest of the brief still needs these to keep the Home notice.
-pub fn main_reach(
+pub fn screen(
+    db: &Connection,
+    possible_answers: Vec<PossibleAnswer>,
+    session: Option<&str>,
+    delivery: &delivery::Projection,
+    every: &[Thread],
+    detailed: bool,
+) -> Result<Brief> {
+    let main_session = lifecycle::main_session(db)?;
+    let (main_receiver, waiting_delivery) = main_reach(
+        db,
+        main_session.as_deref(),
+        session,
+        delivery,
+        every,
+        detailed,
+    )?;
+    Ok(Brief {
+        possible_answers,
+        main_session,
+        instructions: vec![],
+        superseded_texts: vec![],
+        open_work: vec![],
+        open_promises: vec![],
+        waiting_delivery,
+        waiting_tasks: vec![],
+        main_receiver,
+    })
+}
+
+fn main_reach(
     db: &Connection,
     main_session: Option<&str>,
     session: Option<&str>,

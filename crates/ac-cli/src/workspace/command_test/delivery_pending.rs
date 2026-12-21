@@ -146,7 +146,6 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         .unwrap();
     let first: Value = first_response.body_mut().read_json().unwrap();
     assert_eq!(first["home"]["stalled"]["main_receiver"]["action"], observation["action"]);
-    // A phone's refresh of one board skips the rest of main's brief and still keeps this notice.
     let mut scoped_response = ureq::get(format!("{}/api/state", w.endpoint))
         .header("Authorization", format!("Bearer {}", token.trim()))
         .header("AC-View", "board")

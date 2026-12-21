@@ -367,13 +367,8 @@ pub fn run(args: &[String]) -> Result<()> {
             })?;
         }
         ["work-index", page, who @ ..] => work_index::run(page.parse()?, who)?,
-        ["show", endpoint, credential, tail @ ..] => {
-            print(&show::run(endpoint, credential, tail)?)?
-        }
-        ["waits", endpoint, credential] => {
-            let view = client::call(endpoint, Path::new(credential), "state", None)?;
-            print(&brief::waits(&view)?)?;
-        }
+        ["show", e, k, tail @ ..] => print(&show::run(e, k, tail)?)?,
+        ["waits", e, k] => print(&brief::waits(&client::call(e, k.as_ref(), "state", None)?)?)?,
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => {
             let view = client::board_call(endpoint, Path::new(credential))?;

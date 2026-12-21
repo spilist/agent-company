@@ -338,26 +338,7 @@ fn project(
     let main_brief = match task_brief {
         Some(brief) => brief,
         None if screen.is_some() => {
-            let main_session = lifecycle::main_session(tx)?;
-            let (main_receiver, waiting_delivery) = brief::main_reach(
-                tx,
-                main_session.as_deref(),
-                session,
-                &delivery,
-                &every,
-                detail,
-            )?;
-            brief::Brief {
-                possible_answers,
-                main_session,
-                instructions: vec![],
-                superseded_texts: vec![],
-                open_work: vec![],
-                open_promises: vec![],
-                waiting_delivery,
-                waiting_tasks: vec![],
-                main_receiver,
-            }
+            brief::screen(tx, possible_answers, session, &delivery, &every, detail)?
         }
         None => brief::project(
             tx,
