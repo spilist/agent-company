@@ -118,20 +118,20 @@ fn a_read_waits_for_its_own_view_and_not_for_one_that_finished_first() {
             view.release.send(()).unwrap();
         }
         let old = views
-            .read("first", Some(1), first.source.clone(), false)
+            .read("first", Some(1), first.source.clone(), Wait::Held)
             .await
             .unwrap();
         views
-            .read("look", Some(1), look.source.clone(), false)
+            .read("look", Some(1), look.source.clone(), Wait::Held)
             .await
             .unwrap();
         assert_eq!(state(&old), 1);
 
         store.store(2, Ordering::SeqCst);
         let (v, s) = (views.clone(), first.source.clone());
-        let reader = tokio::spawn(async move { v.read("first", Some(2), s, false).await });
+        let reader = tokio::spawn(async move { v.read("first", Some(2), s, Wait::Held).await });
         let (v, s) = (views.clone(), look.source.clone());
-        let other = tokio::spawn(async move { v.read("look", Some(2), s, false).await });
+        let other = tokio::spawn(async move { v.read("look", Some(2), s, Wait::Held).await });
         until(|| {
             first.started.load(Ordering::SeqCst) == 2 && look.started.load(Ordering::SeqCst) == 2
         })
@@ -157,18 +157,18 @@ fn a_delayed_older_build_never_replaces_a_newer_answer() {
         let view = gated(&store, true);
         view.release.send(()).unwrap();
         views
-            .read("k", Some(1), view.source.clone(), false)
+            .read("k", Some(1), view.source.clone(), Wait::Held)
             .await
             .unwrap();
 
         store.store(2, Ordering::SeqCst);
         let (v, s) = (views.clone(), view.source.clone());
-        let older = tokio::spawn(async move { v.read("k", Some(2), s, false).await });
+        let older = tokio::spawn(async move { v.read("k", Some(2), s, Wait::Held).await });
         until(|| view.started.load(Ordering::SeqCst) == 2).await;
 
         store.store(3, Ordering::SeqCst);
         let (v, s) = (views.clone(), view.source.clone());
-        let newer = tokio::spawn(async move { v.read("k", Some(3), s, false).await });
+        let newer = tokio::spawn(async move { v.read("k", Some(3), s, Wait::Held).await });
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(
             view.started.load(Ordering::SeqCst),
@@ -187,7 +187,7 @@ fn a_delayed_older_build_never_replaces_a_newer_answer() {
         assert_eq!(state(&newer.await.unwrap().unwrap()), 3);
 
         let after = views
-            .read("k", Some(3), view.source.clone(), false)
+            .read("k", Some(3), view.source.clone(), Wait::Held)
             .await
             .unwrap();
         assert_eq!(state(&after), 3);
@@ -204,7 +204,7 @@ fn cold_reads_share_one_build_and_an_expired_answer_waits_for_it() {
         let readers: Vec<_> = (0..4)
             .map(|_| {
                 let (v, s) = (views.clone(), view.source.clone());
-                tokio::spawn(async move { v.read("k", Some(1), s, false).await })
+                tokio::spawn(async move { v.read("k", Some(1), s, Wait::Held).await })
             })
             .collect();
         until(|| view.started.load(Ordering::SeqCst) == 1).await;
@@ -218,7 +218,7 @@ fn cold_reads_share_one_build_and_an_expired_answer_waits_for_it() {
         store.store(2, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(150)).await;
         let (v, s) = (views.clone(), view.source.clone());
-        let expired = tokio::spawn(async move { v.read("k", Some(2), s, false).await });
+        let expired = tokio::spawn(async move { v.read("k", Some(2), s, Wait::Held).await });
         until(|| view.started.load(Ordering::SeqCst) == 2).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!expired.is_finished(), "an expired answer was served");
@@ -235,12 +235,12 @@ fn a_slow_build_serves_the_held_answer_and_a_failed_cold_build_is_reported() {
         let view = gated(&store, true);
         view.release.send(()).unwrap();
         views
-            .read("k", Some(1), view.source.clone(), false)
+            .read("k", Some(1), view.source.clone(), Wait::Held)
             .await
             .unwrap();
         store.store(2, Ordering::SeqCst);
         let served = views
-            .read("k", Some(2), view.source.clone(), false)
+            .read("k", Some(2), view.source.clone(), Wait::Held)
             .await
             .unwrap();
         assert_eq!(
@@ -251,7 +251,7 @@ fn a_slow_build_serves_the_held_answer_and_a_failed_cold_build_is_reported() {
         view.release.send(()).unwrap();
         until(|| lock(&views.0).get("k").unwrap().finished == 2).await;
         let next = views
-            .read("k", Some(2), view.source.clone(), false)
+            .read("k", Some(2), view.source.clone(), Wait::Held)
             .await
             .unwrap();
         assert_eq!(state(&next), 2);
@@ -261,7 +261,7 @@ fn a_slow_build_serves_the_held_answer_and_a_failed_cold_build_is_reported() {
             build: Box::new(|| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
         });
         let error = views
-            .read("cold", Some(1), failing, false)
+            .read("cold", Some(1), failing, Wait::Held)
             .await
             .unwrap_err();
         assert_eq!(error.0, StatusCode::SERVICE_UNAVAILABLE);
@@ -290,7 +290,7 @@ fn many_retired_readers_leave_at_most_the_idle_bound() {
                     &format!("retired-{reader}"),
                     Some(1),
                     view.source.clone(),
-                    false,
+                    Wait::Held,
                 )
                 .await
                 .unwrap();
@@ -317,7 +317,7 @@ fn many_retired_readers_leave_at_most_the_idle_bound() {
                     &format!("retired-{reader}"),
                     Some(1),
                     view.source.clone(),
-                    false,
+                    Wait::Held,
                 )
                 .await
                 .unwrap();
@@ -343,7 +343,7 @@ fn active_readers_cycling_within_the_bound_build_only_on_change() {
                         &format!("active-{reader}"),
                         Some(1),
                         view.source.clone(),
-                        false,
+                        Wait::Held,
                     )
                     .await
                     .unwrap();
@@ -371,7 +371,7 @@ fn a_slot_with_a_waiter_or_a_build_is_never_trimmed_and_its_readers_share_one_bu
         let readers: Vec<_> = (0..4)
             .map(|_| {
                 let (v, s) = (views.clone(), slow.source.clone());
-                tokio::spawn(async move { v.read("slow", Some(1), s, false).await })
+                tokio::spawn(async move { v.read("slow", Some(1), s, Wait::Held).await })
             })
             .collect();
         until(|| slow.started.load(Ordering::SeqCst) == 1).await;
@@ -382,7 +382,7 @@ fn a_slot_with_a_waiter_or_a_build_is_never_trimmed_and_its_readers_share_one_bu
                     &format!("other-{reader}"),
                     Some(1),
                     quick.source.clone(),
-                    false,
+                    Wait::Held,
                 )
                 .await
                 .unwrap();
@@ -411,7 +411,7 @@ fn a_cancelled_reader_releases_its_slot() {
         ));
         let slow = gated(&store, true);
         let (v, s) = (views.clone(), slow.source.clone());
-        let reader = tokio::spawn(async move { v.read("slow", Some(1), s, false).await });
+        let reader = tokio::spawn(async move { v.read("slow", Some(1), s, Wait::Held).await });
         until(|| slow.started.load(Ordering::SeqCst) == 1).await;
         until(|| {
             lock(&views.0)

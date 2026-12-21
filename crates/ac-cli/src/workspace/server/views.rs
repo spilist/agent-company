@@ -17,6 +17,13 @@ const MAX_IDLE_BYTES: usize = 256 << 20;
 
 type Failure = (StatusCode, Value);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Wait {
+    Held,
+    Bounded,
+    Fresh,
+}
+
 #[derive(Debug)]
 pub(super) struct Ready {
     pub tag: String,
@@ -274,7 +281,7 @@ impl Views {
         key: &str,
         seen: Option<i64>,
         source: Arc<Source>,
-        bounded: bool,
+        patience: Wait,
     ) -> Result<(Arc<Ready>, bool), Failure> {
         let inner = &self.0;
         let (ticket, mut changed, stale) =
@@ -293,7 +300,7 @@ impl Views {
                 let stale = slot
                     .held
                     .as_ref()
-                    .filter(|held| held.at.elapsed() < inner.expiry)
+                    .filter(|held| patience != Wait::Fresh && held.at.elapsed() < inner.expiry)
                     .map(|held| held.answer.clone());
                 let ticket = match &slot.flight {
                     Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
@@ -331,7 +338,7 @@ impl Views {
                 .ok()
                 .and_then(Result::ok)
                 .map_or((held, true), |answer| (answer, false))),
-            None if bounded => tokio::time::timeout(inner.cold, wait)
+            None if patience == Wait::Bounded => tokio::time::timeout(inner.cold, wait)
                 .await
                 .unwrap_or_else(|_| Err(still_building()))
                 .map(|answer| (answer, false)),
@@ -374,7 +381,7 @@ pub(super) async fn read(
     selection: &Selection,
     kind: &'static str,
     screen: Option<ScreenHeaders>,
-    bounded: bool,
+    patience: Wait,
 ) -> std::result::Result<(Arc<Ready>, bool), (StatusCode, Json<Value>)> {
     let screen = screen.unwrap_or_default();
     let key = format!("{:?}{}{kind}{}", app.started, actor.0, screen.key());
@@ -391,7 +398,7 @@ pub(super) async fn read(
         })
     };
     app.views
-        .read(&key, seen, source, bounded)
+        .read(&key, seen, source, patience)
         .await
         .map_err(|(status, body)| (status, Json(body)))
 }

@@ -398,6 +398,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
 
     // A written draft keeps the full board from the start of the next visit; the first view is never drawn.
     await f.keep('commander', '0f8fad5b-d9cb-469f-a165-70867728950e', 0, { operation: 'comment', thread, body: 'Not sent yet' });
+    await f.firstViewCurrent();
     await touch.goto('about:blank');
     reads.length = 0;
     await touch.goto(`${f.origin}/agent-company/`);

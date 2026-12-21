@@ -305,6 +305,15 @@ export class Fixture {
   async receiverRecorded() {
     await expect.poll(async () => (await this.state()).delivery.receivers.some(r => r.session === 'fixture-codex' && r.receiver === 'unconfigured')).toBe(true);
   }
+  /** Waits for the kept first view to be built at the current revision; until then a slow rebuild answers with the previous one. */
+  async firstViewCurrent() {
+    const token = readFileSync(this.credential('commander'), 'utf8').trim();
+    await expect.poll(async () => {
+      const response = await fetch(`${this.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}`, 'AC-View': 'first' } });
+      await response.arrayBuffer();
+      return response.ok && response.headers.get('AC-Stale') === null;
+    }).toBe(true);
+  }
   async enroll() {
     const { result: commission } = await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: (await this.state()).comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
     await this.apply('fixture-codex', { operation: 'bind', commission: commission.id, generation: 0, session: 'fixture-codex', reason: 'Initial enrolled owner', evidence: [{ reference: 'fixture', observation: 'Registered identity and current generation' }] });
