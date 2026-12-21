@@ -1,5 +1,14 @@
 use super::*;
 
+pub(super) fn without_messages(mut pending: Value) -> Value {
+    for row in pending.as_array_mut().into_iter().flatten() {
+        if let Some(object) = row.as_object_mut() {
+            object.remove("messages");
+        }
+    }
+    pending
+}
+
 pub(super) fn key(w: &Workspace, id: &str) {
     assert!(
         Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -146,7 +155,7 @@ fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "no typing while main absent");
     assert_eq!(
-        w.show()["delivery"]["pending"],
+        without_messages(w.show()["delivery"]["pending"].clone()),
         json!([{"count":1,"session":"worker-c","thread":thread}]),
         "pending survives vacancy"
     );
@@ -293,7 +302,7 @@ fn a_main_instruction_survives_a_relief() {
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "no typing while worker absent");
     assert_eq!(
-        w.show()["delivery"]["pending"],
+        without_messages(w.show()["delivery"]["pending"].clone()),
         json!([{"count":1,"session":"worker-b","thread":thread}]),
         "pending before relief"
     );
@@ -321,7 +330,7 @@ fn a_main_instruction_survives_a_relief() {
         json!({"operation":"bind","commission":"commission-e","generation":0,"session":"worker-e","reason":"New main active","evidence":[{"reference":"fixture","observation":"Registered"}]}),
     );
     assert_eq!(
-        w.show()["delivery"]["pending"],
+        without_messages(w.show()["delivery"]["pending"].clone()),
         json!([{"count":1,"session":"worker-b","thread":thread}]),
         "pending survives relief"
     );

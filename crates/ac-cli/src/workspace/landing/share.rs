@@ -44,7 +44,7 @@ pub(crate) fn ensure_commit(repo: &Path, commit: &str) -> Result<()> {
         )
         .into()),
         Ok(_) => Err(format!(
-            "Commit {commit} is unavailable here; the reporting worker did not push its worker/NAME handoff ref"
+            "Commit {commit} is unavailable here; the reporting worker did not push its worker handoff branch"
         )
         .into()),
     }

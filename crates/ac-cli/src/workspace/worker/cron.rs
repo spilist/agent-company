@@ -3,7 +3,7 @@ use super::*;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so read the board, take one ready task (or continue one that stopped), carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another. Publish through the automatic queue handoff in docs/Landing.md only: never open a pull request, merge or ask for external review, and report with the ac:queue evidence row. Every member of this machine shares one session name, so push your handoff ref only as `worker/<session>-<task id>`, never as plain `worker/<session>`.";
+const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so read the board, take one ready task (or continue one that stopped), carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another. Publish through the automatic queue handoff in docs/Landing.md only: never open a pull request, merge or ask for external review, and report with the ac:queue evidence row. Push only the handoff branch your take receipt names.";
 
 pub(super) struct Limits {
     pub wall: Duration,
@@ -156,8 +156,15 @@ pub(super) fn tick(
         Err(error) => vec![error.to_string()],
     };
     let waiting = super::cron_work::stopped(&board);
-    let stopped = if recovery.live == 0 {
-        waiting.clone()
+    let stopped: Vec<(String, String, String)> = if recovery.live == 0 {
+        let actor = board["actor"].as_str().unwrap_or_default();
+        waiting
+            .iter()
+            .map(|(task, sortie)| {
+                let handoff = super::super::report_commit::handoff_branch(actor, task);
+                (task.clone(), sortie.clone(), handoff)
+            })
+            .collect()
     } else {
         Vec::new()
     };
@@ -212,7 +219,7 @@ pub(super) fn tick(
     )?;
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let prompt = format!(
-        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task and sortie first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Ready now (first {} of {}): {}.",
+        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
         ac.display(),
         key.display(),
         tasks.len().min(8),
@@ -292,7 +299,7 @@ mod tests {
         for phrase in [
             "never open a pull request",
             "ac:queue evidence row",
-            "worker/<session>-<task id>",
+            "handoff branch your take receipt names",
         ] {
             assert!(LINE.contains(phrase), "{phrase}");
         }
