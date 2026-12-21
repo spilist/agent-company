@@ -283,6 +283,8 @@ fn project(
             (&threads, &frames),
         )?;
     }
+    let uncovered =
+        worker::next::uncovered(tx, &journal, &goals, (&every, all_asked), &mains, viewer)?;
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
@@ -316,6 +318,16 @@ fn project(
         )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
+    let uncovered = uncovered.filter(|open| journal.missions.iter().any(|m| m.id == open.mission));
+    let next = worker::next::project(
+        tx,
+        &journal,
+        &goals,
+        (&every, all_asked),
+        &perf,
+        &reviewers,
+        uncovered.as_ref(),
+    )?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
@@ -385,6 +397,8 @@ fn project(
         decisions,
         interpretations,
         goals,
+        next,
+        uncovered,
         boards,
         links,
         repositories,
