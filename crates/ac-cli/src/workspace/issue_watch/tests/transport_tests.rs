@@ -1,4 +1,3 @@
-//! Replies GitHub allows must fit the transport bound of the read that carries them.
 use super::{Fixture, comment, state, tick_at};
 use crate::workspace::landing::github::GitHub;
 use serde_json::{Value, json};
@@ -71,10 +70,9 @@ fn a_long_issue_body_does_not_block_the_watch() {
 
 #[test]
 fn the_external_review_listing_reads_comments_of_the_largest_allowed_size() {
-    // Control characters cost the most bytes per character once JSON escapes them.
-    let widest: String = "\u{1}".repeat(65536);
+    let escaped_control_characters: String = "\u{1}".repeat(65536);
     let comments: Vec<Value> = (1..=3)
-        .map(|id| comment(id, "2026-12-20T00:00:00Z", &widest))
+        .map(|id| comment(id, "2026-12-20T00:00:00Z", &escaped_control_characters))
         .chain(large_items(70).into_iter().map(|mut item| {
             item["id"] = json!(item["id"].as_u64().unwrap() + 3);
             item

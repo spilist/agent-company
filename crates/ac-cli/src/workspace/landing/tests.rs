@@ -479,7 +479,6 @@ fn provider_exit_and_pipe_eof_are_independent() {
             .to_string()
             .contains("output exceeds limit")
     );
-    // A caller that derives a larger bound gets exactly that bound.
     let derived = |size: &str| {
         let mut command = Command::new("head");
         command.args(["-c", size, "/dev/zero"]);

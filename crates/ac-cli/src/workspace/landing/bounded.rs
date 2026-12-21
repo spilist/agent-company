@@ -23,7 +23,6 @@ pub(crate) fn bounded_nested(
 ) -> Result<Vec<u8>> {
     bounded_nested_limit(command, input, duration, OUTPUT_LIMIT)
 }
-/// A caller whose provider documents a larger response passes the bound it derives from it.
 pub(crate) fn bounded_nested_limit(
     command: Command,
     input: &[u8],
@@ -32,7 +31,6 @@ pub(crate) fn bounded_nested_limit(
 ) -> Result<Vec<u8>> {
     bounded_mode(command, input, duration, false, limit)
 }
-/// Default output bound for provider replies whose size is not otherwise derived.
 pub(crate) const OUTPUT_LIMIT: usize = 65536;
 pub(crate) fn bounded_mode(
     mut command: Command,

@@ -85,9 +85,11 @@ fn issue_watch(dir: &Path, args: &[&str]) {
         }
         let items = issue["comments"].as_array().unwrap_or_else(|| exit(1));
         let start = (page - 1) * 100;
-        let page_items = items.iter().skip(start).take(100).map(|item| {
-            // A projection pinned to landing/github.rs is applied as jq would apply it.
-            match projection(args) {
+        let page_items = items
+            .iter()
+            .skip(start)
+            .take(100)
+            .map(|item| match projection(args) {
                 None => item.clone(),
                 Some("map({id, body, updated_at, html_url, user: {login: .user.login}})") => {
                     json!({
@@ -99,8 +101,7 @@ fn issue_watch(dir: &Path, args: &[&str]) {
                     })
                 }
                 Some(other) => panic!("unexpected comment projection {other}"),
-            }
-        });
+            });
         println!("{}", Value::Array(page_items.collect()));
     } else {
         let mut out = serde_json::Map::new();
@@ -111,7 +112,6 @@ fn issue_watch(dir: &Path, args: &[&str]) {
             out.insert("pull_request".into(), json!({}));
         }
         match projection(args) {
-            // The full reply also carries the body, up to 65536 characters.
             None => {
                 out.insert("body".into(), issue["body"].clone());
             }

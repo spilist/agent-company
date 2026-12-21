@@ -3,18 +3,14 @@ use super::Result;
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
-/// Fields of an issue that callers read: its state and whether it is a pull request.
 const ISSUE_FIELDS: &str =
     "{number, state, closed_at} + (if .pull_request then {pull_request} else {} end)";
-/// Fields of an issue comment that the issue watch and the external review read.
 const COMMENT_FIELDS: &str = "map({id, body, updated_at, html_url, user: {login: .user.login}})";
-/// GitHub refuses a comment body over 65536 characters (code points). gh's jq output spends at
-/// most six bytes on one (`\uXXXX` for control and escaped characters; others, including those
-/// beyond the BMP, are raw UTF-8 of at most four bytes), and the other projected fields of one
-/// comment stay under 1 KiB. A page that still exceeds this fails as a transient read, so a watch
-/// stuck on an older bound resumes once this one is installed.
-const COMMENT_BYTES: usize = 65536 * 6 + 1024;
-/// One `per_page=100` page of projected comments, the largest reply a comment listing reads.
+const MAX_COMMENT_CHARACTERS: usize = 65536;
+const MAX_JSON_BYTES_PER_CHARACTER: usize = 6;
+const COMMENT_FIELD_BYTES: usize = 1024;
+const COMMENT_BYTES: usize =
+    MAX_COMMENT_CHARACTERS * MAX_JSON_BYTES_PER_CHARACTER + COMMENT_FIELD_BYTES;
 const COMMENT_PAGE_BYTES: usize = 100 * COMMENT_BYTES;
 
 pub struct GitHub<'a> {
@@ -28,8 +24,6 @@ impl GitHub<'_> {
         Ok(self.repository)
     }
 
-    /// GET one resource projected by `gh api --jq`, so only the fields callers read cross the
-    /// output bound; `limit` is that projection's largest documented size.
     pub(super) fn projected(&self, path: &str, filter: &str, limit: usize) -> Result<Value> {
         let mut command = Command::new(self.executable);
         command.args([
@@ -124,8 +118,6 @@ impl GitHub<'_> {
         if number == 0 {
             return Err("Issue number must be positive".into());
         }
-        // The body (up to 65536 characters) and metadata are left out; the state fields and the
-        // pull-request marker stay far below the default output bound.
         let issue = self.projected(
             &format!("repos/{}/issues/{number}", self.repo()?),
             ISSUE_FIELDS,
