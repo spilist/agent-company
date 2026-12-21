@@ -9,7 +9,7 @@ mod evidence;
 pub mod external;
 mod failure;
 pub mod generated;
-mod github;
+pub(crate) mod github;
 pub mod github_provider;
 mod github_publish;
 pub mod installer;
@@ -27,7 +27,7 @@ pub(super) mod step;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;
-pub(crate) use bounded::{bounded, bounded_for, bounded_nested};
+pub(crate) use bounded::{bounded, bounded_for, bounded_nested, bounded_nested_limit};
 
 use super::Result;
 use generated::Action;

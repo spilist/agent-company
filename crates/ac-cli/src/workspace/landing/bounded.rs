@@ -14,15 +14,24 @@ pub(crate) fn bounded_for(
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, true)
+    bounded_mode(command, input, duration, true, OUTPUT_LIMIT)
 }
 pub(crate) fn bounded_nested(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
 ) -> Result<Vec<u8>> {
-    bounded_mode(command, input, duration, false)
+    bounded_nested_limit(command, input, duration, OUTPUT_LIMIT)
 }
+pub(crate) fn bounded_nested_limit(
+    command: Command,
+    input: &[u8],
+    duration: std::time::Duration,
+    limit: usize,
+) -> Result<Vec<u8>> {
+    bounded_mode(command, input, duration, false, limit)
+}
+pub(crate) const OUTPUT_LIMIT: usize = 65536;
 pub(crate) fn bounded_mode(
     command: Command,
     input: &[u8],
