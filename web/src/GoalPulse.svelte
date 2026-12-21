@@ -66,7 +66,7 @@
 </script>
 
 {#snippet checked(item: CheckItem)}
-  <span class="check-item" data-check-item={item.task}>{' · '}last check: {item.state}{#if item.hold}{' · '}{holdText(item.hold)}{#if item.hold.thread}{@const evidence = go(item.hold.thread)}{' '}<a href={evidence.href} onclick={e => inside(e, evidence.run)}>evidence ↗</a>{/if}{/if}{#if item.next}{' · '}next: {item.next}{/if}{#if item.comment}{@const comment = go(item.comment.thread)}{' · '}<a href={comment.href} onclick={e => inside(e, comment.run)}>last comment activity by {named(item.comment.by)} {elapsed(item.comment.at, clock)} ago ↗</a>{/if}</span>
+  <span class="check-item" data-check-item={item.task}>{' · '}last check: {item.state}{#if item.hold}{' · '}{holdText(item.hold)}{#if item.hold.thread}{@const evidence = go(item.hold.thread)}{' '}<a href={evidence.href} onclick={e => inside(e, evidence.run)}>evidence ↗</a>{/if}{/if}{#if item.changed}{' · '}<b class="since" data-check-changed>changed since this check</b>{/if}{#if item.next}{' · '}{item.changed ? 'then next' : 'next'}: {item.next}{/if}{#if item.comment}{@const comment = go(item.comment.thread)}{' · '}<a href={comment.href} onclick={e => inside(e, comment.run)}>last comment activity by {named(item.comment.by)} {elapsed(item.comment.at, clock)} ago ↗</a>{/if}</span>
 {/snippet}
 
 <div class="pulse" data-pulse={mission}>
@@ -116,6 +116,7 @@
   .check b { color: var(--fg); }
   .check[data-check='changed'] b, .check[data-check='stalled'] b, .check[data-check='stale'] b, .check[data-check='uncertain'] b { color: var(--need); }
   .check-item { color: var(--dim); }
+  .check-item .since { color: var(--need); font-weight: 600; }
   .turn { color: var(--dim); }
   .turn[data-former] .who { color: var(--need); }
   a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }

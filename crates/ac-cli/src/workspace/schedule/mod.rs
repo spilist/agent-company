@@ -1,6 +1,7 @@
 pub mod generated;
 pub(super) mod goal_check;
 mod goal_check_types;
+mod observed;
 pub(super) mod premortem;
 pub use goal_check::GoalCheck;
 use premortem::DEVICE;

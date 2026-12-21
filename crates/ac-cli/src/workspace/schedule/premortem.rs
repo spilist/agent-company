@@ -3,7 +3,7 @@
 use super::{Result, generated};
 use crate::journal::generated::Phase;
 use crate::workspace::{
-    board, conversation, duty, landing, repositories, retro, task_time, threads,
+    board, conversation, duty, landing, retro, task_time, threads,
     types::{QuestionView, Thread},
     worker::outcome::Episode,
 };
@@ -100,30 +100,18 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     let journal = crate::workspace::store::read_journal(db, root)?;
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
-    let mains = crate::workspace::lifecycle::Mains::read(db)?;
-    let mut goals = board::goals(
-        &journal,
-        &threads,
-        &questions,
-        repositories::placement::current(db)?,
-        crate::workspace::worker::holdings::starts(root, &journal),
-        &mains,
-    );
-    let mut hints = json!({});
-    let records = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
-    let installed = crate::workspace::perf::installed_rev(root);
-    board::queue_steps(
+    let (goals, hints) = super::observed::work(
         db,
-        installed.as_deref(),
-        &records,
-        &mut goals,
-        Some(&mut hints),
+        &journal,
+        (&threads, &questions),
+        crate::workspace::worker::holdings::starts(root, &journal),
+        crate::workspace::perf::installed_rev(root).as_deref(),
     )?;
     let main = duty::ensure_main_conversation(db)?;
     let prior = latest(db)?.unwrap_or_default();
     let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"goals":{},"reports":{},"checks":{},"departures":{}});
     let mut risks = 0;
-    for mut goal in goals {
+    for goal in goals {
         let id = &goal.mission;
         let before = &prior["goals"][id]["accepted"];
         if !generated::include_goal(goal.closed, prior["goals"][id]["closed"] == false) {
@@ -145,14 +133,9 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
         let previous = &prior["goals"][id];
         let mut open = json!({});
         for task in tasks.filter(|t| !board::generated::finished(t.state.phase)) {
-            let route = threads.iter().find(|t| t.id == task.id);
-            let owner = task
-                .sorties
-                .iter()
-                .find(|s| Some(&s.id) == task.current_sortie.as_ref());
             let work = goal
                 .work
-                .iter_mut()
+                .iter()
                 .find(|w| w.task == task.id)
                 .ok_or("Missing goal work")?;
             let report_pause = if work.phase == Phase::Reported {
@@ -167,13 +150,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             } else {
                 None
             };
-            work.apply_hold(report_pause.is_some());
-            open[&task.id] = json!({
-                "phase":work.phase,"standing":work.standing,"step":work.step(),"revision":task.state.revision,
-                "generation":task.state.generation,
-                "session":route.and_then(|t|t.session.as_ref()),"owner":owner.map(|s|&s.owner),
-                "sortie":task.current_sortie,"judge":work.judge,"report":task.latest_report
-            });
+            open[&task.id] = super::observed::observation(task, work, &threads, &hints);
 
             // A rejection can return a new generation to the same revision.
             let ready = task.state.phase == Phase::Ready;

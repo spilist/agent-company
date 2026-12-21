@@ -1,11 +1,11 @@
-use super::{Result, dangling, generated, premortem};
+use super::{Result, dangling, generated, observed, premortem};
 use crate::journal::Journal;
 use crate::workspace::{
     board,
     types::{QuestionView, Thread},
 };
 use rusqlite::{Connection, OptionalExtension};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 use super::goal_check_types::LATE_AFTER;
@@ -233,6 +233,7 @@ pub(super) fn read_goal(
             next: row["next"].as_str().map(str::to_owned),
             hold: held,
             comment: lead,
+            changed: false,
         });
     }
     let waiting: HashSet<&str> = open
@@ -253,6 +254,7 @@ pub(super) fn read_goal(
                 next: None,
                 hold: None,
                 comment: None,
+                changed: false,
             });
         }
     }
@@ -295,57 +297,49 @@ pub(super) fn read_goal(
     Ok(check)
 }
 
-fn phase(phase: crate::journal::generated::Phase) -> Value {
-    serde_json::to_value(phase).unwrap_or(Value::Null)
-}
-
+/// Whether the sample still covers the task: its stored observation equals the one rebuilt now
+/// and the sampled row's pause, when there is one, is still the current pause.
 fn matches(
     db: &Connection,
     threads: &[Thread],
     questions: &[QuestionView],
     task: &crate::journal::types::Task,
     old: &Value,
-    work: &board::GoalWork,
+    (work, hints): (&board::GoalWork, &Value),
     sample_pause: Option<&Value>,
 ) -> Result<bool> {
-    if !old.is_object() {
+    if *old != observed::observation(task, work, threads, hints) {
         return Ok(false);
     }
-    let owner = task
-        .sorties
-        .iter()
-        .find(|s| task.current_sortie.as_deref() == Some(s.id.as_str()))
-        .map(|s| s.owner.as_str());
-    let route = threads.iter().find(|t| t.id == task.id);
+    let Some(sample) = sample_pause else {
+        return Ok(true);
+    };
     let ready = task.state.phase == crate::journal::generated::Phase::Ready;
     let report = if task.state.phase == crate::journal::generated::Phase::Reported {
         task.latest_report.as_deref().unwrap_or_default()
     } else {
         ""
     };
-    let current_pause =
+    let current =
         premortem::pause(db, threads, questions, &task.id, report, ready)?.unwrap_or(Value::Null);
-    let same = old.get("phase") == Some(&phase(task.state.phase))
-        && old.get("revision") == Some(&json!(task.state.revision))
-        && old.get("generation") == Some(&json!(task.state.generation))
-        && old.get("sortie") == Some(&json!(task.current_sortie))
-        && old.get("report") == Some(&json!(task.latest_report))
-        && old.get("session") == Some(&json!(route.and_then(|t| t.session.as_deref())))
-        && old.get("owner") == Some(&json!(owner))
-        && old.get("judge") == Some(&json!(work.judge.as_str()))
-        && sample_pause.is_none_or(|sample| sample == &current_pause);
-    Ok(same)
+    Ok(*sample == current)
 }
 
+/// Attaches each goal's reading of the last sample. `questions` are every question read for no
+/// viewer, as the sample read them; `starts` and `installed` are the snapshot's own reads.
 pub(in crate::workspace) fn read(
     db: &Connection,
     journal: &Journal,
     goals: &mut [board::HomeGoal],
-    work: &[board::Goal],
-    threads: &[Thread],
-    questions: &[QuestionView],
+    (threads, questions): (&[Thread], &[QuestionView]),
+    starts: HashMap<String, board::StartHold>,
+    installed: Option<&str>,
 ) -> Result<()> {
     let sample = premortem::latest(db)?;
+    let (work, hints) = match sample {
+        Some(_) => observed::work(db, journal, (threads, questions), starts, installed)?,
+        None => (Vec::new(), Value::Null),
+    };
     let uncertain = dangling(db, premortem::DEVICE)?;
     let active: HashMap<&str, &crate::journal::types::Task> = journal
         .tasks
@@ -392,6 +386,7 @@ pub(in crate::workspace) fn read(
                 .filter(|t| t.mission == goal.mission)
                 .collect();
             let mut matched = 0u64;
+            let mut moved = HashSet::new();
             for (id, old) in open {
                 let Some(task) = active.get(id.as_str()).copied() else {
                     continue;
@@ -403,9 +398,25 @@ pub(in crate::workspace) fn read(
                     continue;
                 };
                 let sample_pause = row_pause.get(id);
-                if matches(db, threads, questions, task, old, work, sample_pause)? {
+                if matches(
+                    db,
+                    threads,
+                    questions,
+                    task,
+                    old,
+                    (work, &hints),
+                    sample_pause,
+                )? {
                     matched += 1;
+                } else {
+                    moved.insert(id.as_str());
                 }
+            }
+            // A sampled row whose task is current but no longer as sampled gives past advice.
+            for item in &mut check.items {
+                item.changed = moved.contains(item.task.as_str())
+                    || (!open.contains_key(&item.task)
+                        && current.iter().any(|t| t.id == item.task));
             }
             let current_open = current.len() as u64;
             if matched != current_open || matched != open.len() as u64 {

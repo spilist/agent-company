@@ -161,12 +161,13 @@ fn project(
         .transpose()?;
     let all_asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = brief::possible_answers(tx, viewer, &journal, &every, all_asked)?;
+    let starts = worker::holdings::starts(root, &journal);
     let mut goals = board::goals(
         &journal,
         &every,
         all_asked,
         repositories::placement::current(tx)?,
-        worker::holdings::starts(root, &journal),
+        starts.clone(),
         &mains,
     );
     let wip = wip::view(tx, &goals)?;
@@ -353,7 +354,14 @@ fn project(
     );
     if session.is_none() {
         let asked_all = conversation::questions(tx, &every, None)?;
-        schedule::goal_check::read(tx, &journal, &mut home.goals, &goals, &every, &asked_all)?;
+        schedule::goal_check::read(
+            tx,
+            &journal,
+            &mut home.goals,
+            (&every, &asked_all),
+            starts,
+            rev,
+        )?;
     }
     let counts = observed
         .devices

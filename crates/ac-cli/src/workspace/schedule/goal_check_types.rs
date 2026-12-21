@@ -38,6 +38,9 @@ pub struct CheckItem {
     pub hold: Option<Hold>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment: Option<Move>,
+    /// The task is current but no longer as this row sampled it, so `next` is past advice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub changed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

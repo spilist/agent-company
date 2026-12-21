@@ -779,7 +779,8 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       const item = card.locator(`[data-check-item="${task}"]`);
       await expect(item).toContainText('last check: paused');
       await expect(item).toContainText('held by Codex worker: Awaiting finance approval');
-      await expect(item).toContainText('next: Respect the recorded wait and check its release');
+      await expect(item).toContainText('then next: Respect the recorded wait and check its release');
+      await expect(item.locator('[data-check-changed]')).toHaveText('changed since this check');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
   } finally { await f.close(); }
@@ -840,6 +841,7 @@ test('the last check keeps every hold accessible without calling a progress chec
         const number = (await row.innerText()).match(/Parcel (\d+)/)![1];
         await expect(row).toContainText('held by Codex worker: Waiting for approval ' + number);
         await expect(row).toContainText('next: Respect the recorded wait and check its release');
+        await expect(row.locator('[data-check-changed]')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         if (phone) await expectState(reads, 'first');
         await row.getByRole('link', { name: 'evidence ↗' }).click();
