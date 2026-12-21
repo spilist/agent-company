@@ -46,6 +46,7 @@ pub fn waiting(
     decisions: &[Decision],
     viewer: Option<&str>,
     inbox: bool,
+    reviewers: &HashMap<String, String>,
 ) -> Vec<Wait> {
     let mut covered: HashSet<_> = decisions.iter().map(|d| d.thread.as_str()).collect();
     let by_task: HashMap<_, _> = threads
@@ -64,7 +65,7 @@ pub fn waiting(
                 continue;
             }
             let session = match wait_role(goal.closed, task.undecided, task.phase) {
-                WaitRole::Judge => Some(task.judge.clone()),
+                WaitRole::Judge => reviewers.get(&task.task).cloned(),
                 WaitRole::Session => thread.and_then(|t| t.session.clone()),
                 WaitRole::OmitRow => continue,
             };
@@ -284,12 +285,12 @@ pub(in crate::workspace) fn queue_steps(
 /// hold reads every question (`asked`); only the pending answers keep to the reader's `questions`.
 pub fn pulse(
     installed: Option<&str>,
-    questions: &[super::QuestionView],
-    asked: &[super::QuestionView],
+    (questions, asked): (&[super::QuestionView], &[super::QuestionView]),
     goals: &mut [Goal],
     threads: &[Thread],
     journal: &Journal,
     db: &rusqlite::Connection,
+    reviewers: &HashMap<String, String>,
 ) -> crate::workspace::Result<()> {
     let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let live = &mains.live;
@@ -372,8 +373,12 @@ pub fn pulse(
                 }
                 Since::None => None,
             });
+            let unavailable = turn == Turn::Judge
+                && !work.queued
+                && !work.held
+                && !reviewers.contains_key(&work.task);
             let next = generated::turn_next(
-                work.held || work.start.is_some(),
+                unavailable || work.held || work.start.is_some(),
                 work.queued,
                 turn,
                 work.phase,
@@ -389,7 +394,10 @@ pub fn pulse(
                 turn,
                 &work.judge,
                 &thread.and_then(|t| t.session.clone()),
-            );
+            )
+            .filter(|w| {
+                !unavailable || generated::former_main(mains.held(w), live.as_ref() == Some(w))
+            });
             turns.push(PulseTurn {
                 task: work.task.clone(),
                 title: work.title.clone(),
@@ -402,7 +410,14 @@ pub fn pulse(
                 }),
                 who,
                 next,
-                step: work.step().map(str::to_owned),
+                step: if unavailable {
+                    Some(
+                        "Waiting for a designated reviewer with current assessment authority"
+                            .into(),
+                    )
+                } else {
+                    work.step().map(str::to_owned)
+                },
                 why: work.why.clone(),
                 since: work.since.clone(),
                 dated_by,

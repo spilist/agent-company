@@ -108,7 +108,7 @@ pub(super) fn rows() -> Vec<Row> {
     ]
 }
 
-fn vault(root: &Path, document: &str) {
+pub(super) fn vault(root: &Path, document: &str) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("HOME", root)
         .args(["vault", "import", "ac", "worker-codex"])
@@ -125,9 +125,13 @@ fn vault(root: &Path, document: &str) {
     assert!(child.wait().unwrap().success(), "vault import");
 }
 
+fn starter_path(root: &Path) -> String {
+    format!("{}/bin:{}/server-tools", root.display(), root.display())
+}
+
 fn tool(root: &Path, row: &Row) -> String {
     let files = root.join("slots/1/tree/.worker/.ac");
-    let path = format!("{}:/usr/bin:/bin", root.join("bin").display());
+    let path = starter_path(root);
     let key = if matches!(row.path, PathKind::NamedProfile) {
         KEY
     } else {
@@ -203,10 +207,7 @@ pub(super) fn start_env(command: &mut Command, root: &Path, row: &Row) {
         .env_clear()
         .env("HOME", root)
         .env("CODEX_HOME", root.join("codex-home"))
-        .env(
-            "PATH",
-            format!("{}:/usr/bin:/bin", root.join("bin").display()),
-        )
+        .env("PATH", starter_path(root))
         .env("SHELL", "/bin/sh")
         .env("AC_SLOTS", root.join("slots"))
         .env("AC_SLOT_COUNT", "5")

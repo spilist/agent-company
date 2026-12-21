@@ -1,5 +1,7 @@
 //! Local and hosted build entry point. Run from the checkout root.
 mod ci;
+mod ci_isolation;
+mod docscope;
 mod formal;
 mod generated;
 mod hook;
@@ -14,26 +16,20 @@ mod platform;
 mod prepare;
 mod reuse;
 mod verify;
+mod verify_run;
 mod web;
 
 use std::{
     env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicI32, Ordering},
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-static VERIFY_LEASE_FD: AtomicI32 = AtomicI32::new(-1);
-
-pub(crate) fn set_verify_lease_fd(fd: i32) {
-    VERIFY_LEASE_FD.store(fd, Ordering::Relaxed);
-}
-
 fn command(program: &str) -> Command {
     let mut cmd = Command::new(program);
-    let lease_fd = VERIFY_LEASE_FD.load(Ordering::Relaxed);
+    let lease_fd = verify_run::lease_fd();
     if lease_fd >= 0 {
         cmd.env("AC_VERIFY_LEASE_FD", lease_fd.to_string());
     }
@@ -68,7 +64,6 @@ fn run(cmd: &mut Command) -> Result {
     }
     Ok(())
 }
-
 fn output(cmd: &mut Command) -> Result<String> {
     let out = cmd
         .output()
@@ -83,15 +78,12 @@ fn output(cmd: &mut Command) -> Result<String> {
     }
     Ok(String::from_utf8(out.stdout)?.trim_end().to_owned())
 }
-
 fn git(args: &[&str]) -> Result<String> {
     output(command("git").args(args))
 }
-
 fn cargo(args: &[&str]) -> Result {
     run(command("cargo").args(args))
 }
-
 fn context() -> Result {
     prepare::own_tools()?;
     run(command(&ac()?).args(["conversations", "build-hook"]))
@@ -146,8 +138,8 @@ fn docs() -> Result<String> {
     Ok(binary)
 }
 
-fn structural_checks() -> Result {
-    run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
+fn structural_checks(hosted: bool) -> Result {
+    pins::check_nose(hosted)?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
     cargo(&[
         "deny",
@@ -158,11 +150,10 @@ fn structural_checks() -> Result {
         "sources",
     ])
 }
-
 fn helper(name: &str) -> Result {
     let launcher = name.starts_with("isolat");
-    if launcher && !cfg!(target_os = "linux") {
-        return Err("Tests need Linux, Bubblewrap and strace".into());
+    if launcher && !platform::launcher_supported(env::consts::OS) {
+        return Err(format!("Unsupported launcher host {}", env::consts::OS).into());
     }
     if name == "isolated" {
         helper("test-output")?;
@@ -171,9 +162,16 @@ fn helper(name: &str) -> Result {
     let source = format!("tools/{}.rs", if tests { "isolated" } else { name });
     let dest = format!("target/{name}");
     fs::create_dir_all("target")?;
-    let mut inputs = vec![source.as_str(), "rust-toolchain.toml"];
+    let mut inputs = vec![
+        source.as_str(),
+        "rust-toolchain.toml",
+        "tools/isolated/portable.rs",
+    ];
     if tests {
-        inputs.push("tools/isolated/tests.rs");
+        inputs.extend([
+            "tools/isolated/tests.rs",
+            "tools/isolated/portable_tests.rs",
+        ]);
     }
     if let Ok(built) = fs::metadata(&dest).and_then(|m| m.modified())
         && inputs.iter().all(|p| {
@@ -193,7 +191,6 @@ fn helper(name: &str) -> Result {
         &dest,
     ]))
 }
-
 fn isolation(hosted: bool) -> Result {
     helper("isolated")?;
     helper("isolation-tests")?;
@@ -205,18 +202,18 @@ fn isolation(hosted: bool) -> Result {
         "tools/test-output.rs",
         "tools/landing-fixture.rs",
     ]))?;
-    if !hosted {
-        run(command("target/isolation-tests").arg("--test-threads=4"))?;
+    run(command("target/isolation-tests").arg("--test-threads=4"))?;
+    if !cfg!(target_os = "linux") && !hosted {
+        eprintln!(
+            "Isolation proof deferred to Linux CI: bubblewrap read-only / and strace are unavailable on {}",
+            env::consts::OS
+        );
     }
     Ok(())
 }
-
 fn suite(program: &str, hosted: bool) -> Result<Command> {
-    if hosted {
-        if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
-            return Err("Direct test execution requires GitHub Actions".into());
-        }
-        return Ok(command(program));
+    if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+        return Err("Direct test execution requires GitHub Actions".into());
     }
     helper("isolated")?;
     let mut cmd = command(
@@ -239,35 +236,32 @@ fn rust_suite(hosted: bool) -> Result<Command> {
     })?;
     test_command(hosted, &[])
 }
-
 fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
-    let mut cmd = command("cargo");
-    cmd.args(["test", "--locked"]);
-    if !hosted {
-        helper("isolated")?;
-        let version = output(command("rustc").arg("-vV"))?;
-        let host = version
-            .lines()
-            .find_map(|line| line.strip_prefix("host: "))
-            .ok_or("No Rust host")?;
-        let path = env::current_dir()?.join("target/isolated");
-        let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
-        runner.extend_from_slice(wrapper);
-        let runner = serde_json::to_string(&runner)?;
-        cmd.args([
-            "--target",
-            host,
-            "--config",
-            &format!("target.{host}.runner={runner}"),
-        ]);
-    } else if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
+    if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
         return Err("Direct test execution requires GitHub Actions".into());
     }
+    helper("isolated")?;
+    let mut cmd = command("cargo");
+    cmd.args(["test", "--locked"]);
+    let version = output(command("rustc").arg("-vV"))?;
+    let host = version
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .ok_or("No Rust host")?;
+    let path = env::current_dir()?.join("target/isolated");
+    let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
+    runner.extend_from_slice(wrapper);
+    let runner = serde_json::to_string(&runner)?;
+    cmd.args([
+        "--target",
+        host,
+        "--config",
+        &format!("target.{host}.runner={runner}"),
+    ]);
     let threads = env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into());
     cmd.env("RUST_TEST_THREADS", threads);
     Ok(cmd)
 }
-
 fn tools(action: &str, args: &[&str]) -> Result {
     run(command("cargo")
         .arg(action)
@@ -278,7 +272,6 @@ fn tools(action: &str, args: &[&str]) -> Result {
         ])
         .args(args))
 }
-
 fn format_rust() -> Result {
     cargo(&["fmt", "--all", "--", "--check"])?;
     cargo(&[
@@ -289,7 +282,6 @@ fn format_rust() -> Result {
         "--check",
     ])
 }
-
 fn clippy() -> Result {
     cargo(&[
         "clippy",
@@ -349,12 +341,12 @@ fn verify_suites(local_ac: Option<&str>) -> Result {
     phase("Native worker observers", || overlord::observers(hosted))
 }
 
-fn verify_docs() -> Result<String> {
+fn verify_docs(hosted: bool) -> Result<String> {
     let binary = phase("Documentation", docs)?;
     run(command(&binary)
         .args(["company", "describe", "--json"])
         .stdout(Stdio::null()))?;
-    phase("Structural checks", structural_checks)?;
+    phase("Structural checks", || structural_checks(hosted))?;
     Ok(binary)
 }
 
@@ -366,7 +358,6 @@ fn clean_tree() -> Option<String> {
     }
 }
 
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
     let slot = slot()?;
@@ -376,10 +367,14 @@ fn verify_local() -> Result {
     }
     phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
-    let binary = verify_docs()?;
+    let binary = verify_docs(false)?;
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
-    verify_suites(Some(&binary))
+    verify_suites(Some(&binary))?;
+    if !cfg!(target_os = "linux") {
+        eprintln!("Passed {}", reuse::full_scope());
+    }
+    Ok(())
 }
 
 fn main() -> Result {
@@ -414,6 +409,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["bootstrap-tools"] => pins::bootstrap(),
         ["archives"] => pins::archives(),
         ["bootstrap"] => {
+            pins::nose()?;
             hook::install()?;
             pins::bootstrap()?;
             prepare::web()?;
@@ -421,6 +417,7 @@ fn dispatch(args: &[&str]) -> Result {
             context()
         }
         ["install", prefix @ ..] if prefix.len() <= 1 => {
+            pins::nose()?;
             let mut cmd = command("cargo");
             cmd.args(["install", "--locked", "--path", "crates/ac-cli"]);
             if let Some(root) = prefix.first() {
@@ -450,7 +447,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => phase("Non-Linux xtask build", platform::non_linux_build),
-        ["structural"] => pins::doctor().and_then(|()| structural_checks()),
+        ["structural"] => pins::doctor().and_then(|()| structural_checks(false)),
         ["formal"] => phase("Lean proofs", formal::build),
         ["generate"] => {
             formal::build()?;
@@ -478,6 +475,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
         ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),
+        ["ci-isolation"] => ci_isolation::prepare(),
         ["ci-lean"] => phase("Lean toolchain setup", pins::lean),
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => {
@@ -487,7 +485,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["ci-static"] => phase("Rust format", format_rust)
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
-        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs()).map(drop),
+        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs(true)).map(drop),
         ["ci-web"] => web::verify(true),
         ["--help" | "-h"] => {
             println!(

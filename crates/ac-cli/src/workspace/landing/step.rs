@@ -270,36 +270,7 @@ pub(super) fn step(
                 "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
             )?;
-            let before_conflict = rounds(&tx, "landing_conflict_rounds", &work.task)?;
-            let before_review = rounds(&tx, "landing_review_rounds", &work.task)?;
-            let mut body = None;
-            if observed["conflict"] == true {
-                if super::generated::conflict_resume_allowed(before_conflict) {
-                    let n = bump(&tx, "landing_conflict_rounds", &work.task)?;
-                    body = Some(retry_body(work, &observed, n, before_review));
-                }
-            } else if observed["review"] == "blocker" {
-                if super::generated::review_allowed(before_review) {
-                    let n = bump(&tx, "landing_review_rounds", &work.task)?;
-                    body = Some(retry_body(work, &observed, before_conflict, n));
-                }
-            } else if !serial || !super::common::defer(&tx, work, &observed)? {
-                body = Some(retry_body(work, &observed, before_conflict, before_review));
-            }
-            if let Some(text) = body {
-                if serial && super::common::previous(&tx, work)? {
-                    let id = format!("retry-update-{}", storage::digest(work.report.as_bytes()));
-                    super::repair::notice(&tx, work, id, &text)?;
-                } else {
-                    comment(&tx, root, actor, work, text)?;
-                }
-            }
-            tx.execute(
-                "UPDATE landing_progress SET status='retry',
-                  failure=CASE WHEN remedy IS NULL THEN failure END,remedy=NULL
-                 WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
+            retry(&tx, root, actor, work, &observed, serial)?;
         }
         Some("wait")
             if (!serial || !hold_present(root))
@@ -338,5 +309,48 @@ fn release_lane(root: &Path, work: &Work) -> Result<()> {
     let tx = journal::store::begin(&mut db)?;
     checks::yield_lane(&tx, work)?;
     tx.commit()?;
+    Ok(())
+}
+
+pub(super) fn retry(
+    tx: &rusqlite::Connection,
+    root: &Path,
+    actor: &str,
+    work: &Work,
+    observed: &Value,
+    serial: bool,
+) -> Result<()> {
+    let before_conflict = rounds(tx, "landing_conflict_rounds", &work.task)?;
+    let before_review = rounds(tx, "landing_review_rounds", &work.task)?;
+    let mut body = None;
+    if observed["conflict"] == true {
+        if super::generated::conflict_resume_allowed(before_conflict) {
+            let n = bump(tx, "landing_conflict_rounds", &work.task)?;
+            body = Some(retry_body(work, observed, n, before_review));
+        }
+    } else if observed["review"] == "blocker" {
+        if super::generated::review_allowed(before_review) {
+            let n = bump(tx, "landing_review_rounds", &work.task)?;
+            body = Some(retry_body(work, observed, before_conflict, n));
+        }
+    } else if !serial || !super::common::defer(tx, work, observed)? {
+        body = Some(retry_body(work, observed, before_conflict, before_review));
+    }
+    if let Some(text) = body {
+        if serial && super::common::previous(tx, work)? {
+            let id = format!("retry-update-{}", storage::digest(work.report.as_bytes()));
+            super::repair::notice(tx, work, id, &text)?;
+        } else {
+            comment(tx, root, actor, work, text)?;
+        }
+    }
+    tx.execute(
+        "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'retry')
+         ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='retry',
+         review_commit=NULL,review_receipt=NULL,
+         failure=CASE WHEN remedy IS NULL AND report=excluded.report THEN failure END,
+         remedy=NULL",
+        params![work.task, work.report],
+    )?;
     Ok(())
 }
