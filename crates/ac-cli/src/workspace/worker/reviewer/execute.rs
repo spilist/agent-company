@@ -470,7 +470,7 @@ pub(crate) fn run(raw: &[String]) -> Result<()> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn release_after_publication(
+pub(super) fn release_after_publication(
     args: &Args,
     record: &RunRecord,
     result: &str,

@@ -35,7 +35,7 @@ case "$mode" in
   slow) sleep 1;;
   helper-inherit) ( sleep 3; printf late > "$HOME/helper-late" ) & ;;
   helper-own) ( sleep 3; printf late > "$HOME/helper-late" ) >/dev/null 2>&1 </dev/null & ;;
-  helper-escape) perl -e 'setpgrp(0, 0); sleep 4' & ;;
+  helper-escape) perl -e 'setpgrp(0, 0) or die; defined(my $pid = fork) or die; sleep 4 unless $pid' || exit 1;;
 esac
 model=$(cat "$HOME/fake-model" 2>/dev/null || echo gpt-test)
 printf '%s\n' "{\"type\":\"thread.started\",\"thread_id\":\"thread-test-1\",\"model\":\"$model\"}" '{"type":"item.completed","item":{"type":"agent_message","text":"fake result"}}' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":2,"cache_write_input_tokens":1,"output_tokens":5}}'

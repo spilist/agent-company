@@ -183,6 +183,8 @@ fn resume_publish(
     if !ledger::claim_resume(&args.store, &stored, deadline)? {
         return Err("같은 --id의 다른 재시도가 이미 이 실행을 재개 중임".into());
     }
+    // Stored progress can belong entirely to a previous attempt.
+    let mut published_here = false;
     let (mut posted, mut first) = (
         stored.posted.min(parts),
         if stored.posted > 0 {
@@ -248,6 +250,7 @@ fn resume_publish(
                 format!("댓글 조각 {part}/{parts} 게시 실패: {error} (posted {posted})"),
             );
         }
+        published_here = true;
         posted = part;
         if first.is_none() {
             first = Some(key);
@@ -287,7 +290,12 @@ fn resume_publish(
                 );
             }
             Seen::Unreadable => {
-                return release_unconfirmed(
+                let release = if published_here {
+                    execute::release_after_publication
+                } else {
+                    release_unconfirmed
+                };
+                return release(
                     args,
                     &saved,
                     result,
