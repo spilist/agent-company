@@ -29,6 +29,12 @@ pub(super) struct Report {
     #[serde(default)]
     board_size_level: u64,
     #[serde(default)]
+    latency_healthy_at: Option<i64>,
+    #[serde(default)]
+    size_healthy_at: Option<i64>,
+    #[serde(default)]
+    board_healthy_at: Option<i64>,
+    #[serde(default)]
     changed_at: i64,
     #[serde(default)]
     last_first: i64,
@@ -80,8 +86,13 @@ impl Report {
         {
             self.samples.remove(oldest);
         }
-        fn advance(level: &mut u64, pairs: Vec<Vec<&Sample>>, value: impl Fn(&Sample) -> f64) {
-            let mut valid_pairs = 0;
+        fn advance(
+            level: &mut u64,
+            healthy_at: &mut Option<i64>,
+            pairs: Vec<Vec<&Sample>>,
+            value: impl Fn(&Sample) -> f64,
+        ) {
+            let mut newest = None;
             let mut over = false;
             let mut warning = false;
             let mut healthy = true;
@@ -91,12 +102,15 @@ impl Report {
                 {
                     continue;
                 }
-                valid_pairs += 1;
+                newest = newest.max(Some(pair[0].at));
                 over |= pair.iter().all(|s| value(s) > 1.0);
                 warning |= pair.iter().all(|s| value(s) > 0.5);
                 healthy &= pair.iter().all(|s| value(s) <= 0.5);
             }
-            let valid = valid_pairs > 0;
+            let valid = newest.is_some();
+            if healthy && valid {
+                *healthy_at = newest;
+            }
             *level = crate::workspace::duty::generated::budget_step(
                 *level,
                 valid,
@@ -138,29 +152,43 @@ impl Report {
         let board = vec![latest_spaced_pair(&|s| {
             s.view == "board" && s.encoding == "gzip"
         })];
-        advance(&mut self.latency_level, latency, |s| {
-            s.first_ms as f64 / 300.0
-        });
-        advance(&mut self.size_level, size, |s| {
+        advance(
+            &mut self.latency_level,
+            &mut self.latency_healthy_at,
+            latency,
+            |s| s.first_ms as f64 / 300.0,
+        );
+        advance(&mut self.size_level, &mut self.size_healthy_at, size, |s| {
             s.encoded_bytes as f64 / 1_000_000.0
         });
-        advance(&mut self.board_size_level, board, |s| {
-            s.encoded_bytes as f64 / 1_000_000.0
-        });
+        advance(
+            &mut self.board_size_level,
+            &mut self.board_healthy_at,
+            board,
+            |s| s.encoded_bytes as f64 / 1_000_000.0,
+        );
         let previous = self.level.clone();
-        self.level = self.aggregate_level().into();
+        self.level = self.aggregate_level(sample.at).into();
         if self.level != previous {
             self.changed_at = sample.at;
         }
     }
 
-    fn aggregate_level(&self) -> &'static str {
+    fn aggregate_level(&self, now: i64) -> &'static str {
         let levels = [self.latency_level, self.size_level, self.board_size_level];
         if levels.contains(&3) {
             "attention"
         } else if levels.contains(&2) {
             "warning"
-        } else if levels.iter().all(|level| *level == 1) {
+        } else if levels.iter().all(|level| *level == 1)
+            && [
+                self.latency_healthy_at,
+                self.size_healthy_at,
+                self.board_healthy_at,
+            ]
+            .into_iter()
+            .all(|at| at.is_some_and(|at| (0..=STALE).contains(&now.saturating_sub(at))))
+        {
             "ok"
         } else {
             "unknown"
@@ -176,7 +204,7 @@ impl Report {
     }
 
     pub(super) fn view(&self, now: i64) -> serde_json::Value {
-        serde_json::json!({"level": self.aggregate_level(), "stale": self.stale(now)})
+        serde_json::json!({"level": self.aggregate_level(now), "stale": self.stale(now)})
     }
 
     pub(super) fn trend(&self, now: i64) -> serde_json::Value {
@@ -198,16 +226,14 @@ pub(in crate::workspace) fn condition(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
         Err(_) => None,
     };
-    if report
-        .as_ref()
-        .is_some_and(|r| !matches!(r.aggregate_level(), "warning" | "attention"))
-    {
-        return None;
-    }
-    let level = match report.as_ref().map(|r| r.aggregate_level()) {
-        Some("ok") => Level::Ok,
-        Some("warning" | "attention") => Level::Attention,
-        _ => Level::Unknown,
+    let (level, summary) = match report.as_ref().map(|r| r.aggregate_level(now)) {
+        Some("warning") => (
+            Level::Attention,
+            "Board response is approaching its budget.",
+        ),
+        Some("attention") => (Level::Attention, "Board response exceeds its budget."),
+        Some(_) => return None,
+        None => (Level::Unknown, "Board response budget is not confirmed."),
     };
     let stale = report.as_ref().is_none_or(|r| r.stale(now));
     let when = report.as_ref().map_or(0, |r| r.changed_at);
@@ -218,12 +244,6 @@ pub(in crate::workspace) fn condition(
                 .ok()
         })
         .unwrap_or_else(|| "1970-01-01T00:00:00Z".into());
-    let summary = match report.as_ref().map(|r| r.aggregate_level()) {
-        Some("warning") => "Board response is approaching its budget.",
-        Some("attention") => "Board response exceeds its budget.",
-        Some("ok") => "Board response is within its budget.",
-        _ => "Board response budget is not confirmed.",
-    };
     Some(Condition {
         session: "controller".into(),
         subject: "Board response budget".into(),

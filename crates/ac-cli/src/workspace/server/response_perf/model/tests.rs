@@ -260,3 +260,87 @@ fn large_board_surfaces_and_daily_trend_survives_busy_reads() {
     assert_eq!(standing.level, crate::workspace::types::Level::Attention);
     assert!(standing.stale);
 }
+
+#[test]
+fn sparse_reads_cannot_renew_expired_health() {
+    for sparse in ["board", "first", "first gzip"] {
+        let mut report = Report::default();
+        let board = |at, size| Sample {
+            view: "board".into(),
+            ..sample(at, 100, size, "gzip")
+        };
+        for at in [10, 20] {
+            report.add(sample(at, 100, 100_000, "gzip"));
+            report.add(board(at, 100_000));
+        }
+        assert_eq!(report.view(20 + STALE)["level"], "ok");
+        for day in [7, 10, 13] {
+            let now = day * 86_400;
+            for at in [now - 20, now - 10] {
+                if sparse != "board" {
+                    report.add(board(at, 100_000));
+                }
+                if sparse != "first" {
+                    let encoding = if sparse == "board" { "gzip" } else { "zstd" };
+                    report.add(sample(at, 100, 100_000, encoding));
+                }
+            }
+            report = serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
+            let breach = |at| match sparse {
+                "board" => board(at, 19_000_000),
+                "first" => sample(at, 500, 100_000, "gzip"),
+                _ => sample(at, 100, 19_000_000, "gzip"),
+            };
+            report.add(breach(now));
+            assert!(!report.stale(now));
+            assert_eq!(report.view(now)["level"], "unknown", "{sparse} day {day}");
+            assert_eq!(report.trend(now)["level"], "unknown");
+            if day == 13 {
+                report.add(breach(now + 10));
+                assert_eq!(report.view(now + 10)["level"], "attention");
+                for at in [now + 20, now + 30] {
+                    report.add(sample(at, 100, 100_000, "gzip"));
+                    report.add(board(at, 100_000));
+                }
+                assert_eq!(report.view(now + 30)["level"], "ok");
+            }
+        }
+    }
+}
+
+#[test]
+fn only_recent_confirmations_can_support_green_after_restart() {
+    let mut report = Report::default();
+    for at in [10, 20, 20, 19] {
+        report.add(sample(at, 100, 100_000, "gzip"));
+        report.add(Sample {
+            view: "board".into(),
+            ..sample(at, 100, 100_000, "gzip")
+        });
+    }
+    assert_eq!(report.samples.len(), 4);
+    assert_eq!(report.view(19)["level"], "unknown");
+    assert_eq!(report.view(20)["level"], "ok");
+    assert_eq!(report.view(20 + STALE + 1)["level"], "unknown");
+    let mut saved = serde_json::to_value(&report).unwrap();
+    saved.as_object_mut().unwrap().remove("latency_healthy_at");
+    let legacy: Report = serde_json::from_value(saved).unwrap();
+    assert_eq!(legacy.view(20)["level"], "unknown");
+
+    let now = 20 + STALE + 1;
+    for at in [now, now + 10] {
+        report.add(sample(
+            at,
+            if at == now { 500 } else { 100 },
+            100_000,
+            "gzip",
+        ));
+        report.add(Sample {
+            view: "board".into(),
+            ..sample(at, 100, 100_000, "gzip")
+        });
+    }
+    assert_eq!(report.view(now + 10)["level"], "unknown");
+    report.add(sample(now + 20, 100, 100_000, "gzip"));
+    assert_eq!(report.view(now + 20)["level"], "ok");
+}
