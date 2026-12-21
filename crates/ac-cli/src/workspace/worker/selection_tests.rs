@@ -236,20 +236,36 @@ fn routes_follow_take_explicit_main_and_dead_sessions_are_named() {
         thread("dead", Some("closed-window"), None),
         thread("mine", Some("cron"), None),
     ];
+    let all: HashSet<String> = board.journal.tasks.iter().map(|t| t.id.clone()).collect();
     let member = board.rows(Taker::Session {
         id: "cron",
         company: true,
+        work: &all,
     });
     assert_eq!(candidates(&member), ["main-role", "mine", "open"]);
     assert_eq!(codes(&member, "main-explicit"), ["routed_elsewhere"]);
     assert_eq!(codes(&member, "peer"), ["routed_elsewhere"]);
-    assert_eq!(codes(&member, "dead"), ["routed_dead"]);
-    assert_eq!(row(&member, "dead")["route"], "dead");
+    assert_eq!(codes(&member, "dead"), ["routed_unregistered"]);
+    assert_eq!(row(&member, "dead")["route"], "unregistered");
+    assert_eq!(
+        row(&member, "peer")["blocked"][0]["detail"],
+        "peer; main can return_thread"
+    );
     let ungranted = board.rows(Taker::Session {
         id: "cron",
         company: false,
+        work: &all,
     });
     assert_eq!(codes(&ungranted, "main-role"), ["routed_main"]);
+    // A revoked or absent work grant keeps even the reader's own route untakeable, as take does.
+    let only_open: HashSet<String> = ["open".to_owned()].into();
+    let revoked = board.rows(Taker::Session {
+        id: "cron",
+        company: true,
+        work: &only_open,
+    });
+    assert_eq!(candidates(&revoked), ["open"]);
+    assert_eq!(codes(&revoked, "mine"), ["no_work_grant"]);
     // The board asks for any Company member: a main route is open to it, nobody's own route is.
     let shown = board.rows(Taker::Member);
     assert_eq!(candidates(&shown), ["main-role", "open"]);
@@ -294,4 +310,37 @@ fn taken_held_and_unfinished_phases_carry_their_reason() {
     let goal = &row(&rows, "asked")["goal"];
     assert_eq!(goal["remaining"], 1);
     assert!(goal.get("conditions").is_none());
+}
+
+#[test]
+fn a_rejection_clearing_the_report_pointer_keeps_the_answered_comment_answered() {
+    let mut rejected = reported(task("t", "x", OLD), NEW);
+    rejected.latest_report = None;
+    rejected.assessments = serde_json::from_value(json!([{"id": "a1", "report": "r-t",
+        "basis": {"mission_revision": 1, "revision": 1, "generation": 1}, "consumer": "main",
+        "verdict": "reject", "summary": "s", "evidence": [], "recorded_at": NEW}]))
+    .unwrap();
+    let mut board = Board::new(vec![rejected], vec![goal(&["t"])]);
+    board.commander.insert("th-t".into(), OLD.into());
+    let rows = board.rows(Taker::Member);
+    assert_eq!(rows[0]["ground"], "recovery");
+    assert_eq!(rows[0]["report"], "r-t");
+    assert_eq!(rows[0]["rejection"], "a1");
+    // A comment older than the task's latest revision is answered by it, report or not.
+    let mut fresh = Board::new(vec![task("u", "x", NEW)], vec![goal(&["u"])]);
+    fresh.commander.insert("th-u".into(), OLD.into());
+    assert_eq!(fresh.rows(Taker::Member)[0]["ground"], "goal");
+}
+
+#[test]
+fn the_task_own_conversation_routes_it_even_after_a_side_discussion() {
+    let mut board = Board::new(vec![task("t", "x", OLD)], vec![goal(&["t"])]);
+    let mut side = thread("t", Some("peer"), None);
+    side.id = "side-about-t".into();
+    let mut own = thread("t", None, None);
+    own.id = "t".into();
+    board.threads = vec![side, own];
+    let rows = board.rows(Taker::Member);
+    assert_eq!(candidates(&rows), ["t"]);
+    assert_eq!(rows[0]["route"], "open");
 }

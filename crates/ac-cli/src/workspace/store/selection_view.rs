@@ -1,7 +1,11 @@
 //! `GET state?select=true`: the shared selection rows and the reader's own routes, sorties and
 //! unread comments, read together in one read transaction without comment bodies.
 use super::{Result, Value, journal, json, storage};
-use crate::workspace::{board, conversation, lifecycle, threads, types::Target, worker};
+use crate::workspace::{
+    authority, board, conversation, lifecycle, threads,
+    types::{Capability, Target},
+    worker,
+};
 use std::path::Path;
 
 pub(in crate::workspace) fn selection_view(root: &Path, viewer: &str) -> Result<Value> {
@@ -10,7 +14,7 @@ pub(in crate::workspace) fn selection_view(root: &Path, viewer: &str) -> Result<
     super::schema(&tx)?;
     let journal = journal::store::current_in(&tx, root, None)?;
     let sessions = super::sessions(&tx)?;
-    let threads = threads::all(&tx)?;
+    let threads = threads::read(&tx, |_, _| Ok(()))?;
     let questions = conversation::questions(&tx, &threads, Some(viewer))?;
     let mains = lifecycle::Mains::read(&tx)?;
     let goals = board::goals(
@@ -23,6 +27,18 @@ pub(in crate::workspace) fn selection_view(root: &Path, viewer: &str) -> Result<
     );
     let main = lifecycle::main_session(&tx)?;
     let commander = worker::selection::commander_spoken(&tx)?;
+    // The tasks this reader's `work` authority covers, found the way `take` finds it.
+    let mut work = std::collections::HashSet::new();
+    for task in &journal.tasks {
+        let key = Target::Task {
+            id: task.id.clone(),
+        }
+        .key();
+        let found = authority::find(&tx, viewer, Some(&key), Capability::Work)?;
+        if task.state.phase == crate::journal::generated::Phase::Ready && found.is_some() {
+            work.insert(task.id.clone());
+        }
+    }
     let rows = worker::selection::rows(&worker::selection::Facts {
         journal: &journal,
         goals: &goals,
@@ -35,6 +51,7 @@ pub(in crate::workspace) fn selection_view(root: &Path, viewer: &str) -> Result<
         taker: worker::selection::Taker::Session {
             id: viewer,
             company: worker::selection::company_work(&tx, viewer)?,
+            work: &work,
         },
     });
     let own: Vec<_> = threads

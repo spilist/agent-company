@@ -23,21 +23,22 @@ fn board(ready: usize) -> Vec<u8> {
 }
 
 fn serve(ready: Arc<AtomicUsize>) -> u16 {
-    serve_with(move || board(ready.load(Ordering::SeqCst)))
+    serve_with(move |_| board(ready.load(Ordering::SeqCst)))
 }
 
-fn serve_with(body: impl Fn() -> Vec<u8> + Send + 'static) -> u16 {
+/// Answers request number `n` (from zero, any method) with `body(n)`.
+fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        for stream in listener.incoming() {
+        for (n, stream) in listener.incoming().enumerate() {
             let Ok(mut stream) = stream else { continue };
             let mut seen = Vec::new();
             let mut byte = [0u8; 1];
             while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
                 seen.push(byte[0]);
             }
-            let body = body();
+            let body = body(n);
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -187,7 +188,7 @@ fn a_wake_without_a_selection_answer_starts_nothing_even_with_ready_tasks() {
     fs::create_dir(root.join("bin")).unwrap();
     fs::write(root.join("key"), "secret").unwrap();
     // An older server answers the full snapshot: phase says ready, but no selection rows.
-    let port = serve_with(|| {
+    let port = serve_with(|_| {
         json!({"actor": "cron", "threads": [], "comments": [],
             "journal": {"tasks": [{"id": "ws-state-build-0", "state": {"phase": "ready"}}]}})
         .to_string()
@@ -207,4 +208,55 @@ fn a_wake_without_a_selection_answer_starts_nothing_even_with_ready_tasks() {
         .count()
     });
     assert_eq!(turns, 0, "no turn may start without a selection answer");
+}
+
+fn turns(root: &Path) -> usize {
+    fs::read_dir(root.join("state")).map_or(0, |dir| {
+        dir.filter(|e| {
+            e.as_ref()
+                .is_ok_and(|e| e.file_name().to_string_lossy().starts_with("turn-"))
+        })
+        .count()
+    })
+}
+
+fn bare(root: &Path) {
+    fs::create_dir_all(root.join("repo")).unwrap();
+    fs::create_dir_all(root.join("bin")).unwrap();
+    fs::write(root.join("key"), "secret").unwrap();
+}
+
+#[test]
+fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing() {
+    let candidate = json!([{"task": "t0", "candidate": true, "phase": "ready", "ground": "goal", "repository": "ac"}]);
+    // A candidate without the reader's own routes could lose an owned continuation.
+    let dir = tempfile::tempdir().unwrap();
+    bare(dir.path());
+    let selection = candidate.clone();
+    let port = serve_with(move |_| {
+        json!({"actor": "cron", "selection": selection})
+            .to_string()
+            .into_bytes()
+    });
+    let result = answer(wake(dir.path(), port));
+    assert_eq!(result["act"], "unreadable", "{result}");
+    assert_eq!(turns(dir.path()), 0);
+    // A route is returned, then the read that must follow it fails.
+    let dir = tempfile::tempdir().unwrap();
+    bare(dir.path());
+    let port = serve_with(move |n| {
+        match n {
+        0 => json!({"actor": "cron", "selection": candidate,
+            "journal": {"tasks": [{"id": "done", "state": {"phase": "reported"}}]},
+            "threads": [{"id": "done", "target": {"kind": "task", "id": "done"}, "session": "cron", "generation": 3}],
+            "comments": []}),
+        1 => json!({"receipt": "returned"}),
+        _ => json!({"actor": "cron"}),
+    }
+    .to_string()
+    .into_bytes()
+    });
+    let result = answer(wake(dir.path(), port));
+    assert_eq!(result["act"], "unreadable", "{result}");
+    assert_eq!(turns(dir.path()), 0);
 }

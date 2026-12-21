@@ -96,6 +96,39 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The takeable work in the shared selection order (`selection::rows`), each with its ground and
+/// repository, and the ready work a member must not take now with the reason.
+pub(super) fn ready(board: &Value) -> (Vec<String>, Vec<String>) {
+    let rows = board["selection"].as_array().map_or(&[][..], Vec::as_slice);
+    let text = |row: &Value, key: &str| row[key].as_str().unwrap_or("").to_owned();
+    let takeable = rows
+        .iter()
+        .filter(|row| row["candidate"] == true)
+        .map(|row| {
+            format!(
+                "{} ({}, {})",
+                text(row, "task"),
+                text(row, "ground"),
+                text(row, "repository")
+            )
+        })
+        .collect();
+    let not_now = rows
+        .iter()
+        .filter(|row| row["candidate"] != true && row["phase"] == "ready")
+        .map(|row| {
+            let codes: Vec<String> = row["blocked"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|b| text(b, "code"))
+                .collect();
+            format!("{} ({})", text(row, "task"), codes.join(", "))
+        })
+        .collect();
+    (takeable, not_now)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,5 +167,22 @@ mod tests {
         );
         b["threads"][0]["session"] = json!("other");
         assert_eq!(stopped(&b), [("w".into(), "t".into())]);
+    }
+
+    #[test]
+    fn only_selection_candidates_wake_a_member_and_blocked_ready_work_is_named() {
+        let board = json!({"selection": [
+            {"task": "b", "candidate": true, "phase": "ready", "ground": "recovery", "repository": "ac"},
+            {"task": "d", "candidate": true, "phase": "ready", "ground": "goal", "repository": "ac"},
+            {"task": "ws-state-build-1", "candidate": false, "phase": "ready",
+                "blocked": [{"code": "automatic_incident"}]},
+            {"task": "c", "candidate": false, "phase": "running", "blocked": [{"code": "phase"}]},
+        ]});
+        let (takeable, not_now) = ready(&board);
+        assert_eq!(takeable, ["b (recovery, ac)", "d (goal, ac)"]);
+        assert_eq!(not_now, ["ws-state-build-1 (automatic_incident)"]);
+        // A ready task without a selection row (an older server, or phase alone) wakes nobody.
+        let phase_only = json!({"journal": {"tasks": [{"id": "x", "state": {"phase": "ready"}}]}});
+        assert!(ready(&phase_only).0.is_empty());
     }
 }

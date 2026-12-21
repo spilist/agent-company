@@ -16,11 +16,16 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 /// Who would take the work: the board asks for any member with a Company `work` grant, a
-/// member's own read asks for that session and whether its grant covers main-role routes.
+/// member's own read asks for that session, whether its grant covers main-role routes, and the
+/// tasks its `work` authority covers as `take` finds it (`authority::find`).
 #[derive(Clone, Copy)]
 pub(crate) enum Taker<'a> {
     Member,
-    Session { id: &'a str, company: bool },
+    Session {
+        id: &'a str,
+        company: bool,
+        work: &'a HashSet<String>,
+    },
 }
 
 pub(crate) struct Facts<'a, C> {
@@ -69,8 +74,9 @@ fn block(code: &str, detail: impl Into<String>) -> Value {
     json!({"code": code, "detail": detail.into()})
 }
 
-/// The route as `take` judges it (`support::company_main_pickup`): `open`, `mine`, `main`,
-/// `assigned` to a registered session, or `dead` when that session is no longer registered.
+/// The route as `take` judges it (`support::company_main_pickup`): `open`, `mine`, `main`, or
+/// `assigned` to another session (`unregistered` when that session is not registered). The store
+/// keeps no liveness of a session, so a closed window still reads as `assigned`.
 fn route<C>(thread: &Thread<C>, facts: &Facts<C>, registered: &HashSet<&str>) -> &'static str {
     let Some(owner) = thread.session.as_deref() else {
         return "open";
@@ -82,7 +88,7 @@ fn route<C>(thread: &Thread<C>, facts: &Facts<C>, registered: &HashSet<&str>) ->
     } else if registered.contains(owner) {
         "assigned"
     } else {
-        "dead"
+        "unregistered"
     }
 }
 
@@ -136,10 +142,16 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
                 .or_insert((goal, work));
         }
     }
+    // `take` routes by the task's own conversation (`threads::own_task`); a side discussion about
+    // the task is used only when no own conversation exists.
     let mut thread_by_task: HashMap<&str, &Thread<C>> = HashMap::new();
     for thread in facts.threads {
         if let Target::Task { id } = &thread.target {
-            thread_by_task.entry(id).or_insert(thread);
+            let own = crate::workspace::threads::own_task(thread).is_some();
+            let slot = thread_by_task.entry(id).or_insert(thread);
+            if own {
+                *slot = thread;
+            }
         }
     }
     let mut rows = Vec::new();
@@ -151,16 +163,21 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
         let revision = task.revisions.last();
         let (goal, work) = work_by_task.get(id).copied().unzip();
         let thread = thread_by_task.get(id).copied();
-        let report = task
-            .latest_report
-            .as_deref()
-            .and_then(|r| task.reports.iter().find(|report| report.id == r));
+        // Rejection and revision clear `latest_report`; the report history keeps every report.
+        let report = task.reports.iter().max_by_key(|r| millis(&r.recorded_at));
         let rejection = last_rejection(task);
-        let reported_at = report.and_then(|r| millis(&r.recorded_at));
+        // The commander's word counts while no later report or revision answers it.
+        let answered = [
+            report.and_then(|r| millis(&r.recorded_at)),
+            revision.and_then(|r| millis(&r.recorded_at)),
+        ]
+        .into_iter()
+        .flatten()
+        .max();
         let commander = thread
             .and_then(|t| facts.commander.get(&t.id))
             .and_then(|at| millis(at))
-            .is_some_and(|spoken| reported_at.is_none_or(|reported| spoken > reported));
+            .is_some_and(|spoken| answered.is_none_or(|answered| spoken > answered));
         let recovery = report.is_some() || rejection.is_some();
         let open_goal = goal.is_some_and(|g| !g.closed);
         let rank =
@@ -193,9 +210,10 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
                         blocked.push(block("thread_held", format!("{} s", thread.hold_seconds)));
                     }
                     let owner = thread.session.as_deref().unwrap_or("");
+                    let back = format!("{owner}; main can return_thread");
                     match route {
-                        "assigned" => blocked.push(block("routed_elsewhere", owner)),
-                        "dead" => blocked.push(block("routed_dead", owner)),
+                        "assigned" => blocked.push(block("routed_elsewhere", back)),
+                        "unregistered" => blocked.push(block("routed_unregistered", back)),
                         "main" if !routed(route, facts.taker) => {
                             blocked.push(block("routed_main", "take needs a Company work grant"));
                         }
@@ -209,6 +227,14 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
             }
             if work.is_none() {
                 blocked.push(block("goal_missing", "task has no goal work row"));
+            }
+            if let Taker::Session { work: granted, .. } = facts.taker
+                && !granted.contains(id)
+            {
+                blocked.push(block(
+                    "no_work_grant",
+                    "take needs work authority on this task",
+                ));
             }
             if incident {
                 blocked.push(block(

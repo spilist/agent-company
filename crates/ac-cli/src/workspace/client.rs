@@ -197,7 +197,15 @@ pub fn select_call(endpoint: &str, credential: &Path) -> Result<Value> {
         "Selection read",
         30,
     )?;
-    if !view["selection"].is_array() || !view["actor"].is_string() {
+    let rows_typed = view["selection"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .all(|row| row["task"].is_string() && row["candidate"].is_boolean())
+    });
+    let own_typed = ["threads", "comments"]
+        .iter()
+        .all(|key| view[*key].is_array())
+        && view["journal"]["tasks"].is_array();
+    if !rows_typed || !own_typed || !view["actor"].is_string() {
         return Err("Workspace server did not answer the selection read; update the server".into());
     }
     Ok(view)
