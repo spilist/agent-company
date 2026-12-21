@@ -86,7 +86,6 @@ pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
     setup_with(names, false)
 }
 
-/// `name+file` changes that file instead of one named after the report.
 pub(super) fn setup_with(names: &[&str], lanes: bool) -> (Workspace, Vec<String>) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
@@ -247,7 +246,6 @@ fn exercise(mode: &str) {
         let moved = git(&["rev-parse", "HEAD"]);
         git(&["push", "-q", "origin", "HEAD:main"]);
         git(&["switch", "-q", "main"]);
-        // GitHub keeps the PR's own base after main moves.
         helpers::green(save, &moved);
         let mut foreign = first.clone();
         foreign["number"] = json!(99);
@@ -260,7 +258,6 @@ fn exercise(mode: &str) {
         assert_eq!(posts().len(), 1);
         assert!(!root.join("cancelled").exists());
         w.stop();
-        // Its review never completed. Nothing can merge here, so nothing waits for one.
         save("comments", json!([]));
         helpers::running(save, head, &first, "in_progress");
         w.start();

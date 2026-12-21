@@ -225,7 +225,6 @@ pub(super) fn submit(
     let tested = verify(gh, head, Some((number, base)), &red);
     // Spend a pending poll on the review instead of listing files. This notice
     // grants nothing. The successful path reads the whole discussion again.
-    // Main's blocker decides before any failed run, including one cancelled for it.
     if integration.is_some()
         && let Err(error) = &tested
         && let Some(mut facts) = ci_facts(&**error)

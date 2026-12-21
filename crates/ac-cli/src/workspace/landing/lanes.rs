@@ -1,8 +1,6 @@
-//! The publication lanes: how many, who holds one, and who gets a free one.
 use super::*;
 use crate::workspace::landing::github::GitHub;
 
-/// Two publication lanes unless the operator asks for one, for example before a downgrade.
 pub(in crate::workspace::landing) fn single_lane() -> Result<bool> {
     match std::env::var("AC_LANDING_LANES").as_deref() {
         Err(std::env::VarError::NotPresent) | Ok("2") => Ok(false),
@@ -11,8 +9,6 @@ pub(in crate::workspace::landing) fn single_lane() -> Result<bool> {
     }
 }
 
-/// Free the lane of each withdrawn report with a confirmed integration once its checks are
-/// stopped. Without a listed run there is nothing to stop.
 pub(in crate::workspace::landing) fn stop_withdrawn(
     db: &Connection,
     withdrawn: Vec<(Work, Value)>,
@@ -48,11 +44,7 @@ struct Waiting {
     item: (String, Work),
 }
 
-/// Choose the reports that may publish now.
 ///
-/// A fence owner proceeds alone through installation. Otherwise every recorded publication lane is
-/// resumed, a parked report yields its lane, and a free lane goes to a ready report before a
-/// current answer. Only a new claim moves a report to the back of its priority group.
 pub(in crate::workspace::landing) fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,
@@ -135,7 +127,6 @@ pub(in crate::workspace::landing) fn select(
                 );
             }
             if unresolved(&snapshot(db, &missing)?) {
-                // A withdrawn report may still have an effect on GitHub. It costs its own lane.
                 held += 1;
                 holds.push(format!(
                     "Withdrawn report {} keeps its publication lane until it is reconciled",

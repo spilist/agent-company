@@ -92,7 +92,6 @@ fn default_rank(check: &Value) -> u64 {
 
 pub(super) enum Priority {
     Parked(Option<u64>),
-    /// A parked decision integrated again without main's choice. One at a time.
     Reentry,
     Eligible(u64),
 }

@@ -1,4 +1,3 @@
-//! Two publication lanes against a GitHub double that keeps each integration's own state.
 use super::*;
 
 struct Queue {
@@ -96,7 +95,6 @@ impl Queue {
         .unwrap()
     }
 
-    /// Four more Verify readings, so at least one whole pass had nothing new to do.
     fn polls(&self) {
         let _ = fs::remove_file(self.root.join("polls"));
         fs::write(self.root.join("count-polls"), "").unwrap();
@@ -104,7 +102,6 @@ impl Queue {
         fs::remove_file(self.root.join("count-polls")).unwrap();
     }
 
-    /// The branch whose head has exactly this base and report commit as parents.
     fn created(&self, commit: &str) -> Option<(String, String)> {
         self.posts().iter().find_map(|post| {
             let branch = post["head"].as_str().unwrap().to_owned();
@@ -114,7 +111,6 @@ impl Queue {
         })
     }
 
-    /// GitHub lists the PR, its complete external review and a running Verify.
     fn publish(&self, name: &'static str, commit: &str, number: u64) -> Lane {
         self.wait(name, || self.created(commit).is_some());
         let (branch, head) = self.created(commit).unwrap();
@@ -135,7 +131,6 @@ impl Queue {
         self.save(&file("comments"), &json!([{"id":12,"user":{"login":"spilist"},
             "body":format!("Independent review · Ready\nReviewed head: {}\nBase: {}\n\nNo blockers.", lane.head, lane.base)}]));
         self.ci(&lane, "in_progress", Value::Null);
-        // The listing comes last. Until then the creation reply stays unknown.
         self.save(&branch, &lane.pr);
         lane
     }
@@ -159,7 +154,6 @@ impl Queue {
             &self.repo,
             &["rev-parse", &format!("{}^{{tree}}", lane.head)],
         );
-        // One stamp for every call: the merge commit has to be the same object each time.
         let out = std::process::Command::new("git")
             .current_dir(&self.repo)
             .env("GIT_AUTHOR_DATE", "2026-12-22T00:00:00Z")
@@ -218,7 +212,6 @@ impl Queue {
         request["sha"].as_str().map(str::to_owned)
     }
 
-    /// GitHub accepted the merge although its reply was lost, and Verify passed on main.
     fn merged(&mut self, lane: &Lane) {
         let (merge, tree) = self.merge_of(lane);
         run(
@@ -253,7 +246,6 @@ impl Queue {
 
 #[test]
 fn a_failed_integration_frees_only_its_own_lane_and_a_merge_strands_the_other() {
-    // The third conflicts with the second, which is known only after the second lands.
     let (mut q, commits) = Queue::start(&["first", "second", "third+second"]);
     let first = q.publish("first", &commits[0], 7);
     let second = q.publish("second", &commits[1], 8);
@@ -279,7 +271,6 @@ fn a_failed_integration_frees_only_its_own_lane_and_a_merge_strands_the_other() 
     q.verify(&second);
     q.wait("merge request", || q.sent().is_some());
     assert_eq!(q.sent().unwrap(), second.head);
-    // The reply was lost. After a restart the unconfirmed merge still stops everything else.
     q.judge(&third, "pass");
     q.verify(&third);
     q.restart();
@@ -291,7 +282,6 @@ fn a_failed_integration_frees_only_its_own_lane_and_a_merge_strands_the_other() 
     assert_eq!(q.lines("merges").len(), 1);
     q.ci(&third, "in_progress", Value::Null);
 
-    // An installation in progress neither advances nor retires the other lane.
     let activating = q.root.join("unit-status.fixture");
     fs::write(&activating, "unit-activating").unwrap();
     q.merged(&second);
@@ -357,7 +347,6 @@ fn a_blocker_frees_its_lane_while_verify_still_runs() {
     let (mut q, commits) = Queue::start(&["first", "second", "third", "fourth"]);
     let first = q.publish("first", &commits[0], 7);
     let second = q.publish("second", &commits[1], 8);
-    // Without an accepted stop the run is still a cost, so its lane stays taken.
     fs::write(q.root.join("refuse-cancel"), "").unwrap();
     q.judge(&first, "blocker");
     q.wait("refused stop", || !q.lines("refused").is_empty());
@@ -366,10 +355,8 @@ fn a_blocker_frees_its_lane_while_verify_still_runs() {
     fs::remove_file(q.root.join("refuse-cancel")).unwrap();
     q.repaired(&first, "검토가 막았습니다");
     assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
-    // The first run still reads in_progress on GitHub.
     q.publish("third", &commits[2], 9);
 
-    // The controller stops between the accepted stop and its own record.
     fs::write(q.root.join("refuse-cancel"), "").unwrap();
     let before = q.lines("refused").len();
     q.judge(&second, "blocker");

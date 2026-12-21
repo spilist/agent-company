@@ -1,4 +1,4 @@
-//! The ac queue checks up to two integrations at once and finalizes one at a time. Other providers share only the install lane.
+//! The ac queue checks reports independently and finalizes one at a time. Other providers share only the install lane.
 use super::repair::freeze;
 use super::step::step;
 use super::{Result, Work, checks, repair, serial};
@@ -288,7 +288,6 @@ fn tick(
             };
             let check = checks::snapshot(&tx, &prior)?;
             if !fenced && checks::unresolved(&check) {
-                // Only this lane waits. A newer report of the task must not replace its record.
                 candidates.retain(|(_, work)| work.task != task);
                 if checks::stale_unresolved(&tx, &prior)? {
                     untold.push(format!(
@@ -385,7 +384,6 @@ fn tick(
             let next = arrival_authority(&tx, &actor, work).and_then(|()| {
                 let check = checks::snapshot(&tx, work)?;
                 if check["publishing"] == true {
-                    // Another lane pauses for this merge. Retiring it here would lose its effects.
                     return Ok(None);
                 }
                 let rank = pass.priority(None, root, &actor, work, &check)?;
@@ -437,7 +435,6 @@ fn tick(
             pass.reasons
                 .push(format!("Queue report {} held. {error}", work.report));
         }
-        // One lane's merge or installation stops the others until it is known to be over.
         if serial && super::step::merging(root) {
             break;
         }

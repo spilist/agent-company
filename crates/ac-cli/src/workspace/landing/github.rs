@@ -365,7 +365,6 @@ impl GitHub<'_> {
         Ok(())
     }
 
-    /// Ask GitHub to stop one workflow run. Success means the request was accepted.
     pub(super) fn cancel(&self, run: u64) -> Result<()> {
         let path = format!("repos/{}/actions/runs/{run}/cancel", self.repo()?);
         let mut command = Command::new(self.executable);

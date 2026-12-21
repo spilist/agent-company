@@ -80,8 +80,6 @@ pub(super) fn unlisted(report: &str, base: &str) -> Value {
     json!({"flight":true,"hold_reason":format!("Queue report {report} held. Its confirmed PR on {base} is not listed. Reconcile it")})
 }
 
-/// A superseded integration can never merge. Its lane is free once its checks are stopped, and a
-/// blocker main already recorded on it still sends the report to repair.
 pub(super) fn yielded(
     gh: &super::github::GitHub,
     work: &super::Work,
@@ -122,7 +120,6 @@ pub(super) fn blocked(
     abandoned(gh, work, number, head, facts)
 }
 
-/// `facts` may release the lane once Verify of the abandoned integration is stopped.
 fn abandoned(
     gh: &super::github::GitHub,
     work: &super::Work,

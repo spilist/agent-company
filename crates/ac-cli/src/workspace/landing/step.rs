@@ -12,7 +12,6 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::{fs, path::Path};
 
-/// A merge or installation is in flight or cannot be ruled out.
 pub(super) fn merging(root: &Path) -> bool {
     let pending = match serial::checkout() {
         Ok(repo) => {

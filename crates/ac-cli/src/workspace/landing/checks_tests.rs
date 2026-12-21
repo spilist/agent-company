@@ -5,7 +5,6 @@ pub(super) fn ordinary(_: &Work, check: &Value) -> Priority {
     Priority::Eligible(default_rank(check))
 }
 
-/// The operator's single lane, where each rule of order shows one report at a time.
 fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,
@@ -456,7 +455,6 @@ fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect(
         let mut other = queue(&["second"]);
         let holds = select(&db, &mut other, false, ordinary).unwrap();
         assert!(other.is_empty() && holds[0].contains("first-report"));
-        // It costs its own lane only.
         let mut other = queue(&["second", "third"]);
         super::select(&db, &mut other, false, false, ordinary).unwrap();
         assert_eq!(other.len(), 1);

@@ -205,8 +205,6 @@ fn require_success(
     Ok(())
 }
 
-/// Whether Verify of this integration has ended or GitHub accepted its cancellation. False means no
-/// run is listed yet. A lane asks before it abandons an integration, so unwanted checks cannot pile up.
 pub(in crate::workspace::landing) fn stopped(
     gh: &GitHub,
     number: Option<u64>,

@@ -198,7 +198,6 @@ pub fn arrival(args: &[&str]) {
     );
 }
 
-/// Each integration has its own GitHub state under lanes/, so two can differ at the same time.
 pub fn lane(dir: &Path, method: &str, path: &str) -> bool {
     let lanes = dir.join("lanes");
     let (route, query) = path.split_once('?').unwrap_or((path, ""));
