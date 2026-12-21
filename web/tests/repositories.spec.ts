@@ -495,6 +495,7 @@ async function skewed(f: Fixture) {
   const contrast = await work('Terminal contrast in light mode', 'overlord');
   const upstream = await work('Upstream the security fix', 'overlord');
   const lag = await work('Measure overlord input lag', 'overlord', 'fixture-claude');
+  await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'target', key: `task:${lag}` }, capabilities: ['assess'], source: (await f.state()).comments[0].source, reason: 'Designated reviewer may assess this task.' });
   const asked = await work('Choose the overlord keyboard', 'overlord');
   const kit = [await work('Kit colours', 'terminal-kit'), await work('Kit fonts', 'terminal-kit')];
   await accept(contrast); await accept(upstream); for (const task of kit) await accept(task);
