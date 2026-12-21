@@ -203,13 +203,16 @@ def readable : String :=
 
 def rustSource : String := ""
 
+def tlaDue : String := "Due(now, next) == next <= now\n"
+
+def tlaShouldStart : String := "ShouldStart(due, dangling) == due /\\ ~dangling\n"
+
+def tlaUncertain : String := "Uncertain(dangling) == dangling\n"
+
+def tlaNextDue : String := "NextDue(finished, interval) == finished + interval\n"
+
 def tlaSource : String :=
   "---- MODULE ScheduleRules ----\n" ++
-  "EXTENDS Naturals\n" ++
-  "Due(now, next) == next <= now\n" ++
-  "ShouldStart(due, dangling) == due /\\ ~dangling\n" ++
-  "Uncertain(dangling) == dangling\n" ++
-  "NextDue(finished, interval) == finished + interval\n" ++
-  "====\n"
+  "EXTENDS Naturals\n" ++ tlaDue ++ tlaShouldStart ++ tlaUncertain ++ tlaNextDue ++ "====\n"
 
 end AcSchedule

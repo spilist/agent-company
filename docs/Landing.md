@@ -90,7 +90,8 @@ A gate-failed ac report shows `Gate failed · not queued` on its Board row with 
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the integration push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
-Include exactly one additional evidence row in the report.
+For rule comparisons, run the candidate CLI in the worker slot with `cargo run --quiet --locked -- workspace rule-evidence "$(git rev-parse origin/main)" "$(git rev-parse HEAD)"` and attach its JSON evidence row unchanged. If the comparison fails, record the failure and leave the table unavailable. A newer integration base requires fresh evidence.
+Include exactly one queue row in the report.
 
 ```json
 {"reference":"ac:queue","observation":"routine"}
@@ -518,6 +519,8 @@ The installation choice is separate from the [review decision](#review-decision)
 For main's own choice set `RESPONDENT="$ME"`; to ask the commander set `RESPONDENT=commander`.
 In `GROUNDS`, say what was checked and why the change is routine or why the commander must decide. The decision history shows these grounds.
 Save the question receipt in a new file `ASK` outside the checkout.
+
+For an option exactly `Install <commit>`, `workspace ask` compares the Lean rule sample rows generated from the commit and its first parent when the rule specification changed. It adds only the changed rows to the question as a Korean table, before the choices; the boolean inputs that identify the pilot judge seat use human labels rather than code values. The comparison runs in disposable Git worktrees, does not use the worker tree, and refuses to send the question if a required comparison cannot be read. Other installations and non-rule changes do not run Lean. The 390×844 decision check requires the table to fit without horizontal or vertical overflow; adding rows until it overflows must fail that check.
 
 ```sh
 AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \

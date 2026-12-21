@@ -415,37 +415,57 @@ theorem dated_acceptances_come_before_undated_ones : acceptedRank true < accepte
 
 /-- The page reads each task's place in the goal overview from this table, keyed by the phase the
 state already carries, so nothing new is sent and the page holds no copy of the rule. -/
-def tsSource : String :=
-  "// Generated from journal/spec/Board/Work.lean.\n" ++
+def tallyTs : String :=
   "/** Where a task stands in the goal overview, by its phase; reported and cancelled work is never accepted. */\n" ++
   "export const tallies = { " ++ String.intercalate ", " (phases.map fun p => (Phase.name p).toLower ++ ": '" ++ (tally p).name ++ "'") ++ " } as const;\n" ++
   "export type Tally = typeof tallies[keyof typeof tallies];\n" ++
-  "export function tallyOf(phase: string): Tally | undefined {\n  return (tallies as Record<string, Tally>)[phase];\n}\n" ++
+  "export function tallyOf(phase: string): Tally | undefined {\n  return (tallies as Record<string, Tally>)[phase];\n}\n"
+
+def settledTs : String :=
   "/** Whether a goal has left the goal overview, by [closed][undecided]: a closed goal with undecided work has not. */\n" ++
   "const settles = [[" ++ toString (settled false false) ++ ", " ++ toString (settled false true) ++ "], [" ++
     toString (settled true false) ++ ", " ++ toString (settled true true) ++ "]] as const;\n" ++
-  "export function settled(closed: boolean, undecided: boolean): boolean {\n  return settles[closed ? 1 : 0][undecided ? 1 : 0];\n}\n" ++
+  "export function settled(closed: boolean, undecided: boolean): boolean {\n  return settles[closed ? 1 : 0][undecided ? 1 : 0];\n}\n"
+
+def placeTs : String :=
   "/** Where a row about a task stands on a product, by [the work runs there][its goal belongs there]. */\n" ++
   "const places = [[" ++ (place false false).name.quote ++ ", " ++ (place false true).name.quote ++ "], [" ++
     (place true false).name.quote ++ ", " ++ (place true true).name.quote ++ "]] as const;\n" ++
   "export type Place = typeof places[number][number];\n" ++
-  "export function placeIn(product: string, ran: string, goal: string): Place {\n  return places[product === ran ? 1 : 0][product === goal ? 1 : 0];\n}\n" ++
+  "export function placeIn(product: string, ran: string, goal: string): Place {\n  return places[product === ran ? 1 : 0][product === goal ? 1 : 0];\n}\n"
+
+def additionalWaitTs : String :=
   "const additional = [[" ++ toString (additionalWait false false) ++ ", " ++ toString (additionalWait false true) ++ "], [" ++
     toString (additionalWait true false) ++ ", " ++ toString (additionalWait true true) ++ "]] as const;\n" ++
-  "export function additionalWait(viewer: boolean, countedThread: boolean): boolean {\n  return additional[viewer ? 1 : 0][countedThread ? 1 : 0];\n}\n" ++
+  "export function additionalWait(viewer: boolean, countedThread: boolean): boolean {\n  return additional[viewer ? 1 : 0][countedThread ? 1 : 0];\n}\n"
+
+def productDetailTs : String :=
   "/** Whether a product card draws its waits and accepted rows: not while one of its own open goals is drawn below with its pulse. */\n" ++
   "const detailed = [" ++ toString (productDetail false) ++ ", " ++ toString (productDetail true) ++ "] as const;\n" ++
-  "export function productDetail(ownOpenGoal: boolean): boolean {\n  return detailed[ownOpenGoal ? 1 : 0];\n}\n" ++
+  "export function productDetail(ownOpenGoal: boolean): boolean {\n  return detailed[ownOpenGoal ? 1 : 0];\n}\n"
+
+def productLineTs : String :=
   "/** Whether a product is one line, by [own goal in the overview][work running][decision or wait]. */\n" ++
   "const lines = [" ++ String.intercalate ", " ([false, true].map fun g => "[" ++ String.intercalate ", " ([false, true].map fun w =>
     "[" ++ String.intercalate ", " ([false, true].map fun q => toString (productRow g w q == .line)) ++ "]") ++ "]") ++ "] as const;\n" ++
-  "export function productLine(goal: boolean, working: boolean, waiting: boolean): boolean {\n  return lines[goal ? 1 : 0][working ? 1 : 0][waiting ? 1 : 0];\n}\n" ++
+  "export function productLine(goal: boolean, working: boolean, waiting: boolean): boolean {\n  return lines[goal ? 1 : 0][working ? 1 : 0][waiting ? 1 : 0];\n}\n"
+
+def datesAcceptanceTs : String :=
   "/** Whether an assessment dates a task's acceptance, by [task accepted][assessment accepts][about the report the task stands on]. */\n" ++
   "const dates = [" ++ String.intercalate ", " ([false, true].map fun a => "[" ++ String.intercalate ", " ([false, true].map fun v =>
     "[" ++ String.intercalate ", " ([false, true].map fun c => toString (datesAcceptance a v c)) ++ "]") ++ "]") ++ "] as const;\n" ++
-  "export function datesAcceptance(accepted: boolean, accepts: boolean, current: boolean): boolean {\n  return dates[accepted ? 1 : 0][accepts ? 1 : 0][current ? 1 : 0];\n}\n" ++
+  "export function datesAcceptance(accepted: boolean, accepts: boolean, current: boolean): boolean {\n  return dates[accepted ? 1 : 0][accepts ? 1 : 0][current ? 1 : 0];\n}\n"
+
+def acceptedRankTs : String :=
   "/** Accepted work is ordered by this rank first, dated before undated, then newer first. */\n" ++
-  "export const acceptedRanks = [" ++ toString (acceptedRank false) ++ ", " ++ toString (acceptedRank true) ++ "] as const;\n" ++
+  "export const acceptedRanks = [" ++ toString (acceptedRank false) ++ ", " ++ toString (acceptedRank true) ++ "] as const;\n"
+
+def shownTs : String :=
   "export const latestShown = " ++ toString latestShown ++ ";\nexport const moreShown = " ++ toString moreShown ++ ";\n"
+
+def tsSource : String :=
+  "// Generated from journal/spec/Board/Work.lean.\n" ++ tallyTs ++ settledTs ++ placeTs ++
+    additionalWaitTs ++ productDetailTs ++ productLineTs ++ datesAcceptanceTs ++
+    acceptedRankTs ++ shownTs
 
 end AcBoard

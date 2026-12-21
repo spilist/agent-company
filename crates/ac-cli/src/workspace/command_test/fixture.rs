@@ -75,6 +75,12 @@ impl Workspace {
             .unwrap()
     }
     pub(super) fn apply(&self, key: &str, actor: &str, command: Value) -> Value {
+        if command["operation"] == "question"
+            && let Some(thread) = command["thread"].as_str()
+            && let Some(options) = command["options"].as_array()
+        {
+            super::rule_prepare::prepare(self, actor, thread, options);
+        }
         workspace_json(self.submit(key, actor, command), key)
     }
     pub(super) fn open(&self) {

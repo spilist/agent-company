@@ -9,8 +9,8 @@ fn question() -> Value {
         "basis":{"context_revision":1,"coverage":{"last_message":"m","count":1,"digest":"d"},
             "previous":null,"task":null,"mission_revision":null},
         "respondent":"commander","affects":[{"kind":"task","id":"task"}],"supersedes":"stale",
-        "about":{"kind":"thread","id":"t"},"grounds":"Because","images":["image"],
-        "evidence_html":"<p>page</p>",
+        "about":{"kind":"thread","id":"t"},"grounds":"Because","rule_changes":"Because rows changed.",
+        "images":["image"],"evidence_html":"<p>page</p>",
         "tailscale":{"kind":"setup","source":"tag:grokbot","service":"svc:ac","port":10000}}}))
     .unwrap();
     serde_json::from_str(&serde_json::to_string(&request).unwrap()).unwrap()

@@ -314,7 +314,7 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     let basis = &crate::conversation::thread(w, task)["basis"];
     // The supervisor may scan between main asking and answering its own choice.
     w.apply("own-choice","worker-b",json!({"operation":"question","thread":task,"basis":basis,
-        "body":"Install now?","grounds":"Observed both paths.","options":[format!("Install {head}"),"Hold"],"respondent":"worker-b","affects":[],"supersedes":null}));
+        "body":"Install now?","grounds":"Observed both paths.","options":[format!("Install {head}"),"Hold"],"respondent":"worker-b","affects":[],"supersedes":null,"rule_changes":""}));
     db.execute(marker, []).unwrap();
     wait(root, "scan with open main choice", || {
         !db.prepare(stale).unwrap().exists([]).unwrap()
@@ -334,7 +334,7 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     assert_eq!(pending(w), 2);
     let basis = &crate::conversation::thread(w, task)["basis"];
     let asked = w.apply("hold-second","worker-b",json!({"operation":"question","thread":task,"basis":basis,
-        "body":"Install now?","options":[format!("Install {head}"),"Hold"],"respondent":"commander","affects":[],"supersedes":null}));
+        "body":"Install now?","options":[format!("Install {head}"),"Hold"],"respondent":"commander","affects":[],"supersedes":null,"rule_changes":""}));
     assert_eq!(pending(w), 1);
     w.apply(
         "decline-second",
