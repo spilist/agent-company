@@ -22,6 +22,7 @@ All Git calls in the scan share two seconds, including the base lookup.
 The supervisor rechecks the current report, gate, attempts, retry evidence and publication lane when it takes the writer again.
 An unconfirmed comparison leaves ordinary queue order and the existing repair request path in place.
 Nomination grants one scheduling turn and carries no approval.
+A later failure at the same site joins the current remedy instead of requesting its own worker, and returns with the others after that remedy's confirmed installation.
 The [installation scan](common.rs#confirm) has its own two-second Git budget outside the writer.
 The [installation check](common.rs#installed) requires the matching report and fenced commit before releasing affected reports for another Verify.
 
