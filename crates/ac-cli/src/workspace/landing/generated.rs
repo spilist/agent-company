@@ -565,10 +565,28 @@ pub fn repair_grace_ms(starting: bool, held: bool) -> u64 {
     }
 }
 
+/// An automatic restart for the task whose start or reservation is under five minutes old may be
+/// about to assign itself, however old the request is, so it only delays the handoff. A start time
+/// that is not recorded is not recent: the three hours still reopen an abandoned holder.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn repair_handoff(reported: bool, requested: bool, progressing: bool, grace_ms: u64, age_ms: u64) -> bool {
-    ((reported && requested) && !progressing) && (grace_ms <= age_ms)
+pub fn restarting_ms() -> u64 {
+    300000
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn is_restarting(since_start_ms: Option<u64>) -> bool {
+    match since_start_ms {
+        Some(ms) => ms < restarting_ms(),
+        None => false,
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn repair_handoff(reported: bool, requested: bool, progressing: bool, restarting: bool, grace_ms: u64, age_ms: u64) -> bool {
+    (((reported && requested) && !progressing) && !restarting) && (grace_ms <= age_ms)
 }
 
 /// One run of the internal reviewer. `none` is no structured answer: the run failed, its
@@ -869,7 +887,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
         "repair_grace_ms" => repair_grace_ms(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "repair_handoff" => repair_handoff(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "restarting_ms" => restarting_ms().show(),
+        "is_restarting" => is_restarting(Case::read(&args[0])).show(),
+        "repair_handoff" => repair_handoff(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "reviewer_verdict" => reviewer_verdict(&<Option<String>>::read(&args[0]), Case::read(&args[1])).show(),
         "combine_review" => combine_review(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),

@@ -34,13 +34,31 @@ fn progressing(db: &Connection, work: &Work) -> Result<bool> {
     )?)
 }
 
-pub(super) type Holders = [(String, Option<String>)];
+/// Each holder, the task its slot or reservation names and the unix second it began, when known.
+pub(super) type Holders = [(String, Option<String>, Option<i64>)];
 
 fn starting(id: &str, holders: Option<&Holders>) -> bool {
     holders.is_none_or(|holders| {
         holders
             .iter()
-            .any(|(holder, _)| holder.starts_with(&resume::prefix(id)))
+            .any(|(holder, _, _)| holder.starts_with(&resume::prefix(id)))
+    })
+}
+
+/// An automatic restart for the task began under five minutes ago, so it may be about to assign
+/// itself. An unread holder list or an unrecorded start is not evidence of one.
+fn restarting(id: &str, holders: Option<&Holders>) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    holders.is_some_and(|holders| {
+        holders.iter().any(|(holder, _, began)| {
+            holder.starts_with(&resume::prefix(id))
+                && began.is_some_and(|began| {
+                    let since = now.saturating_sub(u128::from(began.max(0).unsigned_abs()) * 1000);
+                    generated::is_restarting(Some(u64::try_from(since).unwrap_or(u64::MAX)))
+                })
+        })
     })
 }
 
@@ -50,7 +68,7 @@ fn held(id: &str, task: &Value, holders: Option<&Holders>) -> bool {
         .and_then(|sorties| sorties.iter().find(|s| s["id"] == task["current_sortie"]))
         .and_then(|s| s["owner"].as_str());
     holders.is_none_or(|holders| {
-        holders.iter().any(|(holder, held_task)| {
+        holders.iter().any(|(holder, held_task, _)| {
             held_task.as_deref() == Some(id) || owner == Some(holder.as_str())
         })
     })
@@ -97,6 +115,7 @@ fn due(
         task["state"]["phase"] == "reported",
         requested.is_some(),
         progressing(db, &work)?,
+        restarting(id, holders),
         grace,
         age,
     ) {
@@ -218,7 +237,7 @@ pub(super) fn pass(
     root: &Path,
     provider: &Path,
     main: &str,
-    holders: Result<Vec<(String, Option<String>)>>,
+    holders: Result<Vec<(String, Option<String>, Option<i64>)>>,
 ) -> Vec<String> {
     let mut reasons = Vec::new();
     let holders = match holders {

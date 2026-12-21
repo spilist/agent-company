@@ -21,8 +21,8 @@ pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
     Ok(holdings::locked(store)?.into_held())
 }
 
-pub(crate) fn held_saved(store: &Path) -> Result<Vec<(String, Option<String>)>> {
-    Ok(holdings::saved(store)?.into_held())
+pub(crate) fn held_saved(store: &Path) -> Result<Vec<(String, Option<String>, Option<i64>)>> {
+    Ok(holdings::saved(store)?.into_held_since())
 }
 
 pub(super) const AUTOMATIC: &str = "ar-";

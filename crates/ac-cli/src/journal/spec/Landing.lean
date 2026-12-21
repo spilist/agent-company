@@ -483,6 +483,8 @@ rust_module rules where
   emit_type ShaFacts
   emit_fn shaAction
   emit_fn repairGraceMs
+  emit_fn restartingMs
+  emit_fn isRestarting
   emit_fn repairHandoff
   emit_fn reviewerVerdict
   emit_fn combineReview

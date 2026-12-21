@@ -169,10 +169,10 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
         f.db.execute_batch(undo).unwrap();
     }
     let automatic = format!("{}7", resume::prefix(TASK));
-    let holders: [Vec<(String, Option<String>)>; 3] = [
-        vec![(automatic, None)],
-        vec![("cron-other".into(), Some(TASK.into()))],
-        vec![("worker-a".into(), None)],
+    let holders: [Vec<(String, Option<String>, Option<i64>)>; 3] = [
+        vec![(automatic, None, None)],
+        vec![("cron-other".into(), Some(TASK.into()), None)],
+        vec![("worker-a".into(), None, None)],
     ];
     for holder in &holders {
         f.sweep(Some(holder));
@@ -304,7 +304,7 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
         [&ids[0]],
     )
     .unwrap();
-    let elsewhere = [("cron-x".to_owned(), Some("ws-other-task".to_owned()))];
+    let elsewhere = [("cron-x".to_owned(), Some("ws-other-task".to_owned()), None)];
     assert!(f.sweep(Some(&elsewhere)).is_empty());
     assert_eq!(f.phase(), "ready");
     let handed = task(&f.db);
@@ -327,7 +327,7 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
 fn an_abandoned_automatic_resume_holds_three_hours_then_reopens() {
     let f = Fixture::new("main");
     f.request_repair(10790);
-    let automatic = [(format!("{}3", resume::prefix(TASK)), None)];
+    let automatic = [(format!("{}3", resume::prefix(TASK)), None, None)];
     f.sweep(Some(&automatic));
     assert_eq!(f.phase(), "reported");
     f.sweep(None);
@@ -345,6 +345,47 @@ fn an_abandoned_automatic_resume_holds_three_hours_then_reopens() {
         .unwrap()
         .to_owned();
     assert!(summary.contains("3시간 동안"), "{summary}");
+}
+
+#[test]
+fn a_restart_that_just_began_is_not_displaced_however_old_the_request() {
+    let f = Fixture::new("main");
+    f.request_repair(10799);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let name = format!("{}9", resume::prefix(TASK));
+    let began = |ago: i64| [(name.clone(), Some(TASK.to_owned()), Some(now - ago))];
+    // The restart took a slot one second before the three hours ended.
+    f.age(10801);
+    let fresh = began(1);
+    assert!(f.sweep(Some(&fresh)).is_empty());
+    assert_eq!(f.phase(), "reported", "started 1 s ago");
+    let edge = began(290);
+    f.sweep(Some(&edge));
+    assert_eq!(f.phase(), "reported", "started 290 s ago");
+    // Past five minutes, or with no recorded start, the abandoned holder no longer defers it.
+    let unrecorded = [(name.clone(), None, None)];
+    let stale = began(310);
+    f.sweep(Some(&stale));
+    assert_eq!(
+        f.phase(),
+        "ready",
+        "started 310 s ago and still not assigned"
+    );
+    let g = Fixture::new("main");
+    g.request_repair(10801);
+    g.sweep(Some(&unrecorded));
+    assert_eq!(g.phase(), "ready", "an unrecorded start is not recent");
+    let h = Fixture::new("main");
+    h.request_repair(10801);
+    h.sweep(Some(&[(
+        "worker-a".to_owned(),
+        Some(TASK.to_owned()),
+        Some(now),
+    )]));
+    assert_eq!(h.phase(), "ready", "only an automatic restart defers it");
 }
 
 #[test]
