@@ -1,7 +1,7 @@
 //! The queue silence interval: a wait file twenty minutes old and main's judgments after it.
 use super::Workspace;
 use serde_json::{Value, json};
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::Path, process::Command, time::Duration};
 
 pub(crate) fn elapsed(
     repo: &Path,
@@ -17,7 +17,18 @@ pub(crate) fn elapsed(
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let path = repo.join(format!(".git/ac-review-wait-{key}"));
-    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    let boot = if cfg!(target_os = "linux") {
+        fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap()
+    } else {
+        String::from_utf8(
+            Command::new("/usr/sbin/sysctl")
+                .args(["-n", "kern.bootsessionuuid"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+    };
     let tick = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     let start =
         i64::try_from(Duration::try_from(tick).unwrap().as_nanos()).unwrap() - 1_200_000_000_000;

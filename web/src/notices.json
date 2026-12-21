@@ -71,6 +71,18 @@
     "where": "routes/+page.svelte and GoalPulses.svelte: the company lead has no active receiver",
     "disappears": "Cause: the company lead session connects and main becomes active"
   },
+  "workspace-main-receiver": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte and GoalPulses.svelte: main cannot receive pending messages under a receiver state that needs action",
+    "disappears": "Cause: the receiver's pending messages are acknowledged or read, or the receiver becomes ready"
+  },
+  "product-board-missing": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Products.svelte: a closed goal has no board",
+    "disappears": "Cause: the goal board returns or the history row leaves the view"
+  },
   "workspace-repo-not-found": {
     "role": "status",
     "lifetime": { "kind": "cause" },
