@@ -65,7 +65,6 @@ mod wiki;
 mod wip;
 mod work_sources;
 pub mod worker;
-
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare(
