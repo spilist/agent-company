@@ -4,7 +4,7 @@ use crate::journal::{
     prerequisites,
     types::{Report, Task},
 };
-use crate::workspace::task_time;
+use crate::workspace::{board, conversation, task_time, types::QuestionView, types::Thread};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
@@ -55,7 +55,30 @@ fn current(db: &Connection, id: &str) -> Result<Option<(Phase, u64)>> {
     )))
 }
 
-pub(super) fn live(db: &Connection, check: &Value, wait: &str, key: &str) -> Result<bool> {
+pub(super) fn refresh<C>(
+    db: &Connection,
+    threads: &[Thread<C>],
+    questions: &mut Option<Vec<QuestionView>>,
+    (check, wait, event, key): (&Value, &str, &str, &str),
+) -> Result<()> {
+    if !live(db, check, wait, event)? {
+        return Ok(());
+    }
+    let task = check["task"].as_str().unwrap_or_default();
+    if questions.is_none() {
+        *questions = Some(conversation::questions(db, threads, None)?);
+    }
+    let asked = questions.as_deref().unwrap_or_default();
+    let undecided = board::row::asks(threads, asked)
+        .iter()
+        .any(|(target, affects, state)| board::generated::undecided(task, target, affects, *state));
+    if !undecided && super::pause(db, threads, asked, task, "", true)?.is_none() {
+        db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
+    }
+    Ok(())
+}
+
+fn live(db: &Connection, check: &Value, wait: &str, key: &str) -> Result<bool> {
     let Some(task) = check["task"].as_str() else {
         return Ok(false);
     };
@@ -68,7 +91,7 @@ pub(super) fn live(db: &Connection, check: &Value, wait: &str, key: &str) -> Res
         return Ok(false);
     }
     let mut states = std::collections::HashMap::new();
-    for p in prerequisites::current_wait(work).map_or(&[][..], |w| &w.after) {
+    for p in prerequisites::holds(work).flat_map(|w| &w.after) {
         states.insert(p.task.clone(), current(db, &p.task)?);
     }
     Ok(prerequisites::released(work, |id| {

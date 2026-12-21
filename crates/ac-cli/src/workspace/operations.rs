@@ -290,6 +290,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             gate,
         } => {
             super::delivery::check_report(db, task, &request.actor, sortie)?;
+            take::hold_report(db, task)?;
             let stored = match gate {
                 Some(g) if g.observation.trim().is_empty() => {
                     return Err(format!(

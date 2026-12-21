@@ -1,5 +1,5 @@
 use super::{Boards, Goal, ThreadView, generated};
-use crate::journal::generated::Phase;
+use crate::journal::{generated::Phase, prerequisites::By};
 use crate::workspace::{
     brief::Brief,
     delivery::generated::Receiver,
@@ -198,6 +198,7 @@ pub fn home(
                 queued += 1;
             } else {
                 match work.phase {
+                    Phase::Waiting if work.resumes_by == Some(By::Member) => ready += 1,
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
                     Phase::Ready => ready += 1,
@@ -209,6 +210,7 @@ pub fn home(
                     || work.standing.starts_with("Gate not run ·")
                     || work.standing.starts_with("Queue blocked ·"));
             if work.undecided
+                || work.resumes_by == Some(By::Member)
                 || !(work.held || work.queued || work.phase == Phase::Waiting || gate_failed)
             {
                 continue;

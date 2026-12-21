@@ -7,6 +7,7 @@ mod fold;
 mod home;
 pub use home::*;
 mod mark;
+mod resumer;
 pub use mark::mark;
 pub(in crate::workspace) mod row;
 pub(in crate::workspace) use row::{asks, work_row};

@@ -233,18 +233,34 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
     let restart = json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":held,"session":"worker-b","reason":"Resume after answer","resume_report":"ws-draft-wait","resume_trigger":"unrelated"});
     w.reject("comment-restart", "worker-a", restart);
 
-    accept(&w, composer, &p.composer_sortie, "composer-done");
+    w.apply("composer-judge","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{composer}")},"capabilities":["assess"],"source":w.show()["comments"][0]["source"],"reason":"The named consumer judges this task."}));
+    w.apply(
+        "composer-done-report",
+        "worker-a",
+        report(&w, composer, &p.composer_sortie),
+    );
+    assert_eq!(
+        blocked(&w, draft)["who"],
+        "worker-b",
+        "the prerequisite's judge moves next"
+    );
+    assert_eq!(turn(&w, draft)["who"], "worker-b");
+    w.apply("composer-done-accept","worker-b",json!({"operation":"assess","task":composer,"expected":expected(&w,composer),"report":"ws-composer-done-report","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: The draft client lacks recovery code.\nRuled out by reading the delivered code."}]}));
     assert_eq!(
         standing(&w, draft),
         "Prerequisites accepted · any member resumes it"
     );
-    let home = blocked(&w, draft);
-    assert_eq!(
-        home["reason"], "Prerequisites accepted · any member resumes it",
-        "{home}"
+    assert!(
+        blocked(&w, draft).is_null(),
+        "a released wait is pickup, not blocked"
     );
-    assert!(home["who"].is_null(), "{home}");
-    assert!(turn(&w, draft)["who"].is_null());
+    let pickup = turn(&w, draft);
+    assert_eq!(pickup["pickup"], true, "{pickup}");
+    assert!(pickup["who"].is_null(), "{pickup}");
+    assert_eq!(
+        pickup["step"],
+        "Prerequisites accepted · any member resumes it"
+    );
     assert_eq!(wake(&w, "worker-b")["ready"], 1);
     refuse(
         &w,
@@ -285,6 +301,14 @@ fn a_released_wait_passes_to_exactly_one_member_and_nothing_else_releases_it() {
         "undecided-take",
         "worker-b",
         take(draft, held.clone()),
+        "needs its answer before the wait resumes",
+    );
+    w.apply("read-note-a", "worker-a", json!({"operation":"acknowledge","thread":draft,"comment":"unrelated","digest":note["source"]["snapshot"]}));
+    refuse(
+        &w,
+        "undecided-report",
+        "worker-a",
+        report(&w, draft, &p.draft_sortie),
         "needs its answer before the wait resumes",
     );
     w.apply("decide","commander",json!({"operation":"answer","thread":draft,"question":"ask","basis":thread(&w,draft)["basis"],"body":"Whole first use"}));
@@ -363,6 +387,18 @@ fn a_prerequisite_revised_after_the_wait_holds_it_for_main() {
         "{home}"
     );
     assert_eq!(home["who"], "worker-a", "main decides: {home}");
+    w.apply(
+        "prose-rewait",
+        "worker-a",
+        wait(&w, draft, &p.draft_sortie, json!(null), false),
+    );
+    refuse(
+        &w,
+        "prose-report",
+        "worker-a",
+        report(&w, draft, &p.draft_sortie),
+        "holds its sortie until",
+    );
 }
 
 #[test]

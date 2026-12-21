@@ -126,11 +126,17 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
                 return None;
             }
             let main = &board["main_brief"]["main_session"];
+            let at = |v: &Value| v.as_str().and_then(crate::workspace::task_time::timestamp);
+            let waited = task["reports"]
+                .as_array()
+                .and_then(|reports| reports.iter().find(|r| r["id"] == task["latest_report"]))
+                .and_then(|r| at(&r["recorded_at"]));
             if phase == "waiting"
                 && !board["comments"].as_array()?.iter().any(|c| {
                     c["thread"].as_str().is_some_and(|t| threads.contains(&t))
                         && c["actor"] != actor
                         && (c["actor"] == "commander" || (c["actor"] == *main && !main.is_null()))
+                        && at(&c["recorded_at"]).max(at(&c["amended"]["at"])) > waited
                         && c["acknowledged_by"]
                             .as_array()
                             .is_some_and(|seen| !seen.iter().any(|s| s == actor))
@@ -172,7 +178,10 @@ mod tests {
             {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]},
             {"id":"w","state":{"phase":"waiting"},"current_sortie":"t","sorties":[{"id":"t","owner":"cron"}]},
             {"id":"other","state":{"phase":"running"},"current_sortie":"u","sorties":[{"id":"u","owner":"other"}]}
-        ]},"main_brief":{"main_session":"main"},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"tw","target":{"kind":"task","id":"w"},"session":"cron"}],"comments":[{"thread":"tw","actor":"main","acknowledged_by":["cron"]},{"thread":"tw","actor":"peer","acknowledged_by":[]}]});
+        ]},"main_brief":{"main_session":"main"},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"tw","target":{"kind":"task","id":"w"},"session":"cron"}],"comments":[{"thread":"tw","actor":"main","acknowledged_by":["cron"],"recorded_at":"2026-12-21T01:00:00Z"},{"thread":"tw","actor":"peer","acknowledged_by":[],"recorded_at":"2026-12-21T01:00:00Z"},{"thread":"tw","actor":"commander","acknowledged_by":[],"recorded_at":"2026-12-20T23:00:00Z"}]});
+        b["journal"]["tasks"][1]["latest_report"] = json!("ws-plain");
+        b["journal"]["tasks"][1]["reports"] =
+            json!([{"id":"ws-plain","recorded_at":"2026-12-21T00:00:00Z"}]);
         assert_eq!(stopped(&b), [("r".into(), "s".into())]);
         b["comments"][0]["acknowledged_by"] = json!([]);
         assert_eq!(
@@ -181,9 +190,14 @@ mod tests {
         );
         b["threads"][0]["session"] = json!("other");
         assert_eq!(stopped(&b), [("w".into(), "t".into())]);
+        b["comments"][2]["amended"] = json!({"at":"2026-12-21T02:00:00Z"});
+        b["comments"][0]["acknowledged_by"] = json!(["cron"]);
+        assert_eq!(stopped(&b), [("w".into(), "t".into())]);
+        b["comments"][2]["amended"] = Value::Null;
+        assert!(stopped(&b).is_empty());
+        b["comments"][0]["acknowledged_by"] = json!([]);
         b["journal"]["tasks"][1]["latest_report"] = json!("ws-wait");
-        b["journal"]["tasks"][1]["reports"] =
-            json!([{"id":"ws-wait","after":[{"task":"r","revision":1}]}]);
+        b["journal"]["tasks"][1]["reports"] = json!([{"id":"ws-wait","recorded_at":"2026-12-21T00:00:00Z","after":[{"task":"r","revision":1}]}]);
         assert!(stopped(&b).is_empty());
     }
 

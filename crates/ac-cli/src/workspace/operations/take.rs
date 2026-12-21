@@ -31,6 +31,17 @@ pub(super) fn resume_pickup(
     ))
 }
 
+pub(super) fn hold_report(db: &Connection, task: &str) -> Result<()> {
+    let found: Vec<crate::journal::types::Task> =
+        crate::journal::store::query(db, "SELECT document FROM tasks WHERE id=?1", [task])?;
+    match found.first() {
+        Some(work) if crate::journal::prerequisites::holds(work).next().is_some() => {
+            refuse_undecided(db, task)
+        }
+        _ => Ok(()),
+    }
+}
+
 fn refuse_undecided(db: &Connection, task: &str) -> Result<()> {
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;

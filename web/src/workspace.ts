@@ -41,7 +41,7 @@ export interface Pulse {
   pending_answers?: { who: string; thread: string; question: string }[];
   met: number; total: number; more: number; latest_known: boolean;
   last: { task: string; title: string; thread: string | null; at: string | null; by: string | null } | null;
-  turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take' | 'queue' | 'hold'; step?: string; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
+  turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take' | 'queue' | 'hold'; step?: string; pickup?: boolean; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
 }
 export interface Goal { mission: string; repository: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
 /** The installed build of this store, stated apart from acceptance; `confirmed` when its measured start matches it. */

@@ -351,7 +351,8 @@ Once they are accepted, the route holder or a session with a company `work` gran
 A session whose grant names only this task and does not hold its route is refused, also when the route is empty. A current question about the waiting task also refuses the take, and cron does not count the task as ready while that question is open.
 A message cannot restart such a wait through automatic `assign`, and `ac worker cron` lists it as ready work instead of continuing the old sortie.
 The board names the next step and who takes it: a released wait is any member's, an open prerequisite waits on that task's own row, and a revised, cancelled or missing prerequisite, an uncertain wait, or a wait with no `after` is main's to decide.
-The goal row, the pulse, Home's blocked row, the waiting list and `look` all show that step with the same actor. A released wait leaves the held-work list.
+The goal row, the pulse, Home's blocked row, the waiting list and `look` all show that step with the same actor. An open prerequisite's actor is whoever moves that task next: its reviewer while reported, nobody while ready, and its worker while running.
+A released wait counts as ready for pickup on Home and in the pulse, and leaves the blocked rows and the held-work list. While a question about it is open, the old owner's report is refused like a take, and the premortem raises no pickup notice.
 The [premortem](schedule/premortem.rs) raises a released wait that nobody takes, counted from its release.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.

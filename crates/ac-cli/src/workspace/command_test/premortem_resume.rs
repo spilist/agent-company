@@ -70,6 +70,15 @@ fn premortem_flags_a_released_wait_nobody_takes_and_retires_it_on_take() {
             .contains("released by accepted prerequisites"),
         "{notice}"
     );
+    let side = w.apply("side","commander",json!({"operation":"discuss","target":{"kind":"task","id":p.draft},"body":"Is the draft scope still right?","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    w.apply("side-ask", "commander", question(&w, &side, "worker-a"));
+    assert_eq!(
+        main_pending(&w),
+        before,
+        "a decision on another conversation about the task holds its pickup"
+    );
+    w.apply("side-answer","worker-a",json!({"operation":"answer","thread":side,"question":"side-ask","basis":thread(&w,&side)["basis"],"body":"Installation"}));
+    assert_eq!(main_pending(&w), before + 1);
     w.apply("standing-b","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing member may take ready work."}));
     w.apply(
         "resume",

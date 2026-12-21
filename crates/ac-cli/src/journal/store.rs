@@ -236,13 +236,11 @@ fn execute(
                     if task.state.phase == Phase::Waiting =>
                 {
                     let mut phases = std::collections::HashMap::new();
-                    if let Some(wait) = prerequisites::current_wait(&task) {
-                        for p in &wait.after {
-                            phases.insert(
-                                p.task.clone(),
-                                current(&p.task)?.map(|t| (t.state.phase, t.state.revision)),
-                            );
-                        }
+                    for p in prerequisites::holds(&task).flat_map(|wait| &wait.after) {
+                        phases.insert(
+                            p.task.clone(),
+                            current(&p.task)?.map(|t| (t.state.phase, t.state.revision)),
+                        );
                     }
                     let lookup = |id: &str| phases.get(id).copied().flatten();
                     related.released = prerequisites::released(&task, lookup);

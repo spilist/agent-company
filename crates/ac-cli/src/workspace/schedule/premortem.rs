@@ -179,7 +179,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             });
 
             // A rejection can return a new generation to the same revision.
-            let wait = resumable::released(task, &journal.tasks);
+            let wait = resumable::released(task, &journal.tasks).filter(|_| !work.undecided);
             let ready = task.state.phase == Phase::Ready || wait.is_some();
             let pickup_id;
             let (bucket, event, since, report) = match task.state.phase {
@@ -416,14 +416,8 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
                 continue;
             };
             if let Some(wait) = view["checks"][event]["resumable"].as_str() {
-                if resumable::live(db, &view["checks"][event], wait, event)? {
-                    questions.get_or_insert(conversation::questions(db, threads, None)?);
-                    let asked = questions.as_deref().unwrap_or_default();
-                    let task = view["checks"][event]["task"].as_str().unwrap_or_default();
-                    if pause(db, threads, asked, task, "", true)?.is_none() {
-                        db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
-                    }
-                }
+                let check = (&view["checks"][event], wait, event, key);
+                resumable::refresh(db, threads, &mut questions, check)?;
                 continue;
             }
             let (bucket, phase, field, report) = if view["checks"][event].is_object() {

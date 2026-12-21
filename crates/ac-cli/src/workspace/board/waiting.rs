@@ -317,6 +317,11 @@ pub fn pulse(
             .and_then(timestamp)
             .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
     };
+    let sessions = by_task
+        .iter()
+        .map(|(id, t)| (*id, t.session.clone()))
+        .collect();
+    super::resumer::resolve(goals, &sessions, reviewers, live);
     for goal in goals {
         let mut turns: Vec<PulseTurn> = Vec::new();
         let mut last: Option<PulseResult> = None;
@@ -398,16 +403,8 @@ pub fn pulse(
                 crate::journal::prerequisites::current_wait(task)
                     .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)
             });
-            if let Some(by) = work.resumes_by.as_ref() {
-                use crate::journal::prerequisites::By;
-                work.resumer = Some(match by {
-                    By::Member => None,
-                    By::Main => live.clone(),
-                    By::Task(id) => by_task.get(id.as_str()).and_then(|t| t.session.clone()),
-                });
-                if !prose {
-                    work.why = Some(work.standing.clone());
-                }
+            if work.resumes_by.is_some() && !prose {
+                work.why = Some(work.standing.clone());
             }
             if turn == Turn::None {
                 continue;
@@ -440,8 +437,9 @@ pub fn pulse(
                             .into(),
                     )
                 } else {
-                    work.step().map(str::to_owned)
+                    work.step().filter(|_| !prose).map(str::to_owned)
                 },
+                pickup: work.resumes_by == Some(crate::journal::prerequisites::By::Member),
                 why: work.why.clone(),
                 since: work.since.clone(),
                 dated_by,

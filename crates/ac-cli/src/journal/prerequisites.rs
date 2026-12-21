@@ -33,16 +33,31 @@ pub fn standing(prerequisite: &Prerequisite, current: Option<(Phase, u64)>) -> S
     }
 }
 
+fn met(wait: &Report, lookup: &impl Fn(&str) -> Option<(Phase, u64)>) -> bool {
+    generated::prerequisites_met(
+        &wait
+            .after
+            .iter()
+            .map(|p| standing(p, lookup(&p.task)) == Standing::Met)
+            .collect::<Vec<_>>(),
+    )
+}
+
+pub fn holds(task: &Task) -> impl Iterator<Item = &Report> {
+    task.reports.iter().filter(|r| {
+        task.state.phase == Phase::Waiting
+            && task.current_sortie.as_ref() == Some(&r.sortie)
+            && !r.after.is_empty()
+    })
+}
+
+pub fn unheld(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> bool {
+    holds(task).all(|wait| met(wait, &lookup))
+}
+
 pub fn released(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> bool {
     current_wait(task).is_some_and(|wait| {
-        wait.outcome == Outcome::Waiting
-            && generated::prerequisites_met(
-                &wait
-                    .after
-                    .iter()
-                    .map(|p| standing(p, lookup(&p.task)) == Standing::Met)
-                    .collect::<Vec<_>>(),
-            )
+        wait.outcome == Outcome::Waiting && met(wait, &lookup) && unheld(task, &lookup)
     })
 }
 
@@ -137,10 +152,6 @@ fn next(text: impl Into<String>, by: By) -> Option<Next> {
         text: text.into(),
         by,
     })
-}
-
-pub fn unheld(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> bool {
-    current_wait(task).is_none_or(|wait| wait.after.is_empty()) || released(task, lookup)
 }
 
 pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> Option<Next> {
@@ -243,6 +254,7 @@ mod tests {
             recorded_at: "2026-12-21T00:00:00Z".into(),
         });
         t.latest_report = Some(format!("{id}-wait"));
+        t.current_sortie = Some("s".into());
         t
     }
 
@@ -297,6 +309,16 @@ mod tests {
             step(&waiting("w", &[], Outcome::Uncertain), None, None),
             main("Uncertain wait · main decides")
         );
+        let mut rewaited = w.clone();
+        let mut prose = rewaited.reports[0].clone();
+        prose.id = "w-prose".into();
+        prose.after.clear();
+        rewaited.reports.push(prose);
+        rewaited.latest_report = Some("w-prose".into());
+        rewaited.current_sortie = Some("s".into());
+        assert!(!unheld(&rewaited, at(accepted, None)));
+        assert!(unheld(&rewaited, at(accepted, accepted)));
+        assert!(!released(&rewaited, at(accepted, accepted)));
         assert!(!unheld(&w, at(accepted, None)));
         assert!(unheld(&w, at(accepted, accepted)));
         assert!(unheld(&waiting("w", &[], Outcome::Waiting), at(None, None)));

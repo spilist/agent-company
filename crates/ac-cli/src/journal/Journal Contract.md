@@ -138,7 +138,7 @@ It preserves a waiting or uncertain report; a later delivered report must supply
 A plain `wait` may also name up to eight other tasks in `after`. The journal records each at its current revision and refuses an uncertain wait, its own task, a missing, repeated or cancelled task, and a name that would make waits hold each other in a cycle.
 A [prerequisite](prerequisites.rs) wait is released when every named task is accepted at the recorded revision. A later revision, rejection or cancellation of a named task withdraws the release.
 A `claim` of a waiting task is a `resume`: it succeeds only while the current wait is released, reads the named tasks in its own transaction, and opens a new sortie generation, so the old sortie can no longer report.
-Until the release, the owner of a wait that names tasks may wait again but not `report` on that sortie.
+Until every wait of that sortie that named tasks is released, its owner may wait again but cannot `report` on the sortie. A later wait with no `after` does not lift an earlier hold.
 `cancel` takes the task, expected basis and a reason.
 `revise` takes the task, expected basis, title, requirements, consumer, authority and reason; it creates a new requirement revision and releases the current sortie.
 `revise_mission` takes the mission ID, expected mission revision, title, intent and a preserved source; it atomically reopens every associated task with a new revision.
