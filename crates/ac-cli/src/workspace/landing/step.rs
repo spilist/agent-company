@@ -12,7 +12,8 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::{fs, path::Path};
 
-fn hold_present(root: &Path) -> bool {
+/// A merge or installation is in flight or cannot be ruled out.
+pub(super) fn merging(root: &Path) -> bool {
     let pending = match serial::checkout() {
         Ok(repo) => {
             let pending = repo.join(super::manual::PENDING);
@@ -22,11 +23,14 @@ fn hold_present(root: &Path) -> bool {
         Err(_) => true,
     };
     pending
-        || super::publication_pending(root)
         || root
             .join("landing-install.json")
             .try_exists()
             .unwrap_or(true)
+}
+
+fn hold_present(root: &Path) -> bool {
+    merging(root) || super::publication_pending(root)
 }
 
 pub(super) fn step(

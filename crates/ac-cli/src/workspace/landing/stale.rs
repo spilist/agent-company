@@ -80,36 +80,50 @@ pub(super) fn unlisted(report: &str, base: &str) -> Value {
     json!({"flight":true,"hold_reason":format!("Queue report {report} held. Its confirmed PR on {base} is not listed. Reconcile it")})
 }
 
+/// A superseded integration can never merge. Its lane is free once its checks are stopped, and a
+/// blocker main already recorded on it still sends the report to repair.
 pub(super) fn yielded(
     gh: &super::github::GitHub,
-    pending: &Path,
     work: &super::Work,
     number: u64,
-    pr: &Value,
+    view: &Value,
     observed: Value,
 ) -> super::Result<Value> {
-    let head = observed["head"].as_str().ok_or("Missing bound head")?;
-    let wait = |what: &str| {
-        Ok(json!({"flight":true,"hold_reason":format!(
-            "Queue report {} waits for the {what} of {head} to finish before yielding", work.report)}))
-    };
-    if !super::manual::settled(gh, number, head)? {
-        return wait("Verify run");
-    }
-    let git = pending.parent().ok_or("Missing hold directory")?;
-    let base = pr["base"]["sha"].as_str().ok_or("Missing PR base")?;
-    if let Err(error) = super::absence::collect(gh, git, work, number, head, base) {
-        if super::manual::review_pending(&*error) {
-            return wait("external review");
-        }
-        return Err(error);
-    }
+    let revision = |key: &str| observed[key].as_str().ok_or("Missing bound revision");
+    let (base, head) = (revision("base")?, revision("head")?);
     let reason = format!(
-        "Queue report {} yielded. Main moved past {}",
-        work.report,
-        observed["base"].as_str().unwrap_or_default()
+        "Queue report {} yielded. Main moved past {base}",
+        work.report
     );
-    Ok(json!({"terminal_hold":true,"observed_publication":observed,"hold_reason":reason}))
+    let mut facts = json!({"terminal_hold":true,"hold_reason":reason});
+    match super::external::collect(gh, number, head, base) {
+        Ok(review) => {
+            let (verdict, detail) = review.verdict(view, &work.task, &work.report);
+            if verdict == "blocker" {
+                facts = json!({"review":"blocker",
+                    "review_detail":format!("{detail}. Main has since moved past {base}")});
+            }
+        }
+        Err(error) if super::manual::review_pending(&*error) => (),
+        Err(error) => return Err(error),
+    }
+    facts["observed_publication"] = observed.clone();
+    abandoned(gh, work, number, head, facts)
+}
+
+/// `facts` may release the lane once Verify of the abandoned integration is stopped.
+pub(super) fn abandoned(
+    gh: &super::github::GitHub,
+    work: &super::Work,
+    number: u64,
+    head: &str,
+    facts: Value,
+) -> super::Result<Value> {
+    if super::manual::stopped(gh, Some(number), head)? {
+        return Ok(facts);
+    }
+    Ok(json!({"flight":true,"hold_reason":format!(
+        "Queue report {} waits for the Verify run of {head} before yielding", work.report)}))
 }
 
 /// Whether a report other than `report` awaits main's choice on the current base. Without a

@@ -5,6 +5,16 @@ fn ordinary(_: &Work, check: &Value) -> Priority {
     Priority::Eligible(default_rank(check))
 }
 
+/// The operator's single lane, where each rule of order shows one report at a time.
+fn select(
+    db: &Connection,
+    candidates: &mut Vec<(String, Work)>,
+    guarded: bool,
+    priority: impl FnMut(&Work, &Value) -> Priority,
+) -> Result<Vec<String>> {
+    super::select(db, candidates, guarded, true, priority)
+}
+
 fn queue(names: &[&str]) -> Vec<(String, Work)> {
     names
         .iter()
@@ -428,7 +438,7 @@ fn probe_completed_review_wait_allows_another_report() {
 #[test]
 fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect() {
     let (dir, db) = open();
-    let work = deliver(&db, &["first", "second"])[0].1.clone();
+    let work = deliver(&db, &["first", "second", "third"])[0].1.clone();
     claim(&db, &work).unwrap();
     bind(&db, &work, &"a".repeat(40), &"b".repeat(40)).unwrap();
     drop(db);
@@ -443,7 +453,14 @@ fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect(
         }
         let before = snapshot(&db, &work).unwrap();
         assert!(stale_unresolved(&db, &work).unwrap());
-        assert!(select(&db, &mut queue(&["second"]), false, ordinary).is_err());
+        let mut other = queue(&["second"]);
+        let holds = select(&db, &mut other, false, ordinary).unwrap();
+        assert!(other.is_empty() && holds[0].contains("first-report"));
+        // It costs its own lane only.
+        let mut other = queue(&["second", "third"]);
+        super::select(&db, &mut other, false, false, ordinary).unwrap();
+        assert_eq!(other.len(), 1);
+        yield_lane(&db, &other[0].1).unwrap();
         for outcome in [
             json!({"terminal_hold":true}),
             json!({"action":"retry"}),
@@ -459,4 +476,77 @@ fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect(
         assert_eq!(candidates[0].1.report, work.report);
         assert_eq!(snapshot(&db, &work).unwrap(), before);
     }
+}
+
+#[test]
+fn two_lanes_are_filled_resumed_and_outlive_each_others_end() {
+    let (dir, db) = open();
+    let reports = deliver(&db, &["first", "second", "third"]);
+    let pick = |db: &Connection| -> Vec<String> {
+        let mut items = reports.clone();
+        super::select(db, &mut items, false, false, ordinary).unwrap();
+        items.into_iter().map(|(_, work)| work.report).collect()
+    };
+    assert_eq!(pick(&db), ["first-report", "second-report"]);
+    let identity = json!({"base":"a".repeat(40),"head":"b".repeat(40)});
+    for (_, work) in &reports[..2] {
+        bind(&db, work, &"a".repeat(40), &"b".repeat(40)).unwrap();
+    }
+    drop(db);
+    let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
+    assert_eq!(pick(&db), ["first-report", "second-report"]);
+    // A failure frees only its own lane.
+    let failed = json!({"action":"retry","observed_publication":identity});
+    record(&db, &reports[0].1, &failed).unwrap();
+    db.execute("DELETE FROM landing_checks WHERE report='first-report'", [])
+        .unwrap();
+    let mut items = reports[1..].to_vec();
+    super::select(&db, &mut items, false, false, ordinary).unwrap();
+    assert_eq!(items.len(), 2);
+    // Both pass. The merge of one leaves the other bound to its old base and no longer ready.
+    let ready =
+        json!({"check":{"ready":true,"head":"b","base":"a"},"observed_publication":identity});
+    record(&db, &reports[1].1, &ready).unwrap();
+    assert!(!reserve(&db, &reports[1].1, &json!({"ready":true})).unwrap());
+    record(&db, &reports[2].1, &json!({"check":{"ready":true}})).unwrap();
+    record(&db, &reports[2].1, &json!({"action":"done"})).unwrap();
+    let left = snapshot(&db, &reports[1].1).unwrap();
+    assert_eq!(left["binding"], identity);
+    assert_eq!(left["publishing"], true);
+    assert!(left["ready"].is_null() && left["head"].is_null());
+    // Lowering the limit drains the lanes without dropping one.
+    db.execute("DELETE FROM landing_install_fence", []).unwrap();
+    let mut items = reports.clone();
+    select(&db, &mut items, false, ordinary).unwrap();
+    assert_eq!(items.len(), 1);
+}
+
+#[test]
+fn stale_decisions_reenter_one_at_a_time_across_both_lanes() {
+    let (_dir, db) = open();
+    let reports = deliver(&db, &["first", "second", "fresh"]);
+    let rank = |work: &Work, _: &Value| match work.report.as_str() {
+        "fresh-report" => Priority::Eligible(0),
+        _ => Priority::Reentry,
+    };
+    for _ in 0..2 {
+        let mut items = reports.clone();
+        super::select(&db, &mut items, false, false, rank).unwrap();
+        let chosen: Vec<_> = items.iter().map(|(_, w)| w.report.as_str()).collect();
+        assert_eq!(chosen, ["first-report", "fresh-report"]);
+    }
+    record(&db, &reports[2].1, &json!({"terminal_hold":true})).unwrap();
+    let mut items = reports[..2].to_vec();
+    super::select(&db, &mut items, false, false, rank).unwrap();
+    assert_eq!(items.len(), 1, "the first re-entry is still being checked");
+    // It counts as awaiting main's choice, so the survey refuses another one too.
+    let (view, _) = manual::tests::parked_choice(false);
+    let work = Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: "a".repeat(40),
+    };
+    let pass = Pass::default();
+    pass.survey(vec![(work, json!({"publishing":true,"reentry":true}))]);
+    assert!(other_awaiting(pass.awaiting(&view), "second-report"));
 }

@@ -205,19 +205,32 @@ fn require_success(
     Ok(())
 }
 
-pub(in crate::workspace::landing) fn settled(gh: &GitHub, number: u64, sha: &str) -> Result<bool> {
+/// Whether Verify of this integration has ended or GitHub accepted its cancellation. False means no
+/// run is listed yet. A lane asks before it abandons an integration, so unwanted checks cannot pile up.
+pub(in crate::workspace::landing) fn stopped(
+    gh: &GitHub,
+    number: Option<u64>,
+    sha: &str,
+) -> Result<bool> {
     let path =
         format!("actions/workflows/verify.yml/runs?event=pull_request&head_sha={sha}&per_page=1");
     let runs = get(gh, &path)?;
-    Ok(rows(&runs, "workflow_runs")?.first().is_some_and(|run| {
+    let Some(run) = rows(&runs, "workflow_runs")?.first().filter(|run| {
         run["head_sha"] == sha
-            && run["status"] == "completed"
-            && run["pull_requests"].as_array().is_some_and(|pulls| {
-                pulls
-                    .iter()
-                    .any(|p| p["number"] == number && p["head"]["sha"] == sha)
+            && number.is_none_or(|number| {
+                run["pull_requests"].as_array().is_some_and(|pulls| {
+                    pulls
+                        .iter()
+                        .any(|p| p["number"] == number && p["head"]["sha"] == sha)
+                })
             })
-    }))
+    }) else {
+        return Ok(false);
+    };
+    if run["status"] != "completed" {
+        gh.cancel(run["id"].as_u64().ok_or("Missing Verify run ID")?)?;
+    }
+    Ok(true)
 }
 
 pub(super) fn verify(

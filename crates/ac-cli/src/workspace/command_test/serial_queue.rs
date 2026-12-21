@@ -23,6 +23,8 @@ fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
 #[path = "serial_queue/review_wait.rs"]
 mod review_wait;
 use review_wait::setup;
+#[path = "serial_queue/lanes.rs"]
+mod lanes;
 
 fn exercise_queue(close_first: bool) {
     let (mut w, reports) = setup(&[

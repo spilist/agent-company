@@ -61,6 +61,9 @@ fn github(dir: &Path, args: &[&str]) {
         fs::rename(dir.join("fail-read"), dir.join("read-failed")).unwrap();
         exit(1);
     }
+    if queue && dir.join("lanes").exists() && landing_cases::lane(dir, method, path) {
+        return;
+    }
     let key = match (*method, path, rest) {
         (
             "GET",
@@ -151,6 +154,10 @@ fn github(dir: &Path, args: &[&str]) {
                 writeln!(append(&dir.join("polls")), "poll").unwrap();
             }
             "main"
+        }
+        ("POST", "actions/runs/9/cancel", []) => {
+            writeln!(append(&dir.join("cancelled")), "9").unwrap();
+            "ci"
         }
         ("GET", "actions/runs/9/jobs?per_page=100", []) => "jobs",
         ("GET", "actions/runs/8/attempts/1", []) => "original",

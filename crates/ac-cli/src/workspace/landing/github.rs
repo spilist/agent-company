@@ -365,6 +365,15 @@ impl GitHub<'_> {
         Ok(())
     }
 
+    /// Ask GitHub to stop one workflow run. Success means the request was accepted.
+    pub(super) fn cancel(&self, run: u64) -> Result<()> {
+        let path = format!("repos/{}/actions/runs/{run}/cancel", self.repo()?);
+        let mut command = Command::new(self.executable);
+        command.args(["api", "--hostname", "github.com", "--method", "POST", &path]);
+        super::bounded_nested(command, &[], std::time::Duration::from_secs(15))?;
+        Ok(())
+    }
+
     /// Mutation failures are only definitive when GitHub returned a known rejection status.
     /// A timeout, truncated output or other transport error leaves the outcome unknown.
     fn mutation(&self, path: &str, body: Value, reject_405: bool) -> Result<Option<Value>> {

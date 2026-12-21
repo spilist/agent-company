@@ -89,6 +89,8 @@ fn default_rank(check: &Value) -> u64 {
 
 pub(super) enum Priority {
     Parked(Option<u64>),
+    /// A parked decision integrated again without main's choice. One at a time.
+    Reentry,
     Eligible(u64),
 }
 
@@ -116,6 +118,16 @@ impl Pass {
         let report = manual::report(view, &work.task)?;
         if report["id"] != work.report {
             return Ok(None);
+        }
+        if check["reentry"] == true {
+            return Ok(Some(Status {
+                clear: false,
+                approved: false,
+                needs_main: true,
+                open_offer: false,
+                reviewed: true,
+                base: Base::Current,
+            }));
         }
         if check["review_wait"] == true {
             let receipt = super::external::Receipt {
@@ -197,7 +209,11 @@ impl Pass {
             awaiting_of(
                 parked
                     .iter()
-                    .filter(|(_, check)| check["ready"] == false || check["review_wait"] == true)
+                    .filter(|(_, check)| {
+                        check["ready"] == false
+                            || check["review_wait"] == true
+                            || check["reentry"] == true
+                    })
                     .map(|(work, check)| (&work.report, self.status(view, work, check))),
             )
         });
@@ -249,12 +265,13 @@ impl Pass {
         if parked {
             return Ok(Priority::Parked(None));
         }
-        let current = status.clear
-            && status.approved
-            && super::notice::current(check, view, work, &self.main)?;
+        if !status.clear {
+            return Ok(Priority::Reentry);
+        }
+        let current = status.approved && super::notice::current(check, view, work, &self.main)?;
         Ok(Priority::Eligible(generated::serial_priority(
             false,
-            status.clear,
+            true,
             status.approved,
             current,
         )))
@@ -302,15 +319,23 @@ pub(super) fn recover(
     }
 }
 
-/// Choose the one report that may publish next.
+struct Waiting {
+    rank: u64,
+    reentry: bool,
+    position: (u64, u64),
+    item: (String, Work),
+}
+
+/// Choose the reports that may publish now.
 ///
-/// A fence owner keeps its lane through installation. Otherwise the recorded publication lane is
-/// resumed, a parked report yields it, and a ready report precedes a current answer.
-/// Only a new claim moves a report to the back of its priority group.
+/// A fence owner proceeds alone through installation. Otherwise every recorded publication lane is
+/// resumed, a parked report yields its lane, and a free lane goes to a ready report before a
+/// current answer. Only a new claim moves a report to the back of its priority group.
 pub(super) fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,
     guarded: bool,
+    single: bool,
     mut priority: impl FnMut(&Work, &Value) -> Priority,
 ) -> Result<Vec<String>> {
     let mut holds = Vec::new();
@@ -339,7 +364,8 @@ pub(super) fn select(
         let mut query = db.prepare(
             "SELECT p.task, c.report FROM landing_checks c
              LEFT JOIN landing_progress p ON p.report=c.report
-             WHERE CASE WHEN json_valid(c.snapshot) THEN json_type(c.snapshot,'$.publishing')='true' ELSE 0 END",
+             WHERE CASE WHEN json_valid(c.snapshot) THEN json_type(c.snapshot,'$.publishing')='true' ELSE 0 END
+             ORDER BY json_type(c.snapshot,'$.ready') IS NOT 'true', p.after_sequence, p.turn",
         )?;
         query
             .query_map([], |r| {
@@ -350,13 +376,16 @@ pub(super) fn select(
             })?
             .collect::<rusqlite::Result<_>>()?
     };
-    if holders.len() > 1 {
-        return Err("Reconcile multiple publication lanes before starting the ac queue".into());
+    if holders.len() > 2 {
+        return Err("Reconcile extra publication lanes before starting the ac queue".into());
     }
-    if let Some((task, report)) = holders.first() {
+    let mut lanes = Vec::new();
+    let mut held = 0;
+    let mut reentering = false;
+    for (task, report) in holders {
         if let Some(position) = candidates
             .iter()
-            .position(|(_, work)| &work.report == report)
+            .position(|(_, work)| work.report == report)
         {
             let check = snapshot(db, &candidates[position].1)?;
             if !unresolved(&check)
@@ -368,29 +397,41 @@ pub(super) fn select(
             {
                 yield_lane(db, &candidates[position].1)?;
             } else {
-                let chosen = candidates.remove(position);
-                candidates.clear();
-                candidates.push(chosen);
-                return Ok(holds);
+                reentering |= check["reentry"] == true;
+                held += 1;
+                lanes.push(candidates.remove(position));
             }
         } else {
             let missing = Work {
-                task: task.clone(),
-                report: report.clone(),
+                task,
+                report,
                 commit: String::new(),
             };
-            if guarded || unresolved(&snapshot(db, &missing)?) {
+            if guarded {
                 return Err(
                     "Reconcile the recorded publication lane before starting the ac queue".into(),
                 );
             }
-            yield_lane(db, &missing)?;
+            if unresolved(&snapshot(db, &missing)?) {
+                // A withdrawn report may still have an effect on GitHub. It costs its own lane.
+                held += 1;
+                holds.push(format!(
+                    "Withdrawn report {} keeps its publication lane until it is reconciled",
+                    missing.report
+                ));
+            } else {
+                yield_lane(db, &missing)?;
+            }
         }
     }
+    if !generated::serial_room(single, false, false, held) {
+        *candidates = lanes;
+        return Ok(holds);
+    }
     let mut youngest = None;
-    let mut choice = None;
-    let (mut prior_rank, mut prior_seq, mut prior_turn) = (0, 0, 0);
-    for (index, (_, work)) in candidates.iter().enumerate() {
+    let mut waiting = Vec::new();
+    for item in candidates.drain(..) {
+        let work = &item.1;
         // Only a candidate's own decode error is local. Storage failures and the
         // fenced owner above must still stop publication.
         let check = match snapshot(db, work) {
@@ -404,35 +445,51 @@ pub(super) fn select(
             }
             Err(error) => return Err(error),
         };
-        let (parked, rank) = match priority(work, &check) {
-            Priority::Eligible(rank) => (false, rank),
+        let (rank, reentry) = match priority(work, &check) {
+            Priority::Eligible(rank) => (rank, false),
+            Priority::Reentry => (default_rank(&check), true),
             Priority::Parked(age) => {
                 youngest = youngest.into_iter().chain(age).min();
-                (true, 0)
+                continue;
             }
         };
-        let (seq, turn) = position(db, work)?;
-        if generated::serial_prefer(
-            parked,
-            choice.is_none(),
+        waiting.push(Waiting {
             rank,
-            prior_rank,
-            generated::serial_earlier(seq, turn, prior_seq, prior_turn),
-        ) {
-            choice = Some(index);
-            (prior_rank, prior_seq, prior_turn) = (rank, seq, turn);
-        }
+            reentry,
+            position: position(db, work)?,
+            item,
+        });
     }
-    let Some(index) =
-        choice.filter(|_| !youngest.is_some_and(|age| generated::serial_yield(prior_rank, age)))
-    else {
-        candidates.clear();
-        return Ok(holds);
-    };
-    let chosen = candidates.remove(index);
-    candidates.clear();
-    claim(db, &chosen.1)?;
-    candidates.push(chosen);
+    loop {
+        let mut choice: Option<usize> = None;
+        for (index, next) in waiting.iter().enumerate() {
+            let prior = choice.map(|c| &waiting[c]);
+            let (rank, (seq, turn)) = prior.map_or((0, (0, 0)), |p| (p.rank, p.position));
+            if generated::serial_prefer(
+                !generated::serial_room(single, next.reentry, reentering, held),
+                prior.is_none(),
+                next.rank,
+                rank,
+                generated::serial_earlier(next.position.0, next.position.1, seq, turn),
+            ) {
+                choice = Some(index);
+            }
+        }
+        let Some(index) = choice.filter(|c| {
+            !youngest.is_some_and(|age| generated::serial_yield(waiting[*c].rank, age))
+        }) else {
+            break;
+        };
+        let chosen = waiting.remove(index);
+        claim(db, &chosen.item.1)?;
+        if chosen.reentry {
+            reenter(db, &chosen.item.1)?;
+            reentering = true;
+        }
+        held += 1;
+        lanes.push(chosen.item);
+    }
+    *candidates = lanes;
     Ok(holds)
 }
 

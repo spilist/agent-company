@@ -26,6 +26,25 @@ pub(in crate::workspace) fn enabled() -> bool {
         && env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
 }
 
+/// Two publication lanes unless the operator asks for one, for example before a downgrade.
+pub(super) fn single_lane() -> Result<bool> {
+    match env::var("AC_LANDING_LANES").as_deref() {
+        Err(env::VarError::NotPresent) | Ok("2") => Ok(false),
+        Ok("1") => Ok(true),
+        _ => Err("Set AC_LANDING_LANES to 1 or 2".into()),
+    }
+}
+
+/// Stop the checks of a confirmed integration whose report was withdrawn. Without a listed run
+/// there is nothing to stop.
+pub(super) fn withdraw(head: &str) -> Result<()> {
+    let gh = GitHub {
+        repository: REPO,
+        executable: Path::new("gh"),
+    };
+    manual::stopped(&gh, None, head).map(drop)
+}
+
 pub(super) fn mode(report: &Value) -> Option<String> {
     queue_mode(
         report["evidence"]
@@ -206,19 +225,6 @@ fn publish(
         Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
-    if moved {
-        if pr["state"] != "open" {
-            return Err(format!(
-                "Bound PR #{number} on {base} is not open after main moved. Reconcile it"
-            )
-            .into());
-        }
-        if !confirmed {
-            let db = storage::database(&root.join("journal.sqlite3"))?;
-            super::checks::confirm(&db, work, &base, &head)?;
-        }
-        return super::stale::yielded(gh, &pending, work, number, &pr, observed);
-    }
     if !confirmed && pr["state"] == "open" && pr["base"]["sha"] == base {
         super::checks::confirm(
             &storage::database(&root.join("journal.sqlite3"))?,
@@ -236,6 +242,19 @@ fn publish(
         super::evidence::in_transaction(&tx, root, actor)
     };
     let view = state()?;
+    if moved {
+        if pr["state"] != "open" {
+            return Err(format!(
+                "Bound PR #{number} on {base} is not open after main moved. Reconcile it"
+            )
+            .into());
+        }
+        if !confirmed {
+            let db = storage::database(&root.join("journal.sqlite3"))?;
+            super::checks::confirm(&db, work, &base, &head)?;
+        }
+        return super::stale::yielded(gh, work, number, &view, observed);
+    }
     let current = manual::report(&view, &work.task)?;
     let requested = mode(current).as_deref() == Some("decision");
     let candidate = Integration {
@@ -257,8 +276,13 @@ fn publish(
         || initial.take().map_or_else(state, Ok),
     );
     let mut facts = match result {
-        Err(error) if error.is::<manual::Blocker>() => json!({
-                "review":"blocker","review_detail":format!("{label}. {error}")}),
+        Err(error) if error.is::<manual::Blocker>() => super::stale::abandoned(
+            gh,
+            work,
+            number,
+            &head,
+            json!({"review":"blocker","review_detail":format!("{label}. {error}")}),
+        )?,
         Err(error) => {
             let mut facts = json!({"review_detail":label,
                 "hold_reason":format!("Queue {label} held. {error}")});

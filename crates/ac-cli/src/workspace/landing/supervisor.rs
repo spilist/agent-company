@@ -1,4 +1,4 @@
-//! The ac queue checks reports independently and finalizes one at a time. Other providers share only the install lane.
+//! The ac queue checks up to two integrations at once and finalizes one at a time. Other providers share only the install lane.
 use super::repair::freeze;
 use super::step::step;
 use super::{Result, Work, checks, repair, serial};
@@ -270,6 +270,7 @@ fn tick(
         }
         out
     };
+    let mut withdrawn = Vec::new();
     for (task, report) in olds {
         if seen.contains(&(task.clone(), report.clone())) {
             continue;
@@ -285,8 +286,18 @@ fn tick(
                 report: report.clone(),
                 commit: String::new(),
             };
-            if checks::stale_unresolved(&tx, &prior)? {
-                return Err("Reconcile stale publication before starting the ac queue".into());
+            let check = checks::snapshot(&tx, &prior)?;
+            if !fenced && checks::unresolved(&check) {
+                // Only this lane waits. A newer report of the task must not replace its record.
+                candidates.retain(|(_, work)| work.task != task);
+                if checks::stale_unresolved(&tx, &prior)? {
+                    untold.push(format!(
+                        "Reconcile the stale publication of withdrawn report {report}"
+                    ));
+                } else {
+                    withdrawn.push((prior, check["binding"]["head"].clone()));
+                }
+                continue;
             }
         }
         if fenced || (!serial && root.join("landing-install.json").exists()) {
@@ -328,35 +339,41 @@ fn tick(
         let mut blockers = std::collections::BTreeMap::new();
         let waiting = candidates.clone();
         let mut visited = std::collections::BTreeSet::new();
-        let holds = checks::select(&tx, &mut candidates, held || installing, |work, check| {
-            visited.insert(work.report.clone());
-            match pass
-                .priority(Some(&tx), root, &actor, work, check)
-                .and_then(|rank| {
-                    if !arrival || matches!(rank, checks::Priority::Parked(_)) {
-                        return Ok(rank);
+        let holds = checks::select(
+            &tx,
+            &mut candidates,
+            held || installing,
+            serial::single_lane()?,
+            |work, check| {
+                visited.insert(work.report.clone());
+                match pass
+                    .priority(Some(&tx), root, &actor, work, check)
+                    .and_then(|rank| {
+                        if !arrival || matches!(rank, checks::Priority::Parked(_)) {
+                            return Ok(rank);
+                        }
+                        arrival_authority(&tx, &actor, work)?;
+                        if let Some(block) = super::arrival::stage(
+                            &tx,
+                            root,
+                            &checkout,
+                            work,
+                            super::notice::fetched(&main).ok(),
+                        )? {
+                            blockers.insert(work.report.clone(), (work.clone(), block));
+                            return Ok(checks::Priority::Parked(None));
+                        }
+                        Ok(rank)
+                    }) {
+                    Ok(rank) => rank,
+                    Err(error) => {
+                        pass.reasons
+                            .push(format!("Queue report {} held. {error}", work.report));
+                        checks::Priority::Parked(None)
                     }
-                    arrival_authority(&tx, &actor, work)?;
-                    if let Some(block) = super::arrival::stage(
-                        &tx,
-                        root,
-                        &checkout,
-                        work,
-                        super::notice::fetched(&main).ok(),
-                    )? {
-                        blockers.insert(work.report.clone(), (work.clone(), block));
-                        return Ok(checks::Priority::Parked(None));
-                    }
-                    Ok(rank)
-                }) {
-                Ok(rank) => rank,
-                Err(error) => {
-                    pass.reasons
-                        .push(format!("Queue report {} held. {error}", work.report));
-                    checks::Priority::Parked(None)
                 }
-            }
-        })?;
+            },
+        )?;
         pass.reasons.extend(holds);
         for (_, work) in waiting.iter().filter(|(_, work)| {
             arrival
@@ -367,6 +384,10 @@ fn tick(
         }) {
             let next = arrival_authority(&tx, &actor, work).and_then(|()| {
                 let check = checks::snapshot(&tx, work)?;
+                if check["publishing"] == true {
+                    // Another lane pauses for this merge. Retiring it here would lose its effects.
+                    return Ok(None);
+                }
                 let rank = pass.priority(None, root, &actor, work, &check)?;
                 if matches!(rank, checks::Priority::Parked(_)) {
                     return Ok(None);
@@ -406,6 +427,22 @@ fn tick(
         }
     }
     tx.commit()?;
+    for (work, head) in withdrawn {
+        let stopped = head
+            .as_str()
+            .ok_or_else(|| "Missing publication binding".into())
+            .and_then(serial::withdraw);
+        if let Err(error) = stopped {
+            pass.reasons
+                .push(format!("Withdrawn report {} held. {error}", work.report));
+            continue;
+        }
+        db.execute(
+            "DELETE FROM landing_progress WHERE task=?1 AND report=?2 AND status='active'",
+            params![work.task, work.report],
+        )?;
+        pass.rescan = true;
+    }
     for (_, work) in candidates {
         let result = step(root, provider, key, &actor, &work, serial, &mut pass);
         if let Err(error) = result {
@@ -414,6 +451,10 @@ fn tick(
             }
             pass.reasons
                 .push(format!("Queue report {} held. {error}", work.report));
+        }
+        // One lane's merge or installation stops the others until it is known to be over.
+        if serial && super::step::merging(root) {
+            break;
         }
     }
     if serial {

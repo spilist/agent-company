@@ -107,7 +107,7 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
 
 #[path = "verify.rs"]
 mod verification;
-pub(in crate::workspace::landing) use verification::settled;
+pub(in crate::workspace::landing) use verification::stopped;
 use verification::verify;
 
 /// A pending external review is in-flight work: the queue keeps the publication lane for it.
@@ -225,15 +225,26 @@ pub(super) fn submit(
     let tested = verify(gh, head, Some((number, base)), &red);
     // Spend a pending poll on the review instead of listing files. This notice
     // grants nothing. The successful path reads the whole discussion again.
+    // Main's blocker decides before any failed run, including one cancelled for it.
     if integration.is_some()
         && let Err(error) = &tested
         && let Some(mut facts) = ci_facts(&**error)
-        && facts["ci"] == "pending"
     {
-        super::absence::reset(git, task)?;
-        if let Ok(review) = receipt(gh, number, head, &pr) {
+        let pending = facts["ci"] == "pending";
+        if pending {
+            super::absence::reset(git, task)?;
+        }
+        let review = match receipt(gh, number, head, &pr) {
+            Ok(review) => Some(review),
+            Err(error) if !pending && !review_pending(&*error) => return Err(error),
+            Err(_) => None,
+        };
+        if let Some(review) = review {
             let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
-            if verdict == "unknown" {
+            if verdict == "blocker" {
+                return Err(Blocker(detail).into());
+            }
+            if pending && verdict == "unknown" {
                 facts["review_request"] = json!(detail);
                 facts["hold_reason"] = json!(error.to_string());
                 return Ok(facts);
