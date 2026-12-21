@@ -198,7 +198,10 @@ pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> 
         })
         .collect();
     if held.is_empty() {
-        return next("Waits are held with no open prerequisite · main decides", By::Main);
+        return next(
+            "Waits are held with no open prerequisite · main decides",
+            By::Main,
+        );
     }
     let mut step = held.join("; ");
     if let Some(first) = step.get(..1) {
