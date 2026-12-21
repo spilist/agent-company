@@ -582,7 +582,7 @@ test.describe('push notification open', () => {
     } finally { await second.close(); await f.close(); }
   });
 
-  test('a push prepares the matching open conversation silently, preserves composition/attachment/draft, and isolates failures', async ({ page, context }) => {
+  test('a push prepares the matching open conversation silently, preserves composition/attachment/draft as a decision takes the slot, and isolates failures', async ({ page, context }) => {
     await pauseClock(page);
     await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
     const f = new Fixture();
@@ -593,10 +593,9 @@ test.describe('push notification open', () => {
       const a = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Prepared target', session: 'fixture-codex' })).result.thread as string;
       const b = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Other target', session: 'fixture-codex' })).result.thread as string;
       await f.enroll();
-      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Old decision', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null });
       const pathA = await pushPath(f, a), pathB = await pushPath(f, b);
       await f.openAuthenticated(page, pathA, { 'overlord:vkb:lang': 'ko' });
-      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Old decision');
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Prepared target');
       await f.openAuthenticated(second, pathB, { 'overlord:vkb:lang': 'ko' });
       await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Other target');
       await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
@@ -644,17 +643,41 @@ test.describe('push notification open', () => {
       await expect(field).toHaveValue('A하');
       held.resolve();
       await expect(pane).toContainText('Prepared decision marker');
-      expect(await beforeNode!.evaluate(el => el === document.activeElement && el.isConnected)).toBe(true);
-      expect(await field.inputValue()).toBe('A하');
-      await key('ㄴ').tap();
-      await expect(field).toHaveValue('A한');
-      await key('ㄱ').tap();
-      await expect(field).toHaveValue('A한ㄱ');
+      const answering = pane.getByRole('form', { name: 'Decision answer composer', exact: true });
+      await expect(answering).toBeVisible();
+      await expect(field).toBeHidden();
+      await expect(keyboard, 'the hidden Message no longer owns the touch keyboard').toHaveCount(0);
+      const hiddenField = pane.locator('textarea[aria-label="Message"]');
+      await expect(hiddenField, 'the hidden Message keeps its flushed draft').toHaveValue('A하');
+      expect(await beforeNode!.evaluate(el => el.isConnected && (el as HTMLTextAreaElement).value === 'A하')).toBe(true);
       await page.clock.fastForward(500);
       const afterDraft = await draft();
-      expect(afterDraft.body).toBe('A한ㄱ');
+      expect(afterDraft.body).toBe('A하');
       expect(afterDraft.images[0].id).toBe(imageId);
       expect(secondReads).toBe(0);
+
+      const opinion = answering.getByLabel('Your answer', { exact: true });
+      await opinion.tap();
+      await expect(keyboard).toBeVisible();
+      await expect(opinion).toBeFocused();
+      await key('ㄴ').tap();
+      await expect(opinion).toHaveValue('ㄴ');
+      await expect(hiddenField, 'keys for the decision never edit the hidden Message').toHaveValue('A하');
+      await opinion.fill('');
+      await pane.getByRole('button', { name: 'Later', exact: true }).tap();
+      await expect(answering).toHaveCount(0);
+      await expect(field).toBeVisible();
+      await expect(field).toHaveValue('A하');
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      await field.tap();
+      await expect(keyboard).toBeVisible();
+      await key('ㄴ').tap();
+      await expect(field).toHaveValue('A하ㄴ');
+      await page.clock.fastForward(500);
+      const recoveredDraft = await draft();
+      expect(recoveredDraft.body).toBe('A하ㄴ');
+      expect(recoveredDraft.images[0].id).toBe(imageId);
+      expect(await field.evaluate(el => el === document.activeElement)).toBe(true);
       await page.unroute('**/api/state');
       // A silent prepare failure keeps the composer editable and does not disable actions or claim disconnection.
       await page.route('**/api/state', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }));
