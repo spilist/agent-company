@@ -215,6 +215,26 @@ fn tick(
             let Some(commit) = item["commit"].as_str() else {
                 continue;
             };
+            let work = Work {
+                task: id.into(),
+                report: report.into(),
+                commit: commit.into(),
+            };
+            tx.execute_batch("SAVEPOINT reconcile_retry")?;
+            let status = match repair::progress(&tx, root, &actor, &work) {
+                Ok(status) => status,
+                Err(error) => {
+                    tx.execute_batch("ROLLBACK TO reconcile_retry; RELEASE reconcile_retry")?;
+                    untold.push(format!(
+                        "Landing progress for report {report} held. {error}"
+                    ));
+                    continue;
+                }
+            };
+            tx.execute_batch("RELEASE reconcile_retry")?;
+            if status.as_deref() == Some("retry") {
+                continue;
+            }
             if serial && !serial::eligible(&tx, item)? {
                 if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
                     untold.push(format!(
@@ -223,38 +243,19 @@ fn tick(
                 }
                 continue;
             }
-            let status: Option<String> = tx
-                .query_row(
-                    "SELECT status FROM landing_progress WHERE task=?1 AND report=?2",
-                    [id, report],
-                    |r| r.get(0),
-                )
-                .optional()?;
             if !pending(status.as_deref()) {
                 // Only the ac queue holds a report on the Board; elsewhere the judge's turn never changed.
-                if serial && status.as_deref() == Some("done") {
-                    let work = Work {
-                        task: id.into(),
-                        report: report.into(),
-                        commit: commit.into(),
-                    };
-                    if let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
-                    {
-                        untold.push(format!(
-                            "Assessment notice for report {report} not recorded. {error}"
-                        ));
-                    }
+                if serial
+                    && status.as_deref() == Some("done")
+                    && let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
+                {
+                    untold.push(format!(
+                        "Assessment notice for report {report} not recorded. {error}"
+                    ));
                 }
                 continue;
             }
-            candidates.push((
-                item["recorded_at"].as_str().unwrap_or("").to_owned(),
-                Work {
-                    task: id.into(),
-                    report: report.into(),
-                    commit: commit.into(),
-                },
-            ));
+            candidates.push((item["recorded_at"].as_str().unwrap_or("").to_owned(), work));
         }
     }
     candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.report.cmp(&b.1.report)));

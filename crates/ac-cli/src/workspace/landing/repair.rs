@@ -70,6 +70,56 @@ pub(super) fn comment(
     submit(db, root, &request)
 }
 
+pub(super) fn progress(
+    db: &Connection,
+    root: &Path,
+    main: &str,
+    work: &Work,
+) -> Result<Option<String>> {
+    let status: Option<String> = db
+        .query_row(
+            "SELECT status FROM landing_progress WHERE task=?1 AND report=?2",
+            [&work.task, &work.report],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if status.as_deref() == Some("retry") {
+        let requested: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE thread=?1 AND id IN (?2,?3))",
+            params![
+                work.task,
+                crate::workspace::worker::resume::repair_key(&work.task, &work.report),
+                limit_key(&work.task, &work.report)
+            ],
+            |r| r.get(0),
+        )?;
+        if !requested {
+            let prefix = format!("보고 {}의 독립 검토 (", work.report);
+            let review: Option<String> = db.query_row(
+                "SELECT id FROM workspace_comments WHERE thread=?1 AND id GLOB 'landing-review-*'
+                 AND json_type(source,'$.record.main') IS 'true' AND instr(body,?2)=1
+                 ORDER BY sequence DESC LIMIT 1",
+                params![work.task, prefix], |r| r.get(0),
+            ).optional()?;
+            let evidence = review.map_or_else(
+                || "실패 원인은 확인되지 않았습니다.".to_owned(),
+                |id| format!("독립 검토 댓글: {id}"),
+            );
+            limit_comment(
+                db,
+                root,
+                main,
+                work,
+                format!(
+                    "보고 {}의 착륙 재시도 기록(retry)에 수리 요청이 없어 지금부터 인수를 기다립니다. {evidence} 이전 커밋: {}",
+                    work.report, work.commit
+                ),
+            )?;
+        }
+    }
+    Ok(status)
+}
+
 pub(super) fn limit_key(task: &str, report: &str) -> String {
     let digest = storage::digest(format!("limit:{task}:{report}").as_bytes());
     format!("landing-limit-{}", &digest[..32])

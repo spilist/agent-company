@@ -136,12 +136,17 @@ impl Fixture {
     }
 
     fn age(&self, seconds: i64) {
-        self.db
+        self.age_comment(&resume::repair_key(TASK, &self.report), seconds);
+    }
+
+    fn age_comment(&self, key: &str, seconds: i64) {
+        let count=self.db
             .execute(
                 "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now',?2) WHERE id=?1",
-                params![resume::repair_key(TASK, &self.report), format!("{} seconds", -seconds)],
+                params![key, format!("{} seconds", -seconds)],
             )
             .unwrap();
+        assert_eq!(count, 1, "missing notice");
     }
 }
 
@@ -312,11 +317,7 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
         [repair::limit_key(TASK, &f.report)],
         "no restart trigger, one notice"
     );
-    f.db.execute(
-        "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-310 seconds') WHERE id=?1",
-        [&ids[0]],
-    )
-    .unwrap();
+    f.age_comment(&ids[0], 310);
     let elsewhere = [("cron-x".to_owned(), Some("ws-other-task".to_owned()), None)];
     assert!(f.sweep(Some(&elsewhere)).is_empty());
     assert_eq!(f.phase(), "ready");
@@ -465,3 +466,35 @@ fn the_final_holder_read_holds_the_launch_lock_and_spares_a_fresh_restart() {
 
 #[path = "handoff_ref_tests.rs"]
 mod refs;
+
+#[test]
+fn legacy_retry_without_a_request_gets_one_grace_period_and_keeps_available_evidence() {
+    for review in [false, true] {
+        let f = Fixture::new("main");
+        let work = f.work();
+        f.db.execute(
+            "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'retry')",
+            params![TASK, f.report],
+        )
+        .unwrap();
+        let observed = json!({"review":"blocker","review_detail":"historical blocker"});
+        if review {
+            repair::review_comment(&f.db, &f.root, "main", &work, &observed).unwrap();
+        }
+        let mut stale = f.work();
+        stale.report.push_str("-other");
+        repair::review_comment(&f.db, &f.root, "main", &stale, &observed).unwrap();
+        let reconcile = || repair::progress(&f.db, &f.root, "main", &work).unwrap();
+        assert_eq!(reconcile().as_deref(), Some("retry"));
+        f.sweep(NEVER);
+        assert_eq!(f.phase(), "reported");
+        f.age_comment(&repair::limit_key(TASK, &f.report), 310);
+        reconcile();
+        assert!(f.sweep(NEVER).is_empty());
+        assert_eq!(f.phase(), "ready");
+        let handed = task(&f.db);
+        let summary = handed["assessments"][0]["summary"].as_str().unwrap();
+        assert!(summary.contains(COMMIT));
+        assert_eq!(summary.contains("landing-review-"), review, "{summary}");
+    }
+}
