@@ -6,6 +6,38 @@ pub fn cron_quiet(live: bool, unknown: bool) -> bool {
     !live && !unknown
 }
 
+/// Hold the admission lock during the bounded wait for group registration.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_hold(registered: bool, expired: bool) -> bool {
+    !registered && !expired
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_admit(eligible: u64, pending: u64) -> bool {
+    pending < eligible
+}
+
+/// Called only after validating the slot record and observing process activity.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_release(group_busy: bool, tree_busy: bool) -> bool {
+    !group_busy && !tree_busy
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_return(running: bool, waiting: bool) -> bool {
+    !running && !waiting
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_resume(running: bool, waiting: bool, unread: bool) -> bool {
+    running || (waiting && unread)
+}
+
 /// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
 /// is never owned by ac, and revocation removes only an entry ac previously added.
 #[rustfmt::skip]
@@ -699,6 +731,11 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "cron_quiet" => cron_quiet(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_hold" => cron_hold(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_admit" => cron_admit(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_release" => cron_release(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_return" => cron_return(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_resume" => cron_resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "trust_add" => trust_add(Case::read(&args[0]), Case::read(&args[1])).show(),
         "trust_remove" => trust_remove(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "resume" => resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

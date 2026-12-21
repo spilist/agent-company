@@ -1,4 +1,4 @@
-use super::{Result, client};
+use super::{Result, client, generated};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -16,8 +16,10 @@ pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
             tasks.is_some_and(|tasks| {
                 tasks.iter().any(|task| {
                     task["id"] == thread["target"]["id"]
-                        && task["state"]["phase"] != "running"
-                        && task["state"]["phase"] != "waiting"
+                        && generated::cron_return(
+                            task["state"]["phase"] == "running",
+                            task["state"]["phase"] == "waiting",
+                        )
                 })
             })
         })
@@ -55,9 +57,6 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
         .flatten()
         .filter_map(|task| {
             let phase = task["state"]["phase"].as_str()?;
-            if phase != "running" && phase != "waiting" {
-                return None;
-            }
             let id = task["id"].as_str()?;
             let sortie = task["current_sortie"].as_str()?;
             if !task["sorties"]
@@ -80,18 +79,16 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
             if threads.is_empty() {
                 return None;
             }
-            if phase == "waiting"
-                && !board["comments"].as_array()?.iter().any(|c| {
+            let unread = phase == "waiting"
+                && board["comments"].as_array()?.iter().any(|c| {
                     c["thread"].as_str().is_some_and(|t| threads.contains(&t))
                         && c["actor"] != actor
                         && c["acknowledged_by"]
                             .as_array()
                             .is_some_and(|seen| !seen.iter().any(|s| s == actor))
-                })
-            {
-                return None;
-            }
-            Some((id.to_owned(), sortie.to_owned()))
+                });
+            generated::cron_resume(phase == "running", phase == "waiting", unread)
+                .then(|| (id.to_owned(), sortie.to_owned()))
         })
         .collect()
 }

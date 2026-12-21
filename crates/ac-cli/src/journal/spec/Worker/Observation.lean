@@ -8,6 +8,35 @@ theorem cron_quiet_exact (live unknown : Bool) :
     cronQuiet live unknown = true ↔ live = false ∧ unknown = false := by
   cases live <;> cases unknown <;> decide
 
+/-- Hold the admission lock during the bounded wait for group registration. -/
+def cronHold (registered expired : Bool) : Bool := !registered && !expired
+
+def cronAdmit (eligible pending : Nat) : Bool := pending < eligible
+
+/-- Called only after validating the slot record and observing process activity. -/
+def cronRelease (groupBusy treeBusy : Bool) : Bool := !groupBusy && !treeBusy
+
+def cronReturn (running waiting : Bool) : Bool := !running && !waiting
+
+def cronResume (running waiting unread : Bool) : Bool := running || (waiting && unread)
+
+theorem cron_admit_exact (eligible pending : Nat) :
+    cronAdmit eligible pending = true ↔ pending < eligible := by simp [cronAdmit]
+
+theorem cron_hold_exact (registered expired : Bool) :
+    cronHold registered expired = true ↔ registered = false ∧ expired = false := by
+  cases registered <;> cases expired <;> decide
+
+theorem cron_release_exact (groupBusy treeBusy : Bool) :
+    cronRelease groupBusy treeBusy = true ↔ groupBusy = false ∧ treeBusy = false := by
+  cases groupBusy <;> cases treeBusy <;> decide
+
+theorem cron_route_partition (running waiting unread : Bool) :
+    (cronReturn running waiting = true ↔ running = false ∧ waiting = false) ∧
+    (cronResume running waiting unread = true ↔
+      running = true ∨ (waiting = true ∧ unread = true)) := by
+  cases running <;> cases waiting <;> cases unread <;> decide
+
 /-- Where a session stands. -/
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished

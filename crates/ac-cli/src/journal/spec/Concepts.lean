@@ -1,3 +1,4 @@
+import Delivery
 import Emit
 import Workspace
 import Landing
@@ -82,6 +83,36 @@ def continuationCondition : String :=
     if AcWorker.cronQuiet live unknown then some label else none
   String.intercalate " or " allowed
 
+private def choices (cases : List (Bool × String)) : String :=
+  String.intercalate " or " (cases.filterMap fun (allowed, label) =>
+    if allowed then some label else none)
+
+private def wakePhases (rule : Bool → Bool → Bool) : String :=
+  String.intercalate ", " ((phases.filter fun p => rule (p == .running) (p == .waiting)).map Phase.name)
+
+private def wakePrinciple : String :=
+  "The wake locks admission and recovery. After launch it keeps waiting under lock while " ++
+  choices [(AcWorker.cronHold false false, "registration is pending within the deadline"),
+    (AcWorker.cronHold true false, "the group has registered"),
+    (AcWorker.cronHold false true, "the deadline has passed without registration")] ++
+  ". It reacquires the lock for settlement. With a validated slot record, release can be attempted when " ++
+  choices [(AcWorker.cronRelease false false, "both process group and work tree are idle"),
+    (AcWorker.cronRelease true false, "only the group is busy"),
+    (AcWorker.cronRelease false true, "only the tree is busy"),
+    (AcWorker.cronRelease true true, "both are busy")] ++
+  ". Failed observations keep the slot held. A wake can resume owned stopped work only when " ++
+  continuationCondition ++ ". Otherwise it considers only ready work. Eligible tasks must outnumber pending launches. With one launch pending, a second eligible task " ++
+  (if AcWorker.cronAdmit 2 1 then "permits" else "does not permit") ++ " another launch." ++
+  (if AcWorker.cronAdmit 1 1 then " One task also suffices." else " One task alone does not.") ++ " A wake starts at most one CLI."
+
+private def receiptExamples : String :=
+  let sources := [("main", true), ("commander", false), ("peer", false)]
+  let required := fun engine written => choices (sources.map fun (actor, main) =>
+    (AcDelivery.needsReadReceipt engine actor main 1 written, actor))
+  "Before reporting, acknowledge selected posts or edits after take from " ++
+    required "codex" 2 ++ " (Codex). OpenCode requires all selected messages, including earlier ones from " ++
+    required "opencode" 0 ++ "."
+
 def concepts : List Concept := [
   { id := "task", name := "Task", alias := "work, sortie, claim", vocabulary := some "work",
     purpose := "Let one worker at a time advance a bounded contribution to a mission until a consumer accepts it."
@@ -125,7 +156,7 @@ def concepts : List Concept := [
       .design "docs/Landing.md"] },
   { id := "wake", name := "Cron wake", alias := "wake, cron, seat", vocabulary := none,
     purpose := "Advance the team without a controller assigning work: a timer checks for work."
-    state := [⟨"wake lock", "Serializes wakes on one machine."⟩,
+    state := [⟨"wake lock", "Serializes admission and settlement on one machine."⟩,
       ⟨"slot", "A claimed work copy. Even after process exit, dirty or unreachable work can keep it held."⟩,
       ⟨"task choice", "Eligible stopped work owned by the session takes priority over ready work."⟩,
       ⟨"CLI rotation", "Which installed CLI runs next."⟩]
@@ -133,9 +164,9 @@ def concepts : List Concept := [
       ⟨"select", "Look for eligible work."⟩,
       ⟨"run", "Run the next CLI non-interactively in one slot."⟩,
       ⟨"release", "Attempt safe slot cleanup and return eligible conversation routes."⟩]
-    principle := "After checking slots, a wake can resume owned stopped work only when " ++
-      continuationCondition ++ ". Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI."
-    evidence := [.lean ``AcWorker.cronQuiet, .code "crates/ac-cli/src/workspace/worker/cron.rs",
+    principle := wakePrinciple
+    evidence := [.lean ``AcWorker.cronQuiet, .lean ``AcWorker.cronHold, .lean ``AcWorker.cronRelease,
+      .lean ``AcWorker.cronAdmit, .code "crates/ac-cli/src/workspace/worker/cron.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_recovery.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_work.rs",
       .design "docs/design/Cron Wake.md"] },
@@ -183,14 +214,16 @@ def syncs : List Sync := [
     "A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task.",
     .lean ``AcJournal.Action.rule⟩,
   ⟨"wake-returns-route", "wake.release", "conversation.return",
-    "After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting.",
-    .design "docs/design/Cron Wake.md"⟩,
+    "Before selection and after a turn, try to return task routes still held by the session for phases " ++
+      wakePhases AcWorker.cronReturn ++ ".",
+    .lean ``AcWorker.cronReturn⟩,
   ⟨"message-wakes", "conversation.comment", "wake.select",
-    "A new or amended unread message lets a waiting task be considered when the wake permits continuation.",
-    .design "docs/design/Cron Wake.md"⟩,
+    "When continuation is allowed, consider owned routed work with an unread message from another actor in phases " ++
+      wakePhases (fun r w => AcWorker.cronResume r w true) ++ ". Without one, consider only " ++
+      wakePhases (fun r w => AcWorker.cronResume r w false) ++ ".",
+    .lean ``AcWorker.cronResume⟩,
   ⟨"ack-before-report", "conversation.acknowledge", "report.report",
-    "The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states.",
-    .file ".agents/skills/member/SKILL.md"⟩]
+    receiptExamples, .lean ``AcDelivery.needsReadReceipt⟩]
 
 def Evidence.text : Evidence → String
   | .lean n => "Lean `" ++ n.toString ++ "`"
@@ -270,8 +303,8 @@ def mapSource : String :=
   "Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
   "An arrow is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
   "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
-  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.\n" ++
-  "Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.\n" ++
+  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake conditions and sample counts from Worker/Observation.lean, route and resume phase lists, receipt examples from Delivery.lean, and the list of cited names.\n" ++
+  "Written by hand: process and lock observations, route ownership, SQL selection and digest checks, the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.\n" ++
   "Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.\n\n" ++
   "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++
   "## Task phases\n\nThe transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.\n\n```mermaid\n" ++ phaseMermaid ++ "```\n\n" ++

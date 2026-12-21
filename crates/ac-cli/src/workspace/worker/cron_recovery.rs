@@ -184,7 +184,7 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
     Ok(recovery)
 }
 
-fn busy(
+fn releasable(
     observe: &dyn Observe,
     tree: &Path,
     boot: &str,
@@ -192,13 +192,13 @@ fn busy(
     group: Option<i32>,
 ) -> Result<bool> {
     let same_boot = boot == observe.boot()?;
-    if let Some(group) = group
-        && same_boot
-        && observe.group_live(group)?
-    {
-        return Ok(true);
-    }
-    observe.tree_busy(tree, if same_boot { start } else { 0 })
+    let group_busy = match group {
+        Some(group) if same_boot => observe.group_live(group)?,
+        _ => false,
+    };
+    // A live group already vetoes release. Preserve that observation even if the tree is unreadable.
+    let tree_busy = !group_busy && observe.tree_busy(tree, if same_boot { start } else { 0 })?;
+    Ok(super::generated::cron_release(group_busy, tree_busy))
 }
 
 fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disposition> {
@@ -240,7 +240,7 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };
-    if busy(observe, tree, boot, start, process_group)? {
+    if !releasable(observe, tree, boot, start, process_group)? {
         let pending = fs::metadata(&path)
             .and_then(|meta| meta.modified())
             .ok()

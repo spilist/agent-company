@@ -198,7 +198,10 @@ pub(super) fn tick(
     };
     let tasks = ready(&board);
     let stopped = continuable(&recovery, &board);
-    if tasks.len() + stopped.len() <= recovery.pending {
+    if !generated::cron_admit(
+        (tasks.len() + stopped.len()) as u64,
+        recovery.pending as u64,
+    ) {
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
@@ -274,7 +277,7 @@ pub(super) fn tick(
     let group = super::cron_recovery::group_file(Path::new(&tree))?;
     let ended = run_bounded(command, &log, limits, || {
         let waited = Instant::now();
-        while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
+        while generated::cron_hold(group.exists(), waited.elapsed() >= Duration::from_secs(10)) {
             std::thread::sleep(Duration::from_millis(20));
         }
         guard.take();

@@ -444,6 +444,11 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
 
 rust_module rules where
   emit_fn cronQuiet
+  emit_fn cronHold
+  emit_fn cronAdmit
+  emit_fn cronRelease
+  emit_fn cronReturn
+  emit_fn cronResume
   emit_fn trustAdd
   emit_fn trustRemove
   emit_fn resume

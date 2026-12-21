@@ -4,8 +4,8 @@ Green concepts cite Lean definitions whose names the compiler resolves, which sh
 An arrow is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.
-Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake conditions and sample counts from Worker/Observation.lean, route and resume phase lists, receipt examples from Delivery.lean, and the list of cited names.
+Written by hand: process and lock observations, route ownership, SQL selection and digest checks, the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.
 Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.
 
 ## Map
@@ -68,9 +68,9 @@ Rules open from many phases are not drawn:
 | install-asks | landing.install | conversation.comment | A change that needs a choice is not clear to install until the commander or main has chosen on the conversation. | Lean `AcLanding.installClear` | Lean name resolves |
 | wake-claims | wake.run | task.claim | For new work the woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
-| wake-returns-route | wake.release | conversation.return | After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
-| message-wakes | conversation.comment | wake.select | A new or amended unread message lets a waiting task be considered when the wake permits continuation. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
-| ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states. | File `.agents/skills/member/SKILL.md` | cited, unchecked |
+| wake-returns-route | wake.release | conversation.return | Before selection and after a turn, try to return task routes still held by the session for phases Ready, Reported, Accepted, Cancelled. | Lean `AcWorker.cronReturn` | Lean name resolves |
+| message-wakes | conversation.comment | wake.select | When continuation is allowed, consider owned routed work with an unread message from another actor in phases Running, Waiting. Without one, consider only Running. | Lean `AcWorker.cronResume` | Lean name resolves |
+| ack-before-report | conversation.acknowledge | report.report | Before reporting, acknowledge selected posts or edits after take from main or commander (Codex). OpenCode requires all selected messages, including earlier ones from main or commander or peer. | Lean `AcDelivery.needsReadReceipt` | Lean name resolves |
 
 ## Task
 
@@ -210,7 +210,7 @@ Status: cites Lean names that resolve.
 
 ### State
 
-- wake lock: Serializes wakes on one machine.
+- wake lock: Serializes admission and settlement on one machine.
 - slot: A claimed work copy. Even after process exit, dirty or unreachable work can keep it held.
 - task choice: Eligible stopped work owned by the session takes priority over ready work.
 - CLI rotation: Which installed CLI runs next.
@@ -224,11 +224,14 @@ Status: cites Lean names that resolve.
 
 ### Operational principle
 
-After checking slots, a wake can resume owned stopped work only when no cron slot is live or unknown. Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI.
+The wake locks admission and recovery. After launch it keeps waiting under lock while registration is pending within the deadline. It reacquires the lock for settlement. With a validated slot record, release can be attempted when both process group and work tree are idle. Failed observations keep the slot held. A wake can resume owned stopped work only when no cron slot is live or unknown. Otherwise it considers only ready work. Eligible tasks must outnumber pending launches. With one launch pending, a second eligible task permits another launch. One task alone does not. A wake starts at most one CLI.
 
 ### Evidence
 
 - Lean `AcWorker.cronQuiet`
+- Lean `AcWorker.cronHold`
+- Lean `AcWorker.cronRelease`
+- Lean `AcWorker.cronAdmit`
 - Code [crates/ac-cli/src/workspace/worker/cron.rs](<../crates/ac-cli/src/workspace/worker/cron.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_recovery.rs](<../crates/ac-cli/src/workspace/worker/cron_recovery.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_work.rs](<../crates/ac-cli/src/workspace/worker/cron_work.rs>)
