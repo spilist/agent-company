@@ -16,8 +16,23 @@ pub(super) fn selection_lines(view: &Value, availability: &str) -> Vec<String> {
     let mut lines = Vec::new();
     for row in rows.iter().filter(|row| row["candidate"] == true) {
         let goal = &row["goal"];
+        // The goal's idle time as the idle offer counts it (Idle Offer design).
+        let offer = view["idle_offer"]["goals"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|g| g["goal"] == goal["mission"]);
+        let idle = offer.map_or("idle 기록 없음".to_owned(), |g| {
+            format!(
+                "idle {} since {}",
+                g["idle_seconds"]
+                    .as_u64()
+                    .map_or("기록 없음".to_owned(), |n| format!("{n} seconds")),
+                g["idle_since"].as_str().unwrap_or("기록 없음")
+            )
+        });
         lines.push(format!(
-            "next {} {}{availability} · {} · {} · since {} · goal {} {} left {DRILL}",
+            "next {} {}{availability} {idle} · {} · {} · since {} · goal {} {} left {DRILL}",
             text(row, "task"),
             text(row, "title"),
             text(row, "ground"),

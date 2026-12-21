@@ -15,9 +15,10 @@ pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
         .filter(|thread| {
             tasks.is_some_and(|tasks| {
                 tasks.iter().any(|task| {
+                    // Only a known phase with no live sortie gives the route back.
                     task["id"] == thread["target"]["id"]
-                        && task["state"]["phase"] != "running"
-                        && task["state"]["phase"] != "waiting"
+                        && ["ready", "reported", "accepted", "cancelled"]
+                            .contains(&task["state"]["phase"].as_str().unwrap_or(""))
                 })
             })
         })

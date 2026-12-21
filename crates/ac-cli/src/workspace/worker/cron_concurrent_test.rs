@@ -241,6 +241,28 @@ fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing(
     let result = answer(wake(dir.path(), port));
     assert_eq!(result["act"], "unreadable", "{result}");
     assert_eq!(turns(dir.path()), 0);
+    // An owned task without a phase must never be given back: nothing beyond the read is sent.
+    let dir = tempfile::tempdir().unwrap();
+    bare(dir.path());
+    let seen = Arc::new(AtomicUsize::new(0));
+    let counted = seen.clone();
+    let selection = candidate.clone();
+    let port = serve_with(move |_| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        json!({"actor": "cron", "selection": selection, "comments": [],
+            "journal": {"tasks": [{"id": "live", "state": {}}]},
+            "threads": [{"id": "live", "target": {"kind": "task", "id": "live"}, "session": "cron", "generation": 3}]})
+        .to_string()
+        .into_bytes()
+    });
+    let result = answer(wake(dir.path(), port));
+    assert_eq!(result["act"], "unreadable", "{result}");
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        1,
+        "only the read, no return_thread"
+    );
+    assert_eq!(turns(dir.path()), 0);
     // A route is returned, then the read that must follow it fails.
     let dir = tempfile::tempdir().unwrap();
     bare(dir.path());

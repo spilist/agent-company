@@ -201,10 +201,18 @@ pub fn select_call(endpoint: &str, credential: &Path) -> Result<Value> {
         rows.iter()
             .all(|row| row["task"].is_string() && row["candidate"].is_boolean())
     });
-    let own_typed = ["threads", "comments"]
-        .iter()
-        .all(|key| view[*key].is_array())
-        && view["journal"]["tasks"].is_array();
+    // give_back and continuation write and resume from these fields, so each must be present.
+    let own_typed = view["comments"].is_array()
+        && view["threads"].as_array().is_some_and(|threads| {
+            threads.iter().all(|t| {
+                t["id"].is_string() && t["generation"].is_u64() && t["target"]["kind"].is_string()
+            })
+        })
+        && view["journal"]["tasks"].as_array().is_some_and(|tasks| {
+            tasks
+                .iter()
+                .all(|t| t["id"].is_string() && t["state"]["phase"].is_string())
+        });
     if !rows_typed || !own_typed || !view["actor"].is_string() {
         return Err("Workspace server did not answer the selection read; update the server".into());
     }

@@ -30,12 +30,14 @@ pub(in crate::workspace) fn selection_view(root: &Path, viewer: &str) -> Result<
     // The tasks this reader's `work` authority covers, found the way `take` finds it.
     let mut work = std::collections::HashSet::new();
     for task in &journal.tasks {
+        if task.state.phase != crate::journal::generated::Phase::Ready {
+            continue;
+        }
         let key = Target::Task {
             id: task.id.clone(),
         }
         .key();
-        let found = authority::find(&tx, viewer, Some(&key), Capability::Work)?;
-        if task.state.phase == crate::journal::generated::Phase::Ready && found.is_some() {
+        if authority::find(&tx, viewer, Some(&key), Capability::Work)?.is_some() {
             work.insert(task.id.clone());
         }
     }

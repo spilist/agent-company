@@ -142,18 +142,13 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
                 .or_insert((goal, work));
         }
     }
-    // `take` routes by the task's own conversation (`threads::own_task`); a side discussion about
-    // the task is used only when no own conversation exists.
-    let mut thread_by_task: HashMap<&str, &Thread<C>> = HashMap::new();
-    for thread in facts.threads {
-        if let Target::Task { id } = &thread.target {
-            let own = crate::workspace::threads::own_task(thread).is_some();
-            let slot = thread_by_task.entry(id).or_insert(thread);
-            if own {
-                *slot = thread;
-            }
-        }
-    }
+    // `take` resolves the route by the task's own conversation (`threads::own_task`); a side
+    // discussion about the task never routes it.
+    let thread_by_task: HashMap<&str, &Thread<C>> = facts
+        .threads
+        .iter()
+        .filter_map(|t| crate::workspace::threads::own_task(t).map(|id| (id, t)))
+        .collect();
     let mut rows = Vec::new();
     for task in &facts.journal.tasks {
         if matches!(task.state.phase, Phase::Accepted | Phase::Cancelled) {

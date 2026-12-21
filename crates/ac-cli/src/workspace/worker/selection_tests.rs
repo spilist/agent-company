@@ -65,7 +65,7 @@ fn goal(tasks: &[&str]) -> Goal {
 
 fn thread(task: &str, session: Option<&str>, role: Option<&str>) -> Thread<()> {
     Thread {
-        id: format!("th-{task}"),
+        id: task.into(),
         target: Target::Task { id: task.into() },
         revision: 1,
         generation: 1,
@@ -164,7 +164,7 @@ fn commander_then_recovery_then_goal_then_other_and_prose_never_decides() {
     board.journal.tasks[1].mission = "m2".into();
     board
         .commander
-        .insert("th-d-asked".into(), "2026-08-01T00:00:00Z".into());
+        .insert("d-asked".into(), "2026-08-01T00:00:00Z".into());
     let rows = board.rows(Taker::Member);
     let order: Vec<_> = candidates(&rows);
     // b-loose has no goal row, so it is shown but never takeable.
@@ -180,14 +180,14 @@ fn commander_then_recovery_then_goal_then_other_and_prose_never_decides() {
 #[test]
 fn a_commander_comment_before_the_latest_report_is_already_answered() {
     let mut board = Board::new(vec![reported(task("t", "x", OLD), NEW)], vec![goal(&["t"])]);
-    board.commander.insert("th-t".into(), OLD.into());
+    board.commander.insert("t".into(), OLD.into());
     assert_eq!(board.rows(Taker::Member)[0]["ground"], "recovery");
     // A comment at the same instant as the report is not after it.
-    board.commander.insert("th-t".into(), NEW.into());
+    board.commander.insert("t".into(), NEW.into());
     assert_eq!(board.rows(Taker::Member)[0]["ground"], "recovery");
     board
         .commander
-        .insert("th-t".into(), "2026-08-01T00:00:00Z".into());
+        .insert("t".into(), "2026-08-01T00:00:00Z".into());
     assert_eq!(board.rows(Taker::Member)[0]["ground"], "commander");
 }
 
@@ -321,14 +321,14 @@ fn a_rejection_clearing_the_report_pointer_keeps_the_answered_comment_answered()
         "verdict": "reject", "summary": "s", "evidence": [], "recorded_at": NEW}]))
     .unwrap();
     let mut board = Board::new(vec![rejected], vec![goal(&["t"])]);
-    board.commander.insert("th-t".into(), OLD.into());
+    board.commander.insert("t".into(), OLD.into());
     let rows = board.rows(Taker::Member);
     assert_eq!(rows[0]["ground"], "recovery");
     assert_eq!(rows[0]["report"], "r-t");
     assert_eq!(rows[0]["rejection"], "a1");
     // A comment older than the task's latest revision is answered by it, report or not.
     let mut fresh = Board::new(vec![task("u", "x", NEW)], vec![goal(&["u"])]);
-    fresh.commander.insert("th-u".into(), OLD.into());
+    fresh.commander.insert("u".into(), OLD.into());
     assert_eq!(fresh.rows(Taker::Member)[0]["ground"], "goal");
 }
 
@@ -343,4 +343,9 @@ fn the_task_own_conversation_routes_it_even_after_a_side_discussion() {
     let rows = board.rows(Taker::Member);
     assert_eq!(candidates(&rows), ["t"]);
     assert_eq!(rows[0]["route"], "open");
+    // Only a side discussion: take cannot resolve the route, so nothing is offered.
+    board.threads.truncate(1);
+    let rows = board.rows(Taker::Member);
+    assert!(candidates(&rows).is_empty());
+    assert_eq!(codes(&rows, "t"), ["no_conversation"]);
 }

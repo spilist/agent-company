@@ -360,7 +360,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         let mut offered = text.lines().filter(|l| l.starts_with("next "));
         let line = offered.next().unwrap_or_else(|| panic!("{text}"));
         assert!(
-            line.starts_with(&format!("next {free} Independent work{note} · ")),
+            line.starts_with(&format!("next {free} Independent work{note} idle ")),
             "{text}"
         );
         assert!(offered.next().is_none());
