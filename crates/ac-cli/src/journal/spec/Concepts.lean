@@ -1,5 +1,6 @@
 import Emit
 import Workspace
+import Delivery.Hold
 import Landing
 import Worker.Observation
 import Lean
@@ -82,6 +83,15 @@ def continuationCondition : String :=
     if AcWorker.cronQuiet live unknown then some label else none
   String.intercalate " or " allowed
 
+/-- Evaluate local amendment numbers, independent of opaque source revisions. -/
+def deliveryExamples : String :=
+  let cases : List (Option Nat × String) :=
+    [(none, "Nothing"), (some 0, "the original"), (some 1, "the latest text")]
+  String.intercalate ", " (cases.map fun (held, label) =>
+    let result := if !AcDelivery.outstanding held 1 then "nothing due"
+      else if AcDelivery.correction held 1 then "correction" else "first delivery"
+    label ++ " → " ++ result)
+
 def concepts : List Concept := [
   { id := "task", name := "Task", alias := "work, sortie, claim", vocabulary := some "work",
     purpose := "Let one worker at a time advance a bounded contribution to a mission until a consumer accepts it."
@@ -139,6 +149,30 @@ def concepts : List Concept := [
       .code "crates/ac-cli/src/workspace/worker/cron_recovery.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_work.rs",
       .design "docs/design/Cron Wake.md"] },
+  { id := "memory", name := "Correction across channels", alias := "record_statement, relay, amendment", vocabulary := none,
+    purpose := "Let someone ask in Grok Bot, correct the request on the web board and find the result in Grok Bot after a change of officer."
+    state := [⟨"source", "AC keeps the original words and their provenance. A dedicated relay identifies the conversation, event and opaque revision. A session quote remains unverified and grants no authority."⟩,
+      ⟨"request", "The intended shared view keeps the latest interpretation, expected effect and remaining difference beside the original and links the result to evidence."⟩,
+      ⟨"receiver", "For local amendment 1, what the receiver holds determines what is due. " ++ deliveryExamples ++ "."⟩]
+    actions := [⟨"relay", "The dedicated Grok Bot bridge requests a reply from main on the connected main thread. An edit names the current previous revision of the same event."⟩,
+      ⟨"correct", "Link a web correction to the request. Keep the original when its author amends it. A follow-up from another author is a separate message."⟩,
+      ⟨"deliver", "Select the latest outstanding text for the receiver. Delivery alone cannot show that a member read it or changed the result."⟩,
+      ⟨"return", "Show which edition was delivered and link its evidence back to the original request."⟩]
+    principle := "When the requested edition changes, the successor should see the correction before reporting and the requester should be able to check the edition received. The live round trip and shared view remain unverified."
+    evidence := [.lean ``AcDelivery.outstanding, .lean ``AcDelivery.correction,
+      .lean ``AcDelivery.a_correction_stays_owed_after_acknowledging_an_earlier_text,
+      .code "crates/ac-cli/src/workspace/mcp.rs", .code "crates/ac-cli/src/workspace/owed_messages.rs",
+      .code "crates/ac-cli/src/workspace/delivery/store/selection.rs",
+      .code "crates/ac-cli/src/workspace/delivery/unread.rs", .design "docs/Roadmap.md"] },
+  { id := "replay", name := "Request replay", alias := "workspace_requests, replay", vocabulary := none,
+    purpose := "Recover a lost AC reply without applying the same workspace command twice."
+    state := [⟨"key", "The relay key binds the thread and tool to the source conversation, event and revision."⟩,
+      ⟨"receipt", "AC stores the encoded request and its result under the request key."⟩]
+    actions := [⟨"retry", "Reuse the key and identical request to recover the stored receipt. A new source revision has a different key."⟩,
+      ⟨"refuse", "Refuse changed relay input under a used key. Only a question can replay changed bytes when request fields match and command differences are confined to basis and supersedes."⟩]
+    principle := "A retry can recover one recorded correction. A workspace receipt alone cannot establish that an external product change happened exactly once."
+    evidence := [.lean ``AcWorkspace.replays, .lean ``AcWorkspace.a_changed_decision_never_replays,
+      .code "crates/ac-cli/src/workspace/store/replay.rs"] },
   { id := "conversation", name := "Conversation", alias := "thread, comment, inbox", vocabulary := some "thread",
     purpose := "Keep the original messages on a stable target so a summary never replaces or hides what was said."
     state := [⟨"target", "A task, mission, session or main role."⟩,
@@ -188,6 +222,21 @@ def syncs : List Sync := [
   ⟨"message-wakes", "conversation.comment", "wake.select",
     "A new or amended unread message lets a waiting task be considered when the wake permits continuation.",
     .design "docs/design/Cron Wake.md"⟩,
+  ⟨"relay-enters-thread", "memory.relay", "conversation.comment",
+    "A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations.",
+    .file "crates/ac-cli/src/workspace/owed_messages.rs"⟩,
+  ⟨"amendment-reaches-receiver", "conversation.amend", "memory.deliver",
+    "A receiver holding older text is due a correction. A receiver holding nothing is due the latest text as its first delivery.",
+    .lean ``AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text⟩,
+  ⟨"retry-after-loss", "memory.relay", "replay.retry",
+    "After a lost reply, identical input under the same key returns the receipt without another post.",
+    .file "crates/ac-cli/src/workspace/store/replay.rs"⟩,
+  ⟨"correction-changes-result", "memory.correct", "report.report",
+    "Even if main was busy, the member should check the corrected request and report the remaining difference.",
+    .unverified⟩,
+  ⟨"one-effect", "replay.retry", "memory.return",
+    "The web board and Grok Bot should point to one request and one authorized effect with the original evidence.",
+    .unverified⟩,
   ⟨"ack-before-report", "conversation.acknowledge", "report.report",
     "The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states.",
     .file ".agents/skills/member/SKILL.md"⟩]
@@ -270,8 +319,8 @@ def mapSource : String :=
   "Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
   "An arrow is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
   "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
-  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.\n" ++
-  "Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.\n" ++
+  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, and the list of cited names.\n" ++
+  "Written by hand: the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.\n" ++
   "Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.\n\n" ++
   "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++
   "## Task phases\n\nThe transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.\n\n```mermaid\n" ++ phaseMermaid ++ "```\n\n" ++

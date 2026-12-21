@@ -4,8 +4,8 @@ Green concepts cite Lean definitions whose names the compiler resolves, which sh
 An arrow is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.
-Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, and the list of cited names.
+Written by hand: the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.
 Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.
 
 ## Map
@@ -17,6 +17,8 @@ flowchart TD
     verdict["Verdict"]:::named
     landing["Landing"]:::named
     wake["Cron wake"]:::named
+    memory["Correction across channels"]:::named
+    replay["Request replay"]:::named
     conversation["Conversation"]:::named
     report -->|"report-names-latest"| verdict
     verdict -->|"accept-completes"| task
@@ -28,6 +30,11 @@ flowchart TD
     landing -->|"merge-never-completes"| verdict
     wake -->|"wake-returns-route"| conversation
     conversation -->|"message-wakes"| wake
+    memory -->|"relay-enters-thread"| conversation
+    conversation -->|"amendment-reaches-receiver"| memory
+    memory -->|"retry-after-loss"| replay
+    memory -->|"correction-changes-result"| report
+    replay -->|"one-effect"| memory
     conversation -->|"ack-before-report"| report
     classDef named fill:#d8f0dc,stroke:#2f7d3f
     classDef prose fill:#eeeeee,stroke:#777777
@@ -70,6 +77,11 @@ Rules open from many phases are not drawn:
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | wake-returns-route | wake.release | conversation.return | After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
 | message-wakes | conversation.comment | wake.select | A new or amended unread message lets a waiting task be considered when the wake permits continuation. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
+| relay-enters-thread | memory.relay | conversation.comment | A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations. | File `crates/ac-cli/src/workspace/owed_messages.rs` | cited, unchecked |
+| amendment-reaches-receiver | conversation.amend | memory.deliver | A receiver holding older text is due a correction. A receiver holding nothing is due the latest text as its first delivery. | Lean `AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text` | Lean name resolves |
+| retry-after-loss | memory.relay | replay.retry | After a lost reply, identical input under the same key returns the receipt without another post. | File `crates/ac-cli/src/workspace/store/replay.rs` | cited, unchecked |
+| correction-changes-result | memory.correct | report.report | Even if main was busy, the member should check the corrected request and report the remaining difference. | Intended, not verified | intended, unverified |
+| one-effect | replay.retry | memory.return | The web board and Grok Bot should point to one request and one authorized effect with the original evidence. | Intended, not verified | intended, unverified |
 | ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states. | File `.agents/skills/member/SKILL.md` | cited, unchecked |
 
 ## Task
@@ -233,6 +245,68 @@ After checking slots, a wake can resume owned stopped work only when no cron slo
 - Code [crates/ac-cli/src/workspace/worker/cron_recovery.rs](<../crates/ac-cli/src/workspace/worker/cron_recovery.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_work.rs](<../crates/ac-cli/src/workspace/worker/cron_work.rs>)
 - Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>)
+
+## Correction across channels
+
+Purpose: Let someone ask in Grok Bot, correct the request on the web board and find the result in Grok Bot after a change of officer.
+Code names: record_statement, relay, amendment.
+Vocabulary entry: none yet.
+Status: cites Lean names that resolve.
+
+### State
+
+- source: AC keeps the original words and their provenance. A dedicated relay identifies the conversation, event and opaque revision. A session quote remains unverified and grants no authority.
+- request: The intended shared view keeps the latest interpretation, expected effect and remaining difference beside the original and links the result to evidence.
+- receiver: For local amendment 1, what the receiver holds determines what is due. Nothing → first delivery, the original → correction, the latest text → nothing due.
+
+### Actions
+
+- relay: The dedicated Grok Bot bridge requests a reply from main on the connected main thread. An edit names the current previous revision of the same event.
+- correct: Link a web correction to the request. Keep the original when its author amends it. A follow-up from another author is a separate message.
+- deliver: Select the latest outstanding text for the receiver. Delivery alone cannot show that a member read it or changed the result.
+- return: Show which edition was delivered and link its evidence back to the original request.
+
+### Operational principle
+
+When the requested edition changes, the successor should see the correction before reporting and the requester should be able to check the edition received. The live round trip and shared view remain unverified.
+
+### Evidence
+
+- Lean `AcDelivery.outstanding`
+- Lean `AcDelivery.correction`
+- Lean `AcDelivery.a_correction_stays_owed_after_acknowledging_an_earlier_text`
+- Code [crates/ac-cli/src/workspace/mcp.rs](<../crates/ac-cli/src/workspace/mcp.rs>)
+- Code [crates/ac-cli/src/workspace/owed_messages.rs](<../crates/ac-cli/src/workspace/owed_messages.rs>)
+- Code [crates/ac-cli/src/workspace/delivery/store/selection.rs](<../crates/ac-cli/src/workspace/delivery/store/selection.rs>)
+- Code [crates/ac-cli/src/workspace/delivery/unread.rs](<../crates/ac-cli/src/workspace/delivery/unread.rs>)
+- Design [docs/Roadmap.md](<../docs/Roadmap.md>)
+
+## Request replay
+
+Purpose: Recover a lost AC reply without applying the same workspace command twice.
+Code names: workspace_requests, replay.
+Vocabulary entry: none yet.
+Status: cites Lean names that resolve.
+
+### State
+
+- key: The relay key binds the thread and tool to the source conversation, event and revision.
+- receipt: AC stores the encoded request and its result under the request key.
+
+### Actions
+
+- retry: Reuse the key and identical request to recover the stored receipt. A new source revision has a different key.
+- refuse: Refuse changed relay input under a used key. Only a question can replay changed bytes when request fields match and command differences are confined to basis and supersedes.
+
+### Operational principle
+
+A retry can recover one recorded correction. A workspace receipt alone cannot establish that an external product change happened exactly once.
+
+### Evidence
+
+- Lean `AcWorkspace.replays`
+- Lean `AcWorkspace.a_changed_decision_never_replays`
+- Code [crates/ac-cli/src/workspace/store/replay.rs](<../crates/ac-cli/src/workspace/store/replay.rs>)
 
 ## Conversation
 
