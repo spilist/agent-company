@@ -22,7 +22,20 @@ fn observe() -> Option<Reading> {
 
 #[cfg(target_os = "linux")]
 fn observe() -> Option<Reading> {
-    let output = std::process::Command::new("/usr/bin/busctl")
+    use std::process::Command;
+    let mut defaults = Vec::new();
+    for family in ["-4", "-6"] {
+        let output = Command::new("/usr/bin/ip")
+            .args(["-j", family, "route", "show", "default"])
+            .output()
+            .ok()?;
+        output.status.success().then_some(())?;
+        let routes: Vec<Value> = serde_json::from_slice(&output.stdout).ok()?;
+        for route in routes {
+            defaults.push(route["dev"].as_str()?.to_owned());
+        }
+    }
+    let output = Command::new("/usr/bin/busctl")
         .args([
             "--system",
             "--auto-start=no",
@@ -30,40 +43,69 @@ fn observe() -> Option<Reading> {
             "--json=short",
             "call",
             "org.freedesktop.NetworkManager",
-            "/org/freedesktop/NetworkManager",
-            "org.freedesktop.DBus.Properties",
-            "GetAll",
-            "s",
-            "org.freedesktop.NetworkManager",
+            "/org/freedesktop",
+            "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects",
         ])
         .output()
         .ok()?;
     output.status.success().then_some(())?;
-    network_manager(&output.stdout)
+    network_manager(&output.stdout, &defaults)
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn network_manager(bytes: &[u8]) -> Option<Reading> {
+fn network_manager(bytes: &[u8], defaults: &[String]) -> Option<Reading> {
     let reply: Value = serde_json::from_slice(bytes).ok()?;
-    let properties = &reply["data"][0];
-    let number = |name: &str| {
-        let property = &properties[name];
+    let objects = reply["data"][0].as_object()?;
+    let manager =
+        &objects.get("/org/freedesktop/NetworkManager")?["org.freedesktop.NetworkManager"];
+    let number = |object: &Value, name: &str| {
+        let property = &object[name];
         (property["type"] == "u").then_some(())?;
         property["data"].as_u64()
     };
     const NM_STATE_CONNECTED_GLOBAL: u64 = 70;
+    const NM_DEVICE_STATE_ACTIVATED: u64 = 100;
     const NM_METERED_YES: u64 = 1;
     const NM_METERED_NO: u64 = 2;
     const NM_METERED_GUESS_YES: u64 = 3;
-    let state = number("State");
-    let expensive = match number("Metered") {
-        Some(NM_METERED_YES | NM_METERED_GUESS_YES) => true,
-        Some(NM_METERED_NO) => false,
-        _ if matches!(state, Some(10 | 20 | 30 | 40 | 50 | 60)) => false,
-        _ => return None,
-    };
+    let metered = |cost| matches!(cost, Some(NM_METERED_YES | NM_METERED_GUESS_YES));
+    let primary = manager["PrimaryConnection"]["data"]
+        .as_str()
+        .filter(|p| *p != "/");
+    let state = number(manager, "State");
+    let cost = number(manager, "Metered");
+    let mut covered = !defaults.is_empty();
+    let mut observed = defaults.is_empty();
+    let mut expensive = false;
+    let mut down = false;
+    for dev in defaults {
+        let Some(device) = objects.values().find_map(|object| {
+            let d = &object["org.freedesktop.NetworkManager.Device"];
+            let interface = d["IpInterface"]["data"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| d["Interface"]["data"].as_str());
+            (interface == Some(dev) && d["Managed"]["data"] == true).then_some(d)
+        }) else {
+            covered = false;
+            continue;
+        };
+        observed = true;
+        let current = primary.is_some() && device["ActiveConnection"]["data"].as_str() == primary;
+        let active = number(device, "State");
+        down |= active.is_some_and(|s| s != NM_DEVICE_STATE_ACTIVATED);
+        expensive |= metered(number(device, "Metered")) || (current && metered(cost));
+        covered &= current && active == Some(NM_DEVICE_STATE_ACTIVATED);
+    }
+    let satisfied = state == Some(NM_STATE_CONNECTED_GLOBAL);
+    down |= observed && matches!(state, Some(10 | 20 | 30 | 40 | 50 | 60));
+    let clear = covered && satisfied && cost == Some(NM_METERED_NO);
+    if !(down || expensive || clear) {
+        return None;
+    }
     Some(Reading {
-        satisfied: state == Some(NM_STATE_CONNECTED_GLOBAL),
+        satisfied: satisfied && !down,
         expensive,
         constrained: false,
     })
@@ -122,15 +164,47 @@ mod tests {
     fn portable_reconnect_needs_positive_clearance() {
         let dir = tempfile::tempdir().unwrap();
         let reason = |mobility, bytes: &[u8]| {
-            check(dir.path(), false, mobility, network_manager(bytes)).map(|v| v["reason"].clone())
+            check(
+                dir.path(),
+                false,
+                mobility,
+                network_manager(bytes, &["wlan0".into()]),
+            )
+            .map(|v| v["reason"].clone())
         };
         let snapshot = |state, metered| {
             json!({"data":[{
-                "State":{"type":"u","data":state},"Metered":{"type":"u","data":metered}
+                "/org/freedesktop/NetworkManager":{"org.freedesktop.NetworkManager":{
+                    "State":{"type":"u","data":state},"Metered":{"type":"u","data":metered},
+                    "PrimaryConnection":{"data":"/primary"}
+                }},
+                "/device":{"org.freedesktop.NetworkManager.Device":{
+                    "Interface":{"data":"wlan0"}, "Managed":{"data":true},
+                    "State":{"type":"u","data":100}, "ActiveConnection":{"data":"/primary"}
+                }}
             }]})
             .to_string()
         };
         use Mobility::{Fixed, Portable, Unknown};
+        let unmanaged = snapshot(20, 0).replace("true", "false");
+        assert_eq!(reason(Fixed, unmanaged.as_bytes()), None);
+        assert_eq!(
+            reason(Portable, unmanaged.as_bytes()),
+            Some(json!("unreadable"))
+        );
+        let changed = snapshot(70, 2).replacen("/primary", "/other", 1);
+        assert_eq!(
+            reason(Portable, changed.as_bytes()),
+            Some(json!("unreadable"))
+        );
+        let mixed = |cost| {
+            network_manager(
+                snapshot(70, cost).as_bytes(),
+                &["wlan0".into(), "eth0".into()],
+            )
+        };
+        assert!(mixed(1).unwrap().expensive);
+        assert!(mixed(2).is_none());
         assert_eq!(reason(Fixed, b""), None);
         for (host, cost) in [(Fixed, 0), (Unknown, 4)] {
             assert_eq!(
