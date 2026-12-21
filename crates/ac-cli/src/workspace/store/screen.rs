@@ -2,6 +2,14 @@ use super::Result;
 use crate::workspace::types::View;
 use serde_json::{Value, json};
 
+#[derive(Clone, Default)]
+pub struct ScreenProgress {
+    pub selected: Option<String>,
+    pub comment_cursor: Option<i64>,
+    pub amendment_cursor: Option<u64>,
+    pub pending: bool,
+}
+
 pub(in crate::workspace) fn comment_cursors(
     comments: &[super::Comment],
     selected: Option<&str>,

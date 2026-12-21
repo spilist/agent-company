@@ -1,4 +1,4 @@
-use super::{comments, load_session, read_comments, sessions, standing, task_view};
+use super::{ScreenProgress, comments, load_session, read_comments, sessions, standing, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, idle_offer, lifecycle,
     links,
@@ -12,7 +12,11 @@ use crate::workspace::{
 use crate::{journal, storage};
 use rusqlite::Connection;
 use serde_json::Value;
-use std::{fs, path::Path};
+use std::path::Path;
+
+mod tag;
+use tag::tag;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
     Full,
@@ -311,6 +315,8 @@ fn project(
             (&threads, &frames),
         )?;
     }
+    let uncovered =
+        worker::next::uncovered(tx, &journal, &goals, (&every, all_asked), &mains, viewer)?;
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
@@ -347,6 +353,16 @@ fn project(
         )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
+    let uncovered = uncovered.filter(|open| journal.missions.iter().any(|m| m.id == open.mission));
+    let next = worker::next::project(
+        tx,
+        &journal,
+        &goals,
+        (&every, all_asked),
+        &perf,
+        &reviewers,
+        uncovered.as_ref(),
+    )?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
@@ -426,6 +442,8 @@ fn project(
         decisions,
         interpretations,
         goals,
+        next,
+        uncovered,
         boards,
         links,
         repositories,
@@ -454,41 +472,6 @@ fn project(
         perf,
         installed,
     })
-}
-
-fn tag(
-    tx: &Connection,
-    root: &Path,
-    view: &str,
-    revision: Option<i64>,
-    observed: &Observation,
-) -> Result<String> {
-    let conditions = serde_json::to_string(&observed.conditions)?;
-    let count = serde_json::to_string(&observed.occurrences)?;
-    let overdue = promises::overdue_tag(tx)?;
-    let perf = serde_json::to_string(&observed.performance)?;
-    let machines = worker::machines::tag(root);
-    let archive = history::terminal::stamps(root);
-    let devices = &observed.devices;
-    let catalogs = observed.repositories.catalog_stamp();
-    let files: Vec<_> = tx
-        .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .map(|path| {
-            Ok(fs::symlink_metadata(root.join(path?))
-                .map(|file| (file.len(), file.modified().ok()))
-                .ok())
-        })
-        .collect::<Result<_>>()?;
-    // Schedules and their samples change only with this journal revision.
-    let revision = revision.map_or_else(
-        || format!("{:?}", std::time::SystemTime::now()),
-        |revision| revision.to_string(),
-    );
-    Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
-            .as_bytes(),
-    ))
 }
 
 #[cfg(test)]

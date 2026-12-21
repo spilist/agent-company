@@ -22,6 +22,7 @@ pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 use replay::replay;
 pub(super) use scope::scope_value;
+pub use screen::ScreenProgress;
 pub(super) use screen::{amendment_cursors, comment_cursors, screen_value};
 pub(super) use seat_view::seat_view;
 pub use session_list::load_session;

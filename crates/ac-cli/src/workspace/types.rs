@@ -402,18 +402,10 @@ pub struct History {
     pub terminal: Option<super::store::terminal::Terminal>,
 }
 
-#[derive(Clone, Default)]
-pub struct ScreenProgress {
-    pub selected: Option<String>,
-    pub comment_cursor: Option<i64>,
-    pub amendment_cursor: Option<u64>,
-    pub pending: bool,
-}
-
 #[derive(Serialize)]
 pub struct View {
     #[serde(skip)]
-    pub screen_progress: Option<ScreenProgress>,
+    pub screen_progress: Option<super::store::ScreenProgress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
     #[serde(flatten)]
@@ -439,6 +431,10 @@ pub struct View {
     pub links: Vec<super::links::Link>,
     /// The repositories of the company and what this host reads of each checkout.
     pub repositories: Vec<super::repositories::Shown>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<super::worker::next::NextWork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uncovered: Option<super::worker::next::Uncovered>,
     /// Worker statistics from the journal records, for the company index.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stats: Option<super::stats::Stats>,
