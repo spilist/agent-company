@@ -93,7 +93,6 @@ impl<'a> Completion<'a> {
         questions: &[QuestionView],
     ) -> bool {
         let rows = self.outcomes.get(comment.id.as_str()).into_iter().flatten();
-        // Editing changes what answers the request, but cannot end work already started.
         if self.open_sources.contains(comment.id.as_str())
             || rows
                 .clone()
