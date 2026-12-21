@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 use super::*;
 use std::fs;
 use std::net::{TcpListener, TcpStream};
@@ -18,6 +19,7 @@ fn probe(name: &str) -> Command {
     child
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore]
 fn private() {
@@ -33,6 +35,7 @@ fn private() {
     eprintln!("private stderr");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn private_sockets_and_home_work() {
     let output = probe("tests::private").output().unwrap();
@@ -46,6 +49,7 @@ fn private_sockets_and_home_work() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore]
 fn offender() {
@@ -90,6 +94,7 @@ fn decoys(home: &Path) -> [PathBuf; 4] {
     .map(|name| home.join(name))
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore]
 fn trial() {
@@ -101,6 +106,7 @@ fn trial() {
     println!("child-ok");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn ignored_descendant_errors_fail_the_run() {
     let home = env::temp_dir().join(format!("operator-{}", std::process::id()));
@@ -173,12 +179,14 @@ fn ignored_descendant_errors_fail_the_run() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore]
 fn leave_descendant() {
     let _sleeper = Command::new("sleep").arg("20").spawn().unwrap();
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn leftover_cannot_hold_the_output_pipe_open() {
     let start = Instant::now();
@@ -192,6 +200,7 @@ fn leftover_cannot_hold_the_output_pipe_open() {
     assert!(start.elapsed() < Duration::from_secs(10));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn inherited_descriptors_do_not_cross_into_the_sandbox() {
     use std::io;
@@ -224,6 +233,7 @@ fn inherited_descriptors_do_not_cross_into_the_sandbox() {
     assert!(status.success());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn missing_guard_or_trace_and_child_failure_are_fatal() {
     assert!(require("/dev/null").is_err());
@@ -238,6 +248,7 @@ fn missing_guard_or_trace_and_child_failure_are_fatal() {
     assert!(!isolated().arg("false").output().unwrap().status.success());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn overlapping_state_stops_before_the_command_can_read_it() {
     let binary = env::current_exe().unwrap();

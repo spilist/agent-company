@@ -1,0 +1,1 @@
+macOS local verification: all non-isolation checks available on this host passed through portable product-configuration injection (no OS namespace confinement here); deferred to Linux CI: isolation proof (bubblewrap read-only / and strace, executed for the suites); the deferred check is not claimed passed
