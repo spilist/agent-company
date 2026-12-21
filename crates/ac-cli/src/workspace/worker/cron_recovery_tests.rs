@@ -28,11 +28,18 @@ fn subprocess_helper() {
         spawned(tree, child.id()).unwrap();
         std::process::exit(0);
     }
-    if mode == "unobservable" || mode == "unobservable-tree" || mode == "corrupt" {
+    if [
+        "unobservable",
+        "unobservable-tree",
+        "corrupt",
+        "inconsistent",
+    ]
+    .contains(&mode.as_str())
+    {
         let unobservable = Unobservable {
             tree_only: mode == "unobservable-tree",
         };
-        let observer: &dyn Observe = if mode == "corrupt" {
+        let observer: &dyn Observe = if mode == "corrupt" || mode == "inconsistent" {
             &Fixed
         } else {
             &unobservable
@@ -56,6 +63,11 @@ fn subprocess_helper() {
         let written = fs::read(marker(tree).unwrap()).unwrap();
         if mode == "corrupt" {
             fs::write(marker(tree).unwrap(), "{").unwrap();
+        }
+        if mode == "inconsistent" {
+            let mut record: Value = serde_json::from_slice(&written).unwrap();
+            record["boot"] = json!("other-boot");
+            fs::write(marker(tree).unwrap(), record.to_string()).unwrap();
         }
         let recovery = recover_with(observer);
         let settled = settle_with(token, observer);
@@ -94,10 +106,10 @@ fn subprocess_helper() {
         assert_eq!(recovery.held[0]["state"], "unknown");
         let reason = recovery.held[0]["reason"].as_str().unwrap();
         assert!(
-            reason.contains(if mode == "corrupt" {
-                "EOF"
-            } else {
-                "cannot observe"
+            reason.contains(match mode.as_str() {
+                "corrupt" => "EOF",
+                "inconsistent" => "uncertain ownership",
+                _ => "cannot observe",
             }),
             "{reason}"
         );
@@ -224,7 +236,12 @@ impl Observe for Unobservable {
 
 #[test]
 fn a_slot_not_proven_idle_stays_held_as_unknown_and_its_group_keeps_running() {
-    for mode in ["unobservable", "unobservable-tree", "corrupt"] {
+    for mode in [
+        "unobservable",
+        "unobservable-tree",
+        "corrupt",
+        "inconsistent",
+    ] {
         let dir = fixture();
         let result = helper(dir.path(), mode);
         assert!(

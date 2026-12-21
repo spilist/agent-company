@@ -127,6 +127,41 @@ pub(super) fn continuable(
         .collect()
 }
 
+pub(super) struct Turn<'a> {
+    pub ac: &'a Path,
+    pub endpoint: &'a str,
+    pub key: &'a Path,
+    pub scratch: &'a str,
+    pub stopped: &'a [(String, String, String)],
+    pub quiet: bool,
+    pub tasks: &'a [String],
+}
+
+pub(super) fn prompt(turn: &Turn) -> String {
+    let Turn {
+        ac,
+        endpoint,
+        key,
+        scratch,
+        stopped,
+        quiet,
+        tasks,
+    } = turn;
+    let unsettled = if *quiet {
+        ""
+    } else {
+        " A cron slot on this machine may still be working on a running or waiting task, so continue none this turn and take only a ready task."
+    };
+    format!(
+        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}.{unsettled} Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
+        ac.display(),
+        key.display(),
+        tasks.len().min(8),
+        tasks.len(),
+        tasks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+    )
+}
+
 fn cursor_path(state: &Path) -> std::path::PathBuf {
     state.join("cron-cursor")
 }
@@ -170,7 +205,7 @@ pub(super) fn tick(
     let cursor = read_cursor(state);
     let Some((index, cli)) = choose(clis, cursor, &on_path) else {
         return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "held": recovery.held, "route_return": early}),
+            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early}),
         );
     };
     let ac = std::env::current_exe()?;
@@ -180,7 +215,7 @@ pub(super) fn tick(
         Err(error) => {
             return Ok(json!({
                 "act": "unobservable", "ready": tasks.len(), "recovered": recovery.released,
-                "held": recovery.held, "reason": error.to_string(), "route_return": early,
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early,
             }));
         }
     };
@@ -194,7 +229,7 @@ pub(super) fn tick(
         {
             return Ok(json!({
                 "act": "no_slot", "ready": tasks.len(), "recovered": recovery.released,
-                "held": recovery.held, "reason": error.to_string(),
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(),
             }));
         }
         Err(error) => return Err(error),
@@ -213,14 +248,15 @@ pub(super) fn tick(
         .to_owned();
     super::cron_recovery::starting(Path::new(&tree), &token, &owner)?;
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
-    let prompt = format!(
-        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
-        ac.display(),
-        key.display(),
-        tasks.len().min(8),
-        tasks.len(),
-        tasks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
-    );
+    let prompt = prompt(&Turn {
+        ac: &ac,
+        endpoint,
+        key: &key,
+        scratch: &scratch,
+        stopped: &stopped,
+        quiet: recovery.quiet(),
+        tasks: &tasks,
+    });
     let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
@@ -311,6 +347,26 @@ mod tests {
         );
         assert!(continuable(&recovery(1, 0), &board).is_empty());
         assert!(continuable(&recovery(0, 1), &board).is_empty());
+    }
+
+    #[test]
+    fn a_turn_behind_a_live_or_unknown_slot_is_told_to_take_only_ready_work() {
+        let tasks = ["ready-one".to_owned()];
+        let turn = |quiet| {
+            prompt(&Turn {
+                ac: Path::new("/bin/ac"),
+                endpoint: "http://endpoint",
+                key: Path::new("/key"),
+                scratch: "/scratch",
+                stopped: &[],
+                quiet,
+                tasks: &tasks,
+            })
+        };
+        let unsettled = "continue none this turn and take only a ready task";
+        assert!(turn(false).contains(unsettled));
+        assert!(!turn(true).contains(unsettled));
+        assert!(turn(false).contains("ready-one"));
     }
 
     #[test]

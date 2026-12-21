@@ -187,11 +187,11 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
 fn busy(
     observe: &dyn Observe,
     tree: &Path,
-    boot: Option<&str>,
+    boot: &str,
     start: u64,
     group: Option<i32>,
 ) -> Result<bool> {
-    let same_boot = boot == Some(observe.boot()?.as_str());
+    let same_boot = boot == observe.boot()?;
     if let Some(group) = group
         && same_boot
         && observe.group_live(group)?
@@ -205,23 +205,29 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
     let token = slot["token"].as_str().ok_or("Cron slot has no token")?;
     let tree = Path::new(slot["tree"].as_str().ok_or("Cron slot has no tree")?);
     let path = marker(tree)?;
+    let mut parts = owner.trim_start_matches("cron2-").split(':');
+    let boot = parts.next().ok_or("Cron owner has no boot identity")?;
+    let start: u64 = parts
+        .next()
+        .ok_or("Cron owner has no start time")?
+        .parse()?;
+    let named_cli = parts.next().is_some() && parts.next().is_none();
     let record: Value = match fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let mut parts = owner.trim_start_matches("cron2-").split(':');
-            let boot = parts.next().ok_or("Cron owner has no boot identity")?;
-            let start: u64 = parts
-                .next()
-                .ok_or("Cron owner has no start time")?
-                .parse()?;
-            if parts.next().is_none() || parts.next().is_some() || group_file(tree)?.exists() {
+            if !named_cli || group_file(tree)?.exists() {
                 return Err(format!("Cron slot {token} has uncertain ownership").into());
             }
             json!({"owner":owner,"token":token,"phase":"starting","boot":boot,"start":start})
         }
         Err(e) => return Err(e.into()),
     };
-    if record["owner"] != owner || record["token"] != token || record["phase"] != "starting" {
+    if record["owner"] != owner
+        || record["token"] != token
+        || record["phase"] != "starting"
+        || record["boot"] != boot
+        || record["start"] != start
+    {
         return Err(format!("Cron slot {token} has uncertain ownership or launch state").into());
     }
     let group = group_file(tree)?;
@@ -230,13 +236,6 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };
-    let boot = record["boot"].as_str();
-    if process_group.is_some() && boot.is_none() {
-        return Err("Cron marker has no boot identity".into());
-    }
-    let start = record["start"]
-        .as_u64()
-        .ok_or("Cron marker has no start time")?;
     if busy(observe, tree, boot, start, process_group)? {
         let pending = fs::metadata(&path)
             .and_then(|meta| meta.modified())
