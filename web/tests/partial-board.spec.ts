@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect } from '@playwright/test';
-import { Fixture, pauseClock, wake } from './workspace-fixture.ts';
+import { Fixture, wake } from './workspace-fixture.ts';
 
 const sizes = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
 
@@ -14,6 +14,7 @@ for (const viewport of sizes) {
       await f.enroll();
       await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path should stay?', options: ['Keep the first', 'Keep the second'], respondent: 'commander', affects: [], supersedes: null });
       await page.setViewportSize(viewport);
+      await page.clock.install();
       await f.openAuthenticated(page);
       const cards = page.locator('[data-decision]');
       await expect(cards).toHaveCount(1);
@@ -40,16 +41,16 @@ for (const viewport of sizes) {
       await pane.getByRole('button', { name: 'Keep the first', exact: true }).click();
       const send = pane.getByRole('button', { name: 'Answer', exact: true });
       if (await send.isVisible()) await send.click();
-      await expect.poll(async () => (await f.state()).decisions.length).toBe(0);
+      await expect.poll(async () => (await f.state()).decisions?.length).toBe(0);
       await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeEnabled();
 
       // With the clock stopped no three-second poll runs, so only an immediate second read can bring the answer.
-      await pauseClock(page);
+      await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
       stale = 2;
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
       if (phone) {
-        await expect.poll(() => served).toBe(2);
-        await expect(page.getByRole('status').filter({ hasText: 'Updating' })).toBeVisible();
+        await expect.soft.poll(() => served).toBe(2);
+        await expect.soft(page.getByRole('status').filter({ hasText: 'Updating' })).toBeVisible();
         await page.screenshot({ path: info.outputPath('stale-390.png') });
         await page.clock.fastForward(600);
       }
@@ -112,7 +113,7 @@ for (const viewport of sizes) {
       await expect(matches.getByRole('link')).toContainText('marzipan');
 
       // A controller's notice changes neither the coverage nor what a refresh shows, so a new search of a refreshed board reads it whole.
-      const db = new DatabaseSync(join(f.store, 'agent-company.sqlite3'));
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
       try {
         db.prepare(`INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'hidden-notice',thread,'controller','The job saffron failed.',recorded_at,json_set(source,'$.kind','report_notice'),'hidden-notice' FROM workspace_comments WHERE id=?`).run(third.id);
       } finally { db.close(); }

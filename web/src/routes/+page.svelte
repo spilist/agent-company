@@ -179,7 +179,7 @@
         firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = '';
         // An answer built before the latest change is drawn and marked, then read again: at once, and with a pause while the build still runs.
         firstStale = response.headers.get('AC-Stale') === '1'; clearTimeout(again503);
-        if (readsAgain(!firstStale)) { if (rereading) again503 = setTimeout(() => void refresh(), 500); else refreshAfterCommit = true; }
+        if (firstStale) { if (rereading) again503 = setTimeout(() => void refresh(), 500); else refreshAfterCommit = true; }
         rereading = firstStale;
         return;
       }
