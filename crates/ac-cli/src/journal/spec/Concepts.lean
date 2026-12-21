@@ -110,7 +110,7 @@ private def receiptExamples : String :=
   let required := fun engine written => choices (sources.map fun (actor, main) =>
     (AcDelivery.needsReadReceipt engine actor main 1 written, actor))
   "Before reporting, acknowledge selected posts or edits after take from " ++
-    required "codex" 2 ++ " (Codex). OpenCode requires all selected messages, including earlier ones from " ++
+    required "other" 2 ++ " for all engines except OpenCode. OpenCode requires all selected messages, including earlier ones from " ++
     required "opencode" 0 ++ "."
 
 def concepts : List Concept := [

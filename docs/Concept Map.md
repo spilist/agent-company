@@ -70,7 +70,7 @@ Rules open from many phases are not drawn:
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | wake-returns-route | wake.release | conversation.return | Before selection and after a turn, try to return task routes still held by the session for phases Ready, Reported, Accepted, Cancelled. | Lean `AcWorker.cronReturn` | Lean name resolves |
 | message-wakes | conversation.comment | wake.select | When continuation is allowed, consider owned routed work with an unread message from another actor in phases Running, Waiting. Without one, consider only Running. | Lean `AcWorker.cronResume` | Lean name resolves |
-| ack-before-report | conversation.acknowledge | report.report | Before reporting, acknowledge selected posts or edits after take from main or commander (Codex). OpenCode requires all selected messages, including earlier ones from main or commander or peer. | Lean `AcDelivery.needsReadReceipt` | Lean name resolves |
+| ack-before-report | conversation.acknowledge | report.report | Before reporting, acknowledge selected posts or edits after take from main or commander for all engines except OpenCode. OpenCode requires all selected messages, including earlier ones from main or commander or peer. | Lean `AcDelivery.needsReadReceipt` | Lean name resolves |
 
 ## Task
 
