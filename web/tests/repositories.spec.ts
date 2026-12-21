@@ -706,6 +706,14 @@ test('reader addresses keep a verified section and citation, and document paths 
     expect(links.resolve(at([...Object.entries(read), ['section', 'first'], ['section', 'second']]) + '#third')?.href).toBe(development + '&section=first');
     expect(links.resolve(at(read) + '#third')?.href).toBe(development + '&section=third');
 
+    // A short address in conversation text keeps its whole query; closing punctuation stays outside it.
+    for (const [address, expected] of [['?wiki=publish-panes&section=far', root + '?wiki=publish-panes&section=far'],
+      ['?read=file&repo=ac&path=docs%2FDevelopment.md&section=setup', development + '&section=setup']]) {
+      for (const parts of [links.prose(`(See ${address}).`), links.parts(`(See ${address}).`)]) {
+        expect(parts.filter(part => part.link).map(part => [part.title, part.link?.href])).toEqual([[address, expected]]);
+      }
+    }
+
     // A decision that cites the wiki at a section still counts as linking to it.
     const wiki = root + '?wiki=publish-panes';
     const cites = readerLinks(board(['ac'], `See ${at({ wiki: 'publish-panes', section: 'far' })}`), root);
@@ -777,19 +785,20 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       const reader = f.origin + '/agent-company/?';
       const file = reader + new URLSearchParams({ read: 'file', repo: 'ac', path: 'docs/Development.md', source: cited, section: 'structural-review' });
       const page2 = reader + new URLSearchParams({ wiki: wiki.key, section: 'far-section' });
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: `The rule is at ${file} and the evidence at ${page2}` });
+      const addresses = [file, page2, file.slice(file.indexOf('?')), page2.slice(page2.indexOf('?'))];
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: `The rule is at ${file} and the evidence at ${page2} ; in short ${addresses[2]} and ${addresses[3]}.` });
       const message = page.locator('.message').filter({ hasText: 'The rule is at' });
-      const links = [message.getByRole('link', { name: file, exact: true }), message.getByRole('link', { name: page2, exact: true })];
+      const links = addresses.map(name => message.getByRole('link', { name, exact: true }));
       const targets = [
         { article: page.getByRole('article', { name: 'Repository document' }), heading: 'Structural review', top: 'Setup' },
         { article: page.getByRole('article', { name: 'Published conclusion' }), heading: 'Far section', top: 'Intro.' },
       ];
       for (const [i, link] of links.entries()) {
-        const { article, heading, top } = targets[i];
+        const { article, heading, top } = targets[i % 2];
         await link.click();
         await expect(article.getByRole('heading', { name: heading, exact: true })).toBeInViewport();
         await expect(article.getByText(top, { exact: true })).not.toBeInViewport();
-        if (!i) await expect(article.getByRole('link', { name: 'Cited version on GitHub ↗' })).toHaveAttribute('href', cited);
+        if (!(i % 2)) await expect(article.getByRole('link', { name: 'Cited version on GitHub ↗' })).toHaveAttribute('href', cited);
         else await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: /^Conversation · / })).toHaveCount(1);
         await page.goBack();
         await expect(link).toBeFocused();

@@ -139,14 +139,14 @@ export function readerLinks(data: Workspace | null, root: string) {
 
   const names = [...titles.keys(), ...exact.keys()].sort((a, b) => b.length - a.length).map(RegExp.escape);
   const known = names.length ? names.join('|') : '(?!)';
-  const reference = String.raw`https?://[^\s<>"']+|(?<![\p{L}\p{N}_/])(?:\?wiki=[\w-]+|docs/[\p{L}\p{N} _./()-]+?\.(?:md|yaml)`;
+  const reference = String.raw`https?://[^\s<>"']+|(?<![\p{L}\p{N}_/])(?:\?(?:wiki=[\w-]+|read=file)(?:&[^\s<>"']*)?|docs/[\p{L}\p{N} _./()-]+?\.(?:md|yaml)`;
   const pattern = new RegExp(String.raw`${reference}|${known}|(?:ws-|ask-|publish-)[\w-]+)(?![\p{L}\p{N}_])`, 'gu');
   const explicitPattern = new RegExp(String.raw`${reference})(?![A-Za-z0-9_])`, 'gu');
   function parts(text: string, base?: File, explicit = false) {
     const result: { title: string; link?: Link }[] = [];
     let start = 0;
     for (const match of text.matchAll(explicit ? explicitPattern : pattern)) {
-      const title = /^https?:/.test(match[0]) ? match[0].replace(/[)\]}.,;:!?]+$/, '') : match[0];
+      const title = /^(?:https?:|\?)/.test(match[0]) ? match[0].replace(/[)\]}.,;:!?]+$/, '') : match[0];
       const link = title.startsWith('docs/') ? documentLink(title, base)
         : record(title) ?? (titles.has(title) ? named(title) : resolve(title, base));
       if (!link && !explicit) continue;
