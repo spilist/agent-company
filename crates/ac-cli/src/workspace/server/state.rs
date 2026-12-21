@@ -24,7 +24,6 @@ pub(super) struct ScreenHeaders {
     amended_after: Option<u64>,
     pub scope: Option<String>,
     pub bounded: bool,
-    pub fresh: bool,
 }
 
 impl ScreenHeaders {
@@ -39,7 +38,6 @@ impl ScreenHeaders {
                 .filter(|scope| !scope.is_empty() && scope.len() <= 512)
                 .map(str::to_owned),
             bounded: text("ac-wait") == Some("bounded"),
-            fresh: text("ac-fresh") == Some("1"),
         }
     }
 
@@ -88,7 +86,6 @@ pub(super) fn build(
         amended_after,
         scope,
         bounded: _,
-        fresh: _,
     } = screen.clone();
     // The board's statistics follow the clock: this view's tag changes once per refresh
     // interval and with nothing else, so an unchanged interval answers 304 without reading
@@ -397,7 +394,15 @@ pub(super) async fn snapshot(
         let bounded = screen.bounded && kind != "look";
         let screen = scoped.then_some(screen);
         return match views::read(&app, &actor, &selection, kind, screen, bounded).await {
-            Ok(ready) => Ok(cached(&ready, known.as_ref(), &headers)),
+            Ok((ready, stale)) => {
+                let mut response = cached(&ready, known.as_ref(), &headers);
+                if stale {
+                    response
+                        .headers_mut()
+                        .insert("ac-stale", axum::http::HeaderValue::from_static("1"));
+                }
+                Ok(response)
+            }
             Err((status, body)) if views::building(status, &body) => Ok((
                 status,
                 [("retry-after", "1"), ("cache-control", "no-store")],

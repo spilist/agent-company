@@ -211,18 +211,6 @@ fn finished_detail(value: &mut Value, selected: Option<&str>) {
             }
         }
     }
-    for task in value["journal"]["tasks"]
-        .as_array_mut()
-        .into_iter()
-        .flatten()
-    {
-        if settled(&task["state"]["phase"])
-            && !mine(&task["id"])
-            && let Some(row) = task.as_object_mut()
-        {
-            row.remove("assessments");
-        }
-    }
     for question in value["questions"].as_array_mut().into_iter().flatten() {
         let open = question["state"]
             .as_str()
