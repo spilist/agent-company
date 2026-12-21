@@ -3,6 +3,16 @@ use super::Result;
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
+const ISSUE_FIELDS: &str =
+    "{number, state, closed_at} + (if .pull_request then {pull_request} else {} end)";
+const COMMENT_FIELDS: &str = "map({id, body, updated_at, html_url, user: {login: .user.login}})";
+const MAX_COMMENT_CHARACTERS: usize = 65536;
+const MAX_JSON_BYTES_PER_CHARACTER: usize = 6;
+const COMMENT_FIELD_BYTES: usize = 1024;
+const COMMENT_BYTES: usize =
+    MAX_COMMENT_CHARACTERS * MAX_JSON_BYTES_PER_CHARACTER + COMMENT_FIELD_BYTES;
+const COMMENT_PAGE_BYTES: usize = 100 * COMMENT_BYTES;
+
 pub struct GitHub<'a> {
     pub repository: &'a str,
     pub executable: &'a Path,
@@ -12,6 +22,26 @@ impl GitHub<'_> {
     fn repo(&self) -> Result<&str> {
         super::github_publish::repository(self.repository)?;
         Ok(self.repository)
+    }
+
+    pub(super) fn projected(&self, path: &str, filter: &str, limit: usize) -> Result<Value> {
+        let mut command = Command::new(self.executable);
+        command.args([
+            "api",
+            "--hostname",
+            "github.com",
+            "--method",
+            "GET",
+            path,
+            "--jq",
+            filter,
+        ]);
+        Ok(serde_json::from_slice(&super::bounded_nested_limit(
+            command,
+            &[],
+            std::time::Duration::from_secs(15),
+            limit,
+        )?)?)
     }
 
     pub(super) fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
@@ -84,34 +114,57 @@ impl GitHub<'_> {
         ])
     }
 
+    pub fn issue(&self, number: u64) -> Result<Value> {
+        if number == 0 {
+            return Err("Issue number must be positive".into());
+        }
+        let issue = self.projected(
+            &format!("repos/{}/issues/{number}", self.repo()?),
+            ISSUE_FIELDS,
+            super::bounded::OUTPUT_LIMIT,
+        )?;
+        crate::issues::ordinary_issue(&issue)?;
+        Ok(issue)
+    }
+
     /// Issue comments in chronological order; pagination follows `per_page=100`.
     /// A caller that needs the external review treats Err as unknown (never pass)
     /// and never caches unknown.
     pub fn issue_comments(&self, number: u64) -> Result<Vec<Value>> {
+        self.issue_comments_to(number, 5)
+    }
+
+    pub fn issue_comments_to(&self, number: u64, max_pages: u32) -> Result<Vec<Value>> {
         if number == 0 {
-            return Err("Pull request number must be positive".into());
+            return Err("Issue number must be positive".into());
         }
         let mut all = Vec::new();
-        for page in 1..=5u32 {
+        for page in 1..=max_pages.saturating_add(1) {
             let path = format!(
                 "repos/{}/issues/{number}/comments?per_page=100&page={page}",
                 self.repo()?
             );
-            let value = self.request("GET", &path, None)?;
-            let items = value
-                .as_array()
-                .cloned()
-                .ok_or("GitHub issue comments are invalid")?;
+            let Value::Array(items) = self.projected(&path, COMMENT_FIELDS, COMMENT_PAGE_BYTES)?
+            else {
+                return Err("GitHub issue comments are invalid".into());
+            };
+            if page > max_pages {
+                if items.is_empty() {
+                    return Ok(all);
+                }
+                break;
+            }
             let n = items.len();
             all.extend(items);
             if n < 100 {
-                break;
-            }
-            if page == 5 {
-                return Err("GitHub issue comments listing is incomplete".into());
+                return Ok(all);
             }
         }
-        Ok(all)
+        Err(if max_pages == 5 {
+            "GitHub issue comments listing is incomplete".into()
+        } else {
+            "GitHub issue comments exceed watch bound".into()
+        })
     }
 
     pub(super) fn external(
