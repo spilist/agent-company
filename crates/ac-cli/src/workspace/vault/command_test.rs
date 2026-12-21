@@ -145,3 +145,56 @@ fn failed_envelope_write_keeps_prior_key_and_document_usable() {
     run("verify", ENV, 0);
     only(&home.join(".config/agent-company/vault"));
 }
+
+#[test]
+fn worker_delivery_checks_the_receiver_without_replaying_a_replacement() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let scope = "worker-codex";
+    let receiver = |op, input: &[u8], status| vault(b.path(), &[op, "ac", scope], input, status);
+    let send = |script, status| {
+        let output = vault(
+            a.path(),
+            &[
+                "deliver",
+                "ac",
+                scope,
+                "--",
+                "sh",
+                "-c",
+                script,
+                "receiver",
+                b.path().to_str().unwrap(),
+                env!("CARGO_BIN_EXE_ac"),
+            ],
+            b"",
+            status,
+        );
+        assert!(output.stdout.is_empty());
+    };
+    let document = b"KEY=fictional-value # note\nOTHER='two\nlines'";
+    let source = vault(a.path(), &["import", "ac", scope], document, 0);
+    let flags = serde_json::from_slice::<serde_json::Value>(&source.stdout).unwrap();
+    assert_eq!(
+        flags["settings"],
+        serde_json::json!({"KEY":true,"OTHER":false})
+    );
+    receiver("list", b"", 2);
+    let verify = r#"HOME="$1" "$2" vault verify ac worker-codex"#;
+    receiver("import", b"KEY=old", 0);
+    send(verify, 2);
+    // Import committed, but the transport lost its success response.
+    send(
+        r#"HOME="$1" "$2" vault import ac worker-codex && exit 77"#,
+        2,
+    );
+    send(verify, 0);
+    assert_eq!(receiver("list", b"", 0).stdout, source.stdout);
+    vault(b.path(), &["list", "ac", "worker-other"], b"", 2);
+    receiver("import", b"KEY='fictional-value", 2);
+    send(verify, 0);
+    receiver("delete", b"", 0);
+    send(verify, 2);
+    receiver("list", b"", 2);
+    vault(a.path(), &["verify", "ac", scope], document, 0);
+}

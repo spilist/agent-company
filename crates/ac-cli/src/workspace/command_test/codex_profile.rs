@@ -159,10 +159,31 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     vault(&root, &["import"], "OTHER=value\n");
     keyless("the vault lacks the variable, whatever a shell file or the environment holds");
     vault(&root, &["import"], &format!("GATE_KEY={KEY} # note\n"));
-    keyless("a value with a comment is not one plain line");
+    assert_eq!(row(&root, |_| {})["account"], account);
     vault(&root, &["delete"], "");
     keyless("no vault entry");
-    import_key(&root, KEY);
+    let source = tempfile::tempdir().unwrap();
+    vault(
+        source.path(),
+        &["import"],
+        &format!("GATE_KEY={KEY} # note\n"),
+    );
+    let delivered = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("HOME", source.path())
+        .args(["vault", "deliver", "ac", "worker-codex", "--", "env"])
+        .arg(format!("HOME={}", root.display()))
+        .args([
+            env!("CARGO_BIN_EXE_ac"),
+            "vault",
+            "import",
+            "ac",
+            "worker-codex",
+        ])
+        .output()
+        .unwrap();
+    assert!(delivered.status.success());
+    assert!(delivered.stdout.is_empty() && delivered.stderr.is_empty());
+    assert_eq!(row(&root, |_| {})["account"], account);
 
     let unchosen = row(&root, |c| {
         c.env_remove("AC_WORKER_PROFILE_CODEX");
