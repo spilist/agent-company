@@ -51,8 +51,6 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
             .iter()
             .all(|row| row["messages"].is_array())
     );
-    // The server's delivery loop may record main's receiver at any moment, so only
-    // main's own view may carry one; a session that is not main never does.
     let main_receiver = &narrowed["main_brief"]["main_receiver"];
     assert!(main_receiver.is_null() || main_receiver["session"] == "worker-a");
     assert!(other["main_brief"]["main_receiver"].is_null());
