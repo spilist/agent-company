@@ -31,6 +31,7 @@ pub(super) use session_list::sessions;
 pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot, snapshot};
 use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
+pub(super) use task_view::reviewers;
 pub use uncertain::ReceiptUncertain;
 pub(super) use workers_view::workers_view;
 

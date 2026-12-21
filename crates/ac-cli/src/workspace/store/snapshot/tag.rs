@@ -1,6 +1,6 @@
 use super::Observation;
 use crate::storage;
-use crate::workspace::{Result, promises, store::history, worker};
+use crate::workspace::{Result, promises, schedule, store::history, worker};
 use rusqlite::Connection;
 use std::{fs, path::Path};
 
@@ -14,6 +14,7 @@ pub(super) fn tag(
     let conditions = serde_json::to_string(&observed.conditions)?;
     let count = serde_json::to_string(&observed.occurrences)?;
     let overdue = promises::overdue_tag(tx)?;
+    let late = schedule::goal_check::reading_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
     let archive = history::terminal::stamps(root);
@@ -34,7 +35,7 @@ pub(super) fn tag(
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{late}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }
