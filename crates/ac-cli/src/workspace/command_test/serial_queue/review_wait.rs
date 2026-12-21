@@ -136,7 +136,7 @@ fn exercise(mode: &str) {
         let head = pr["head"]["sha"].as_str().unwrap();
         let base = pr["base"]["sha"].as_str().unwrap();
         let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
-        let merged = git(&["commit-tree", &tree, "-p", &base, "-p", head, "-m", "merge"]);
+        let merged = git(&["commit-tree", &tree, "-p", base, "-p", head, "-m", "merge"]);
         save(
             "jobs",
             json!({"total_count":2,"jobs":[{"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
