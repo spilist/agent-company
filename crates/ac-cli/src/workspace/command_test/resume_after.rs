@@ -452,3 +452,64 @@ fn restart_and_acceptance_in_either_order_resume_the_wait_once() {
         assert_eq!(task["state"]["phase"], "running");
     }
 }
+
+#[test]
+fn a_message_does_not_restart_a_prose_wait_over_an_earlier_hold() {
+    let w = Workspace::new();
+    let p = pair(&w);
+    let (composer, draft) = (p.composer.as_str(), p.draft.as_str());
+    w.apply(
+        "draft-wait",
+        "worker-a",
+        wait(&w, draft, &p.draft_sortie, json!([composer]), false),
+    );
+    w.apply(
+        "prose-rewait",
+        "worker-a",
+        wait(&w, draft, &p.draft_sortie, json!(null), false),
+    );
+    let step = format!("Waits for {composer} · Running");
+    assert_eq!(standing(&w, draft), step);
+    let row = w.show()["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["work"].as_array().unwrap())
+        .find(|row| row["task"] == draft)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        row["why"],
+        step.as_str(),
+        "the earlier hold stays the reason: {row}"
+    );
+    company(&w, "standing-b", "worker-b");
+    // A commander message after the prose wait would restart a prose wait, but the earlier hold
+    // is released by the composer's acceptance alone; the restart's revision would clear it.
+    w.apply(
+        "go-on",
+        "commander",
+        json!({"operation":"comment","thread":draft,"body":"Please continue"}),
+    );
+    let restart = json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":expected(&w,draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-rewait","resume_trigger":"go-on"});
+    refuse(
+        &w,
+        "message-restart",
+        "worker-a",
+        restart,
+        "Waiting report or restart trigger changed",
+    );
+    // Once the hold is accepted, the prose wait keeps its continuation: main's message restarts it.
+    accept(&w, composer, &p.composer_sortie, "composer-done");
+    assert_eq!(
+        standing(&w, draft),
+        "Waits are held with no open prerequisite · main decides"
+    );
+    w.apply(
+        "go-on-now",
+        "commander",
+        json!({"operation":"comment","thread":draft,"body":"Composer landed; continue"}),
+    );
+    w.apply("message-restart-now","worker-a",json!({"operation":"assign","thread":draft,"generation":thread(&w,draft)["generation"],"expected":expected(&w,draft),"session":"worker-b","reason":"Resume after answer","resume_report":"ws-prose-rewait","resume_trigger":"go-on-now"}));
+    assert_eq!(thread(&w, draft)["session"], "worker-b");
+}

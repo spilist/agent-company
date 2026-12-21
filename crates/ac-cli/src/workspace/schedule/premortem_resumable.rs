@@ -24,9 +24,11 @@ pub(super) fn released<'a>(task: &'a Task, tasks: &[Task]) -> Option<&'a Report>
     prerequisites::current_wait(task).filter(|_| prerequisites::released(task, current))
 }
 
-pub(super) fn since<'a>(wait: &'a Report, tasks: &'a [Task]) -> &'a str {
-    wait.after
-        .iter()
+/// When the wait was released: the later of the current wait and the last assessment of every
+/// prerequisite any hold of the sortie names, so an earlier hold accepted last dates the release.
+pub(super) fn since<'a>(task: &'a Task, wait: &'a Report, tasks: &'a [Task]) -> &'a str {
+    prerequisites::holds(task)
+        .flat_map(|w| &w.after)
         .filter_map(|p| tasks.iter().find(|t| t.id == p.task))
         .filter_map(|t| t.assessments.last().map(|a| a.recorded_at.as_str()))
         .fold(wait.recorded_at.as_str(), |latest, at| {
@@ -97,4 +99,97 @@ fn live(db: &Connection, check: &Value, wait: &str, key: &str) -> Result<bool> {
     Ok(prerequisites::released(work, |id| {
         states.get(id).copied().flatten()
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::journal::generated::Phase;
+    use crate::journal::types::{
+        Assessment, Expected, Outcome, Prerequisite, Report, Task, TaskRevision, Verdict,
+    };
+
+    fn task(id: &str, phase: Phase) -> Task {
+        let mut task = Task::new(
+            id.into(),
+            "m".into(),
+            TaskRevision {
+                revision: 1,
+                mission_revision: 1,
+                title: id.into(),
+                requirements: "1. Counterexample: x".into(),
+                consumer: "c".into(),
+                authority: "a".into(),
+                reason: "r".into(),
+                actor: "o".into(),
+                recorded_at: "2026-12-21T00:00:00Z".into(),
+            },
+            None,
+            None,
+        );
+        task.state.phase = phase;
+        task.state.revision = 1;
+        task
+    }
+
+    fn basis() -> Expected {
+        Expected {
+            mission_revision: 1,
+            revision: 1,
+            generation: 1,
+        }
+    }
+
+    fn wait(id: &str, after: &str, at: &str) -> Report {
+        Report {
+            id: id.into(),
+            sortie: "s".into(),
+            basis: basis(),
+            actor: "o".into(),
+            outcome: Outcome::Waiting,
+            summary: "r".into(),
+            resume_when: Some("w".into()),
+            evidence: vec![],
+            commit: None,
+            gate: None,
+            after: vec![Prerequisite {
+                task: after.into(),
+                revision: 1,
+            }],
+            recorded_at: at.into(),
+        }
+    }
+
+    fn accepted(id: &str, at: &str) -> Task {
+        let mut t = task(id, Phase::Accepted);
+        t.assessments.push(Assessment {
+            id: format!("{id}-accept"),
+            report: format!("{id}-report"),
+            basis: basis(),
+            consumer: "c".into(),
+            verdict: Verdict::Accept,
+            summary: "ok".into(),
+            evidence: vec![],
+            recorded_at: at.into(),
+        });
+        t
+    }
+
+    #[test]
+    fn an_earlier_hold_accepted_last_dates_the_release() {
+        // A waits for B at 01:00, then again for C at 02:00. C is accepted at 03:00, B last at 05:00.
+        let mut a = task("a", Phase::Waiting);
+        a.reports.push(wait("a-wait1", "b", "2026-12-21T01:00:00Z"));
+        a.reports.push(wait("a-wait2", "c", "2026-12-21T02:00:00Z"));
+        a.latest_report = Some("a-wait2".into());
+        a.current_sortie = Some("s".into());
+        let tasks = [
+            a.clone(),
+            accepted("b", "2026-12-21T05:00:00Z"),
+            accepted("c", "2026-12-21T03:00:00Z"),
+        ];
+        let current = super::released(&a, &tasks).expect("every hold is accepted");
+        assert_eq!(current.id, "a-wait2");
+        // Released only when B was accepted, so the pickup notice is not already overdue at 05:00.
+        assert_eq!(super::since(&a, current, &tasks), "2026-12-21T05:00:00Z");
+    }
 }

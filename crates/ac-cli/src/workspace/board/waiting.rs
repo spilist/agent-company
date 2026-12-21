@@ -399,9 +399,11 @@ pub fn pulse(
             work.why = (next == generated::Next::Resume)
                 .then(|| record.and_then(|task| task.reports.last()?.resume_when.clone()))
                 .flatten();
+            // A prose wait over an earlier hold of the same sortie still shows that hold's step.
             let prose = record.is_some_and(|task| {
                 crate::journal::prerequisites::current_wait(task)
-                    .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)
+                    .is_some_and(|w| w.outcome == Outcome::Waiting)
+                    && crate::journal::prerequisites::holds(task).next().is_none()
             });
             if work.resumes_by.is_some() && !prose {
                 work.why = Some(work.standing.clone());

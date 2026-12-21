@@ -191,7 +191,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                         continue;
                     }
                     pickup_id = resumable::event(&wait.id);
-                    let since = resumable::since(wait, &journal.tasks);
+                    let since = resumable::since(task, wait, &journal.tasks);
                     ("checks", pickup_id.as_str(), since, "")
                 }
                 Phase::Reported => {

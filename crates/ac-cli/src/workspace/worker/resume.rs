@@ -230,6 +230,18 @@ fn newer(
     Ok(db.query_row("SELECT c.id FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND (c.actor='commander' OR c.actor=?2) AND r.sequence>?3 AND (?4 IS NULL OR c.id=?4) ORDER BY r.sequence DESC LIMIT 1", params![task, main, sequence, required], |r| r.get(0)).optional()?)
 }
 
+/// A message may restart a waiting task only when its latest wait is prose and every earlier wait
+/// of its sortie that names prerequisites in `after` is accepted at its recorded revision: such a
+/// hold is released by acceptance alone, and the restart's revision would otherwise clear it.
+pub(crate) fn message_restartable(
+    task: &crate::journal::types::Task,
+    lookup: impl Fn(&str) -> Option<(crate::journal::generated::Phase, u64)>,
+) -> bool {
+    use crate::journal::prerequisites;
+    prerequisites::current_wait(task).is_some_and(|w| w.after.is_empty())
+        && prerequisites::unheld(task, lookup)
+}
+
 pub(crate) fn valid_trigger(
     db: &rusqlite::Connection,
     task: &str,
@@ -244,6 +256,28 @@ pub(crate) fn valid_trigger(
     };
     let repair = trigger == repair_key(task, report);
     let operation = if repair { "report" } else { "wait" };
+    if !repair {
+        let found: Vec<crate::journal::types::Task> =
+            crate::journal::store::query(db, "SELECT document FROM tasks WHERE id=?1", [task])?;
+        let Some(found) = found.first() else {
+            return Ok(false);
+        };
+        let mut states = std::collections::HashMap::new();
+        for p in crate::journal::prerequisites::holds(found).flat_map(|w| &w.after) {
+            let state: Vec<crate::journal::types::Task> = crate::journal::store::query(
+                db,
+                "SELECT document FROM tasks WHERE id=?1",
+                [&p.task],
+            )?;
+            states.insert(
+                p.task.as_str(),
+                state.first().map(|t| (t.state.phase, t.state.revision)),
+            );
+        }
+        if !message_restartable(found, |id| states.get(id).copied().flatten()) {
+            return Ok(false);
+        }
+    }
     Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence AND (?5='report' OR json_array_length(w.request,'$.command.after') IS NULL OR json_array_length(w.request,'$.command.after')=0))", params![key, trigger, task, main, operation], |r| r.get(0))?)
 }
 
@@ -325,12 +359,15 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             let Some(generation) = task["state"]["generation"].as_u64() else {
                 continue;
             };
-            let waiting = task["state"]["phase"] == "waiting"
-                && !task["reports"].as_array().is_some_and(|reports| {
-                    reports.iter().any(|r| {
-                        r["id"] == report && r["after"].as_array().is_some_and(|a| !a.is_empty())
-                    })
-                });
+            let current = |id: &str| {
+                let t = tasks.iter().find(|t| t["id"] == id)?;
+                Some((
+                    serde_json::from_value(t["state"]["phase"].clone()).ok()?,
+                    t["state"]["revision"].as_u64()?,
+                ))
+            };
+            let waiting = serde_json::from_value::<crate::journal::types::Task>(task.clone())
+                .is_ok_and(|t| message_restartable(&t, current));
             let repair = task["state"]["phase"] == "reported";
             let commit = task["reports"]
                 .as_array()
