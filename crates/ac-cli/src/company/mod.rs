@@ -6,6 +6,8 @@ fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
 }
 
 #[cfg(test)]
+mod concepts_generated;
+#[cfg(test)]
 mod tests;
 
 use crate::storage::digest;
