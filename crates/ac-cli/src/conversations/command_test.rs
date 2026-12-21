@@ -258,7 +258,11 @@ mod sources;
 #[test]
 fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     use sha2_10::{Digest, Sha256};
-    use std::{io::Write, os::unix::fs::symlink, process::Stdio};
+    use std::{
+        io::Write,
+        os::unix::fs::{PermissionsExt, symlink},
+        process::Stdio,
+    };
     let tmp = tempfile::tempdir().unwrap();
     let tree = recent::worktree(tmp.path());
     let root = tree.as_path();
@@ -312,15 +316,24 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         String::from_utf8(output.stdout).unwrap()
     };
     assert!(run("codex", "").contains("unavailable"));
-    fs::copy("/bin/true", &binary).unwrap();
+    let success = fs::read("/usr/bin/true").unwrap();
+    let mut failure = fs::read("/usr/bin/false").unwrap();
+    if failure == success {
+        failure.push(b'\n');
+    }
+    let install = |content: &[u8]| {
+        fs::write(&binary, content).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    install(&success);
     seal();
-    fs::copy("/bin/false", &binary).unwrap();
+    install(&failure);
     assert!(run("codex", "").contains("failed verification"));
     assert!(!root.join(".tools/context-verified").exists());
     seal();
     assert!(run("codex", "").contains("cannot report a stale build"));
     assert!(root.join(".tools/context-verified").exists());
-    fs::copy("/bin/true", &binary).unwrap();
+    install(&success);
     assert!(run("codex", "").contains("failed verification"));
     fs::copy(env!("CARGO_BIN_EXE_ac"), &binary).unwrap();
     assert!(

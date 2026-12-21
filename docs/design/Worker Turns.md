@@ -86,3 +86,5 @@ A result that meets the written task and still violates the commander's words: t
 The view is in step 4 and a worker's screen during a turn is a log tail until then; a worker served by step 2 without step 4 fails the viewing half of this acceptance.
 Before and after, same hour: held slots whose worker has nothing to do over held slots (today 3 to 5 of 16), and open `ac-workers` windows whose worker reported or waits (today 4 of 18 by the commander's count and at least 3 of 17 now); the target is zero for both for every CLI whose turn step 2 or 3 has shipped, counting a worker that keeps its slot for uncommitted work as held, and a worker "has nothing to do" when its task is reported or its sortie waits.
 Existing checks stay until the Lean transition replaces the pass tests; no test is removed by this note.
+
+The simpler picture the commander drew on 2026-12-20, a timer that wakes a CLI with one line, is in [Cron Wake](<Cron Wake.md>).

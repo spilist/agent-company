@@ -1,6 +1,7 @@
 use super::*;
 
 pub fn cases() -> Result {
+    super::reuse::workflow_cases()?;
     let temp = tempfile::tempdir()?;
     let dir = temp.path();
     let assets = dir.join("assets");
@@ -29,10 +30,13 @@ pub fn cases() -> Result {
         ])?;
         git(&["rev-parse", "HEAD"])
     };
-    let base = commit("src/code.rs", "code")?;
+    let base = commit(
+        "src/code.rs",
+        "docs/design/reviews/input.md .github/ISSUE_TEMPLATE/Design.md",
+    )?;
     let code = commit("src/new.rs", "code")?;
     let docs = commit("docs/design/reviews/Plain Notes.md", "text")?;
-    let input = commit("docs/input.md", "contract")?;
+    let input = commit("docs/design/reviews/input.md", "contract")?;
     let spec = commit("crates/ac-cli/src/docs/spec/Rules.lean", "rules")?;
     let toolchain = commit("lean-toolchain", "toolchain")?;
     let other = commit("crates/ac-cli/src/docs/spec/readme.txt", "other")?;
@@ -61,7 +65,7 @@ pub fn cases() -> Result {
     let spec_merge = merge(&advanced, &spec)?;
     git(&["checkout", "--detach", &code])?;
     let adr = commit(
-        "docs/adr/.review-note.md",
+        "docs/adr/New Decision.md",
         "A record used by the ADR corpus",
     )?;
     let adr_merge = merge(&advanced, &adr)?;
@@ -71,11 +75,30 @@ pub fn cases() -> Result {
     git(&["checkout", "--detach", &docs])?;
     let data = commit("docs/design/reviews/index.json", "{}")?;
     let data_merge = merge(&advanced, &data)?;
-    git(&["checkout", "--detach", &docs])?;
+    git(&["checkout", "--detach", &code])?;
+    let agent = commit(".agents/example.yaml", "version: 1")?;
+    let agent_merge = merge(&advanced, &agent)?;
+    git(&["checkout", "--detach", &code])?;
+    let workflow = commit(".github/workflows/verify.yml", "workflow")?;
+    let workflow_merge = merge(&advanced, &workflow)?;
+    git(&["checkout", "--detach", &code])?;
+    let template = commit(".github/ISSUE_TEMPLATE/Design.md", "template")?;
+    let template_merge = merge(&advanced, &template)?;
+    git(&["checkout", "--detach", &code])?;
     let mixed = commit("src/consumer.rs", "changed code")?;
     let mixed_merge = merge(&advanced, &mixed)?;
+    git(&["checkout", "--detach", &docs])?;
+    let reader = commit(
+        "src/read.rs",
+        r#"fn main() { assert_eq!(include_str!("../docs/design/reviews/Plain Notes.md"), "text"); }"#,
+    )?;
+    let before = merge(&docs, &reader)?;
+    git(&["checkout", "--detach", &docs])?;
+    let prose = commit("docs/design/reviews/Plain Notes.md", "changed")?;
+    let after = merge(&prose, &reader)?;
+    super::reuse::reuse_cases(dir, &docs, &reader, &before, &prose, &after)?;
     let pull = |draft, a: &str, b: &str, checkout: &str| {
-        classify(dir, "pull_request", draft, a, b, checkout, false)
+        classify(dir, "pull_request", draft, (a, b, checkout), false, || None)
     };
     assert_eq!(pull(true, &base, &code, &code_merge)?["run"], false);
     assert_eq!(pull(false, &base, &code, &code_merge)?["profile"], "full");
@@ -98,6 +121,18 @@ pub fn cases() -> Result {
     );
     assert_eq!(
         pull(false, &advanced, &data, &data_merge)?["profile"],
+        "full"
+    );
+    assert_eq!(
+        pull(false, &advanced, &agent, &agent_merge)?["profile"],
+        "full"
+    );
+    assert_eq!(
+        pull(false, &advanced, &workflow, &workflow_merge)?["profile"],
+        "full"
+    );
+    assert_eq!(
+        pull(false, &advanced, &template, &template_merge)?["profile"],
         "full"
     );
     assert_ne!(git(&["merge-base", &advanced, &docs])?, advanced);
@@ -132,10 +167,9 @@ pub fn cases() -> Result {
             shallow.path(),
             "pull_request",
             false,
-            &advanced,
-            &docs,
-            &docs_merge,
-            false
+            (&advanced, &docs, &docs_merge),
+            false,
+            || unreachable!()
         )?["profile"],
         "docs-only"
     );
@@ -160,14 +194,15 @@ pub fn cases() -> Result {
             receipt.path(),
             "pull_request",
             false,
-            &advanced,
-            &docs,
-            &docs_merge,
-            false
+            (&advanced, &docs, &docs_merge),
+            false,
+            || unreachable!()
         )?["profile"],
         "full"
     );
-    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, b, verified);
+    let push = |a: &str, b: &str, verified| {
+        classify(dir, "push", false, (a, b, b), verified, || unreachable!())
+    };
     assert_eq!(
         push(&base, &code, true)?,
         json!({"profile":"full","run":false,"skip":true,"seed":false,"playwright":"all"})

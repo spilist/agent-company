@@ -39,7 +39,7 @@ pub struct Tracker {
     checkpoints_dirty: bool,
 }
 
-fn transcript_state(log: &Log, source: &'static str, approx: bool) -> Option<State> {
+pub(super) fn transcript_state(log: &Log, source: &'static str, approx: bool) -> Option<State> {
     log.task.as_ref().map(|task| State {
         kind: if task.finished_at.is_some() {
             if log.last_stop_error { "error" } else { "idle" }

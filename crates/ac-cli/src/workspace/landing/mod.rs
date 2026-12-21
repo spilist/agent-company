@@ -1,12 +1,13 @@
 //! Landing uses an explicitly configured provider. The ac queue requires a single main writer.
 mod absence;
+mod arrival;
 mod block;
 mod bounded;
 pub(super) mod checks;
 mod evidence;
 pub mod external;
 pub mod generated;
-mod github;
+pub(crate) mod github;
 pub mod github_provider;
 mod github_publish;
 pub mod installer;
@@ -24,7 +25,7 @@ pub(super) mod step;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;
-pub(crate) use bounded::{bounded, bounded_for, bounded_nested};
+pub(crate) use bounded::{bounded, bounded_for, bounded_nested, bounded_nested_limit};
 
 use super::Result;
 use generated::Action;
@@ -207,13 +208,17 @@ impl Drop for LandingLock {
     }
 }
 
-fn lock(store: &Path) -> Result<LandingLock> {
-    let lock = OpenOptions::new()
+fn lock_file(store: &Path) -> Result<std::fs::File> {
+    Ok(OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(store.join("landing.lock"))?;
+        .open(store.join("landing.lock"))?)
+}
+
+fn lock(store: &Path) -> Result<LandingLock> {
+    let lock = lock_file(store)?;
     lock.try_lock()
         .map_err(|_| "another landing pass holds the store lock")?;
     Ok(LandingLock(lock))

@@ -39,6 +39,7 @@ fn public_report_checks_the_selected_commit_before_transfer() {
         Path::new("git"),
         &draft,
         reference,
+        || panic!("Ineligible history reached the last review check"),
     )
     .unwrap_err();
     assert!(err.to_string().contains("draft.md"));

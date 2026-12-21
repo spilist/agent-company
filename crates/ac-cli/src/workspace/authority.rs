@@ -2,6 +2,18 @@ use super::{Result, generated, types::*};
 use crate::journal;
 use rusqlite::{Connection, params};
 
+pub(crate) fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
+    let Some(capability) = generated::action_capability(request.command.action()) else {
+        return Ok((request.actor == "commander").then_some(Authority::Commander));
+    };
+    find(
+        db,
+        &request.actor,
+        super::operations::support::target_key(db, request)?.as_deref(),
+        capability,
+    )
+}
+
 pub fn grants(db: &Connection) -> Result<Vec<GrantView>> {
     db.prepare("SELECT document,revoked_at,revocation_reason FROM workspace_grants ORDER BY id")?
         .query_map([], |row| {
@@ -103,6 +115,23 @@ pub(super) fn any_work(db: &Connection, actor: &str) -> Result<bool> {
                 c.generation,
             )
         }))
+}
+
+pub(super) fn may_assess(
+    granted: &[GrantView],
+    bound: &[CommissionView],
+    actor: &str,
+    task: &str,
+) -> bool {
+    let key = format!("task:{task}");
+    let target = Some(key.as_str());
+    actor == "commander"
+        || bound
+            .iter()
+            .any(|c| super::lifecycle::matches(c, actor, target, Capability::Assess, c.generation))
+        || granted
+            .iter()
+            .any(|g| matches(g, actor, target, Capability::Assess))
 }
 
 pub fn find(

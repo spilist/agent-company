@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, pauseClock } from './workspace-fixture.ts';
 import { captureShot } from './comment-fixture.ts';
 
 async function pushBrowser(page: Page) {
@@ -114,25 +114,67 @@ test('device settings preserve the selected route on errors and verify Overlord 
   } finally { await fixture.closeRouted(page); }
 });
 
-test('worker opens only workspace URLs and falls back for foreign destinations', async () => {
+test('worker waits for the visible conversation instead of trusting the first document URL', async () => {
   const code = await readFile('static/sw.js', 'utf8');
-  const opened = await (async () => {
+  const origin = 'https://ac.test';
+  const target = origin + '/agent-company/ac/mission:test/thread';
+  const other = origin + '/agent-company/other';
+  async function click(clients: { url: string; match?: boolean; deliver?: boolean }[], url = target, overtake = false) {
     const handlers: Record<string, (event: any) => void> = {};
-    const destinations: string[] = [];
+    const actions: string[] = [];
+    const pages = clients.map((client, i) => ({
+      url: client.url,
+      postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => {
+        actions.push(message.type + i);
+        const answer = message.type === 'ac-push-match' ? client.match : client.deliver ?? client.match;
+        if (answer !== undefined) port.postMessage(answer && message.url === target);
+        port.close();
+      },
+      focus: async () => { actions.push('focus' + i); },
+      navigate: async () => { actions.push('replaced' + i); },
+    }));
     const fake = {
-      location: { origin: 'https://ac.test' },
-      clients: { matchAll: async () => [], openWindow: async (url: string) => { destinations.push(url); } },
+      location: { origin },
+      clients: { matchAll: async () => pages, openWindow: async (to: string) => { actions.push(to); } },
       addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
     };
     new Function('self', code)(fake);
-    for (const url of ['/agent-company/ac/mission:test/thread', 'https://evil.test/agent-company/', '/other']) {
+    function dispatch(url: string) {
       let waiting: Promise<unknown> | undefined;
       handlers.notificationclick({ notification: { data: { url }, close() {} }, waitUntil(promise: Promise<unknown>) { waiting = promise; } });
-      await waiting;
+      return waiting;
     }
-    return destinations;
-  })();
-  expect(opened).toEqual(['https://ac.test/agent-company/ac/mission:test/thread', 'https://ac.test/agent-company/', 'https://ac.test/agent-company/']);
+    const first = dispatch(url);
+    if (overtake) await dispatch(other);
+    await first;
+    return actions;
+  }
+  expect(await click([])).toEqual([target]);
+  expect(await click([], 'https://evil.test/agent-company/')).toEqual([origin + '/agent-company/']);
+  expect(await click([{ url: 'https://evil.test/agent-company/' }])).toEqual([target]);
+  expect(await click([{ url: target, match: false }, { url: other, match: true }])).toEqual(['ac-push-match0', 'ac-push-match1', 'ac-push-open1', 'focus1']);
+  expect(await click([{ url: target, match: true }], target, true)).toEqual(['ac-push-match0', 'ac-push-match0', other]);
+  expect(await click([{ url: target }])).toEqual(['ac-push-match0', target]);
+  expect(await click([{ url: other, match: false }])).toEqual(['ac-push-match0', target]);
+  expect(await click([{ url: target, match: true, deliver: false }])).toEqual(['ac-push-match0', 'ac-push-open0', target]);
+  // The first page can accept delivery before acknowledging it. A later click must
+  // still be the only one that focuses or opens a target after that acknowledgement.
+  const handlers: Record<string, (event: any) => void> = {}, actions: string[] = [];
+  let release!: () => void, delivered!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const sent = new Promise<void>(resolve => { delivered = resolve; });
+  const page = { url: target, postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => {
+    if (message.type === 'ac-push-open') { delivered(); void pending.then(() => { port.postMessage(true); port.close(); }); }
+    else { port.postMessage(message.url === target); port.close(); }
+  }, focus: async () => { actions.push('focus old'); } };
+  new Function('self', code)({ location: { origin }, clients: { matchAll: async () => [page], openWindow: async (url: string) => { actions.push(url); } }, addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; } });
+  const fire = (url: string) => new Promise<void>(resolve => handlers.notificationclick({ notification: { data: { url }, close() {} }, waitUntil: (work: Promise<unknown>) => { void work.then(() => resolve()); } }));
+  const older = fire(target);
+  await sent;
+  await fire(other);
+  release();
+  await older;
+  expect(actions).toEqual([other]);
 });
 
 test('level 0 offers enrollment before the first decision and preserves existing subscriptions, routes and opt-outs', async ({ page }, info) => {
@@ -266,6 +308,71 @@ async function pushPath(f: Fixture, thread: string) {
   return '/agent-company/' + [...(board?.repository ? [board.repository] : []), board?.key ?? 'other', thread].map(encodeURIComponent).join('/');
 }
 
+
+test('a notification click cancels a pending push preparation even while client enumeration is pending', async () => {
+  const code = await readFile('static/sw.js', 'utf8');
+  const origin = 'https://ac.test';
+  const target = origin + '/agent-company/ac/mission:test/thread';
+  const actions: string[] = [];
+  const handlers: Record<string, (event: any) => void> = {};
+  const page = { url: target, postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => { actions.push(message.type); port.postMessage(true); port.close(); }, focus: async () => { actions.push('focus'); } };
+  let release!: (clients: unknown[]) => void, calls = 0;
+  const fake = {
+    location: { origin },
+    clients: {
+      matchAll: () => { calls++; return calls === 1 ? new Promise(resolve => { release = resolve; }) : Promise.resolve([page]); },
+      openWindow: async (to: string) => { actions.push('window:' + to); },
+    },
+    registration: { showNotification: async () => { actions.push('shown'); } },
+    addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
+  };
+  new Function('self', code)(fake);
+  let pushDone: Promise<unknown> | undefined, clickDone: Promise<unknown> | undefined;
+  handlers.push({ data: { json: () => ({ title: 'Decision', body: 'Choose one', url: target }) }, waitUntil: (work: Promise<unknown>) => { pushDone = work; } });
+  await new Promise(resolve => setTimeout(resolve, 90));
+  handlers.notificationclick({ notification: { data: { url: target }, close() {} }, waitUntil: (work: Promise<unknown>) => { clickDone = work; } });
+  release([page]);
+  await Promise.all([pushDone, clickDone]);
+  expect(actions).not.toContain('ac-push-prepare');
+  expect(actions).toContain('ac-push-open');
+  expect(actions).toContain('focus');
+});
+
+test('worker shows a push notification and silently prepares only workspace pages', async () => {
+  const code = await readFile('static/sw.js', 'utf8');
+  const origin = 'https://ac.test';
+  const target = origin + '/agent-company/ac/mission:test/thread';
+  const actions: string[] = [];
+  const handlers: Record<string, (event: any) => void> = {};
+  const clients = [
+    { url: `https://other.test/agent-company/ac/mission:test/thread`, postMessage: () => { actions.push('foreign'); } },
+    { url: origin + '/elsewhere', postMessage: () => { actions.push('outside'); } },
+    { url: origin + '/agent-company/other', postMessage: (message: { type: string; url: string }, [port]: MessagePort[]) => { actions.push(message.type + ':' + message.url); port.postMessage(true); port.close(); } },
+  ];
+  const shown: any[] = [];
+  const fake = {
+    location: { origin },
+    clients: { matchAll: async () => clients, openWindow: async (to: string) => actions.push('window:' + to) },
+    registration: { showNotification: async (title: string, options: any) => { shown.push({ title, ...options }); actions.push('shown'); } },
+    addEventListener: (type: string, callback: (event: any) => void) => { handlers[type] = callback; },
+  };
+  new Function('self', code)(fake);
+  let waiting: Promise<unknown> | undefined;
+  handlers.push({ data: { json: () => ({ title: 'Decision', body: 'Choose one', url: target, tag: 'ac-test' }) }, waitUntil: (work: Promise<unknown>) => { waiting = work; } });
+  await waiting;
+  expect(shown).toEqual([{ title: 'Decision', body: 'Choose one', tag: 'ac-test', data: { url: target } }]);
+  expect(actions).toContain('ac-push-prepare:' + target);
+  expect(actions).toContain('shown');
+  expect(actions.some(action => action === 'foreign' || action === 'outside' || action.startsWith('window:'))).toBe(false);
+  expect(actions[0]).toBe('shown');
+  // An unsafe target is normalized to the workspace before preparing pages.
+  actions.length = 0; shown.length = 0;
+  handlers.push({ data: { json: () => ({ url: 'https://evil.test/agent-company/x' }) }, waitUntil: (work: Promise<unknown>) => { waiting = work; } });
+  await waiting;
+  expect(shown[0].data.url).toBe(origin + '/agent-company/');
+  expect(actions).toContain('ac-push-prepare:' + origin + '/agent-company/');
+});
+
 const pushPhone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } as const;
 
 test.describe('push notification open', () => {
@@ -338,7 +445,7 @@ test.describe('push notification open', () => {
     } finally { await f.close(); }
   });
 
-  test('a push click on an open conversation hides it until refreshed without losing an unsaved edit', async ({ page }, info) => {
+  test('a push click on an open conversation keeps it focused and editable while the latest content arrives', async ({ page }, info) => {
     const f = new Fixture();
     try {
       await f.start();
@@ -357,28 +464,35 @@ test.describe('push notification open', () => {
       await written.getByRole('button', { name: 'Edit', exact: true }).click();
       const edit = composer.getByLabel('Edit written message', { exact: true });
       await edit.fill('Unsaved edit that must survive');
+      await expect(edit).toBeFocused();
       await expect(page).toHaveURL(url);
       expect(await page.evaluate(() => typeof navigator.serviceWorker?.dispatchEvent)).toBe('function');
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'New message from push' });
       const held = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
       await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
-      const skeleton = page.locator('[data-notice="workspace-target-loading"]');
-      await expect(skeleton).toBeVisible();
+      const status = page.locator('[data-notice="workspace-target-updating"]');
       const frame = page.locator('.frame');
-      await expect(frame).toBeHidden();
-      await expect(frame).toHaveJSProperty('inert', true);
+      await expect(status).toBeVisible();
+      await expect(status).toHaveCSS('pointer-events', 'none');
+      await expect(frame).toBeVisible();
+      await expect(frame).toHaveJSProperty('inert', false);
       await expect(pane).toHaveCount(1);
       await expect(edit).toHaveCount(1);
+      await expect(pane).toContainText('Old message');
       await expect(edit).toHaveValue('Unsaved edit that must survive');
-      await expect(page.getByText('Old message', { exact: true })).not.toBeVisible();
-      await info.attach('push-focus-skeleton', { body: await captureShot(page, info, 'push-focus-skeleton-390'), contentType: 'image/png' });
+      await expect(edit).toBeFocused();
+      await page.keyboard.press('End');
+      await page.keyboard.type('!');
+      await expect(edit).toHaveValue('Unsaved edit that must survive!');
+      await info.attach('push-focus-updating', { body: await captureShot(page, info, 'push-focus-updating-390'), contentType: 'image/png' });
       held.resolve();
       await expect(pane).toContainText('New message from push');
-      await expect(pane).toBeVisible();
-      await expect(skeleton).toHaveCount(0);
+      await expect(status).toHaveCount(0);
+      await expect(frame).toBeVisible();
       await expect(frame).toHaveJSProperty('inert', false);
-      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      await expect(edit).toHaveValue('Unsaved edit that must survive!');
+      await expect(edit).toBeFocused();
       await expect(page).toHaveURL(url);
       await info.attach('push-focus-updated', { body: await captureShot(page, info, 'push-focus-updated-390'), contentType: 'image/png' });
       await page.unroute('**/api/state');
@@ -386,17 +500,349 @@ test.describe('push notification open', () => {
       const failed = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => { await failed.promise; await route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } }); });
       await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
-      await expect(skeleton).toBeVisible();
-      await expect(frame).toBeHidden();
-      await expect(frame).toHaveJSProperty('inert', true);
-      await expect(edit).toHaveValue('Unsaved edit that must survive');
-      failed.resolve();
-      await expect(skeleton).toHaveCount(0);
-      await expect(pane).toBeVisible();
+      await expect(status).toBeVisible();
+      await expect(frame).toBeVisible();
       await expect(frame).toHaveJSProperty('inert', false);
-      await expect(edit).toHaveValue('Unsaved edit that must survive');
+      await expect(edit).toHaveValue('Unsaved edit that must survive!');
+      await expect(edit).toBeFocused();
+      await page.keyboard.type('?');
+      await expect(edit).toHaveValue('Unsaved edit that must survive!?');
+      failed.resolve();
+      await expect(status).toHaveCount(0);
+      await expect(page.locator('[data-notice="workspace-disconnected"]')).toBeVisible();
+      await expect(pane).toBeVisible();
+      await expect(frame).toBeVisible();
+      await expect(frame).toHaveJSProperty('inert', false);
+      await expect(edit).toHaveValue('Unsaved edit that must survive!?');
+      await expect(edit).toBeFocused();
       await expect(page).toHaveURL(url);
       await page.unroute('**/api/state');
+    } finally { await f.close(); }
+  });
+
+  test('live tabs confirm their current conversation and keep a composition and attachment', async ({ page, context }) => {
+    const f = new Fixture();
+    const second = await context.newPage();
+    try {
+      await f.start();
+      const a = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'First live target', session: 'fixture-codex' })).result.thread as string;
+      const b = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Second live target', session: 'fixture-codex' })).result.thread as string;
+      const pathA = await pushPath(f, a), pathB = await pushPath(f, b);
+      await f.openAuthenticated(page, pathB, { 'overlord:vkb:lang': 'ko' });
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      await page.evaluate(() => { (window as any).__beforeNavigation = true; });
+      await page.getByRole('button', { name: 'Open conversation: First live target' }).evaluate(button => (button as HTMLElement).click());
+      await expect(page).toHaveURL(f.origin + pathA);
+      expect(await page.evaluate(() => (window as any).__beforeNavigation)).toBe(true);
+      await f.openAuthenticated(second, pathB, { 'overlord:vkb:lang': 'ko' });
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('First live target');
+      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      const editor = page.getByRole('textbox', { name: 'Message', exact: true });
+      const form = page.locator('form[aria-label="Message composer"]');
+      await form.locator('input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: await page.screenshot() });
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      await editor.tap();
+      const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+      await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
+      await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
+      await expect(editor).toHaveValue('하');
+      const ask = async (tab: Page, type: string, target: string) => tab.evaluate(({ type, target }) => new Promise<boolean>(resolve => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = e => { channel.port1.close(); resolve(e.data); };
+        navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type, url: target }, ports: [channel.port2] }));
+      }), { type, target });
+      const urlA = f.origin + pathA, urlB = f.origin + pathB;
+      expect(await ask(page, 'ac-push-match', urlA)).toBe(true);
+      expect(await ask(second, 'ac-push-match', urlA)).toBe(false);
+      expect(await ask(page, 'ac-push-match', urlB)).toBe(false);
+      const last = urlA.lastIndexOf('/') + 1;
+      const encoded = urlA.slice(0, last) + '%' + urlA.charCodeAt(last).toString(16) + urlA.slice(last + 1);
+      expect(await ask(page, 'ac-push-match', encoded)).toBe(true);
+      expect(await ask(page, 'ac-push-match', urlA + '%ZZ')).toBe(false);
+      await f.apply('fixture-codex', { operation: 'comment', thread: a, body: 'Fresh target update' });
+      const held = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await held.promise; await route.continue(); });
+      expect(await ask(page, 'ac-push-open', urlA)).toBe(true);
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toBeVisible();
+      await expect(editor).toHaveValue('하');
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      held.resolve();
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Fresh target update');
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      await expect(editor).toHaveValue('하');
+      await expect(editor).toBeFocused();
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      await keyboard.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+      await expect(editor).toHaveValue('한');
+      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+      await page.getByRole('button', { name: 'Open conversation: Second live target' }).evaluate(button => (button as HTMLElement).click());
+      await expect(page).toHaveURL(urlB);
+      expect(await ask(page, 'ac-push-open', urlA)).toBe(false);
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Second live target');
+    } finally { await second.close(); await f.close(); }
+  });
+
+  test('a push prepares the matching open conversation silently, preserves composition/attachment/draft, and isolates failures', async ({ page, context }) => {
+    await pauseClock(page);
+    await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+    const f = new Fixture();
+    const second = await context.newPage();
+    await pauseClock(second);
+    try {
+      await f.start();
+      const a = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Prepared target', session: 'fixture-codex' })).result.thread as string;
+      const b = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Other target', session: 'fixture-codex' })).result.thread as string;
+      await f.enroll();
+      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Old decision', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null });
+      const pathA = await pushPath(f, a), pathB = await pushPath(f, b);
+      await f.openAuthenticated(page, pathA, { 'overlord:vkb:lang': 'ko' });
+      await expect(page.locator('[aria-label="Selected conversation"]')).toContainText('Old decision');
+      await f.openAuthenticated(second, pathB, { 'overlord:vkb:lang': 'ko' });
+      await expect(second.locator('[aria-label="Selected conversation"]')).toContainText('Other target');
+      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      const worker = context.serviceWorkers().find(w => w.url().endsWith('/sw.js'))!;
+      expect(worker).toBeTruthy();
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      const field = pane.getByRole('textbox', { name: 'Message', exact: true });
+      const form = pane.locator('form[aria-label="Message composer"]');
+      await field.fill('A');
+      await field.tap();
+      const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+      const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
+      await key('ㅎ').tap();
+      await key('ㅏ').tap();
+      await expect(field).toHaveValue('A하');
+      expect(await field.evaluate(el => el === document.activeElement)).toBe(true);
+      await form.locator('input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer: await page.screenshot() });
+      await expect(form.getByLabel('Remove attached image')).toBeVisible();
+      const storage = 'ac.compose.thread.' + a;
+      await page.clock.fastForward(500);
+      const draft = () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}'), storage);
+      const beforeDraft = await draft();
+      expect(beforeDraft.body).toBe('A하');
+      expect(beforeDraft.images).toHaveLength(1);
+      const imageId = beforeDraft.images[0].id;
+      const beforeNode = await field.elementHandle();
+      let secondReads = 0;
+      second.on('request', request => { if (request.url().endsWith('/api/state')) secondReads++; });
+      const held = Promise.withResolvers<void>();
+      let prepareReads = 0;
+      await page.route('**/api/state', async route => { prepareReads++; await held.promise; await route.continue(); });
+      await f.apply('fixture-codex', { operation: 'question', thread: a, basis: (await f.thread(a)).basis, body: 'Prepared decision marker', options: ['Now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+      await worker.evaluate(async ({ url, body }) => {
+        await new Promise<void>(resolve => {
+          const event = new Event('push');
+          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-' + body }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
+          self.dispatchEvent(event);
+        });
+      }, { url: f.origin + pathA, body: 'Prepared decision marker' });
+      await expect.poll(() => prepareReads).toBe(1);
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      await expect(page.locator('[data-notice="workspace-target-loading"]')).toHaveCount(0);
+      await expect(keyboard).toBeVisible();
+      expect(secondReads).toBe(0);
+      await expect(field).toHaveValue('A하');
+      held.resolve();
+      await expect(pane).toContainText('Prepared decision marker');
+      expect(await beforeNode!.evaluate(el => el === document.activeElement && el.isConnected)).toBe(true);
+      expect(await field.inputValue()).toBe('A하');
+      await key('ㄴ').tap();
+      await expect(field).toHaveValue('A한');
+      await key('ㄱ').tap();
+      await expect(field).toHaveValue('A한ㄱ');
+      await page.clock.fastForward(500);
+      const afterDraft = await draft();
+      expect(afterDraft.body).toBe('A한ㄱ');
+      expect(afterDraft.images[0].id).toBe(imageId);
+      expect(secondReads).toBe(0);
+      await page.unroute('**/api/state');
+      // A silent prepare failure keeps the composer editable and does not disable actions or claim disconnection.
+      await page.route('**/api/state', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }));
+      const failed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === 503);
+      await worker.evaluate(async ({ url, body }) => {
+        await new Promise<void>(resolve => {
+          const event = new Event('push');
+          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-fail' }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
+          self.dispatchEvent(event);
+        });
+      }, { url: f.origin + pathA, body: 'Prepared decision marker' });
+      await failed;
+      await new Promise(resolve => setTimeout(resolve, 50));
+      await expect.poll(() => form.getByRole('button', { name: /^Send/, exact: false }).isEnabled()).toBe(true);
+      await expect(form.getByRole('button', { name: 'Attach an image', exact: true })).toBeEnabled();
+      await expect(field).toBeFocused();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
+      await expect(pane).toContainText('Prepared decision marker');
+      await page.unroute('**/api/state');
+    } finally { await second.close(); await f.close(); }
+  });
+
+  test('a confirmation requested during a held prepare stays authoritative', async ({ page }) => {
+    await pauseClock(page);
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Confirmation target', session: 'fixture-codex' })).result.thread as string;
+      const path = await pushPath(f, thread);
+      await f.openAuthenticated(page, path);
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      await expect(pane).toContainText('Confirmation target');
+      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      const old = await f.state();
+      const held = Promise.withResolvers<void>();
+      let reads = 0;
+      await page.route('**/api/state', async route => {
+        reads++;
+        if (reads === 1) { await held.promise; await route.fulfill({ json: old, headers: { ETag: '"old"' } }); }
+        else await route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+      });
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
+      await expect.poll(() => reads).toBe(1);
+      const field = pane.getByRole('textbox', { name: 'Message', exact: true });
+      await field.fill('Confirm during prepare');
+      const sent = page.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().method() === 'POST');
+      await pane.getByRole('button', { name: 'Send', exact: true }).click();
+      await sent;
+      held.resolve();
+      await expect.poll(() => reads).toBe(2);
+      await expect(pane.locator('form[aria-label="Message composer"]').getByRole('button', { name: 'Attach an image', exact: true })).toBeDisabled();
+      await page.unroute('**/api/state');
+    } finally { await f.close(); }
+  });
+
+  test('a rejected key seen by a speculative prepare blocks sending while identity recovery is held', async ({ page }) => {
+    await pauseClock(page);
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Rejected prepare target', session: 'fixture-codex' })).result.thread as string;
+      const path = await pushPath(f, thread);
+      await f.openAuthenticated(page, path);
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      await expect(pane).toContainText('Rejected prepare target');
+      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      const posts: string[] = [];
+      page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') posts.push(request.headers().authorization ?? ''); });
+      const identity = Promise.withResolvers<void>();
+      let asked = 0;
+      await page.route('**/api/identity', async route => { asked++; await identity.promise; await route.fulfill({ status: 404, json: { error: 'No commander identity accompanies this request.' } }); });
+      await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }));
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
+      await expect.poll(() => asked).toBe(1);
+      const form = pane.locator('form[aria-label="Message composer"]');
+      await expect(form.getByRole('button', { name: 'Attach an image', exact: true })).toBeDisabled();
+      await pane.getByRole('textbox', { name: 'Message', exact: true }).fill('Typed while identity is held');
+      await expect(form.getByRole('button', { name: /^Send/ })).toBeDisabled();
+      expect(posts, 'a command was posted while the key was rejected').toEqual([]);
+      identity.resolve();
+      await expect(page.getByLabel(/access key/i).first()).toBeVisible();
+      expect(posts).toEqual([]);
+      await page.unroute('**/api/state'); await page.unroute('**/api/identity');
+    } finally { await f.close(); }
+  });
+
+  test('a completed prepare still lets a later click load a newer decision', async ({ page, context }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Newer decision target', session: 'fixture-codex' })).result.thread as string;
+      await f.enroll();
+      let questionKey = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Old decision', options: ['A'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+      const path = await pushPath(f, thread);
+      await f.openAuthenticated(page, path);
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      await expect(pane).toContainText('Old decision');
+      await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+      const worker = context.serviceWorkers().find(w => w.url().endsWith('/sw.js'))!;
+      const prepared = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Prepared decision', options: ['A'], respondent: 'commander', affects: [], supersedes: questionKey });
+      questionKey = prepared.key;
+      await worker.evaluate(async ({ url, body }) => {
+        await new Promise<void>(resolve => {
+          const event = new Event('push');
+          Object.defineProperties(event, { data: { value: { json: () => ({ title: 'Agent Company', body, url, tag: 'ac-' + body }) } }, waitUntil: { value: (p: Promise<unknown>) => { void Promise.resolve(p).then(() => resolve(), () => resolve()); } } });
+          self.dispatchEvent(event);
+        });
+      }, { url: f.origin + path, body: 'Prepared decision' });
+      await expect(pane).toContainText('Prepared decision');
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Newer decision after prepare', options: ['A'], respondent: 'commander', affects: [], supersedes: questionKey });
+      const held = Promise.withResolvers<void>();
+      let reads = 0;
+      await page.route('**/api/state', async route => { reads++; await held.promise; await route.continue(); });
+      await worker.evaluate(({ url }) => {
+        const event = new Event('notificationclick');
+        Object.defineProperties(event, { notification: { value: { data: { url }, close() {} } }, waitUntil: { value: () => {} } });
+        self.dispatchEvent(event);
+      }, { url: f.origin + path });
+      await expect.poll(() => reads).toBe(1);
+      await expect(pane).toContainText('Prepared decision');
+      held.resolve();
+      await expect(pane).toContainText('Newer decision after prepare');
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      await page.unroute('**/api/state');
+    } finally { await f.close(); }
+  });
+
+  test('a slow older state response cannot replace fresh push content or live Hangul composition', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Push target', session: 'fixture-codex' })).result.thread as string;
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Old message' });
+      const path = await pushPath(f, thread);
+      const url = f.origin + path;
+      await f.connect(page);
+      await page.goto(url);
+      const pane = page.locator('[aria-label="Selected conversation"]');
+      await expect(pane).toContainText('Old message');
+      const old = await (await fetch(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board' } })).json();
+      const field = pane.getByRole('textbox', { name: 'Message', exact: true });
+      await field.tap();
+      const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+      const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
+      await key('ㅎ').tap();
+      await key('ㅏ').tap();
+      await expect(field).toHaveValue('하');
+      await expect(field).toBeFocused();
+      const storage = 'ac.compose.thread.' + thread;
+      await expect.poll(async () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').body, storage)).toBe('하');
+      await page.evaluate(oldState => {
+        const native = window.fetch;
+        const wait = new Promise<void>(resolve => { (window as any).__releaseOld = resolve; });
+        (window as any).__oldStarted = false;
+        window.fetch = async (input, init) => {
+          if (String(input).endsWith('/api/state') && !(window as any).__oldStarted) {
+            (window as any).__oldStarted = true;
+            await wait;
+            return new Response(JSON.stringify(oldState), { status: 200, headers: { 'Content-Type': 'application/json', ETag: '"old"' } });
+          }
+          return native(input, init);
+        };
+      }, old);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect.poll(() => page.evaluate(() => (window as any).__oldStarted)).toBe(true);
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'New message from push' });
+      const fresh = Promise.withResolvers<void>();
+      await page.route('**/api/state', async route => { await fresh.promise; await route.continue(); });
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-open', url: target } })), url);
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toBeVisible();
+      fresh.resolve();
+      await expect(pane).toContainText('New message from push');
+      await expect(page.locator('[data-notice="workspace-target-updating"]')).toHaveCount(0);
+      await expect(field).toHaveValue('하');
+      await expect(field).toBeFocused();
+      await key('ㄴ').tap();
+      await expect(field).toHaveValue('한');
+      await page.evaluate(() => (window as any).__releaseOld());
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await expect(pane).toContainText('New message from push');
+      await expect(field).toHaveValue('한');
+      await expect(field).toBeFocused();
+      await key('ㄱ').tap();
+      await expect(field).toHaveValue('한ㄱ');
+      await expect.poll(async () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').body, storage)).toBe('한ㄱ');
+      await expect(page).toHaveURL(url);
     } finally { await f.close(); }
   });
 });

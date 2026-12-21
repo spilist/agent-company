@@ -47,8 +47,8 @@ fn handoff_types_only_the_answer_the_previous_main_never_received() {
     assert!(text.contains("Body of unreceived-answer"), "{text}");
     assert!(!text.contains("Body of received-answer"), "{text}");
     assert!(!text.contains("Body of own-answer"), "{text}");
-    let main: Vec<_> = pending.as_array().unwrap().iter().filter(|p| p["session"] == "worker-e").collect();
-    assert_eq!(main, [&json!({"session":"worker-e","thread":thread,"count":1,"commander":["unreceived-answer"]})]);
+    let main: Vec<_> = super::without_messages(pending.clone()).as_array().unwrap().iter().filter(|p| p["session"] == "worker-e").cloned().collect();
+    assert_eq!(main, [json!({"session":"worker-e","thread":thread,"count":1,"commander":["unreceived-answer"]})]);
     stand.rounds();
     let to_successor = stand.posts(200).into_iter().filter(|p| p["expect_session_id"] == "fixture-e").count();
     assert_eq!(to_successor, 1, "one text starts one turn");

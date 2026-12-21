@@ -24,9 +24,10 @@
 </script>
 
 {#if home}
-  {#if home.stalled.main_missing || home.stalled.wip_full || home.stalled.conditions_attention || home.stalled.conditions_unknown}
+  {#if home.stalled.main_missing || home.stalled.main_receiver || home.stalled.wip_full || home.stalled.conditions_attention || home.stalled.conditions_unknown}
     <section class="home-stalled board-section" aria-label="Company status">
       {#if home.stalled.main_missing}<Notice id="workspace-main-wait" class="stall need" data-stall="main">No company lead is connected. Your message stays on the board until an owner connects.</Notice>{/if}
+      {#if home.stalled.main_receiver}{@const receiver = home.stalled.main_receiver}<Notice id="workspace-main-receiver" class="stall need" data-stall="main-receiver"><strong>Main cannot receive messages:</strong> {receiver.label}{#if receiver.detail}{` · ${receiver.detail}`}{/if}. {receiver.pending} {receiver.pending === 1 ? 'message waits' : 'messages wait'}. {receiver.action}.</Notice>{/if}
       {#if home.stalled.wip_full}<Notice id="workspace-wip-limit" class="stall need" data-stall="wip">Goal limit reached ({home.stalled.wip_open} of {home.stalled.wip_limit}). Close a goal or raise the limit in Settings.</Notice>{/if}
       {#if home.stalled.conditions_attention || home.stalled.conditions_unknown}
         <Notice id="workspace-condition-checks" class="stall" data-stall="conditions">{#if home.stalled.conditions_board}{@const link = { href: addressOf(data, root, home.stalled.conditions_board), run: () => zoom(home.stalled.conditions_board!) }}<a href={link.href} onclick={e => inside(e, link.run)}>{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''} ↗</a>{:else}{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''}{/if}</Notice>

@@ -240,6 +240,16 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     };
     let reported = make("w-reported", &long_title);
     report("r-reported", &reported);
+    let before = w.show();
+    let pending = before["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == mission)
+        .unwrap();
+    assert_eq!(pending["pulse"]["turns"][0]["next"], "hold");
+    assert!(pending["pulse"]["turns"][0]["who"].is_null());
+    w.apply("grant-reviewer", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{reported}")},"capabilities":["assess"],"source":before["comments"][0]["source"],"reason":"Personal reviewer of the reported result."}));
     let waiting = make("w-waiting", "Waiting on a condition");
     let sortie = take("t-waiting", &waiting);
     let resume = "The other service publishes a new reading. ".repeat(8);

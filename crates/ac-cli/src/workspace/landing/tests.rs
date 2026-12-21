@@ -120,7 +120,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     };
     let counts = || {
         let threads = crate::workspace::threads::all(&db).unwrap();
-        let projection = crate::workspace::delivery::project(&db, None, &threads).unwrap();
+        let projection = crate::workspace::delivery::project(&db, None, &threads, true).unwrap();
         let count = |name: &str| {
             projection
                 .pending
@@ -475,6 +475,18 @@ fn provider_exit_and_pipe_eof_are_independent() {
     assert_eq!(output("65536").unwrap().len(), 65536);
     assert!(
         output("65537")
+            .unwrap_err()
+            .to_string()
+            .contains("output exceeds limit")
+    );
+    let derived = |size: &str| {
+        let mut command = Command::new("head");
+        command.args(["-c", size, "/dev/zero"]);
+        bounded_nested_limit(command, &[], std::time::Duration::from_secs(5), 200_000)
+    };
+    assert_eq!(derived("200000").unwrap().len(), 200_000);
+    assert!(
+        derived("200001")
             .unwrap_err()
             .to_string()
             .contains("output exceeds limit")

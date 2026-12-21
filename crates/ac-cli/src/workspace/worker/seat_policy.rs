@@ -98,6 +98,19 @@ pub(crate) fn requires_linux(task: &Value) -> bool {
     .any(|marker| text.contains(marker))
 }
 
+pub(in crate::workspace::worker) fn attempt_basis(task: &Value) -> &str {
+    task["latest_report"]
+        .as_str()
+        .or_else(|| {
+            task["assessments"]
+                .as_array()?
+                .last()
+                .filter(|a| a["verdict"] == "reject")?["report"]
+                .as_str()
+        })
+        .unwrap_or_default()
+}
+
 pub(crate) fn report_commit(task: &Value) -> Option<&str> {
     let latest = task["latest_report"].as_str()?;
     task["reports"]

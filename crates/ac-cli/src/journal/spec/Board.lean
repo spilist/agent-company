@@ -1,3 +1,4 @@
+import Board.Retro
 import Board.Work
 import Board.Questions
 import Board.Reviews
@@ -19,28 +20,6 @@ theorem decision_push_exactly_when (routed endpoint consent decision newer : Boo
     decisionPush (decisionEnabled routed endpoint consent) decision newer = true ↔
     routed = true ∧ endpoint = true ∧ consent = true ∧ decision = true ∧ newer = true := by
   simp [decisionPush, decisionEnabled, and_assoc]
-
-/-- Whether a periodic retro is due: the last window end plus the period has been reached, in
-unix seconds read by the controller. `lastDue = 0` means no retro yet, so the first retro is due
-once the first scheduled KST time is reached. Written without an addition past `now` so the
-translated Rust cannot overflow a `u64`. -/
-def retroDue (lastDue now periodSecs : Nat) : Bool :=
-  periodSecs ≤ now && lastDue ≤ now - periodSecs
-
-theorem a_retro_is_due_exactly_when_last_plus_period_has_been_reached
-    (lastDue now periodSecs : Nat) :
-    retroDue lastDue now periodSecs = true ↔ lastDue + periodSecs ≤ now := by
-  simp [retroDue]; omega
-
-/-- Follow directly linked work until it ends, showing an acceptance once. -/
-def retroAction (phase : Phase) (freshAcceptance : Bool) : Bool :=
-  !finished phase || (phase == .accepted && freshAcceptance)
-
-theorem retro_action_exactly_when_open_or_newly_accepted (phase : Phase) (fresh : Bool) :
-    retroAction phase fresh = true ↔
-    phase = .ready ∨ phase = .running ∨ phase = .waiting ∨ phase = .reported ∨
-      (phase = .accepted ∧ fresh = true) := by
-  cases phase <;> cases fresh <;> decide
 
 /-- Whether a journal entry was recorded before the interpretation; times are milliseconds and
 `none` is a time that could not be read. -/
@@ -417,6 +396,7 @@ rust_module rules where
   emit_fn decisionPush
   emit_fn goalClosed
   emit_fn wipRoom
+  emit_fn retroInterval
   emit_fn retroDue
   emit_fn retroAction
   emit_fn earlier

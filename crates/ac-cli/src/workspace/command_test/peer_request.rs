@@ -188,3 +188,6 @@ fn assigning_the_requester_moves_only_the_commander_debt() {
     );
     assert!(peer().is_none());
 }
+
+#[path = "owed_hook.rs"]
+mod owed_hook;

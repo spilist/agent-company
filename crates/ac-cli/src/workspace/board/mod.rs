@@ -219,6 +219,7 @@ fn interpretation(
 pub struct Sources<'a> {
     pub goals: &'a [Goal],
     pub actor: Option<&'a str>,
+    pub reviewers: &'a HashMap<String, String>,
     pub journal: &'a Journal,
     pub changes: Vec<&'a crate::journal::types::Receipt>,
     pub frames: &'a [Frame],
@@ -287,7 +288,9 @@ pub fn threads(
             let work = task.and_then(|t| by_task.get(&t.id));
             let facts = generated::Thread {
                 asked: decided.contains(&thread.id),
-                assessing: work.is_some_and(|w| w.assessing(sources.actor)),
+                assessing: work.is_some_and(|w| {
+                    w.assessing(sources.actor) && sources.reviewers.contains_key(&w.task)
+                }),
                 outdated: sources.questions.iter().any(|q| {
                     q.state == Asking::Stale
                         && q.question.thread == thread.id

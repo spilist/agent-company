@@ -13,10 +13,22 @@ pub struct OwedReply {
     pub session: String,
     pub actor: String,
     pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goal_proposal: Option<serde_json::Value>,
     pub recorded_at: String,
 }
 
 pub fn check_request(db: &Connection, request: &Request, session: bool) -> Result<()> {
+    if let Command::Amend {
+        thread,
+        comment,
+        body,
+    } = &request.command
+        && comment.starts_with("mcp-")
+        && super::mcp::check_edit(db, thread, comment, &request.key, body)?
+    {
+        return check_peer(db, request, session, thread);
+    }
     let Command::Comment {
         thread,
         body,
@@ -46,42 +58,50 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
         return Err("A peer request or reply must stand alone".into());
     }
     if asking {
-        let routed: bool = db.query_row(
-            "SELECT route_role IS 'main' AND session IS NOT NULL FROM workspace_threads WHERE id=?1",
-            [thread], |row| row.get(0))?;
-        let main = super::lifecycle::main_session(db)?;
-        if !generated::peer_request(session, routed, main.as_ref() == Some(&request.actor)) {
-            return Err("Only another registered session may request a reply on a conversation routed to main".into());
+        check_peer(db, request, session, thread)?;
+        if request.key.starts_with("mcp-") {
+            super::mcp::check_first(db, thread, &request.key, body)?;
         }
     }
     Ok(())
 }
 
-pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
-    super::delivery::main_history::ensure(db)?;
+fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -> Result<()> {
+    let routed: bool = db.query_row(
+        "SELECT route_role IS 'main' AND session IS NOT NULL FROM workspace_threads WHERE id=?1",
+        [thread],
+        |row| row.get(0),
+    )?;
     let main = super::lifecycle::main_session(db)?;
+    if !generated::peer_request(session, routed, main.as_ref() == Some(&request.actor)) {
+        return Err(
+            "Only another registered session may request a reply on a conversation routed to main"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+#[path = "owed_messages.rs"]
+mod messages;
+use messages::MESSAGES;
+
+pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
+    owed(db, None)
+}
+
+pub fn for_session(db: &Connection, session: &str) -> Result<Vec<OwedReply>> {
+    owed(db, Some(session))
+}
+
+fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
+    super::delivery::main_history::ensure_binds(db)?;
+    let main = super::lifecycle::main_session(db)?;
+    let peers = only.is_none_or(|only| main.as_deref() == Some(only));
     let mut owed = Vec::new();
     // Gather the peer requests once across all routes, including peers on threads
     // since reassigned. Only commander input is superseded by a later message.
-    let mut messages = db.prepare(
-        "WITH inputs AS (
-            SELECT r.sequence,c.actor,c.id,c.latest_digest,c.latest,
-                   c.thread,t.session,t.route_role IS 'main' AS follows,t.rowid AS position,
-                   max(r.sequence) FILTER (WHERE c.actor='commander') OVER (PARTITION BY c.thread) AS newest
-            FROM delivery_posts c JOIN workspace_threads t ON t.id=c.thread
-            LEFT JOIN workspace_amendments a ON a.sequence=c.latest
-            JOIN workspace_requests r ON r.key=COALESCE(a.id,c.id)
-            JOIN workspace_requests original ON original.key=c.id
-            WHERE c.actor='commander' OR c.id IN (
-                SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.request_reply')=1
-            )
-        )
-        SELECT i.sequence,i.actor,i.id,i.latest_digest,coalesce(a.body,c.body),coalesce(a.recorded_at,c.recorded_at),
-               i.thread,i.session,i.follows
-        FROM inputs i JOIN workspace_comments c ON c.id=i.id
-        LEFT JOIN workspace_amendments a ON a.sequence=i.latest
-        WHERE i.actor!='commander' OR i.sequence=i.newest
-        ORDER BY i.position,i.sequence")?;
+    let mut messages = db.prepare(MESSAGES)?;
     let mut replies = db.prepare(&format!(
         "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
          WHERE c.thread=?1 AND responder(?3,c.main_author,c.actor=?2)
@@ -90,46 +110,59 @@ pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
          AND {}",
         threads::MESSAGE
     ))?;
-    let mut rows = messages.query([])?;
+    let mut rows = messages.query(params![only, peers])?;
     while let Some(row) = rows.next()? {
         let thread: String = row.get(6)?;
         let assigned: Option<String> = row.get(7)?;
         let message = u64::try_from(row.get::<_, i64>(0)?)?;
         let actor: String = row.get(1)?;
         let peer = actor != "commander";
+        if peer && main.as_deref() == Some(actor.as_str()) {
+            continue;
+        }
         let follows_main = peer || row.get::<_, bool>(8)?;
         let Some(session) = (if peer { &main } else { &assigned }) else {
             continue;
         };
+        if only.is_some_and(|only| only != session) {
+            continue;
+        }
         let comment: String = row.get(2)?;
         let digest: String = row.get(3)?;
         let reply_order: i64 = if !peer {
             replies.query_row(params![thread, session, follows_main], |r| r.get(0))?
         } else {
-            db.query_row(
+            db.prepare_cached(
                     "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
-                     WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered' AND json_extract(r.request,'$.command.reply_digest')=?3",
-                    params![thread, comment, digest], |r| r.get(0))?
+                     WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered' AND json_extract(r.request,'$.command.reply_digest')=?3")?
+                .query_row(params![thread, comment, digest], |r| r.get(0))?
         };
         let reply = u64::try_from(reply_order)?;
         if !generated::reply_owed(true, message, reply, 0) {
             continue;
         }
-        let resolution_order: i64 = db.query_row(
+        let resolution_order: i64 = db.prepare_cached(
                 "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
                  WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
                  AND responder(?5,EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
                      AND b.sequence<r.sequence AND r.sequence<b.until),o.reference=?3)
-                 AND length(trim(o.reason))>0 AND json_extract(r.request,'$.command.digest')=?4",
-                params![thread, comment, session, digest, follows_main], |r| r.get(0))?;
+                 AND length(trim(o.reason))>0 AND json_extract(r.request,'$.command.digest')=?4")?
+            .query_row(params![thread, comment, session, digest, follows_main], |r| r.get(0))?;
         if generated::reply_owed(true, message, reply, u64::try_from(resolution_order)?) {
+            let body: String = row.get(4)?;
+            let goal_proposal = if peer {
+                super::mcp::goal_proposal(&thread, &comment, &body)
+            } else {
+                None
+            };
             owed.push(OwedReply {
                 thread: thread.clone(),
                 comment,
                 digest,
                 session: session.clone(),
                 actor,
-                body: row.get(4)?,
+                body,
+                goal_proposal,
                 recorded_at: row.get(5)?,
             });
         }

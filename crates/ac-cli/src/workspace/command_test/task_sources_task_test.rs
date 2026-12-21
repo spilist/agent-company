@@ -24,6 +24,11 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
         "worker-a",
         json!({"operation":"comment","thread":other,"body":"UNRELATED-COMMENT-BODY"}),
     );
+    let pending_thread = w.apply(
+        "unrelated-pending",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Separate conversation","session":null}),
+    )["result"]["thread"].as_str().unwrap().to_owned();
     let referenced = w.apply(
         "reference-thread",
         "commander",
@@ -33,6 +38,10 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
         .unwrap()
         .to_owned();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'pending-marker',?1,'controller','UNRELATED-PENDING-MARKER','2026-01-01T00:00:00Z',source,'marker-digest' FROM workspace_comments WHERE id='intent'",
+        [&pending_thread],
+    ).unwrap();
     db.execute(
         "UPDATE tasks SET document=json_set(document,'$.reference',?1) WHERE id=?2",
         rusqlite::params![format!("ac:thread:{referenced}"), task],
@@ -111,7 +120,18 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
             .iter()
             .any(|question| question["body"] == "QUESTION-AFFECTING-THE-TASK")
     );
-    assert_eq!(focused["main_brief"], full["main_brief"]);
+    let (mut brief, mut whole) = (focused["main_brief"].clone(), full["main_brief"].clone());
+    let rows = |brief: &mut Value| brief["waiting_delivery"].take().as_array().unwrap().clone();
+    let (narrow, wide) = (rows(&mut brief), rows(&mut whole));
+    assert_eq!(brief, whole);
+    assert!(!wide.is_empty() && wide.iter().all(|row| row["messages"].is_array()));
+    assert_eq!(narrow.len(), wide.len());
+    for (narrow, wide) in narrow.iter().zip(&wide) {
+        assert_eq!(
+            narrow,
+            &json!({"thread": wide["thread"], "session": wide["session"], "count": wide["count"]})
+        );
+    }
     let mission = focused["journal"]["tasks"][0]["mission"].as_str().unwrap();
     let goal = |view: &Value| {
         view["goals"]
@@ -134,6 +154,36 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
     assert!(
         task_sources(&w, tempfile::tempdir().unwrap().path(), &task)["origin"]["words"]
             == "verified"
+    );
+    let main_read = |command: &str| {
+        let mut process = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
+        process
+            .args(["workspace", command, &w.endpoint])
+            .arg(w.credential("worker-a"));
+        if command == "task" {
+            process.arg(&task);
+        }
+        success(process.output().unwrap())
+    };
+    let main_task = main_read("task");
+    let main_full = main_read("show");
+    for (key, value) in main_task.as_object().unwrap() {
+        assert!(
+            !value.to_string().contains("UNRELATED-PENDING-MARKER"),
+            "leaked via {key}: {value}"
+        );
+    }
+    assert!(
+        main_full["main_brief"]["waiting_delivery"]
+            .to_string()
+            .contains("UNRELATED-PENDING-MARKER")
+    );
+    assert!(
+        main_task["main_brief"]["waiting_delivery"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row.as_object().unwrap().len() == 3 && row["messages"].is_null())
     );
     let commander = success(
         std::process::Command::new(env!("CARGO_BIN_EXE_ac"))

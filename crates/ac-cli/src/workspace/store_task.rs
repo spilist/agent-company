@@ -39,16 +39,58 @@ pub(super) fn thread_ids<C>(
     ids
 }
 
+pub(super) fn reviewers(
+    grants: &[GrantView],
+    commissions: &[CommissionView],
+    journal: &journal::Journal,
+    mains: &crate::workspace::lifecycle::Mains,
+) -> std::collections::HashMap<String, String> {
+    let mut reviewers = std::collections::HashMap::new();
+    for task in &journal.tasks {
+        if task.state.phase != journal::generated::Phase::Reported {
+            continue;
+        }
+        let who = mains.judge(task);
+        if mains.may_judge(&who, task)
+            && crate::workspace::authority::may_assess(grants, commissions, &who, &task.id)
+        {
+            reviewers.insert(task.id.clone(), who);
+        }
+    }
+    reviewers
+}
+
+pub(super) fn judged_threads<C>(
+    every: &[Thread<C>],
+    interpretations: &[Value],
+    journal: &journal::Journal,
+    session: Option<&str>,
+    reviewers: &std::collections::HashMap<String, String>,
+) -> Vec<String> {
+    let Some(session) = session else {
+        return Vec::new();
+    };
+    reviewers
+        .iter()
+        .filter(|(_, who)| who.as_str() == session)
+        .flat_map(|(id, _)| thread_ids(every, interpretations, journal, id))
+        .collect()
+}
+
 pub(super) fn visible_threads<C: Clone>(
     every: &[Thread<C>],
     session: Option<&str>,
     ids: Option<&[String]>,
+    judged: &[String],
 ) -> Vec<Thread<C>> {
     every
         .iter()
         .filter(|thread| {
             ids.map_or_else(
-                || session.is_none_or(|s| thread.session.as_deref() == Some(s)),
+                || {
+                    session.is_none_or(|s| thread.session.as_deref() == Some(s))
+                        || judged.contains(&thread.id)
+                },
                 |ids| ids.contains(&thread.id),
             )
         })
