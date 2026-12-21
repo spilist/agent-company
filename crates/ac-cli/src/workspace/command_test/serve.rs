@@ -102,10 +102,8 @@ impl Workspace {
         if let Ok(seconds) = std::fs::read_to_string(self.directory.path().join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
         }
-        if self.directory.path().join("silence-fast").exists() {
+        if let Ok(v) = std::fs::read_to_string(self.directory.path().join("silence-fast")) {
             server.env("AC_WORKER_SILENCE_TICK_SECONDS", "1");
-        }
-        if let Ok(v) = std::fs::read_to_string(self.directory.path().join("silence-seconds")) {
             server.env("AC_WORKER_SILENCE_SECONDS", v.trim());
         }
         if self.directory.path().join("login-fast").exists() {
@@ -353,7 +351,6 @@ fn each_repository_lists_its_documents_from_the_checkout_this_machine_maps_it_to
         .collect();
     assert_eq!(keys, ["area:ac:first", "other"]);
 }
-
 #[test]
 fn terminal_sidebar_rejects_worker_credentials() {
     let w = Workspace::new();

@@ -33,10 +33,7 @@ fn silent_controller_with(peers: &[&str], more: &[&str], silence_seconds: Option
     git(&project, &["init", "--quiet"]);
     git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
     fs::write(w.directory.path().join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
-    fs::write(w.directory.path().join("silence-fast"), "").unwrap();
-    if let Some(seconds) = silence_seconds {
-        fs::write(w.directory.path().join("silence-seconds"), seconds).unwrap();
-    }
+    fs::write(w.directory.path().join("silence-fast"), silence_seconds.unwrap_or("")).unwrap();
     w.start();
     roster(&w, peers);
     w
