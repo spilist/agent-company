@@ -6,8 +6,7 @@ pub fn cron_quiet(live: bool, unknown: bool) -> bool {
     !live && !unknown
 }
 
-/// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
-/// is never owned by ac, and revocation removes only an entry ac previously added.
+/// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry is never owned by ac, and revocation removes only an entry ac previously added.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn trust_add(consented: bool, present: bool) -> bool {
@@ -20,8 +19,7 @@ pub fn trust_remove(consented: bool, owned: bool, unchanged: bool) -> bool {
     (!consented && owned) && unchanged
 }
 
-/// A waiting sortie or explicitly requested reported repair may be restarted only after an
-/// authorized newer message, once its old worker is gone. A registered next name is not retried.
+/// A waiting sortie or explicitly requested reported repair may be restarted only after an authorized newer message, once its old worker is gone. A registered next name is not retried.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn resume(eligible: bool, newer: bool, held: bool, registered: bool) -> bool {
@@ -86,8 +84,7 @@ pub fn retry_due(now: u64, deadline: u64) -> bool {
     deadline <= now
 }
 
-/// A ready task must also be released by its goal, have a usable route and be free of
-/// a take, hold, open predecessor question or automatic installation incident.
+/// A ready task must also be released by its goal, have a usable route and be free of a take, hold, open predecessor question or automatic installation incident.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool, routed: bool, incident: bool, goal_allows: bool) -> bool {
