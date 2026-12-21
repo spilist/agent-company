@@ -128,11 +128,13 @@ fn heartbeat(
     every: Duration,
     mut ping: impl FnMut() -> Result<Value>,
 ) {
+    let mut ping_now = true;
     let mut last = Instant::now();
     while !over.load(std::sync::atomic::Ordering::Relaxed) {
-        if last.elapsed() >= every {
+        if ping_now || last.elapsed() >= every {
             let _ = ping();
             last = Instant::now();
+            ping_now = false;
         }
         std::thread::sleep(every.min(Duration::from_millis(200)));
     }
@@ -320,6 +322,49 @@ mod tests {
         assert!(
             HEARTBEAT < Duration::from_secs(1800) / 3,
             "three pings fit in the default threshold"
+        );
+    }
+
+    #[test]
+    fn a_turn_pings_before_the_first_interval() {
+        let over = std::sync::atomic::AtomicBool::new(false);
+        let pings = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                heartbeat(&over, Duration::from_secs(60), || {
+                    pings.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Ok(json!({}))
+                })
+            });
+            let began = Instant::now();
+            while pings.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+                assert!(
+                    began.elapsed() < Duration::from_secs(2),
+                    "no immediate ping"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            over.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+    }
+
+    #[test]
+    fn the_minimum_silence_threshold_outlasts_a_wake_and_three_heartbeats() {
+        use crate::workspace::worker::machines::silence::{
+            MIN_SILENCE_SECONDS, SESSION_RECORD_INTERVAL,
+        };
+        let timer = include_str!("../../../../../deploy/agent-company-member@.timer");
+        assert!(timer.lines().any(|line| line == "OnCalendar=*:0/10"));
+        let wake = Duration::from_secs(10 * 60);
+        let jitter = Duration::from_secs(20 + 60);
+        let minimum = Duration::from_secs(MIN_SILENCE_SECONDS);
+        assert!(
+            wake + jitter < minimum + SESSION_RECORD_INTERVAL,
+            "the next wake can be heard before silence"
+        );
+        assert!(
+            HEARTBEAT * 3 <= minimum + SESSION_RECORD_INTERVAL,
+            "three heartbeats fit before the minimum threshold expires"
         );
     }
 

@@ -25,7 +25,7 @@ fn one_pass(w: &Workspace) {
     until("the next silence pass", || get_ms(w, "silence_alive_at").filter(|at| *at > started));
 }
 
-fn silent_controller(peers: &[&str], more: &[&str]) -> Workspace {
+fn silent_controller_with(peers: &[&str], more: &[&str], silence_seconds: Option<&str>) -> Workspace {
     let mut w = controller(peers, more);
     w.stop();
     let project = w.directory.path().join("controller-project");
@@ -34,9 +34,16 @@ fn silent_controller(peers: &[&str], more: &[&str]) -> Workspace {
     git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
     fs::write(w.directory.path().join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
     fs::write(w.directory.path().join("silence-fast"), "").unwrap();
+    if let Some(seconds) = silence_seconds {
+        fs::write(w.directory.path().join("silence-seconds"), seconds).unwrap();
+    }
     w.start();
     roster(&w, peers);
     w
+}
+
+fn silent_controller(peers: &[&str], more: &[&str]) -> Workspace {
+    silent_controller_with(peers, more, None)
 }
 
 fn slots_free(peer: &Peer) -> bool {
@@ -220,4 +227,27 @@ fn a_silent_standing_member_gives_back_running_work_task_by_task_and_keeps_its_w
     writer.execute_batch("COMMIT").unwrap();
     assert_eq!(get(&w, held.trim(), "heard", "").0, 200);
     assert!(get_ms(&w, "heard_session_cron-held").is_some());
+}
+
+#[test]
+fn a_short_configured_threshold_keeps_a_live_cron_turn_and_still_expires_silence() {
+    let w = silent_controller_with(&[], &["second"], Some("120"));
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("cron-far", "commander", json!({"operation":"register","session":"cron-far","engine":"claude","provider_session":"cron-far","label":"cron-far"}));
+    w.apply("cron-far-grant", "commander", json!({"operation":"grant","session":"cron-far","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Standing member"}));
+    assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("cron-far").output().unwrap().status.success());
+    w.apply("take-a", "cron-far", json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    let now = time();
+    set(&w, "silence_since", now - 120 * MINUTE);
+    set(&w, "heard_session_cron-far", now - 3 * MINUTE);
+    one_pass(&w);
+    let view = w.show();
+    assert_eq!(task(&view, TASK)["state"]["phase"], "running", "a live standing turn under a configured 120s threshold keeps its task");
+    assert_eq!(thread(&view, TASK)["session"], "cron-far");
+    assert!(said(&view, TASK).is_empty(), "{:?}", said(&view, TASK));
+    set(&w, "heard_session_cron-far", now - 17 * MINUTE);
+    until("the silent standing turn to return", || (task(&w.show(), TASK)["state"]["phase"] == "ready").then_some(()));
+    let view = w.show();
+    assert_eq!(thread(&view, TASK)["session"], MAIN);
+    assert!(said(&view, TASK)[0].contains("cron-far has been silent"), "{:?}", said(&view, TASK));
 }

@@ -18,15 +18,19 @@ use std::{
 };
 
 const OUTAGE_RESTARTS_OBSERVATION_MS: u64 = 120_000;
-const SESSION_RECORD_INTERVAL: Duration = Duration::from_secs(60);
+pub(in crate::workspace::worker) const MIN_SILENCE_SECONDS: u64 = 900;
+pub(in crate::workspace::worker) const SESSION_RECORD_INTERVAL: Duration = Duration::from_secs(60);
 
-fn threshold_ms() -> u64 {
-    std::env::var("AC_WORKER_SILENCE_SECONDS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
+fn threshold_seconds(raw: Option<&str>) -> u64 {
+    raw.and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)
         .unwrap_or(1800)
-        * 1000
+        .max(MIN_SILENCE_SECONDS)
+}
+
+fn threshold_ms() -> u64 {
+    threshold_seconds(std::env::var("AC_WORKER_SILENCE_SECONDS").ok().as_deref())
+        .saturating_mul(1000)
 }
 
 fn state(root: &Path, wait: Duration) -> Result<Connection> {
@@ -466,5 +470,25 @@ pub(in crate::workspace) fn tick(root: &Path, endpoint: &str) -> Result<Option<D
         Ok(None)
     } else {
         Err(problems.join("; ").into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_configured_threshold_below_the_minimum_is_raised_to_it_and_large_values_saturate() {
+        assert_eq!(threshold_seconds(None), 1800);
+        assert_eq!(threshold_seconds(Some("nonsense")), 1800);
+        assert_eq!(threshold_seconds(Some("0")), 1800);
+        assert_eq!(threshold_seconds(Some("120")), MIN_SILENCE_SECONDS);
+        assert_eq!(threshold_seconds(Some("300")), MIN_SILENCE_SECONDS);
+        assert_eq!(threshold_seconds(Some("900")), 900);
+        assert_eq!(threshold_seconds(Some("1800")), 1800);
+        assert_eq!(
+            threshold_seconds(Some("18446744073709552")).saturating_mul(1000),
+            u64::MAX
+        );
     }
 }
