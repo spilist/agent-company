@@ -174,9 +174,7 @@ fn parse_snapshot(bytes: &[u8]) -> Option<Snapshot> {
     }
     let mut model_credits = Vec::new();
     for credit in credits {
-        let Some(credit) = credit.as_object() else {
-            continue;
-        };
+        let credit = credit.as_object()?;
         let patterns = match credit.get("models") {
             Some(Value::Array(patterns)) => patterns,
             _ => return None,

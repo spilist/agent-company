@@ -235,6 +235,15 @@ fn http_failures_recover_without_leaking_key_or_body() {
             })
             .to_string(),
         ),
+        (
+            200,
+            json!({
+                "object":"credits","currency":"USD","balance":0,"credit_limit":null,
+                "available_balance":0,"model_credits":[null],
+                "key":{"status":"active","suspension_reason":null,"spending_limit":null}
+            })
+            .to_string(),
+        ),
         (200, body()),
     ]);
     let at = 1_790_000_000_000;
@@ -250,9 +259,12 @@ fn http_failures_recover_without_leaking_key_or_body() {
     let indeterminate = observe(&format!("{base}/v1/credits"), Some(canary), || at + 4);
     assert_eq!(indeterminate.error, Some(Error::Invalid));
     assert_eq!(indeterminate.snapshot, None);
-    let recovered = observe(&format!("{base}/v1/credits"), Some(canary), || at + 5);
+    let non_object = observe(&format!("{base}/v1/credits"), Some(canary), || at + 5);
+    assert_eq!(non_object.error, Some(Error::Invalid));
+    assert_eq!(non_object.snapshot, None);
+    let recovered = observe(&format!("{base}/v1/credits"), Some(canary), || at + 6);
     assert_eq!(recovered.error, None);
-    assert_eq!(recovered.observed_at, at + 5);
+    assert_eq!(recovered.observed_at, at + 6);
     assert_eq!(
         recovered.snapshot.as_ref().unwrap().balance_micros,
         12_340_000
@@ -262,7 +274,7 @@ fn http_failures_recover_without_leaking_key_or_body() {
         5_000_000
     );
     let seen = requests.lock().unwrap();
-    assert_eq!(seen.len(), 6);
+    assert_eq!(seen.len(), 7);
     assert!(
         seen.iter()
             .all(|request| request.contains(&format!("Bearer {canary}")))
@@ -311,7 +323,6 @@ fn irrelevant_malformed_model_credits_are_ignored_and_exact_patterns_match() {
     value["model_credits"] = json!([
         {"models":["other/*"]},
         {"models":[]},
-        "not an object",
         {"models":["deepseek/deepseek-v4.1-flash-eco"],"remaining":1.25,"expires_at":"2026-12-31T00:00:00Z"},
         {"models":["deepseek*"],"remaining":9.0,"expires_at":"2026-12-31T00:00:00Z"}
     ]);
@@ -319,8 +330,43 @@ fn irrelevant_malformed_model_credits_are_ignored_and_exact_patterns_match() {
     assert_eq!(parsed.model_credits.len(), 1);
     assert_eq!(parsed.model_credits[0].remaining_micros, 1_250_000);
     let mut broken = value.clone();
-    broken["model_credits"][3]["remaining"] = json!(null);
+    broken["model_credits"][2]["remaining"] = json!(null);
     assert!(parse_snapshot(broken.to_string().as_bytes()).is_none());
+}
+
+#[test]
+fn non_object_model_credit_entries_are_invalid_not_no_credit() {
+    for entry in [
+        json!(null),
+        json!("not an object"),
+        json!(7),
+        json!([]),
+        json!(true),
+    ] {
+        let mut value: Value = serde_json::from_str(&body()).unwrap();
+        value["model_credits"] = json!([entry.clone()]);
+        assert!(
+            parse_snapshot(value.to_string().as_bytes()).is_none(),
+            "{entry}"
+        );
+        value["model_credits"] = json!([
+            {"models":["other/*"],"remaining":1.0,"expires_at":"2026-12-31T00:00:00Z"},
+            entry.clone()
+        ]);
+        assert!(
+            parse_snapshot(value.to_string().as_bytes()).is_none(),
+            "{entry}"
+        );
+    }
+    let mut value: Value = serde_json::from_str(&body()).unwrap();
+    value["model_credits"] =
+        json!([{"models":["other/*"],"remaining":1.0,"expires_at":"2026-12-31T00:00:00Z"}]);
+    assert!(
+        parse_snapshot(value.to_string().as_bytes())
+            .unwrap()
+            .model_credits
+            .is_empty()
+    );
 }
 
 #[test]
