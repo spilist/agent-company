@@ -79,12 +79,12 @@ pub(super) fn publish(
     endpoint: &str,
     main: Option<&str>,
     startup: bool,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let directory = folder("replies").ok_or("No runtime directory for reply routing")?;
     storage::create_directory(&directory)?;
     let name = storage::digest(endpoint.as_bytes());
     let mut wanted = BTreeMap::new();
-    let mut held: Option<Box<dyn std::error::Error>> = None;
+    let mut held = Vec::new();
     if let Some(main) = main {
         let credential = credentials::file(root, main)?;
         let assigned = db
@@ -97,7 +97,7 @@ pub(super) fn publish(
         for thread in assigned.iter().chain(requests) {
             match validate_key(thread) {
                 Ok(_) => drop(wanted.insert(thread.clone(), route.clone())),
-                Err(error) => drop(held.get_or_insert(error)),
+                Err(error) => held.push(format!("{thread}: {error}")),
             }
         }
     }
@@ -110,15 +110,15 @@ pub(super) fn publish(
         if !wanted.contains_key(&thread)
             && let Err(error) = retire_thread(root, &entry.path(), &name)
         {
-            held.get_or_insert(error);
+            held.push(format!("{thread}: {error}"));
         }
     }
     for (thread, content) in wanted {
         if let Err(error) = publish_thread(root, &directory, &name, &thread, &content, startup) {
-            held.get_or_insert(error);
+            held.push(format!("{thread}: {error}"));
         }
     }
-    held.map_or(Ok(()), Err)
+    Ok(held)
 }
 
 fn retire_thread(root: &Path, dir: &Path, name: &str) -> Result<()> {

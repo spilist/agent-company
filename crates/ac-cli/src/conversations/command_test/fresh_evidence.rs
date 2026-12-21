@@ -315,3 +315,31 @@ fn isolated_repeats_need_a_common_second_even_with_old_meta_evidence() {
         unknown(&read(&twin, &[(second, "again")]), &[1]);
     }
 }
+
+#[test]
+fn automated_rows_out_of_order_with_the_receipts_cannot_hide_a_new_prompt() {
+    let first = || person("p-1", 10, "first");
+    let shown = |rows: &[Value], receipts: &[(i64, &str)], id: i64| {
+        let (shown, warning) = read_both(rows, receipts);
+        unknown(&shown, &[id]);
+        assert!(warning.contains("could not be matched"), "{warning}");
+    };
+    let before = [meta("m-1", 2, "check"), first()];
+    shown(&before, &[(10, "first"), (27, "check")], 2);
+    shown(
+        &[person("p-0", 1, "zero"), before[0].clone(), first()],
+        &[(1, "zero"), (10, "first"), (27, "check")],
+        3,
+    );
+    shown(&before[..1], &[(27, "check")], 1);
+    shown(
+        &[first(), meta("m-1", 30, "check")],
+        &[(5, "check"), (10, "first")],
+        1,
+    );
+    let current = read(
+        &[first(), meta("m-1", 26, "check")],
+        &[(10, "first"), (27, "check")],
+    );
+    assert_eq!(current["freshness"]["captured_later"], 0, "{current}");
+}

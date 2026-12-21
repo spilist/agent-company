@@ -18,7 +18,7 @@ use std::{collections::BTreeMap, fs, path::Path, sync::Mutex, time::Duration};
 mod capability;
 use capability::escape_available;
 
-static MARK_LOCK: Mutex<()> = Mutex::new(());
+static HELD_ROUTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn sync(
     folder: &Path,
@@ -52,7 +52,7 @@ pub(in crate::workspace) fn mark(
     endpoint: &str,
     scope: Mark<'_>,
 ) -> Result<(BTreeMap<String, bool>, bool)> {
-    let _guard = MARK_LOCK.lock().map_err(|_| "Hook marker lock failed")?;
+    let mut told = HELD_ROUTES.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
     for row in attempts::marker_rows(db, &scope)? {
         let held = waiting.entry(row.session).or_default();
@@ -93,7 +93,11 @@ pub(in crate::workspace) fn mark(
         matches!(scope, Mark::Startup),
     );
     if main.is_some() {
-        routes?;
+        let held = routes?;
+        if *told != held {
+            eprintln!("Reply routes not published: [{}]", held.join("; "));
+            *told = held;
+        }
     }
     let marked =
         folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());

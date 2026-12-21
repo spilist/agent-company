@@ -197,6 +197,7 @@ Adapters of other providers list nothing.
 Only an `Automated` result counts. Rows with no positive mark, or with conflicting marks, are not evidence.
 [account](statements/fresh/reconcile.rs#account) pairs each receipt still unmatched after alignment with these records of its own source.
 Pairs are formed one to one in source order, by complete text, within 60 seconds of the receipt, and never with a row the archive already holds.
+A record cannot precede the source's first receipt, or fall outside the matched receipts on either side of the one it accounts for, since it would then belong to a prompt captured at another time or not at all.
 `captures.unarchived` lists each pair as `{id, evidence}`, where evidence is `automated:<mark>` (an origin kind, `meta` or `system`) or `withdrawn`.
 A withdrawn receipt is also named on stderr, because the agent never received it.
 Every other receipt stays in `unmatched_ids`, as do receipts of other providers.

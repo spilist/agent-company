@@ -42,6 +42,7 @@ fn account(
     archived: &[ArchivedUser],
     open: &[usize],
     evidence: &[Vec<Record>],
+    limits: &[(i64, i64)],
 ) -> Vec<Option<Basis>> {
     let stored: HashSet<&str> = archived.iter().map(|user| user.event.as_str()).collect();
     let mut cursor = vec![0; evidence.len()];
@@ -53,15 +54,44 @@ fn account(
             let offset = records[cursor[source]..].iter().position(|record| {
                 record.text == row.text
                     && record.id.as_deref().is_none_or(|id| !stored.contains(id))
-                    && record
-                        .second
-                        .is_some_and(|second| second.abs_diff(at) <= EVIDENCE_WINDOW)
+                    && record.second.is_some_and(|second| {
+                        let (first, last) = limits[index];
+                        second.abs_diff(at) <= EVIDENCE_WINDOW && first <= second && second <= last
+                    })
             })?;
             let found = cursor[source] + offset;
             cursor[source] = found + 1;
             Some(records[found].basis.clone())
         })
         .collect()
+}
+
+fn evidence_limits(hooks: &HookData, matched: &[Option<i64>]) -> Vec<(i64, i64)> {
+    let mut limits = vec![(i64::MAX, i64::MAX); hooks.rows.len()];
+    let mut first = vec![None; hooks.source_pairs.len()];
+    let mut last = vec![i64::MAX; hooks.source_pairs.len()];
+    let located = |index: usize| {
+        let row = &hooks.rows[index];
+        Some((row.source?, row.at?, matched[index]))
+    };
+    for index in 0..hooks.rows.len() {
+        if let Some((source, at, event)) = located(index) {
+            let floor = first[source].get_or_insert(at);
+            limits[index].0 = *floor;
+            if let Some(event) = event {
+                *floor = (*floor).max(at.min(event));
+            }
+        }
+    }
+    for index in (0..hooks.rows.len()).rev() {
+        if let Some((source, at, event)) = located(index) {
+            limits[index].1 = last[source];
+            if let Some(event) = event {
+                last[source] = last[source].min(at.max(event));
+            }
+        }
+    }
+    limits
 }
 
 fn align(
@@ -152,16 +182,18 @@ pub(super) fn reconcile(
             *first = (*first).min(second);
             *last = (*last).max(second);
             *receipt = (*receipt).max(at);
-            Some(entry.sender)
+            Some((entry.sender, second))
         })
         .collect();
+    let matched: Vec<_> = senders.iter().map(|s| s.map(|(_, second)| second)).collect();
+    let limits = evidence_limits(hooks, &matched);
     let open: Vec<usize> = (0..hooks.rows.len())
         .filter(|&index| matches[index].is_none())
         .collect();
     let mut accounted = open
         .iter()
         .copied()
-        .zip(account(hooks, archived, &open, evidence))
+        .zip(account(hooks, archived, &open, evidence, &limits))
         .peekable();
     let mut result = Captures::default();
     for (index, (row, sender)) in hooks.rows.iter().zip(senders).enumerate() {
@@ -169,7 +201,7 @@ pub(super) fn reconcile(
             let (first, last, receipt) = spans[source];
             first <= receipt && at <= last
         });
-        match sender.filter(|_| covered) {
+        match sender.filter(|_| covered).map(|(sender, _)| sender) {
             Some(Sender::Person) => result.person += 1,
             Some(Sender::SentByAc) => result.sent_by_ac += 1,
             Some(Sender::Automated) => result.automated += 1,
