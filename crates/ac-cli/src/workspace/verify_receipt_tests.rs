@@ -291,3 +291,51 @@ fn a_receipt_pushed_from_another_clone_admits_only_its_own_tree_and_environment(
         "a carried receipt must not be copied into the checkout's own receipts"
     );
 }
+
+#[test]
+fn docs_scope_does_not_require_unrun_lean_or_playwright_pins_in_the_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    git(repo, &["init", "-qb", "main"]);
+    git(repo, &["config", "user.name", "Worker"]);
+    git(
+        repo,
+        &["config", "user.email", concat!("worker@", "example.test")],
+    );
+    fs::write(
+        repo.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.100.1\"\n",
+    )
+    .unwrap();
+    fs::write(repo.join(".node-version"), "26.14.0\n").unwrap();
+    fs::create_dir_all(repo.join("tools/xtask")).unwrap();
+    fs::write(repo.join("tools/xtask/pins.rs"), pins_rs()).unwrap();
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-qm", "docs tree"]);
+    let commit = git(repo, &["rev-parse", "HEAD"]);
+    let tree = git(repo, &["rev-parse", "HEAD^{tree}"]);
+    let fields = EnvironmentFields {
+        os: "linux".into(),
+        arch: "x86_64".into(),
+        rustc: "1.100.1".into(),
+        cargo: "1.100.1".into(),
+        node: "26.14.0".into(),
+        npm: "missing".into(),
+        lake: "missing".into(),
+        playwright: "missing".into(),
+        awiki: "0.8.0".into(),
+        shear: "1.14.1".into(),
+        deny: "0.22.3".into(),
+        elan: "missing".into(),
+        tlc: "missing".into(),
+        nose: "bbbbbbbbbbbbbbbb".into(),
+        env: "cccccccccccccccc".into(),
+        bwrap: "missing".into(),
+        strace: "missing".into(),
+        java: "missing".into(),
+        chromium: "missing".into(),
+    };
+    write_receipt(repo, &tree, &receipt_text(&tree, &fields, "docs", 123));
+    let accepted = admission(repo, Some(&commit), Some(&fields.canonical()));
+    assert!(accepted.receipt.is_some(), "{:?}", accepted.reason);
+}

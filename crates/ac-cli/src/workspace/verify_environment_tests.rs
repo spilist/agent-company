@@ -63,3 +63,34 @@ fn descriptor_worst_case_stays_within_the_carried_receipt_bound() {
     );
     assert!(receipt.len() <= 512, "worst receipt is {}", receipt.len());
 }
+
+#[test]
+fn real_tool_outputs_yield_canonical_version_tokens() {
+    assert_eq!(
+        super::token_from_output("shear", "Version: 1.14.1\n", 12),
+        "1.14.1"
+    );
+    assert_eq!(
+        super::token_from_output("deny", "cargo-deny 0.22.3\n", 12),
+        "0.22.3"
+    );
+    assert_eq!(
+        super::token_from_output("elan", "elan 4.5.0 (36ddaff58 2026-11-30)\n", 12),
+        "4.5.0"
+    );
+    assert_eq!(
+        super::token_from_output("strace", "strace -- version 5.16\n", 12),
+        "5.16"
+    );
+    assert_eq!(
+        super::token_from_output("java", "openjdk version \"17.0.21.1\" 2026-11-17\n", 12),
+        "17.0.21.1"
+    );
+    assert!(super::parse_pins(
+        "[toolchain]\nchannel = \"1.100.1\"\n",
+        None,
+        "26.14.0\n",
+        None,
+        "pub const AWIKI: &str = \"0.8.0\";\npub const SHEAR: &str = \"1.14.1\";\npub const DENY: &str = \"0.22.3\";\npub const ELAN: &str = \"4.5.0\";\nconst TLC_SHA: &str = \"936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88\";",
+    ).is_ok());
+}

@@ -262,7 +262,6 @@ impl EnvironmentFields {
                 &self.deny,
                 &self.elan,
                 &self.tlc,
-                &self.nose,
                 &self.env,
                 &self.bwrap,
                 &self.strace,
@@ -279,7 +278,6 @@ impl EnvironmentFields {
                 &self.awiki,
                 &self.shear,
                 &self.deny,
-                &self.nose,
                 &self.env,
             ],
             Scope::Docs => vec![
@@ -291,7 +289,6 @@ impl EnvironmentFields {
                 &self.awiki,
                 &self.shear,
                 &self.deny,
-                &self.nose,
                 &self.env,
             ],
         }

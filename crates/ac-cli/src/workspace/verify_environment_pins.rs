@@ -47,9 +47,9 @@ fn pin_const(source: &str, name: &str) -> Option<String> {
 
 pub(crate) fn parse_pins(
     rust_toml: &str,
-    lean_toolchain: &str,
+    lean_toolchain: Option<&str>,
     node_version: &str,
-    package_json: &str,
+    package_json: Option<&str>,
     pins_rs: &str,
 ) -> Result<Pins, String> {
     let rust = rust_toml
@@ -60,25 +60,34 @@ pub(crate) fn parse_pins(
         })
         .ok_or("report tree rust-toolchain.toml has no channel pin")?;
     let lean = lean_toolchain
-        .trim()
-        .rsplit_once(':')
-        .map_or(lean_toolchain.trim(), |(_, v)| v)
-        .trim_start_matches('v')
-        .to_owned();
+        .map(|toolchain| {
+            toolchain
+                .trim()
+                .rsplit_once(':')
+                .map_or(toolchain.trim(), |(_, v)| v)
+                .trim_start_matches('v')
+                .to_owned()
+        })
+        .unwrap_or_default();
     let node = node_version.trim().trim_start_matches('v').to_owned();
-    let package: serde_json::Value = serde_json::from_str(package_json)
-        .map_err(|e| format!("report tree web/package.json: {e}"))?;
-    let playwright = package["devDependencies"]["@playwright/test"]
-        .as_str()
-        .or_else(|| package["dependencies"]["@playwright/test"].as_str())
-        .map(|v| v.trim_start_matches(['^', '~', '=']).to_owned())
-        .ok_or("report tree web/package.json has no @playwright/test pin")?;
+    let playwright = match package_json {
+        Some(source) => {
+            let package: serde_json::Value = serde_json::from_str(source)
+                .map_err(|e| format!("report tree web/package.json: {e}"))?;
+            package["devDependencies"]["@playwright/test"]
+                .as_str()
+                .or_else(|| package["dependencies"]["@playwright/test"].as_str())
+                .map(|v| v.trim_start_matches(['^', '~', '=']).to_owned())
+                .ok_or("report tree web/package.json has no @playwright/test pin")?
+        }
+        None => String::new(),
+    };
     let awiki = pin_const(pins_rs, "AWIKI").ok_or("report tree pins.rs has no AWIKI pin")?;
     let shear = pin_const(pins_rs, "SHEAR").ok_or("report tree pins.rs has no SHEAR pin")?;
     let deny = pin_const(pins_rs, "DENY").ok_or("report tree pins.rs has no DENY pin")?;
     let elan = pin_const(pins_rs, "ELAN").ok_or("report tree pins.rs has no ELAN pin")?;
     let tlc_sha = pin_const(pins_rs, "TLC_SHA").ok_or("report tree pins.rs has no TLC_SHA pin")?;
-    if rust.is_empty() || lean.is_empty() || node.is_empty() || playwright.is_empty() {
+    if rust.is_empty() || node.is_empty() {
         return Err("report tree has an empty verification pin".into());
     }
     Ok(Pins {

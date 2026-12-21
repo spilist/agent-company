@@ -42,17 +42,17 @@ fn verify_command(root: &Path, program: &str, args: &[&str]) -> Option<String> {
         }
     }
     let out = cmd.output().ok()?;
-    Some(format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    ))
+    out.status.success().then(|| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    })
 }
 
 fn tool_version(root: &Path, program: &str, args: &[&str]) -> String {
-    verify_command(root, program, args)
-        .filter(|_| true)
-        .unwrap_or_else(|| "missing".into())
+    verify_command(root, program, args).unwrap_or_else(|| "missing".into())
 }
 
 fn relevant_env_digest() -> String {
@@ -66,7 +66,6 @@ fn relevant_env_digest() -> String {
                     | "CARGO_ENCODED_RUSTFLAGS"
                     | "RUSTC"
                     | "RUSTC_WRAPPER"
-                    | "RUSTUP_HOME"
                     | "RUSTUP_TOOLCHAIN"
                     | "NODE_OPTIONS"
                     | "NODE_ENV"
@@ -81,6 +80,10 @@ fn relevant_env_digest() -> String {
             ) || (k.starts_with("CARGO_")
                 && k != "CARGO_MANIFEST_DIR"
                 && k != "CARGO_MANIFEST_PATH"
+                && k != "CARGO_HOME"
+                && k != "CARGO_TARGET_DIR"
+                && k != "RUSTUP_HOME"
+                && !k.ends_with("_DIR")
                 && !k.starts_with("CARGO_PKG_"));
             include.then_some((k, v))
         })
@@ -171,6 +174,12 @@ fn installed(hash: &mut Sha256, root: &Path, path: &Path) -> Result<(), String> 
         if total != meta.len() {
             return Err("browser changed while reading".into());
         }
+    } else if meta.file_type().is_symlink() {
+        let target = fs::read_link(path).map_err(|e| e.to_string())?;
+        let target = target.strip_prefix(root).unwrap_or(&target);
+        let bytes = target.as_os_str().as_encoded_bytes();
+        hash.update(bytes.len().to_le_bytes());
+        hash.update(bytes);
     } else {
         return Err("unsupported browser file".into());
     }
@@ -273,8 +282,8 @@ impl Observed {
             lake: value("lake", 12),
             playwright: token_from_output("playwright", &self.playwright_raw, 12),
             awiki: value("awiki", 12),
-            shear: value("cargo-shear", 12),
-            deny: value("cargo-deny", 12),
+            shear: token_from_output("shear", self.raw_for("cargo-shear"), 12),
+            deny: token_from_output("deny", self.raw_for("cargo-deny"), 12),
             elan: value("elan", 12),
             tlc: self.tlc.clone(),
             nose: self.nose.clone(),

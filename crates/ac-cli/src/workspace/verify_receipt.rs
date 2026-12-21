@@ -228,17 +228,28 @@ fn carried(checkout: &Path, tree: &str) -> Marker {
     }
 }
 
-pub(crate) fn pins_for_tree(checkout: &Path, tree: &str) -> Result<Pins, String> {
+pub(crate) fn pins_for_tree(checkout: &Path, tree: &str, scope: Scope) -> Result<Pins, String> {
     let file = |path: &str| {
         git_output(checkout, &["show", &format!("{tree}:{path}")]).ok_or_else(|| {
             format!("report tree is missing {path} to establish the expected environment")
         })
     };
+    let optional = |path: &str| git_output(checkout, &["show", &format!("{tree}:{path}")]);
+    let lean = if scope == Scope::Full {
+        Some(file("lean-toolchain")?)
+    } else {
+        optional("lean-toolchain")
+    };
+    let package = if scope == Scope::Full {
+        Some(file("web/package.json")?)
+    } else {
+        optional("web/package.json")
+    };
     verify_environment::parse_pins(
         &file("rust-toolchain.toml")?,
-        &file("lean-toolchain")?,
+        lean.as_deref(),
         &file(".node-version")?,
-        &file("web/package.json")?,
+        package.as_deref(),
         &file("tools/xtask/pins.rs")?,
     )
 }
@@ -289,7 +300,7 @@ pub(crate) fn admission(
                         "verification receipt environment does not match the report's expected environment; rerun `cargo xtask verify` in the current environment and submit a new report".into(),
                     );
                 }
-                let pins = match pins_for_tree(checkout, &tree) {
+                let pins = match pins_for_tree(checkout, &tree, scope) {
                     Ok(pins) => pins,
                     Err(error) => return Admission::rejected(Some(tree), error),
                 };
