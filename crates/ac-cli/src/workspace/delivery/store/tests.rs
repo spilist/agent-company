@@ -86,6 +86,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         CREATE TABLE workspace_occurrences(key TEXT UNIQUE, kind TEXT, source TEXT, ended_at TEXT);
         CREATE TABLE workspace_questions(sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, supersedes TEXT, document TEXT NOT NULL) STRICT;
         CREATE TABLE workspace_answers(id TEXT PRIMARY KEY, question TEXT NOT NULL) STRICT;
+        CREATE TABLE workspace_issue_watches(question TEXT PRIMARY KEY, stopped_at TEXT) STRICT;
         CREATE TABLE workspace_returns(thread TEXT NOT NULL, session TEXT NOT NULL, through_sequence INTEGER NOT NULL) STRICT;
         CREATE TABLE workspace_deliveries(id TEXT PRIMARY KEY,session TEXT,thread TEXT,generation INTEGER,document TEXT,problem TEXT,seen_at TEXT);
         CREATE INDEX workspace_delivery_route ON workspace_deliveries(session, thread, generation);

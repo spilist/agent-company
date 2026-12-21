@@ -1,5 +1,6 @@
 mod notice;
-mod support;
+pub(crate) mod support;
+pub(crate) use super::authority::decision_authority;
 use super::{
     Result, authority,
     generated::{self, Facts},
@@ -19,18 +20,14 @@ pub(super) use support::{
     Anchor, append_anchored, append_comment, append_notice, append_with_images, authority_text,
     event, nonblank, validate_consumer,
 };
-pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
-    let Some(capability) = generated::action_capability(request.command.action()) else {
-        return Ok((request.actor == "commander").then_some(Authority::Commander));
-    };
-    authority::find(
-        db,
-        &request.actor,
-        support::target_key(db, request)?.as_deref(),
-        capability,
-    )
-}
-pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
+
+pub fn execute(
+    db: &Connection,
+    root: &Path,
+    request: &Request,
+    at: &str,
+    issue_baseline: Option<Result<super::issue_watch::Baseline>>,
+) -> Result<Value> {
     if request.key.len() > 96 {
         return Err("Workspace request keys must be at most 96 bytes".into());
     }
@@ -127,7 +124,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         | Command::WithdrawQuestion { .. }
         | Command::Interpret { .. }
         | Command::Work { .. }
-        | Command::Reconcile { .. } => super::conversation::execute(db, root, request, at),
+        | Command::Reconcile { .. } => {
+            super::conversation::execute(db, root, request, at, issue_baseline)
+        }
         Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),
         Command::Propose { .. }
         | Command::Review { .. }
