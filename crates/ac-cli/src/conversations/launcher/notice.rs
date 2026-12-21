@@ -7,12 +7,6 @@ use std::{
 
 pub(super) const STALE_NOTICE: &str = "context hook source stale";
 
-pub(super) fn event_session(event: Option<&str>) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_str(event?).ok()?;
-    let session = value["session_id"].as_str().filter(|s| !s.is_empty())?;
-    Some(session.to_owned())
-}
-
 fn session_key(session: &str) -> String {
     format!("{:x}", Sha256::digest(session.as_bytes()))
 }

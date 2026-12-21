@@ -7,18 +7,27 @@ use std::{
 };
 
 fn run_launcher(root: &std::path::Path, provider: &str, prompt: &str) -> String {
+    run_event(root, provider, prompt, "UserPromptSubmit")
+}
+
+fn run_event(root: &std::path::Path, provider: &str, prompt: &str, name: &str) -> String {
     let settings = if provider == "codex" {
         include_str!("../../../../../.codex/hooks.json")
     } else {
         include_str!("../../../../../.claude/settings.json")
     };
     let config: Value = serde_json::from_str(settings).unwrap();
-    let args = config["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+    let args = config["hooks"][name][0]["hooks"][0]["command"]
         .as_str()
         .unwrap()
         .split_whitespace()
         .collect::<Vec<_>>();
-    assert_eq!(args, ["ac", "conversations", "launch", provider]);
+    let action = if name == "UserPromptSubmit" {
+        "launch"
+    } else {
+        "pending"
+    };
+    assert_eq!(args, ["ac", "conversations", action, provider]);
     let mut child = Command::new(args[0])
         .env("PATH", root)
         .args(&args[1..])
@@ -224,7 +233,19 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         "in the slot"
     );
     std::fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
+    let markers = root.join("run/agent-company/pending");
+    std::fs::create_dir_all(&markers).unwrap();
+    let silent = || {
+        for name in ["PreToolUse", "Stop", "PostToolBatch"] {
+            std::fs::write(markers.join("linked"), "").unwrap();
+            let event = json!({"hook_event_name":name,"session_id":"linked"}).to_string();
+            let output = run_event(root, "claude", &event, name);
+            assert!(!output.contains("last verified"), "{name}: {output}");
+        }
+    };
+    silent();
     assert!(run("claude", &prompt).contains("last verified"));
+    silent();
     let again = run("claude", &prompt);
     assert!(
         !again.contains("last verified"),

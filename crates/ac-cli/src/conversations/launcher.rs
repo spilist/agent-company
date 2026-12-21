@@ -12,7 +12,7 @@ use std::{
 mod notice;
 mod stamp;
 pub(crate) use notice::retire_session_state;
-use notice::{STALE_NOTICE, event_session, first_notice};
+use notice::{STALE_NOTICE, first_notice};
 use stamp::{source_fresh, source_stamp};
 
 const CURRENT: &str = ".tools/context-current";
@@ -250,29 +250,34 @@ pub(super) fn launch(provider: &str, pending: bool) {
         return;
     }
     let event = input.as_ref().ok().and_then(|v| v.as_deref());
-    let session = event_session(event);
+    let value = event.and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+    let session = value.as_ref().and_then(|v| v["session_id"].as_str());
+    let hook = value
+        .as_ref()
+        .and_then(|v| ac_agents::hook(v).ok().flatten());
     let warned = std::cell::Cell::new(false);
     let stale_asked = std::cell::Cell::new(false);
     let warning = |message: &str| {
         warned.set(true);
-        first_notice(provider, session.as_deref(), "stale", "", false);
+        first_notice(provider, session, "stale", "", false);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
-        if !first_notice(provider, session.as_deref(), "failure", &reason, true) {
+        if !first_notice(provider, session, "failure", &reason, true) {
             return;
         }
         if let Some(agent) = ac_agents::agent(provider)
-            && let Some(raw) = event
-            && let Ok(value) = serde_json::from_str(raw)
-            && let Ok(Some(hook)) = ac_agents::hook(&value)
+            && let (Some(value), Some(hook)) = (&value, &hook)
         {
-            print!("{}", agent.hook_warning(&hook, &value, &reason));
+            print!("{}", agent.hook_warning(hook, value, &reason));
         } else {
             println!("{}", serde_json::json!({"systemMessage":reason}));
         }
     };
     let stale_news = || {
         stale_asked.set(true);
-        first_notice(provider, session.as_deref(), "stale", STALE_NOTICE, true)
+        // Silent events observe staleness without claiming or clearing a notice.
+        hook.as_ref()
+            .is_none_or(|h| super::context_hook::shows_stale_notice(h.moment))
+            && first_notice(provider, session, "stale", STALE_NOTICE, true)
     };
     if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
         warning(
@@ -280,10 +285,10 @@ pub(super) fn launch(provider: &str, pending: bool) {
         )
     }
     if !warned.get() {
-        first_notice(provider, session.as_deref(), "failure", "", false);
+        first_notice(provider, session, "failure", "", false);
     }
     if !stale_asked.get() {
-        first_notice(provider, session.as_deref(), "stale", "", false);
+        first_notice(provider, session, "stale", "", false);
     }
 }
 
