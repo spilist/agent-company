@@ -131,17 +131,22 @@ The [selector](../../../crates/ac-cli/src/workspace/landing/lanes.rs) resumes ev
 The merge hold and installation fence are unchanged, so one report merges while the other lane keeps its binding and waits.
 GitHub keeps a PR's `base.sha` at its creation value after main moves. The queue's own fetch of main at the start of each publication step is what detects a stranded integration.
 A lane gives up an integration only after its Verify run ended or GitHub accepted the cancellation. Runs GitHub is still stopping can briefly exceed two.
+A run that is not listed yet, or a rerun the queue requested and GitHub has not shown, keeps the lane, because releasing it would let that run start unowned.
 Main's blocker is read before any failed or cancelled run, so a restart after the cancellation still sends the blocker to repair.
 A withdrawn report whose PR creation is unknown now costs its own lane. It used to stop the whole queue.
 A stale decision counts as awaiting main's choice while a lane still checks it. Without that, both lanes could re-enter one each.
 
 The [process tests](../../../crates/ac-cli/src/workspace/command_test/serial_queue/lanes.rs) give each integration its own GitHub state and restart the controller between effects.
 
+After installation, compare merged integrations per hour and the run time of failed ones with the 48 hours before 2026-12-21 22:20Z: 167 integrations, 57 merged, 1.19 per hour, 18.7 run hours in the 110 failed ones, median 9.4 minutes.
+Read them from the `pull_request` runs of Verify on `ac-report-*` branches, from `created_at` to `updated_at`, matched to merged pull requests by branch.
+
 Known limits:
 
 - A ready integration in one lane can merge while main is deciding on a parked one, which then needs a new integration and choice.
 - Screen comparison runs inside the supervisor pass, so a slow build delays both lanes.
 - A crash between recording completion and removing the hold files still needs the manual reconciliation in the landing guide.
+- A failed Verify keeps its lane for the one automatic rerun, up to half an hour if the rerun never appears. The simulation predates that rerun, so measure its lane time separately.
 - Main receives more integrations to judge. If its verdicts regularly take longer than Verify, return to `AC_LANDING_LANES=1`.
 
 ## Resuming after progress

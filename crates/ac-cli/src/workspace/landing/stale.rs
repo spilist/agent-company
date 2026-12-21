@@ -125,13 +125,17 @@ fn abandoned(
     work: &super::Work,
     number: u64,
     head: &str,
-    facts: Value,
+    mut facts: Value,
 ) -> super::Result<Value> {
-    if super::manual::stopped(gh, Some(number), head)? {
-        return Ok(facts);
+    match super::manual::stop(gh, number, head)? {
+        super::manual::Stop::Unlisted => Ok(json!({"flight":true,"hold_reason":format!(
+            "Queue report {} waits for the Verify run of {head} before yielding", work.report)})),
+        super::manual::Stop::Cancelled => Ok(facts),
+        super::manual::Stop::Ended(run) => {
+            facts["ended"] = run;
+            Ok(facts)
+        }
     }
-    Ok(json!({"flight":true,"hold_reason":format!(
-        "Queue report {} waits for the Verify run of {head} before yielding", work.report)}))
 }
 
 /// Whether a report other than `report` awaits main's choice on the current base. Without a

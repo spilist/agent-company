@@ -1,5 +1,5 @@
 use super::*;
-use crate::workspace::landing::github::GitHub;
+use crate::workspace::landing::{github::GitHub, github_publish, rerun};
 
 pub(in crate::workspace::landing) fn single_lane() -> Result<bool> {
     match std::env::var("AC_LANDING_LANES").as_deref() {
@@ -30,9 +30,29 @@ pub(in crate::workspace::landing) fn orphaned(
     }
     candidates.retain(|(_, work)| work.task != task);
     if !stale_unresolved(db, &prior)? {
-        withdrawn.push((prior, check["binding"]["head"].clone()));
+        withdrawn.push((prior, check["binding"].clone()));
     }
     Ok(true)
+}
+
+fn withdraw(db: &Connection, gh: &GitHub, work: &Work, binding: &Value) -> Result<()> {
+    let revision = |key: &str| binding[key].as_str().ok_or("Missing publication binding");
+    let (base, head) = (revision("base")?, revision("head")?);
+    let identity = crate::storage::digest(format!("{}:{base}", work.report).as_bytes());
+    let repo = serial::checkout()?;
+    let found = github_publish::lookup(manual::REPO, &identity, head, &repo, gh.executable);
+    let pr = match found {
+        Err(error) if error.is::<github_publish::ClosedUnmerged>() => return Ok(()),
+        found => found?.ok_or("Its confirmed PR is not listed")?,
+    };
+    let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
+    match manual::stop(gh, number, head)? {
+        manual::Stop::Unlisted => Err("Its Verify run is not listed yet".into()),
+        manual::Stop::Ended(run) if rerun::withdrawn(db, work, &run)? => {
+            Err("Its requested rerun is not listed yet".into())
+        }
+        manual::Stop::Ended(_) | manual::Stop::Cancelled => Ok(()),
+    }
 }
 
 pub(in crate::workspace::landing) fn stop_withdrawn(
@@ -44,12 +64,8 @@ pub(in crate::workspace::landing) fn stop_withdrawn(
         repository: manual::REPO,
         executable: Path::new("gh"),
     };
-    for (work, head) in withdrawn {
-        let stopped = head
-            .as_str()
-            .ok_or_else(|| "Missing publication binding".into())
-            .and_then(|head| manual::stopped(&gh, None, head));
-        if let Err(error) = stopped {
+    for (work, binding) in withdrawn {
+        if let Err(error) = withdraw(db, &gh, &work, &binding) {
             pass.reasons
                 .push(format!("Withdrawn report {} held. {error}", work.report));
             continue;
@@ -70,7 +86,6 @@ struct Waiting {
     item: (String, Work),
 }
 
-///
 pub(in crate::workspace::landing) fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,

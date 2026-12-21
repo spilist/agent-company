@@ -161,9 +161,10 @@ journalctl --user -u agent-company-workspace.service -f
 ```
 
 The supervisor publishes and checks up to two integrations at once, each on the current base, and merges one at a time.
-One that fails frees only its own lane. A merge or installation in flight pauses the other lane.
+One that fails frees only its own lane, after the single rerun of its failed jobs. A merge or installation in flight pauses the other lane.
 Once that installation finishes, the other report is integrated, checked and reviewed again on the new main. No earlier approval carries over.
-When main records a blocker, or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane without waiting for the run or its external review. If GitHub refuses, the lane stays held until a later request is accepted or the run ends.
+When main records a blocker, or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane without waiting for the run or its external review. The lane stays held while GitHub refuses the request, has not listed the run yet, or has not shown a rerun the queue asked for. The hold log names which.
+The same applies to a report withdrawn during Verify.
 Set `AC_LANDING_LANES=1` in the service settings to claim one lane at a time. Do this and let the queue drain to one before installing a version older than the two-lane queue, which stops on a second lane.
 After a changed check, a completed screen capture, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
 The follow-up selects work again under a new lock. Pending CI and uncertain results keep the usual polling interval.
@@ -175,8 +176,7 @@ The queue checks the changed files and the current review again after Verify suc
 A report waiting on an installation choice or repair yields its publication lane to the next report.
 A [completed external review](<design/reviews/Review Wait Investigation.md>) also yields after successful verification when its discussion is stable and main has made no decision.
 An explicit unknown verdict, an incomplete external review, an uncertain publication or a run, merge or installation in flight keeps the lane.
-A publication whose bound base main has moved past yields once its own Verify run and external review have finished, and its report is integrated again on the current base; each such move costs at most one new publication of the lane holder.
-Main's verdict on the superseded integration is not awaited, since no earlier approval carries over to the new one, and a bound PR that is no longer open keeps the lane for reconciliation.
+Each move of main costs at most one new publication per stranded lane. Main's verdict on a superseded integration is not awaited, but a blocker already recorded on it still sends the report to repair. A bound PR that is no longer open keeps the lane for reconciliation.
 A pre-upgrade publisher without a recorded integration identity requires reconciliation before the queue can publish again.
 A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
 Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.

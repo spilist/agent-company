@@ -136,12 +136,26 @@ impl Queue {
     }
 
     fn ci(&self, lane: &Lane, status: &str, conclusion: Value) {
-        self.save(&format!("lanes/ci-{}", lane.head), &json!({"workflow_runs":[{"id":lane.run(),"run_attempt":1,
-            "event":"pull_request","name":"Verify","head_sha":lane.head,"status":status,"conclusion":conclusion,
-            "pull_requests":[lane.pr]}]}));
+        self.attempt(lane, 1, status, conclusion);
     }
 
-    fn fail(&self, lane: &Lane) {
+    fn attempt(&self, lane: &Lane, attempt: u64, status: &str, conclusion: Value) {
+        let run = |id: u64, number: u64| {
+            json!({"id":id,"run_attempt":attempt,"event":"pull_request","name":"Verify","head_sha":lane.head,
+                "status":status,"conclusion":conclusion,
+                "pull_requests":[{"number":number,"head":lane.pr["head"],"base":lane.pr["base"]}]})
+        };
+        let mut runs = vec![run(lane.run(), lane.number)];
+        if self.root.join("same-head").exists() {
+            runs.insert(0, run(lane.run() + 1, 99));
+        }
+        self.save(
+            &format!("lanes/ci-{}", lane.head),
+            &json!({"workflow_runs":runs}),
+        );
+    }
+
+    fn rerun(&self, lane: &Lane) {
         self.save(
             &format!("lanes/jobs-{}", lane.run()),
             &json!({"jobs":[{"name":"rust","conclusion":"failure"}]}),
@@ -150,11 +164,19 @@ impl Queue {
         self.wait("one rerun", || {
             self.lines("reruns").contains(&lane.run().to_string())
         });
-        let file = format!("lanes/ci-{}", lane.head);
-        let mut runs: Value =
-            serde_json::from_slice(&fs::read(self.root.join(&file)).unwrap()).unwrap();
-        runs["workflow_runs"][0]["run_attempt"] = json!(2);
-        self.save(&file, &runs);
+    }
+
+    fn fail(&self, lane: &Lane) {
+        self.rerun(lane);
+        self.attempt(lane, 2, "completed", json!("failure"));
+    }
+
+    fn logged(&self, text: &str) {
+        self.wait(text, || {
+            self.lines("server.stderr")
+                .iter()
+                .any(|line| line.contains(text))
+        });
     }
 
     fn merge_of(&self, lane: &Lane) -> (String, String) {
@@ -398,4 +420,50 @@ fn a_withdrawn_report_with_an_unknown_publication_costs_one_lane() {
     assert!(q.exists(
         "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.publishing')=1"
     ));
+}
+
+#[test]
+fn a_blocker_waits_for_the_rerun_the_queue_already_asked_for() {
+    let (q, commits) = Queue::start(&["first", "second", "third"]);
+    let first = q.publish("first", &commits[0], 7);
+    q.publish("second", &commits[1], 8);
+    helpers::review(&q.w, &first.task(), &first.head, None);
+    q.rerun(&first);
+    q.judge(&first, "blocker");
+    q.logged("ws-first-report waits for its requested rerun");
+    q.polls();
+    assert_eq!((q.posts().len(), q.holders()), (2, 2));
+    q.attempt(&first, 2, "in_progress", Value::Null);
+    q.repaired(&first, "검토가 막았습니다");
+    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
+    q.publish("third", &commits[2], 9);
+}
+
+#[test]
+fn a_withdrawn_report_stops_its_own_run_before_its_lane_is_reused() {
+    let (mut q, commits) = Queue::start(&["first", "second", "third"]);
+    let first = q.publish("first", &commits[0], 7);
+    q.publish("second", &commits[1], 8);
+    q.wait("confirmed publication", || {
+        q.exists("SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND confirmed=1")
+    });
+    q.save(
+        &format!("lanes/ci-{}", first.head),
+        &json!({"workflow_runs":[]}),
+    );
+    q.w.apply(
+        "withdraw-first",
+        "commander",
+        json!({"operation":"cancel","task":"ws-first-task",
+        "expected":q.w.basis_for("ws-first-task"),"reason":"Withdraw before GitHub lists the run"}),
+    );
+    q.logged("ws-first-report held. Its Verify run is not listed yet");
+    q.restart();
+    q.polls();
+    assert_eq!((q.posts().len(), q.holders()), (2, 2));
+    fs::write(q.root.join("same-head"), "").unwrap();
+    q.ci(&first, "in_progress", Value::Null);
+    fs::remove_file(q.root.join("same-head")).unwrap();
+    q.publish("third", &commits[2], 9);
+    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
 }

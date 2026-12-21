@@ -446,6 +446,7 @@ pub(super) fn advance(
         match action {
             Action::Open => {
                 facts = observe(publish(root, &repo, &gh, actor, key, work, check));
+                facts = super::rerun::owned(rerun, work, facts);
                 held = pending.try_exists()?;
             }
             Action::Wait | Action::Retry | Action::Rerun => {

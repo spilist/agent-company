@@ -211,30 +211,34 @@ fn require_success(
     Ok(())
 }
 
-pub(in crate::workspace::landing) fn stopped(
-    gh: &GitHub,
-    number: Option<u64>,
-    sha: &str,
-) -> Result<bool> {
+pub(in crate::workspace::landing) enum Stop {
+    Unlisted,
+    Cancelled,
+    Ended(Value),
+}
+
+pub(in crate::workspace::landing) fn stop(gh: &GitHub, number: u64, sha: &str) -> Result<Stop> {
     let path =
-        format!("actions/workflows/verify.yml/runs?event=pull_request&head_sha={sha}&per_page=1");
+        format!("actions/workflows/verify.yml/runs?event=pull_request&head_sha={sha}&per_page=100");
     let runs = get(gh, &path)?;
-    let Some(run) = rows(&runs, "workflow_runs")?.first().filter(|run| {
+    let Some(run) = rows(&runs, "workflow_runs")?.iter().find(|run| {
         run["head_sha"] == sha
-            && number.is_none_or(|number| {
-                run["pull_requests"].as_array().is_some_and(|pulls| {
-                    pulls
-                        .iter()
-                        .any(|p| p["number"] == number && p["head"]["sha"] == sha)
-                })
+            && run["pull_requests"].as_array().is_some_and(|pulls| {
+                pulls
+                    .iter()
+                    .any(|p| p["number"] == number && p["head"]["sha"] == sha)
             })
     }) else {
-        return Ok(false);
+        return Ok(Stop::Unlisted);
     };
-    if run["status"] != "completed" {
-        gh.cancel(run["id"].as_u64().ok_or("Missing Verify run ID")?)?;
+    let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;
+    if run["status"] == "completed" {
+        return Ok(Stop::Ended(serde_json::json!({
+            "run_id":id.to_string(),"run_attempt":run["run_attempt"]
+        })));
     }
-    Ok(true)
+    gh.cancel(id)?;
+    Ok(Stop::Cancelled)
 }
 
 pub(super) fn verify(
