@@ -224,11 +224,12 @@ Status: cites Lean names that resolve.
 
 ### Operational principle
 
-After checking slots, a wake can resume owned stopped work only when no cron slot is live or unknown. Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI.
+After checking slots, a wake can resume owned stopped work only when no live or unknown cron slot may be on the task. Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI.
 
 ### Evidence
 
 - Lean `AcWorker.cronQuiet`
+- Lean `AcWorker.cronCovers`
 - Code [crates/ac-cli/src/workspace/worker/cron.rs](<../crates/ac-cli/src/workspace/worker/cron.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_recovery.rs](<../crates/ac-cli/src/workspace/worker/cron_recovery.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_work.rs](<../crates/ac-cli/src/workspace/worker/cron_work.rs>)
