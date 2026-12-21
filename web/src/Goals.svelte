@@ -17,7 +17,11 @@
     const areas = data.boards.list.filter(b => b.kind === 'area');
     const placed = areas.map(board => ({ key: board.key, board, goals: cards.filter(g => board.goals.includes(g.mission)) })).filter(a => a.goals.length);
     const rest = cards.filter(g => !areas.some(b => b.goals.includes(g.mission)));
-    return rest.length ? [...placed, { key: 'none', board: null, goals: rest }] : placed;
+    const readable = new Set(data.repositories.filter(r => r.checkout).map(r => r.slug));
+    return [...placed,
+      { key: 'none', board: null, goals: rest.filter(g => readable.has(g.repository)) },
+      { key: 'unknown', board: null, goals: rest.filter(g => !readable.has(g.repository)) },
+    ].filter(a => a.goals.length);
   });
   // The installed build is stated once, apart from acceptance, only beside goals of the home repository it builds.
   const built = $derived(cards.some(g => g.repository === 'ac') ? data.installed : null);
@@ -36,7 +40,7 @@
     </p>
     {#if built}<details class="build-details" data-build-details><summary>Installed build</summary><p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p></details>{/if}
     {#each groups as group (group.key)}
-      <h3 class="area" data-area-key={group.key}>{#if group.board}<a href={addressOf(data, root, group.board.key)} onclick={e => inside(e, () => zoom(group.board!.key))}>{group.board.title}</a>{:else}No area{/if}</h3>
+      <h3 class="area" data-area-key={group.key}>{#if group.board}<a href={addressOf(data, root, group.board.key)} onclick={e => inside(e, () => zoom(group.board!.key))}>{group.board.title}</a>{:else}{group.key === 'unknown' ? 'Areas unknown' : 'No area'}{/if}</h3>
       {#each group.goals as goal (goal.mission)}
         {@const squares = goal.work.flatMap(w => w.conditions.map(c => c.square))}
         {@const detail = `conditions:${goal.mission}`}

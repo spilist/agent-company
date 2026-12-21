@@ -24,7 +24,7 @@
   }
 </script>
 
-{#snippet history(slug: string)}
+{#snippet history(slug: string, checkout: boolean)}
   {@const goals = data.goals.filter(g => g.repository === slug && isSettled(g))}
   {#if goals.length}
     <details class="history" bind:open={expanded[slug]}>
@@ -37,7 +37,7 @@
             {#if data.boards.list.some(b => b.key === key)}
               <a href={addressOf(data, root, key)} onclick={e => inside(e, () => zoom(key))}>{goal.title}</a>
             {:else}{goal.title} · Board unavailable{/if}
-            <span class="fact">{area?.title ?? 'No area'} · {goal.met} accepted · {goal.dropped} cancelled</span>
+            <span class="fact">{area?.title ?? (checkout ? 'No area' : 'Areas unknown')} · {goal.met} accepted · {goal.dropped} cancelled</span>
             {#if goal.pulse?.last}
               {goal.pulse.latest_known ? ' · Last accepted' : ' · Accepted'}
               {#if goal.pulse.last.at}<time datetime={goal.pulse.last.at}>{stamp(goal.pulse.last.at)}</time>{:else} · time not recorded{/if}
@@ -69,17 +69,17 @@
     {#if product.line}
       <section class="product quiet" data-repository={product.slug} aria-label={name}>
         {#if !repo}<h2><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></h2>{/if}
-        <p class="state">No open goal or work{#if product.accepted[0] && count === latestShown && !expanded[product.slug]}{@const last = product.accepted[0]}{@const go = link(last)}{' · Accepted '}<a href={go.href} onclick={e => inside(e, go.go)}>{last.work.title}</a>{#if last.accepted}{' '}<time datetime={last.accepted.at}>{stamp(last.accepted.at)}</time>{:else}{' · acceptance time not recorded'}{/if}{#if last.place === 'linked'}{` · for ${last.goal.title} in ${last.goal.repository}`}{/if}{#if product.accepted.length > 1}{' · '}<button class="all" onclick={() => showing[product.slug] = latestShown + moreShown}>All {product.accepted.length} accepted here</button>{/if}{/if}{#if !repository.areas.length}{' · No areas'}{/if}{#if !repository.checkout}{' · No checkout on this server.'}{/if}</p>
+        <p class="state">No open goal or work{#if product.accepted[0] && count === latestShown && !expanded[product.slug]}{@const last = product.accepted[0]}{@const go = link(last)}{' · Accepted '}<a href={go.href} onclick={e => inside(e, go.go)}>{last.work.title}</a>{#if last.accepted}{' '}<time datetime={last.accepted.at}>{stamp(last.accepted.at)}</time>{:else}{' · acceptance time not recorded'}{/if}{#if last.place === 'linked'}{` · for ${last.goal.title} in ${last.goal.repository}`}{/if}{#if product.accepted.length > 1}{' · '}<button class="all" onclick={() => showing[product.slug] = latestShown + moreShown}>All {product.accepted.length} accepted here</button>{/if}{/if}{#if !repository.areas.length}{repository.checkout ? ' · No areas' : ' · Areas unknown'}{/if}{#if !repository.checkout}{' · No checkout on this server.'}{/if}</p>
         {#if expanded[product.slug] && product.accepted.length && count === latestShown}
           <button class="all" onclick={() => showing[product.slug] = latestShown + moreShown}>All {product.accepted.length} accepted here</button>
         {/if}
         {#if count > latestShown}<div class="listed">{@render acceptances(product, count)}</div>{/if}
-        {@render history(product.slug)}
+        {@render history(product.slug, repository.checkout)}
       </section>
     {:else}
       <section class="product plot" data-repository={product.slug} aria-label={name}>
         {#if !repo}<h2><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></h2>{/if}
-        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed awaiting a decision` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{:else} · No areas{/if}</p>
+        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed awaiting a decision` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{:else}{repository.checkout ? ' · No areas' : ' · Areas unknown'}{/if}</p>
         {#if !repository.checkout}<p class="line">No checkout on this server.</p>{/if}
         {#if product.owners.length && productDetail(product.open.length > 0)}<p class="next" data-next>Waiting on {product.owners.map(o => `${o.who} ${o.count}`).join(' · ')}</p>{/if}
         {#if product.held}<p class="next">On hold {product.held}</p>{/if}
@@ -89,7 +89,7 @@
           <ul data-linked>{#each product.running.filter(linked) as item (item.work.task)}{@render row(item)}{/each}</ul>
         {/if}
         {#if product.accepted.length}{#if productDetail(product.open.length > 0) || showing[product.slug]}{@render acceptances(product, count)}{:else}<p class="more"><button class="all" data-accepted-open onclick={() => showing[product.slug] = latestShown}>{product.accepted.length} accepted here ▸</button></p>{/if}{/if}
-        {@render history(product.slug)}
+        {@render history(product.slug, repository.checkout)}
       </section>
     {/if}
   {/each}

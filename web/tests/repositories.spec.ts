@@ -685,12 +685,12 @@ test('cancelled work stays with its product when the company and product exchang
     await page.setViewportSize({ width: 390, height: 844 });
     await f.connect(page);
     const slides = page.getByRole('region', { name: 'slides repository' });
-    await expect(slides).toContainText('No areas');
+    await expect(slides).toContainText('Areas unknown');
     await expect(slides.locator('summary')).toContainText('1 closed goal');
     await slides.getByRole('link', { name: 'slides', exact: true }).click();
     await slides.locator('summary').click();
     const history = slides.locator(`[data-history="${mission}"]`);
-    await expect(history).toContainText('No area · 0 accepted · 1 cancelled');
+    await expect(history).toContainText('Areas unknown · 0 accepted · 1 cancelled');
     await expect(page.locator('[data-goal]')).toHaveCount(0);
     await page.getByRole('link', { name: 'Company', exact: true }).click();
     await expect(page.locator('[data-goal]')).toHaveCount(1);
