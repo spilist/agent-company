@@ -156,6 +156,17 @@ fn a_held_route_is_not_told_again_after_an_outage_or_path_fault() {
     );
     let repeat = stop();
     assert!(told(&repeat).is_none(), "same held route: {repeat}");
+    let continuation = said(hook_in(
+        &w,
+        "Stop",
+        json!({"stop_hook_active":true}),
+        &partial,
+    ));
+    let _ = std::fs::remove_file(partial.join("agent-company/reply-stop").join(OWN));
+    assert!(
+        told(&continuation).is_none(),
+        "a Stop continuation does not re-tell the held route: {continuation}"
+    );
 
     let missing = partial.join("missing-credential");
     let alternate = format!("{}\n{}\nmain\n", w.endpoint, missing.display());
@@ -227,6 +238,84 @@ fn a_held_route_is_not_told_again_after_an_outage_or_path_fault() {
     assert!(
         told(&tool_path_recovered).is_none(),
         "held tool route after PATH recovery: {tool_path_recovered}"
+    );
+}
+
+#[test]
+fn stop_and_tool_outage_notices_are_separate_and_continuation_is_quiet() {
+    let (w, _stand, _thread) = begun(
+        "claude",
+        vec![pane("%1", "claude", OWN, "working", json!({}))],
+    );
+    bind_main(&w);
+    let partial = w.directory.path().join("down");
+    let pending = partial.join("agent-company/pending");
+    std::fs::create_dir_all(&pending).unwrap();
+    std::fs::write(
+        pending.join(OWN),
+        format!(
+            "{}\n{}\nmain\n",
+            w.endpoint,
+            partial.join("missing").display()
+        ),
+    )
+    .unwrap();
+    let call = |event: &str, more: Value| said(hook_in(&w, event, more, &partial));
+    let stop = || call("Stop", json!({"stop_hook_active":false}));
+    let tool = || call("PreToolUse", json!({"tool_name":"Read"}));
+    let first_stop = stop();
+    assert!(
+        told(&first_stop).is_some_and(|m| m.contains("Reply check skipped")),
+        "{first_stop}"
+    );
+    let first_tool = tool();
+    assert!(
+        told(&first_tool).is_some_and(|m| m.contains("Reply check skipped")),
+        "a Stop outage must not silence the tool channel: {first_tool}"
+    );
+    assert!(told(&tool()).is_none(), "same tool outage is quiet");
+    assert!(told(&stop()).is_none(), "same Stop outage is quiet");
+    assert_eq!(
+        call("Stop", json!({"stop_hook_active":true})),
+        "",
+        "a Stop continuation carries no repeated fault notice"
+    );
+}
+
+#[test]
+fn a_failed_route_publication_keeps_the_pending_marker() {
+    use sha2_10::{Digest, Sha256};
+    let (w, _stand, thread) = begun(
+        "claude",
+        vec![pane("%1", "claude", OWN, "working", json!({}))],
+    );
+    bind_main(&w);
+    let runtime = w.directory.path().join("run/agent-company");
+    let marker = runtime.join("pending").join(OWN);
+    std::fs::write(&marker, "old-marker\n").unwrap();
+    let route = runtime.join("replies").join(&thread);
+    std::fs::create_dir_all(&route).unwrap();
+    let name = format!("{:x}", Sha256::digest(w.endpoint.as_bytes()));
+    std::fs::write(
+        route.join(name),
+        format!("{}\n/other/credentials/worker-a.key\n", w.endpoint),
+    )
+    .unwrap();
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let answer = w
+        .http
+        .post(format!("{}/api/commands", w.endpoint))
+        .header("Authorization", format!("Bearer {}", key.trim()))
+        .send_json(json!({
+            "key":"marker-publication",
+            "command":{"operation":"comment","thread":thread,"body":"Marker publication check."}
+        }))
+        .unwrap();
+    assert!(answer.status().is_server_error(), "{}", answer.status());
+    assert_eq!(
+        std::fs::read_to_string(&marker).unwrap(),
+        "old-marker\n",
+        "failed route publication must leave the pending marker unchanged"
     );
 }
 

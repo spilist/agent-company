@@ -92,11 +92,11 @@ pub(in crate::workspace) fn mark(
         main.as_deref(),
         matches!(scope, Mark::Startup),
     );
-    let marked =
-        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
     if main.is_some() {
         routes?;
     }
+    let marked =
+        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
     Ok((waiting, marked))
 }
 
@@ -219,6 +219,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         return String::new();
     }
     let heard_at_stop = hook.moment == Moment::Stop && event["stop_hook_active"] != true;
+    let silent_stop = hook.moment == Moment::Stop && !heard_at_stop;
     let marker_path = || folder("pending").map(|dir| dir.join(&hook.session));
     let run = || {
         let marker = fs::read_to_string(marker_path()?).ok()?;
@@ -230,7 +231,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         if is_main && generated::debt_gate(true, escape_available()) {
             settle(&hook.session, heard_at_stop, "path", &[]);
         } else if is_main {
-            if settle(&hook.session, heard_at_stop, "path", &[String::new()]).is_empty() {
+            if silent_stop
+                || settle(&hook.session, heard_at_stop, "path", &[String::new()]).is_empty()
+            {
                 return Some(String::new());
             }
             return Some(warning(
@@ -268,24 +271,26 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 Err("Controller response lacks a reply list.".into())
             }
         });
-        // Suppress only repeated notices. Every call still checks for replies.
-        let changed = is_main
-            && error
-                .filter(|f| f.try_lock().is_ok())
-                .and_then(|f| remember(f, response.as_ref().err().map_or("", String::as_str)).ok())
-                .unwrap_or(true);
-        let stop = heard_at_stop;
+        // Every call still checks for replies; only repeated notices are suppressed.
+        if is_main && let Some(file) = error.filter(|f| f.try_lock().is_ok()) {
+            let _ = remember(file, response.as_ref().err().map_or("", String::as_str));
+        }
         let response = match response {
             Ok(r) => {
-                settle(&hook.session, stop, "outage", &[]);
+                settle(&hook.session, heard_at_stop, "outage", &[]);
                 r
             }
             Err(reason) if is_main => {
-                let told = if stop {
-                    !settle(&hook.session, true, "outage", std::slice::from_ref(&reason)).is_empty()
-                } else {
-                    changed
-                };
+                if silent_stop {
+                    return Some(String::new());
+                }
+                let told = !settle(
+                    &hook.session,
+                    heard_at_stop,
+                    "outage",
+                    std::slice::from_ref(&reason),
+                )
+                .is_empty();
                 return Some(if told {
                     warning(&format!("Reply check skipped. {reason}"))
                 } else {
@@ -314,7 +319,11 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .collect();
         held.sort();
         held.dedup();
-        let fresh = settle(&hook.session, heard_at_stop, "route", &held);
+        let fresh = if silent_stop && !held.is_empty() {
+            Vec::new()
+        } else {
+            settle(&hook.session, heard_at_stop, "route", &held)
+        };
         let notice = (!fresh.is_empty()).then(|| {
             format!(
                 "Workspace reply gate disabled for {}: a reply route is missing, ambiguous, or points elsewhere. Those messages are held, not answered from here; other replies are unaffected.",
@@ -422,6 +431,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         })
     };
     run().unwrap_or_else(|| {
+        if silent_stop {
+            return String::new();
+        }
         if marker_path().is_some_and(|path| path.exists()) {
             if settle(&hook.session, heard_at_stop, "marker", &[String::new()]).is_empty() {
                 return String::new();
