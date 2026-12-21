@@ -83,7 +83,6 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             if root.join("idle-driver").exists()
                 || (root.join("idle-driver-after").exists() && out.ends_with("after"))
             {
-                // Exits zero before it starts capture: no measurements and no completion marker.
                 return;
             }
             if root.join("complete-without-measurements").exists() {
