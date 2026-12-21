@@ -232,7 +232,11 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
     }
     let group = group_file(tree)?;
     let process_group = match fs::read_to_string(&group) {
-        Ok(pid) => Some(pid.trim().parse::<i32>()?),
+        Ok(pid) => Some(
+            Some(pid.trim().parse::<i32>()?)
+                .filter(|group| *group > 0)
+                .ok_or("Cron group record names no process group")?,
+        ),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };

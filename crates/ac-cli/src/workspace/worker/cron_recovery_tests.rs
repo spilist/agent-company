@@ -33,17 +33,19 @@ fn subprocess_helper() {
         "unobservable-tree",
         "corrupt",
         "inconsistent",
+        "impossible-group",
     ]
     .contains(&mode.as_str())
     {
         let unobservable = Unobservable {
             tree_only: mode == "unobservable-tree",
         };
-        let observer: &dyn Observe = if mode == "corrupt" || mode == "inconsistent" {
-            &Fixed
-        } else {
-            &unobservable
-        };
+        let observer: &dyn Observe =
+            if mode == "corrupt" || mode == "inconsistent" || mode == "impossible-group" {
+                &Fixed
+            } else {
+                &unobservable
+            };
         let _guard = lock().unwrap();
         let owner = owner_with(ac_agents::worker::TURNS[0].0, &Fixed).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
@@ -61,8 +63,12 @@ fn subprocess_helper() {
             .unwrap();
         spawned(tree, child.id()).unwrap();
         let written = fs::read(marker(tree).unwrap()).unwrap();
+        let recorded = fs::read(group_file(tree).unwrap()).unwrap();
         if mode == "corrupt" {
             fs::write(marker(tree).unwrap(), "{").unwrap();
+        }
+        if mode == "impossible-group" {
+            fs::write(group_file(tree).unwrap(), "-1").unwrap();
         }
         if mode == "inconsistent" {
             let mut record: Value = serde_json::from_slice(&written).unwrap();
@@ -109,12 +115,14 @@ fn subprocess_helper() {
             reason.contains(match mode.as_str() {
                 "corrupt" => "EOF",
                 "inconsistent" => "uncertain ownership",
+                "impossible-group" => "names no process group",
                 _ => "cannot observe",
             }),
             "{reason}"
         );
         assert!(matches!(settled.unwrap(), Disposition::Unknown(_)));
         fs::write(marker(tree).unwrap(), written).unwrap();
+        fs::write(group_file(tree).unwrap(), recorded).unwrap();
         let observed = recover_with(&Fixed).unwrap();
         assert_eq!(observed.released, [token], "{:?}", observed.held);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
@@ -241,6 +249,7 @@ fn a_slot_not_proven_idle_stays_held_as_unknown_and_its_group_keeps_running() {
         "unobservable-tree",
         "corrupt",
         "inconsistent",
+        "impossible-group",
     ] {
         let dir = fixture();
         let result = helper(dir.path(), mode);

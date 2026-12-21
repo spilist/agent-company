@@ -147,13 +147,16 @@ pub(super) fn prompt(turn: &Turn) -> String {
         quiet,
         tasks,
     } = turn;
-    let unsettled = if *quiet {
-        ""
+    let (opening, unsettled) = if *quiet {
+        (LINE.to_owned(), "")
     } else {
-        " A cron slot on this machine may still be working on a running or waiting task, so continue none this turn and take only a ready task."
+        (
+            LINE.replace(" (or continue one that stopped)", ""),
+            " A cron slot on this machine may still be working on a running or waiting task, so continue none this turn and take only a ready task.",
+        )
     };
     format!(
-        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}.{unsettled} Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
+        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}.{unsettled} Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
         ac.display(),
         key.display(),
         tasks.len().min(8),
@@ -283,7 +286,7 @@ pub(super) fn tick(
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "log": log,
-        "held": recovery.held,
+        "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },
@@ -367,6 +370,8 @@ mod tests {
         assert!(turn(false).contains(unsettled));
         assert!(!turn(true).contains(unsettled));
         assert!(turn(false).contains("ready-one"));
+        assert!(!turn(false).contains("continue one that stopped"));
+        assert!(turn(true).contains("continue one that stopped"));
     }
 
     #[test]
