@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, pauseClock } from './workspace-fixture.ts';
 
 test.describe('decision replacement', () => {
   test('one decision survives replacement and old links explain closure', async ({ browser }, info) => {
@@ -94,8 +94,7 @@ for (const width of [390, 1280]) {
       if (width !== 390) await ask('Still pending?');
 
       // Count only reads caused by connecting and opening History.
-      await page.clock.install();
-      await page.clock.pauseAt(new Date(Date.now() + 1000));
+      await pauseClock(page);
       let projected = true;
       const reads: string[] = [];
       const delay = Promise.withResolvers<void>();

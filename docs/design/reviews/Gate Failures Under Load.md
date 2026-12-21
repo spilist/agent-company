@@ -60,6 +60,21 @@ Two full runs on 2026-12-18 reported these failures: the first reported the thre
   A five-second real delay reproduced the failure at both widths.
   The clock is now installed a minute early and paused at the survey time, so only `fastForward` moves it. It passed with three seconds between install and pause and five before the poll. Without the resume poll it still fails at "Reset passed".
 
+## Failures seen on 2026-12-21
+
+- `web/tests/frame-currency.spec.ts:719` at 1280px failed deterministically after the clock was paused: `connectOverlord` returned after clicking Connect but before the first `/api/state` response, and the test assigned `data.seat.machines` afterwards.
+  A fast response serialized the empty machines while the paused clock suppressed the later poll, so `.sample OK` had count 0.
+  The machine setup now runs in a pre-navigation callback; 20 repeated runs at both widths passed.
+- The shared `pauseClock` helper and the direct `page.clock.pauseAt` calls in `one-question.spec.ts` and `repositories.spec.ts` captured a target only 1 s ahead of the running page clock.
+  A 1.5 s scheduling gap between capture and `pauseAt` failed with `Cannot fast-forward to the past`.
+  The helper captures the target first, installs the clock one minute early and pauses at that target; the affected tests passed with a 2 s injected gap.
+- `web/tests/decisions.spec.ts:400` asserted exactly the phone's first state read `['first']`, while its 3 s poll could legitimately add another first-view read before the checks finished.
+  A 4 s pause before the assertion reproduced `['first', 'first']`.
+  The test now pauses its page clock before login, so the exact assertions `['first']` and the later `['board']` remain unchanged and deterministic.
+- `web/tests/phone-layout.spec.ts:745` waited four fixed 120 ms periods after advancing the paused clock, then tapped Reconnect while a poll started by the final 9000 ms jump could still be pending.
+  A 500 ms delay before each route answer failed the old test at the stale notice; the test now wraps `/api/state` fetch and JSON consumption in a page probe and waits for the product continuation to finish before each next advance, including the final 9000 ms jump.
+  The same 500 ms delay passes, and restoring the first-miss alert defect still fails at the banner assertion.
+
 ## What each test still catches
 
 With the repairs in place and the following defects injected into the product, each test failed.

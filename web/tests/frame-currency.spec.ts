@@ -79,11 +79,12 @@ test('the board and conversation follow the reported currency of an interpretati
   expect(commands).toEqual([]);
 });
 
-async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>, commander = false) {
+async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>, commander = false, before?: (data: Workspace) => void) {
   const { data } = observation();
   if (commander) data.actor = 'commander';
   data.overlord = 'https://overlord.test';
   data.seat = { enabled: false, skip: [], version: 0, reason: null, machines: [] };
+  before?.(data);
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
@@ -731,13 +732,14 @@ for (const width of [390, 1280]) {
         surveys: hosts.map(host => ({ host, checked_at, cli: 'pi', fresh: true, quota: { updated_at: checked_at, positive: true } })),
         accounts: reading ? [{ ...account('google', 'a'), source: 'Shared', error: 'Local login required' }, ...['b', 'c', 'd'].map(id => account('codex', id))] : []
       } });
-    }, true);
-    data.seat!.machines = hosts.map((host, i) => ({
-      host, local: !i, fresh: true, checked_at,
-      agents: ['pi', 'agy', 'codex', 'claude', 'opencode', 'muse'].map(name => ({
-        name, label: name, profile: 'recognized', availability: name === 'pi' ? 'Fit' : 'Quota unknown', pickup: 'off', last: null, test: null
-      }))
-    }));
+    }, true, data => {
+      data.seat!.machines = hosts.map((host, i) => ({
+        host, local: !i, fresh: true, checked_at,
+        agents: ['pi', 'agy', 'codex', 'claude', 'opencode', 'muse'].map(name => ({
+          name, label: name, profile: 'recognized', availability: name === 'pi' ? 'Fit' : 'Quota unknown', pickup: 'off', last: null, test: null
+        }))
+      }));
+    });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
     await tokens.click();
@@ -800,7 +802,7 @@ for (const width of [390, 1280]) {
     await expect(details.getByText(/No quota reading/)).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Space');
     await expect(details).toHaveCount(0);
-    for (const machine of data.seat!.machines) {
+    for (const machine of data.seat!.machines!) {
       machine.checked_at = checked_at + 1;
       const agent = machine.agents.find(a => a.name === 'pi')!;
       agent.profile = 'missing';

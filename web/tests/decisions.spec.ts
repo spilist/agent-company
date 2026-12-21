@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expectState, Fixture, recordState } from './workspace-fixture.ts';
+import { expectState, Fixture, pauseClock, recordState } from './workspace-fixture.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
@@ -421,6 +421,7 @@ test('a long decision list keeps the goals one open away from the phone first re
       const page = await context.newPage();
       const reads: string[] = [];
       page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
+      await pauseClock(page);
       await login(page, f);
       await expect(cards(page)).toHaveCount(10);
       await expect(noShortcut(page)).toHaveCount(0);
