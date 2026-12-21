@@ -143,7 +143,77 @@ fn malformed_and_inconsistent_responses_are_rejected() {
     let mut expiry = base.clone();
     expiry["model_credits"][0]["expires_at"] = json!("not a date");
     assert!(parse_snapshot(expiry.to_string().as_bytes()).is_none());
+    for models in [
+        json!(["deepseek/*", null]),
+        json!([null]),
+        json!(["deepseek/*", 7]),
+        json!(["other/*", null]),
+        json!([""]),
+        json!(["a".repeat(129)]),
+    ] {
+        let mut next = base.clone();
+        next["model_credits"] = json!([{
+            "models": models, "remaining": 5.0, "expires_at": "2027-12-31T00:00:00Z"
+        }]);
+        assert!(
+            parse_snapshot(next.to_string().as_bytes()).is_none(),
+            "{next}"
+        );
+    }
+    for models in [json!("deepseek/*"), json!(7), json!({}), Value::Null] {
+        let mut next = base.clone();
+        next["model_credits"] = json!([{
+            "models": models, "remaining": 5.0, "expires_at": "2027-12-31T00:00:00Z"
+        }]);
+        assert!(
+            parse_snapshot(next.to_string().as_bytes()).is_none(),
+            "{next}"
+        );
+    }
+    let mut missing_models = base.clone();
+    missing_models["model_credits"] = json!([{
+        "remaining": 5.0, "expires_at": "2027-12-31T00:00:00Z"
+    }]);
+    assert!(
+        parse_snapshot(missing_models.to_string().as_bytes()).is_none(),
+        "{missing_models}"
+    );
     assert!(parse_snapshot(b"not json").is_none());
+}
+
+#[test]
+fn model_credit_pattern_count_boundary_is_enforced() {
+    let base: Value = serde_json::from_str(&body()).unwrap();
+    let entry = |models: Vec<Value>| {
+        json!([{
+            "models": models, "remaining": 5.0, "expires_at": "2027-12-31T00:00:00Z"
+        }])
+    };
+    let mut sixteen = vec![json!("other/*"); 15];
+    sixteen.insert(0, json!("deepseek/*"));
+    let mut accepted = base.clone();
+    accepted["model_credits"] = entry(sixteen);
+    let parsed = parse_snapshot(accepted.to_string().as_bytes()).unwrap();
+    assert_eq!(parsed.model_credits.len(), 1);
+    assert_eq!(parsed.model_credits[0].remaining_micros, 5_000_000);
+    let mut longest = base.clone();
+    longest["model_credits"] = entry(vec![json!("a".repeat(128))]);
+    assert!(parse_snapshot(longest.to_string().as_bytes()).is_some());
+    let mut mixed_sixteen = vec![json!("other/*"); 15];
+    mixed_sixteen.push(Value::Null);
+    let mut mixed = base.clone();
+    mixed["model_credits"] = entry(mixed_sixteen);
+    assert!(parse_snapshot(mixed.to_string().as_bytes()).is_none());
+    let mut seventeen = vec![json!("other/*"); 16];
+    seventeen.insert(0, json!("deepseek/*"));
+    let mut oversized = base.clone();
+    oversized["model_credits"] = entry(seventeen);
+    assert!(parse_snapshot(oversized.to_string().as_bytes()).is_none());
+    let mut mixed = vec![json!("other/*"); 16];
+    mixed.push(Value::Null);
+    let mut indeterminate = base.clone();
+    indeterminate["model_credits"] = entry(mixed);
+    assert!(parse_snapshot(indeterminate.to_string().as_bytes()).is_none());
 }
 
 #[test]
@@ -154,6 +224,17 @@ fn http_failures_recover_without_leaking_key_or_body() {
         (401, "private-body-canary".into()),
         (403, "guardrail private-body-canary".into()),
         (200, "{not json".into()),
+        (
+            200,
+            json!({
+                "object":"credits","currency":"USD","balance":0,"credit_limit":null,
+                "available_balance":0,
+                "model_credits":[{"models":["deepseek/*",null],"remaining":5.0,
+                    "expires_at":"2027-12-31T00:00:00Z"}],
+                "key":{"status":"active","suspension_reason":null,"spending_limit":null}
+            })
+            .to_string(),
+        ),
         (200, body()),
     ]);
     let at = 1_790_000_000_000;
@@ -166,20 +247,34 @@ fn http_failures_recover_without_leaking_key_or_body() {
     assert_eq!(suspended.error, Some(Error::Suspended));
     let malformed = observe(&format!("{base}/v1/credits"), Some(canary), || at + 3);
     assert_eq!(malformed.error, Some(Error::Invalid));
-    let recovered = observe(&format!("{base}/v1/credits"), Some(canary), || at + 4);
+    let indeterminate = observe(&format!("{base}/v1/credits"), Some(canary), || at + 4);
+    assert_eq!(indeterminate.error, Some(Error::Invalid));
+    assert_eq!(indeterminate.snapshot, None);
+    let recovered = observe(&format!("{base}/v1/credits"), Some(canary), || at + 5);
     assert_eq!(recovered.error, None);
-    assert_eq!(recovered.observed_at, at + 4);
+    assert_eq!(recovered.observed_at, at + 5);
     assert_eq!(
         recovered.snapshot.as_ref().unwrap().balance_micros,
         12_340_000
     );
+    assert_eq!(
+        recovered.snapshot.as_ref().unwrap().model_credits[0].remaining_micros,
+        5_000_000
+    );
     let seen = requests.lock().unwrap();
-    assert_eq!(seen.len(), 5);
+    assert_eq!(seen.len(), 6);
     assert!(
         seen.iter()
             .all(|request| request.contains(&format!("Bearer {canary}")))
     );
-    for reading in [failed, denied, suspended, malformed, recovered] {
+    for reading in [
+        failed,
+        denied,
+        suspended,
+        malformed,
+        indeterminate,
+        recovered,
+    ] {
         let text = serde_json::to_string(&reading).unwrap();
         assert!(!text.contains(canary));
         assert!(!text.contains("private-body-canary"));

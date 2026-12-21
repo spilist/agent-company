@@ -177,26 +177,26 @@ fn parse_snapshot(bytes: &[u8]) -> Option<Snapshot> {
         let Some(credit) = credit.as_object() else {
             continue;
         };
-        let Some(patterns) = credit.get("models").and_then(Value::as_array) else {
-            continue;
+        let patterns = match credit.get("models") {
+            Some(Value::Array(patterns)) => patterns,
+            _ => return None,
         };
-        if patterns.is_empty() || patterns.len() > 16 {
+        if patterns.is_empty() {
             continue;
         }
+        if patterns.len() > 16 {
+            return None;
+        }
         let mut applicable = false;
-        let mut valid = true;
         for pattern in patterns {
             match pattern.as_str() {
                 Some(pattern) if !pattern.is_empty() && pattern.len() <= 128 => {
                     applicable |= applies(pattern, MODEL);
                 }
-                _ => {
-                    valid = false;
-                    break;
-                }
+                _ => return None,
             }
         }
-        if !valid || !applicable {
+        if !applicable {
             continue;
         }
         let remaining_micros = micros(credit.get("remaining")?)?;
