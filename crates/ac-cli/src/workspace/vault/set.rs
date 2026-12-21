@@ -68,15 +68,24 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
     if document.len() > LIMIT {
         return Err("The settings would exceed 1 MiB; nothing changed".into());
     }
+    let settings = names(document.as_bytes(), false)?;
     if prompt.cancelled(Duration::ZERO) {
         return Err(hidden::CANCELLED.into());
     }
-    let bytes = vault.replace(Some(document.as_bytes()))?;
+    vault.replace(Some(document.as_bytes()))?;
     drop(vault);
-    writeln!(
+    if writeln!(
         io::stdout().lock(),
         "{}",
-        json!({"slug":slug,"destination":destination,"settings":names(&bytes, false)?})
-    )?;
+        json!({"slug":slug,"destination":destination,"settings":settings})
+    )
+    .is_err()
+    {
+        // A retry after verified replacement could overwrite a later update.
+        let _ = writeln!(
+            io::stderr(),
+            "Settings saved, but the readiness receipt could not be written."
+        );
+    }
     Ok(true)
 }
