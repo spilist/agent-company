@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use super::super::super::Workspace;
+use crate::{conversation::Workspace, delivery::worker_helpers::age_take};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -159,16 +159,27 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     fs::write(
         slot.join("cron-wake.json"),
         json!({"token":token,"owner":owner,"boot":machine.boot,"start":999999999999u64,
-            "phase":"starting","handed":"ws-request-task","before":["ws-held","ws-orphan"]})
+            "phase":"starting","handed":null,"before":[]})
         .to_string(),
     )
     .unwrap();
-
-    fs::write(slot.join("cron-wake.tasks"), "-\n").unwrap();
+    assert!(
+        Command::new("git")
+            .arg("-C")
+            .arg(&tree)
+            .args(["switch", "-q", "-c", "worker/worker-a@ws-request-task"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    age_take(&w, "ws-request-task");
     let cli = root.join("bin/claude");
     fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
 
+    let early = machine.wake(&w);
+    assert_eq!(early["act"], "covered", "{early}");
+    age_take(&w, "ws-second-task");
     let turn = machine
         .command(&machine.wake_args(&w))
         .stdout(Stdio::piped())
@@ -219,6 +230,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         String::from_utf8_lossy(&applied.stderr)
     );
     assert_eq!(fs::read_to_string(&record).unwrap(), "-ws-third-task\n");
+    age_take(&w, "ws-third-task");
     let beside = machine.wake(&w);
     assert_eq!(beside["act"], "idle", "{beside}");
 

@@ -104,7 +104,7 @@ fn subprocess_helper() {
             (0, 1, 0)
         );
         assert!(
-            !recovery.quiet("any", "sortie"),
+            !recovery.quiet(&stopped("any", "sortie", false)),
             "an unknown slot let the wake continue stopped sorties"
         );
         assert_eq!(recovery.held.len(), 1, "{:?}", recovery.held);
@@ -372,14 +372,15 @@ fn exercise(start_mode: &str, active_mode: &str) {
 
 #[test]
 fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
-    let dir = tempfile::tempdir().unwrap();
-    let tree = dir.path().join("tree");
+    let dir = fixture();
+    let tree = dir.path().join("repo");
     let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
+    let covers =
+        |task: &str, sortie: &str, fresh| Cover::read(&tree).covers(&stopped(task, sortie, fresh));
     let covered = || {
-        let cover = Cover::read(&tree);
         ["handed", "taken", "newer", "older"].map(|task| {
             let sortie = if task == "newer" { "s-new" } else { "s-old" };
-            cover.covers(task, sortie)
+            covers(task, sortie, true)
         })
     };
     write("cron-wake.json", &json!({"phase":"starting"}).to_string());
@@ -389,8 +390,23 @@ fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
         &json!({"handed":"handed","before":["s-old"]}).to_string(),
     );
     assert_eq!(covered(), [true, false, true, false]);
+    assert!(!covers("newer", "s-new", false));
+    slots::line(&tree, &["switch", "-q", "-c", "h-newer"]).unwrap();
+    assert!(covers("newer", "s-new", false));
+    slots::line(&tree, &["switch", "-q", "--detach"]).unwrap();
     write("cron-wake.tasks", "-\n-taken\n");
     assert_eq!(covered(), [true, true, false, false]);
+    fs::remove_dir_all(tree.join(".git")).unwrap();
+    assert_eq!(covered(), [true; 4]);
+}
+
+fn stopped(task: &str, sortie: &str, fresh: bool) -> Stopped {
+    Stopped {
+        task: task.to_owned(),
+        sortie: sortie.to_owned(),
+        handoff: format!("h-{task}"),
+        fresh,
+    }
 }
 
 struct Stray {

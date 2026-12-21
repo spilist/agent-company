@@ -1,4 +1,5 @@
 use super::cron_observe::{Host, Observe};
+use super::cron_work::Stopped;
 use super::{Result, slots};
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs, path::Path};
@@ -54,16 +55,18 @@ pub(super) struct Cover {
     pub(super) recording: bool,
     pub(super) named: BTreeSet<String>,
     pub(super) before: BTreeSet<String>,
+    pub(super) branch: String,
 }
 
 impl Cover {
-    pub(super) fn covers(&self, task: &str, sortie: &str) -> bool {
+    pub(super) fn covers(&self, stopped: &Stopped) -> bool {
         super::generated::cron_covers(
             false,
             self.tracked,
-            self.named.contains(task),
+            self.named.contains(&stopped.task) || self.branch == stopped.handoff,
             self.recording,
-            !self.before.contains(sortie),
+            !self.before.contains(&stopped.sortie),
+            stopped.fresh,
         )
     }
 
@@ -77,6 +80,10 @@ impl Cover {
         let Some(before) = record["before"].as_array() else {
             return cover;
         };
+        let Ok(branch) = slots::line(tree, &["rev-parse", "--abbrev-ref", "HEAD"]) else {
+            return cover;
+        };
+        cover.branch = branch;
         cover.tracked = true;
         cover.before = before
             .iter()
@@ -181,11 +188,11 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
-    pub(super) fn quiet(&self, task: &str, sortie: &str) -> bool {
+    pub(super) fn quiet(&self, stopped: &Stopped) -> bool {
         let covered = |unknown| {
             self.covers
                 .iter()
-                .any(|c| c.unknown == unknown && c.covers(task, sortie))
+                .any(|c| c.unknown == unknown && c.covers(stopped))
         };
         super::generated::cron_quiet(covered(false), covered(true))
     }

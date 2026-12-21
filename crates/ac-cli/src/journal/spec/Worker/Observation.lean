@@ -10,15 +10,18 @@ theorem cron_quiet_exact (live unknown : Bool) :
 
 /-- Whether one cron slot may still be working on one task. `gone`: its turn's process group is
 proven empty. `tracked`: the slot recorded which sorties preceded its turn. `named`: the task was
-handed to or written by the turn. `recording`: the turn has been seen recording its writes.
-`later`: the task's sortie did not exist at launch. -/
-def cronCovers (gone tracked named recording later : Bool) : Bool :=
-  !gone && (!tracked || named || (!recording && later))
+handed to or written by the turn, or its handoff branch is checked out in the slot. `recording`:
+the turn has been seen recording its writes. `later`: the task's sortie did not exist at launch.
+`fresh`: its take is recent enough that a member may not have reached the handoff branch. -/
+def cronCovers (gone tracked named recording later fresh : Bool) : Bool :=
+  !gone && (!tracked || named || (!recording && later && fresh))
 
-theorem cron_covers_exact (gone tracked named recording later : Bool) :
-    cronCovers gone tracked named recording later = true ↔
-      gone = false ∧ (tracked = false ∨ named = true ∨ (recording = false ∧ later = true)) := by
-  cases gone <;> cases tracked <;> cases named <;> cases recording <;> cases later <;> decide
+theorem cron_covers_exact (gone tracked named recording later fresh : Bool) :
+    cronCovers gone tracked named recording later fresh = true ↔
+      gone = false ∧ (tracked = false ∨ named = true ∨
+        (recording = false ∧ later = true ∧ fresh = true)) := by
+  cases gone <;> cases tracked <;> cases named <;> cases recording <;> cases later <;>
+    cases fresh <;> decide
 
 /-- Where a session stands. -/
 inductive Standing where

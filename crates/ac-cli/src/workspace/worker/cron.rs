@@ -1,4 +1,5 @@
 use super::cron_recovery::Disposition;
+use super::cron_work::Stopped;
 use super::*;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -113,15 +114,10 @@ pub(super) fn run_bounded(
 pub(super) fn continuable(
     recovery: &super::cron_recovery::Recovery,
     board: &Value,
-) -> Vec<(String, String, String)> {
-    let actor = board["actor"].as_str().unwrap_or_default();
+) -> Vec<Stopped> {
     super::cron_work::stopped(board)
         .into_iter()
-        .filter(|(task, sortie)| recovery.quiet(task, sortie))
-        .map(|(task, sortie)| {
-            let handoff = super::super::report_commit::handoff_branch(actor, &task);
-            (task, sortie, handoff)
-        })
+        .filter(|stopped| recovery.quiet(stopped))
         .collect()
 }
 
@@ -129,11 +125,8 @@ fn handed_path(state: &Path) -> std::path::PathBuf {
     state.join("cron-handed")
 }
 
-fn next_stopped<'a>(
-    stopped: &'a [(String, String, String)],
-    last: &str,
-) -> Option<&'a (String, String, String)> {
-    let after = stopped.iter().position(|(task, _, _)| task == last);
+fn next_stopped<'a>(stopped: &'a [Stopped], last: &str) -> Option<&'a Stopped> {
+    let after = stopped.iter().position(|s| s.task == last);
     let index = after.map_or(0, |index| index + 1);
     stopped.get(index).or_else(|| stopped.first())
 }
@@ -143,7 +136,7 @@ pub(super) struct Turn<'a> {
     pub endpoint: &'a str,
     pub key: &'a Path,
     pub scratch: &'a str,
-    pub stopped: Option<&'a (String, String, String)>,
+    pub stopped: Option<&'a Stopped>,
     pub tasks: &'a [String],
 }
 
@@ -157,7 +150,12 @@ pub(super) fn prompt(turn: &Turn) -> String {
         tasks,
     } = turn;
     let (opening, resume) = match stopped {
-        Some((task, sortie, branch)) => (
+        Some(Stopped {
+            task,
+            sortie,
+            handoff: branch,
+            ..
+        }) => (
             LINE.to_owned(),
             format!(
                 "First continue the stopped task {task} with its existing sortie {sortie} from the saved commits of its handoff branch {branch}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting with that sortie; do not take it again."
@@ -280,10 +278,10 @@ pub(super) fn tick(
         Path::new(&tree),
         &token,
         &owner,
-        handed.map(|(task, _, _)| task.as_str()),
+        handed.map(|stopped| stopped.task.as_str()),
         &super::cron_work::sorties(&board),
     )?;
-    if let Some((task, _, _)) = handed {
+    if let Some(Stopped { task, .. }) = handed {
         let _ = fs::write(handed_path(state), task);
     }
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
@@ -385,13 +383,10 @@ mod tests {
             pending: 0,
             covers,
         };
+        let free = continuable(&recovery(Vec::new()), &board);
         assert_eq!(
-            continuable(&recovery(Vec::new()), &board),
-            [(
-                "r".to_owned(),
-                "s".to_owned(),
-                super::super::super::report_commit::handoff_branch("cron", "r")
-            )]
+            free[0].handoff,
+            super::super::super::report_commit::handoff_branch("cron", "r")
         );
         for unknown in [false, true] {
             let cover = Cover {
@@ -405,7 +400,12 @@ mod tests {
     #[test]
     fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
         let tasks = ["ready-one".to_owned()];
-        let stopped = ["a", "b"].map(|id| (id.to_owned(), format!("s-{id}"), format!("h-{id}")));
+        let stopped = ["a", "b"].map(|id| Stopped {
+            task: id.to_owned(),
+            sortie: format!("s-{id}"),
+            handoff: format!("h-{id}"),
+            fresh: false,
+        });
         let turn = |stopped| {
             prompt(&Turn {
                 ac: Path::new("/bin/ac"),
@@ -426,7 +426,7 @@ mod tests {
             assert!(said.contains("Leave every other running or waiting task alone"));
             assert!(said.contains("ready-one"));
         }
-        let next = |last| next_stopped(&stopped, last).map(|(id, _, _)| id.as_str());
+        let next = |last| next_stopped(&stopped, last).map(|s| s.task.as_str());
         assert_eq!(next(""), Some("a"));
         assert_eq!(next("a"), Some("b"));
         assert_eq!(next("b"), Some("a"));
