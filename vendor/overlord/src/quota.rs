@@ -71,6 +71,7 @@ fn earliest_reset_ms(value: &Value) -> Option<u64> {
     value["accounts"]
         .as_array()?
         .iter()
+        .filter(|a| a["error"].as_str().is_none_or(str::is_empty))
         .filter_map(|a| a["windows"].as_array())
         .flatten()
         .filter_map(|w| w["resets_at"].as_u64().filter(|&s| s > 0))
@@ -165,6 +166,8 @@ struct SharedWindow {
 struct SharedAccount {
     id: String,
     provider: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    gemini: bool,
     windows: Vec<SharedWindow>,
     banked: Option<u64>,
     #[serde(default, alias = "bankedExpiresAt")]
@@ -283,6 +286,11 @@ mod tests {
         assert!(merge_shared(&mut current, &json!({"accounts":[relayed]})));
         assert_eq!(current["shared_accounts"][0]["updated_at"], 300);
         assert!(current["shared_accounts"][0]["error"].is_null());
+        let mut confirmed = account;
+        confirmed["updatedAt"] = json!(400);
+        confirmed["gemini"] = json!(true);
+        assert!(merge_shared(&mut current, &json!({"accounts":[confirmed]})));
+        assert_eq!(current["shared_accounts"][0]["gemini"], true);
     }
     #[test]
     fn failed_refresh_keeps_last_good_windows_and_original_data_time() {
@@ -308,5 +316,9 @@ mod tests {
         assert_eq!(next_refresh_at(&soon, last + 1_000, last), 1_120_000 + RESET_GRACE_MS);
         let expired = json!({"accounts":[{"windows":[{"resets_at": 1_050}]}]});
         assert_eq!(next_refresh_at(&expired, 1_060_000, last), last + EXPIRED_RETRY_MS);
+        let mut failed = json!({"accounts":[{"error":"usage unavailable","windows":[{"resets_at": 1_050}]}]});
+        assert_eq!(next_refresh_at(&failed, 1_060_000, last), last + REFRESH_MS);
+        failed["accounts"].as_array_mut().unwrap().push(soon["accounts"][0].clone());
+        assert_eq!(next_refresh_at(&failed, 1_060_000, last), 1_120_000 + RESET_GRACE_MS);
     }
 }

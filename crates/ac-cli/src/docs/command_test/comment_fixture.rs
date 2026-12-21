@@ -24,10 +24,16 @@ impl Tree<'_> {
     }
 
     pub(super) fn run_in(&self, folder: &str) -> (bool, String) {
+        self.run_options(folder, &[])
+    }
+
+    pub(super) fn run_options(&self, folder: &str, options: &[&str]) -> (bool, String) {
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .current_dir(self.0.join(folder))
             .env("GITHUB_EVENT_NAME", "")
-            .args(["docs", "check", "--profile", "files", "--lengths", "docs"])
+            .args(["docs", "check", "--profile", "files", "--lengths"])
+            .args(options)
+            .arg("docs")
             .output()
             .unwrap();
         (

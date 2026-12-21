@@ -10,6 +10,7 @@ pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
     task: Option<String>,
+    status: Option<String>,
 }
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
@@ -63,6 +64,14 @@ pub(super) async fn snapshot(
             let stats = crate::workspace::stats::read(&app.root, Some(&actor.0))?;
             return Ok(json!({"tag": tag, "view": {"stats": stats}}));
         }
+        if known.is_some()
+            && matches!(kind, "full" | "board")
+            && actor.0 == "commander"
+            && selection.task.is_none()
+            && selection.session.is_none()
+        {
+            store::terminal::catch_up(&app.root);
+        }
         if let Some((base, _)) = &app.overlord
             && app.host.get().is_none()
             && let Ok(host) = delivery::host(base)
@@ -79,21 +88,39 @@ pub(super) async fn snapshot(
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
             "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}",
-            app.started, actor.0, selection.task
+            app.started, actor.0, (&selection.task, &selection.status)
         );
-        let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
-        if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
-            return Ok(json!({"tag": tag}));
-        }
-        let first = kind == "first";
-        let mut shown = store::snapshot(
+        let (tag, shown) = store::conditional_snapshot(
             &app.root,
-            session,
-            Some(&actor.0),
-            selection.task.as_deref(),
-            first,
-            &mut |_| {},
+            store::Selection {
+                session,
+                viewer: Some(&actor.0),
+                task: selection.task.as_deref(),
+                detail: kind == "full" && selection.task.is_none(),
+                kind: match kind {
+                    "first" => store::SnapshotKind::First,
+                    "look" => store::SnapshotKind::Look,
+                    _ => store::SnapshotKind::Full,
+                },
+            },
+            &view,
+            app.revision(),
+            |tag| known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(tag))),
         )?;
+        let Some(mut shown) = shown else {
+            return Ok(json!({"tag": tag}));
+        };
+        let first = kind == "first";
+        if board {
+            for pending in &mut shown.delivery.pending {
+                pending.messages.clear();
+            }
+            for waiting in &mut shown.main_brief.waiting_delivery {
+                if let Some(row) = waiting.as_object_mut() {
+                    row.remove("messages");
+                }
+            }
+        }
         if kind == "look" {
             let mut home = serde_json::to_value(&shown.home)?;
             for promise in home["promises"].as_array_mut().into_iter().flatten() {
@@ -135,6 +162,15 @@ pub(super) async fn snapshot(
                 }
             }
             view["terminal_openings"] = json!(terminal::all(&app.root, &shown.threads)?);
+            if let Some(id) = selection.status {
+                let thread = shown.threads.iter().find(|row| row.thread.id == id);
+                let frames: Vec<_> = shown.frames.iter().filter(|row| row.thread == id).collect();
+                let interpretations: Vec<_> = shown.interpretations.iter().filter(|row| row["thread"] == id).collect();
+                let board = crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
+                return Ok(json!({"tag":tag,"view":{"status":{
+                    "thread":thread,"frames":frames,"interpretations":interpretations,"board":board,"viewer":shown.actor
+                }}}));
+            }
             return Ok(json!({"tag": tag, "view": view}));
         }
         // Select titles and opening messages from the typed rows without allocating

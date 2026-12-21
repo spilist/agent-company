@@ -93,17 +93,22 @@ On a phone, Boards opens the list over the stage.
 On desktop, use the arrow on the bottom edge of the list to collapse or expand it.
 The virtual keyboard control appears on touch devices.
 **Recent** groups the conversations the commander started apart from its replies and decisions in other conversations. Each commander utterance beside the conversation shows its handling (Answered, Work, Declined, Resolved, or No outcome yet), and an opened conversation keeps its latest response and standing visible. Find still searches everyone's words.
+Beside those, Recent shows what you typed to a main in a terminal, each marked **Terminal**. Those come only to your own view from the conversation archive of every session that held main, through the same person attribution as `ac conversations statements`, so deliveries and pasted notices stay out. A terminal statement lists every goal or commission record that cites its exact source, with the record, its revision and the first characters of the cited snapshot, and says **Goal opened**, **Goal revised** or **Main commissioned** only while that snapshot still holds the statement in the archive, else **Cited snapshot is no longer in the archive** (or **could not be checked** when the archive cannot be read). Without a record it says **No outcome record found**, which does not say it went unanswered or unworked. Answers, refusals and not-yet are not recorded for terminal words, so Recent never shows one; records of promises that cite a terminal source are the one more source to read once they exist. When the prompt hook has captured input for a main after what its archive holds, the server imports that main's provider log from the path recorded by the hook. A conditional board poll checks for a completed line even if no more input arrives. A log that is shorter than its archived head, or whose first archived bytes differ from the archived head snapshot, is never counted as having nothing new: Recent says the log changed after it was archived, shows the archived words and queues a replacement import, and a log too large to check in one poll says it could not be checked yet. Large imports continue in the background and a later poll shows the words. Each main is counted against its own archive, so Recent says how many newer inputs the prompt hook captured that are still not shown, or that it could not count; one main's later import never hides another's pending input. Find still searches everyone's words.
 Finished work threads (accepted or cancelled, with no commander question or decision and nothing newer than the last seen messages) fold by fact on the board and in Recent under finished; a new post or commander share opens them again. Seeing a conversation records its current messages without a manual Done control. This display fact leaves tasks, promises, delivery and reply obligations unchanged.
 
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
+A reported missing CLI stays visible even when no host has it installed and it has no work history.
 Machines without a current check or any reports appear below the table.
 Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
 While the heading stays open [Machines](src/Machines.svelte) reads the list again when the machine's survey or the seat switch changes and every 30 seconds besides, since a machine that stopped sends nothing that would cause a reading.
 [Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
 A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.
 When a survey moves the focused [Machines](src/Machines.svelte) machine between the list and the table, focus follows it.
-When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
+**Tokens** and **Machines** open one [inline panel](src/RailPanel.svelte) with the machine grid first when there are agent observations.
+With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
+A cell shows quota status and local display time only when the host, CLI and survey timestamp match.
+A ready CLI may have no measured quota, for example when a free route is available.
 The commander can also open **Tokens → AC usage & weekly change** without Overlord.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
@@ -131,22 +136,34 @@ The period uses the consumer acceptance date.
 The landing record confirms installation for the accepted report but does not date the installation.
 For a new user-visible result, the consumer can use an assessment evidence reference of `ac:product:<stable-outcome-name>` with the observed result.
 Reuse that name within the repository for the same benefit and omit it on rechecks and administrative closure.
-Only the first qualifying name and change with passing verification and a reviewed installation contributes to the ratio.
+The ratio counts distinct installed changes with a passing gate, review and evidence from the consumer's acceptance.
+A name is optional and identifies the subset explicitly linked to a product outcome.
+A repeated report commit, reviewed head or outcome name in the same repository cannot earn credit again in a later period.
+The numerator covers local AC logs. Missing sources, incomplete records and unobserved peers make the ratio a lower bound.
 Other acceptances stay visible, including those without surviving installation records.
 The ratio includes carried work and does not attribute a particular task's cost or prove freedom from regressions.
 
 Neither table opens when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
-Choose the other button to switch tables.
-The selected table opens as one non-modal panel in the top area, above the frame and below the status bar, with the same width, position and shape on Home, Recent, Boards, the file reader and a conversation at phone and desktop widths.
-It pushes the frame down instead of covering another screen; on a phone conversation the conversation header carries quota and host controls for the same panel.
-Opening and closing it leaves the stage at its current scroll position, including any scrolling while the table was open, and it stays open when the viewport changes.
-A conversation has its own column beside the bar in landscape and sits below it when rotated to portrait.
-A [new provider](<../docs/design/reviews/Quota Providers.md>) or an additional field in a valid snapshot leaves the configured rows visible.
-Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
-A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
-A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
-Escape dismisses either table before closing the conversation.
+The panel sits above the frame and below the status bar on Home, Recent, Boards, the file reader and conversations.
+The agent column shows the latest provider reading and its lowest remaining window.
+Select it to see the account rows below.
+Opening and closing the panel preserves the stage scroll position, including scrolling while the panel was open.
+Escape dismisses the panel before closing the conversation.
+
+The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
+An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
+An account shows its weekly usage number when the local ledger has a matching record.
+An account without that record stays unnumbered.
+Conflicting local readings for one identity leave its allowance unknown in either input order.
+Selecting a status scrolls the explanation into view while keeping keyboard focus on the control.
+The display keeps collection failures visible alongside the best available reading and never assigns a shared account to a host by name.
+Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
+Unrecognized bucket names receive numbered labels to keep private text off the wire.
+The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
+The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
+After a failed read it marks retained data stale until recovery and clears it on denied access.
+
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
 While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
 
@@ -338,7 +355,7 @@ The first retro uses its stated time window. Later retros follow comment order s
 A later observation supersedes an explicit smooth run. Silence leaves the outcome unknown.
 When a cause reaches two tasks, main checks the cited reproductions and records one change, its owner, baseline and next comparable task on that retro.
 When that task reports, main adds the owner’s result to the same conversation with the task and evidence IDs, cost before and after, and whether friction recurred. Keep an unobserved result open.
-When the cause is a redundant check, link the existing test review and its result instead of collecting checks again.
+When the cause is a redundant check, link the existing test review and its result instead of collecting checks again; the [2026-12-20 review](<../docs/design/reviews/Daily Test Review 2026-12-20.md>) lists what it completed and carried.
 
 Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no commander reply.
 The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
@@ -377,7 +394,9 @@ Overlord lists Claude Code with its session id about two seconds after it starts
 Main authority survives a closed client. A client attached to the shared Codex server stays approximate even when its title names the thread, so it never receives typed input. To reopen main, use the resume helper of the `relieve` skill in `.agents/skills/relieve`: it waits up to 90 seconds for the shared server to release the thread writer, then opens the same UUID with `--no-daemon`. While the writer stays held, read the board manually.
 For exact identification with a free thread writer, Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
 Every two seconds, while input waits or a typed text is unseen, the controller reads overlord's sessions and types only when exactly one pane runs the session, certainly identified, idle, with no question open and an empty input box.
-Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
+Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why and `action` names the action now needed; when overlord refuses a send, `action` follows the refusal's cause (an input box overlord reports not clear, an overlord that cannot be reached, or the reason overlord gave), and the controller asks again at the next reading.
+When pending input for main waits under a state that needs action, the home first screen and `ac workspace look` show the main receiver reason, pending count and action instead of leaving it only inside a conversation.
+`delivery.pending[].messages` in `ac workspace show` and main `main_brief.waiting_delivery` list each unread row's ID, actor, latest original text, latest digest and amendment time; read those with the existing `acknowledge` one by one, using the latest digest, and never bulk-acknowledge history.
 The conversation shows delivery beside each commander message, including a report reply.
 When a decision also goes to main, the answer shows both receipts independently.
 The controller retries a refused connection automatically when the receiver becomes ready.
@@ -392,7 +411,7 @@ Upgrade in this order:
 
 1. Run `systemctl --user disable --now agent-company-pane@NAME` for every name that `systemctl --user list-units 'agent-company-pane@*'` lists; the upgrade restarts every active `agent-company-*` unit and fails when one does not stay running, and `delivery pane` no longer exists.
 2. Upgrade with `AC_OVERLORD` unset, so nothing is typed and every pending input reads "Not delivered".
-3. Read `delivery.pending` and acknowledge, with the `acknowledge` operation and the digest of the text that was read, what must not be typed: whatever stays unread is typed once its receiver is ready.
+3. Read `delivery.pending[].messages` and acknowledge, with the `acknowledge` operation and the latest digest of each text that was read, what must not be typed: whatever stays unread is typed once its receiver is ready.
 4. Add the overlord check below to the host's standing checks; it is required, because an unreachable overlord otherwise shows only beside pending input.
 5. Set `AC_OVERLORD`, restart `agent-company-workspace`, and reload every open workspace page.
 6. Delete `~/.config/systemd/user/agent-company-pane@.service` and the env files under `~/.config/agent-company/delivery/`, which nothing reads.
@@ -549,14 +568,17 @@ The entry's standard error shows each admitted message and how many requests wer
 
 For a client that must not be tied to one machine's name, publish the same `mcp-http` entry as a Tailscale Service and let the board change the access rule instead of editing the policy file in the console.
 
-1. Open `ac tailscale service propose ENDPOINT KEY THREAD svc:ac 10000 TAILNET` as a board decision. It gives the exact setup steps: define `svc:ac` with endpoint `tcp:10000` on the Tailscale Services page (or the services API with `services` scope), tag the host machine, approve the host, and run `sudo tailscale serve --bg --service=svc:ac --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp` on the host. A Service host must use a tagged identity; the fixed client address is `https://ac.TAILNET:10000/mcp`, printed by `ac tailscale url svc:ac 10000 TAILNET`, and does not change when the serving host changes.
+1. Open `ac tailscale service propose ENDPOINT KEY THREAD svc:ac 10000 TAILNET` as a board decision. It gives the exact setup steps: define `svc:ac` with endpoint `tcp:10000` on the Tailscale Services page (or the services API with `services` scope); prepare the candidate host's approved tag identity; start and check the candidate MCP entry before advertising it; then run `sudo tailscale serve --bg --service=svc:ac --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp` on the host and approve the pending advertisement as a service host if the tailnet does not auto-approve it. A Service host must use a tagged identity; the fixed client address is `https://ac.TAILNET:10000/mcp`, printed by `ac tailscale url svc:ac 10000 TAILNET`, and does not change when the serving host changes.
 2. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:grokbot svc:ac 10000`. The first run without vault credentials opens an exact OAuth setup decision: create a Tailscale OAuth client with `policy_file` (Write), `devices:posture_attributes` (Write) and `devices:core:read` (Read), and feed `TAILSCALE_OAUTH_CLIENT_ID` and `TAILSCALE_OAUTH_CLIENT_SECRET` on stdin to `ac vault import ac tailscale` using the card's `read -rsp` recipe. Answering `했다` opens the ACL decision automatically once vault is populated.
 3. The ACL decision card shows the exact policy lines to be added (a grant from the chosen source, for example `tag:grokbot`, to `svc:ac` on `tcp:10000`) while preserving existing rules and keys. Selecting `적용` applies it through the management API with the approved ETag and `If-Match`; a concurrent change is never overwritten and instead opens a new decision with a freshly computed diff. `나중에` changes nothing. Secrets and access tokens stay only in vault and memory, never in the journal or board.
 4. Give the client `https://ac.TAILNET:10000/mcp` with the same `Authorization: Bearer` token and read/write mode as above. The earlier machine-name Serve or Funnel steps remain available for an existing deployment.
+5. A serving host needs all of: the approved tagged identity and service-host approval (after advertisement), the `tailscale serve --service=svc:ac` handler, and an `ac workspace mcp-http` entry with the same token file contents as the client, a credential for the same registered session, an `AC_WORKSPACE_ENDPOINT` that reaches the one authoritative controller (its HTTPS tailnet address when the controller is on another host; loopback only on the controller host), the same `AC_MCP_THREAD` and the same `AC_MCP_MODE`. A new token created at startup, a wrong thread, mode or session, loopback on another host or an unreachable controller prevents takeover while the files may look configured. The matching token and session credential are provisioned by the commander/operator through the approved secret channel, never copied by an onboarding agent; rotate or remove them on every serving host and remove the old entry and serve/machine-name handler together.
+6. Prepare the candidate host's approved tag identity without publishing a handler, start its entry, and run on the candidate host with the client's expected token file, thread, mode and session: `ac workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION`. The expected session compares the status viewer; without it the check does not identify the effective session. Only after this loopback check passes may the tailnet advertise the handler with `tailscale serve --service` and then approve the pending advertisement as a service host if the tailnet does not auto-approve it. Follow the [fixed-address takeover sequence](../docs/Install.md#take-over-the-fixed-address-on-another-host) before removing the old entry. Only the checking host’s route is verified. A stopped entry, Serve error, controller outage and policy denial may all show no answer; the serving host's startup standard error and local loopback watch distinguish an unreachable controller before bind.
+7. Use one authoritative workspace controller and journal; do not put copied stores behind two providers, because the check cannot prove controller identity and copied stores can split writes and replay keys. If the controller host stops, this path does not provide the same journal from another host.
 
-To close the entry, remove the token file, which refuses every new request and every request not yet handed to the workspace, then stop the process and remove the handler with `tailscale serve --https=10000 --set-path /mcp off` or `tailscale funnel --https=10000 --set-path /mcp off`.
+To close the entry, remove the token file on every serving host and stop every entry process; drain and clear each Service handler with `sudo tailscale serve drain svc:ac` then `sudo tailscale serve clear svc:ac`, and remove a machine-name handler separately with `tailscale serve --https=10000 --set-path /mcp off` or `tailscale funnel --https=10000 --set-path /mcp off`. Removing one host's file closes only that host while another provider remains open.
 A call already handed on is not recalled by either step and may still write for up to a minute.
-To change the token, remove the file and start the entry again, which creates a token nobody has seen, and update the client's header.
+To change the token, give every serving host the same new token file and update the client's header together (or stop all entries, remove the files, let one entry create the new token and copy it to the others); starting each host with its own missing file creates different tokens and clients get `401` depending on the route.
 
 ## Recovery
 
@@ -646,6 +668,7 @@ On an unregistered device, **Enable decision alerts on this device** starts Agen
 [Settings](src/PushSettings.svelte) lets the commander choose one route per device, Agent Company, Overlord or Off. Enrollment applies to future decisions. The shortcut preserves saved choices and directs the commander to Settings if replacing an existing browser subscription would be necessary.
 Agent Company sends no alerts for comments, reports or waits. Overlord manages its own notifications independently.
 The page shows no time of its last update; it says so only when the connection is lost, and until the first answer about who is looking it draws an empty frame, so the access-key form appears only when the tailnet identity is not recognised.
+While an already-drawn page is on the notification's exact conversation, tapping the notification refreshes it in place: the frame stays visible and active, the focused editor, live Korean composition and local draft remain, and a compact updating status appears without taking pointer input. The service worker checks the page’s current address before choosing and again before refreshing a tab. A newer tap supersedes any earlier tap still waiting for a reply. When no tab confirms the target, it asks the browser to open the conversation and leaves existing drafts in place. A new page keeps its loading indicator until the target conversation appears.
 The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
 An address with a malformed percent-encoding does not open the page.
 The zoom depth and open evidence sections survive refresh; pending write payloads and the text typed in each input survive reload in that browser, and written messages come from the workspace.
@@ -711,6 +734,6 @@ The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) spe
 
 The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
 Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
-Run `npm --prefix web run lint` to check component styles and `cargo xtask web-verify` to check the rendered page.
+Run `cargo xtask web-lint` to check component styles, notices and web sources, or `cargo xtask web-verify` to also check the rendered page.
 
 The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.

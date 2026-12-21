@@ -45,13 +45,7 @@ pub(super) fn binding(generation: u64, session: &str) -> Value {
     json!({"operation":"bind","commission":"commission","generation":generation,"session":session,"reason":"Reconstruct outstanding responsibilities within the enrolled set","evidence":[{"reference":"fixture provider enrollment","observation":"The named session is registered and the expected generation was read."}]})
 }
 pub(super) fn thread(w: &Workspace, id: &str) -> Value {
-    w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == id)
-        .unwrap()
-        .clone()
+    found(&w.show(), "threads", "id", id).clone()
 }
 fn frame(w: &Workspace, id: &str) -> Value {
     json!({"operation":"frame","thread":id,"basis":thread(w,id)["basis"],"title":"First use","summary":"An agent interpretation, not the user's original words.","next":"Observe the actual journey and repair its cause.","attention":"owner","links":[],"evidence":[]})
@@ -77,6 +71,9 @@ fn create_work(w: &Workspace, main: &str) -> (String, String) {
         .to_owned();
     (mission, task)
 }
+
+#[path = "company_pickup.rs"]
+mod company_pickup;
 
 #[test]
 fn installed_command_descriptions_construct_authenticated_requests_without_a_checkout() {
@@ -214,7 +211,7 @@ fn a_successor_reconciles_both_fileless_and_written_publications_using_original_
             fs::create_dir(w.store.join("wiki")).unwrap();
             fs::set_permissions(w.store.join("wiki"), fs::Permissions::from_mode(0o500)).unwrap();
         }
-        w.reject("publish-a","worker-a",json!({"operation":"publish","thread":main,"proposal":"proposal-a","digest":p["digest"]}));
+        w.interrupted("publish-a","worker-a",json!({"operation":"publish","thread":main,"proposal":"proposal-a","digest":p["digest"]}));
         let pending = w.show()["wiki"]["publications"][0].clone();
         assert_eq!(pending["state"], "pending");
         let path = w.store.join(pending["path"].as_str().unwrap());
@@ -323,7 +320,6 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(current(&w, &main), json!({"frame":"frame","current":true}));
     assert_eq!(thread(&w, &main)["status"]["state"], "awaiting");
     let mut goals = w.show()["goals"].clone();
-    // The pulse names the ready task as waiting for pickup since its revision; its time is the store's.
     let since = goals[0]["work"][0]["since"].take();
     assert_eq!(goals[0]["pulse"]["turns"][0]["since"], since);
     goals[0]["pulse"]["turns"][0]["since"] = Value::Null;
@@ -342,7 +338,6 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
         current(&w, &main),
         json!({"frame":"frame-again","current":true})
     );
-
     let side = w.apply("side","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"A second conversation that only links the goal.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     let other = w.apply("other","commander",json!({"operation":"open","title":"Unrelated work","body":"Unrelated request","requirements":"Stay apart.","session":null,"consumer":"commander"}))["result"]["object"].as_str().unwrap().to_owned();
     let mut linked = frame(&w, &side);
@@ -357,7 +352,10 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(current(&w, &other)["current"], false);
     assert_eq!(current(&w, &side)["current"], true);
     assert_eq!(current(&w, &main)["current"], true);
-
+    let look = || {
+        found(&w.show_in_view("commander", "look"), "threads", "id", &side)["interpretation"]["current"].clone()
+    };
+    assert_eq!(look(), true);
     let before = thread(&w, &main);
     cancel(&w, "cancel", &task);
     let after = thread(&w, &main);
@@ -370,15 +368,16 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
         after["status"],
         json!({"state":"new_input","label":"New input to consider","needs_me":false,"also_needs_me":false})
     );
-    assert_eq!(current(&w, &side)["current"], false);
+    assert_eq!(look(), false);
     let view = w.show();
-    assert_eq!(found(&view, "goals", "mission", &mission)["closed"], true);
-    assert_eq!(thread(&w, &task)["status"]["label"], "Cancelled");
+    let visible = |id: &str| found(&view, "threads", "id", id);
+    assert_eq!(visible(&side)["interpretation"]["current"], false);
     let goal = found(&view, "goals", "mission", &mission);
+    assert_eq!(goal["closed"], true);
+    assert_eq!(visible(&task)["status"]["label"], "Cancelled");
     assert_eq!((&goal["met"], &goal["dropped"]), (&json!(0), &json!(1)));
     assert_eq!(goal["work"][0]["label"], "Cancelled");
     assert_eq!(goal["work"][0]["undecided"], false);
-
     let mut asked = question(&w, &main, "commander");
     asked["affects"] = json!([{"kind":"task","id":task}]);
     w.apply("ask", "worker-a", asked);
@@ -416,75 +415,8 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(thread(&w, &plain)["session"], Value::Null);
     assert_eq!(thread(&w, &plain)["status"]["label"], "Needs an owner");
 }
-#[test]
-fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let routed = |key: &str, session: &str| {
-        let mut command = work(&w, &main, &mission);
-        command["session"] = json!(session);
-        w.apply(key, "worker-a", command)["result"]["object"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
-    let mine = routed("mine", "worker-a");
-    let theirs = routed("theirs", "worker-b");
-    assert_eq!(w.show()["goals"][0]["untouched"], true);
-    w.apply("ask-theirs", "worker-a", question(&w, &theirs, "commander"));
-    assert_eq!(w.show()["goals"][0]["untouched"], false);
-    w.apply("frame", "worker-a", frame(&w, &main));
-    cancel(&w, "cancel-mine", &mine);
-    w.apply("frame-again", "worker-a", frame(&w, &main));
-    w.apply("revise","commander",json!({"operation":"revise","task":theirs,"expected":thread(&w,&theirs)["basis"]["task"]["expected"],"title":"Changed","requirements":"Changed criteria","consumer":"worker-b","reason":"Intent clarified"}));
-    let narrowed = inbox(&w, "worker-a");
-    let other = inbox(&w, "worker-b");
-    let waiting = &narrowed["main_brief"]["waiting_delivery"];
-    assert!(!waiting.as_array().unwrap().is_empty());
-    assert_eq!(other["main_brief"]["waiting_delivery"], *waiting);
-    assert!(
-        other["delivery"]["pending"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["session"] == "worker-b")
-    );
-    let asked = |goals: &Value| {
-        goals[0]["work"].as_array().unwrap().iter().any(|t| {
-            t["task"] == theirs.as_str() && t["undecided"] == true && t["title"] == "Changed"
-        })
-    };
-    assert!(asked(&narrowed["goals"]));
-    assert!(
-        narrowed["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["id"] != theirs.as_str())
-    );
-    for actor in ["worker-a", "commander"] {
-        let whole = super::success(
-            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "show"])
-                .arg(&w.endpoint)
-                .arg(w.credential(actor))
-                .output()
-                .unwrap(),
-        );
-        assert_eq!(whole["main_brief"]["waiting_delivery"], *waiting);
-        let here = found(&whole, "threads", "id", &main);
-        assert_eq!(
-            here["interpretation"],
-            json!({"frame":"frame-again","current":false})
-        );
-        assert_eq!(found(&whole, "goals", "mission", &mission)["closed"], false);
-        if actor == "worker-a" {
-            assert_eq!(found(&narrowed, "threads", "id", &main), here);
-            assert_eq!(narrowed["goals"], whole["goals"]);
-        }
-    }
-}
+#[path = "conversation/inbox_board_test.rs"]
+mod inbox_board_test;
 
 #[path = "derived_work_test.rs"]
 mod derived_work_test;

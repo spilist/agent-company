@@ -428,7 +428,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         images.as_deref().unwrap_or(&[]),
         anchor
             .as_ref()
-            .map(|(report, commit)| (report.as_str(), commit.as_deref())),
+            .map(|(report, commit)| operations::Anchor::Report(report, commit.as_deref())),
         at,
     )?;
     if let Some(digest) = reply_digest {

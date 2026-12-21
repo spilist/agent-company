@@ -47,6 +47,7 @@ jobs:
       execute: ${{ steps.scope.outputs.run }}
       skip: ${{ steps.scope.outputs.skip }}
       tree: ${{ steps.scope.outputs.tree }}
+      playwright: ${{ steps.scope.outputs.playwright }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,6 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_EVENT: ${{ github.event_name }}
           CI_DRAFT: ${{ github.event.pull_request.draft }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cargo xtask-meta ci-plan
@@ -204,6 +206,7 @@ jobs:
         run: cargo xtask web-bootstrap
       - name: Restore the Playwright browsers
         id: playwright
+        if: needs.plan.outputs.playwright != 'none'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
@@ -212,8 +215,11 @@ jobs:
             playwright-browsers-v1-${{ runner.os }}-${{ runner.arch }}-
             playwright-${{ runner.os }}-
       - name: Ensure Chromium and its system libraries
+        if: needs.plan.outputs.playwright != 'none'
         run: cargo xtask web-browser --with-deps
       - name: Web verification
+        env:
+          AC_PLAYWRIGHT: ${{ needs.plan.outputs.playwright }}
         run: cargo xtask ci-web
       # PR cache saves are local to their merge ref; don't upload the same archive per PR.
       - name: Save the Playwright browsers (main only, on a miss)

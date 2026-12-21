@@ -49,7 +49,6 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         .unwrap()
         .to_owned();
     let held = add_work(&w, &main, &mission, "Held diagnosis");
-    // The held diagnosis is taken, then waits with its grounds and resume condition.
     let picked = w.apply(
         "take-held",
         "worker-a",
@@ -61,7 +60,6 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         json!({"operation":"wait","task":held,"expected":expected(&w, &held),"sortie":picked["result"]["key"],"reason":"The gate is blocked on CI","resume_when":"CI signal collected","uncertain":false}),
     );
     let free = add_work(&w, &main, &mission, "Free candidate");
-    // A second worker finishes its report, leaving the goal idle with the free work ready.
     let picked = w.apply(
         "take-first",
         "worker-a",
@@ -72,7 +70,6 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         "worker-a",
         json!({"operation":"report","task":"ws-request-task","expected":expected(&w, "ws-request-task"),"sortie":picked["result"]["key"],"summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}]}),
     );
-    // A revision makes a question stale, but the predecessor still needs a new decision.
     let blocked = add_work(&w, &main, &mission, "Revised candidate");
     let view = w.show();
     let basis = &view["threads"]
@@ -98,7 +95,6 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
     assert_eq!(held_list[0]["grounds"], "The gate is blocked on CI");
     assert_eq!(held_list[0]["by"], "worker-a");
     assert_eq!(held_list[0]["resume_when"], "CI signal collected");
-    // A thread hold on the free candidate removes it and records the releaser.
     w.apply(
         "hold-free",
         "commander",
@@ -111,7 +107,6 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
     let held_free = held_list.iter().find(|item| item["task"] == free).unwrap();
     assert_eq!(held_free["grounds"], "Wait for the gate");
     assert_eq!(held_free["by"], "commander");
-    // The home pulse reads the same hold: no one is told to take the held work.
     let board = w.show();
     let turn = board["goals"]
         .as_array()
@@ -125,7 +120,6 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         turn["step"],
         "Respect the recorded wait and check its release"
     );
-    // The held diagnosis stays held: offering did not clear it and it is not a candidate.
     let held_phase = w.show()["journal"]["tasks"]
         .as_array()
         .unwrap()
@@ -134,7 +128,6 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         .unwrap()["state"]["phase"]
         .clone();
     assert_eq!(held_phase, "waiting");
-    // The same facts appear in one situation-board place from the terminal.
     let text = look(&w, &w.directory.path().join("empty"), "3");
     assert!(text.contains(&free), "{text}");
     assert!(text.contains(&held), "{text}");
@@ -153,12 +146,9 @@ fn look(w: &Workspace, slots: &std::path::Path, count: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-/// 12/16 operation: the seat refused two ready tasks as already held (an earlier start's slot
-/// and a peer registration) while the home and the idle offer listed both for pickup.
 #[test]
 fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_its_holder() {
-    // A start of a task is named for it, as `resume::prefix` names it.
-    let prefix = |task: &str| {
+    let resume_prefix = |task: &str| {
         use sha2::{Digest, Sha256};
         let hash: String = Sha256::digest(task.as_bytes())
             .iter()
@@ -209,14 +199,12 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
     };
-    // Only the slot, worker record and peer ledger may change during these comparisons.
-    let journal = w.hold_revision();
+    let journal_frozen = w.hold_revision();
     let settled = || {
         let (_, tag, _) = read("none");
         assert_eq!(read(&tag).0, 304);
         tag
     };
-    // An earlier start of the first task keeps a slot on the controller, as `ac slot` records it.
     let root = w.directory.path();
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();
@@ -244,7 +232,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
                 .success()
         );
     }
-    let owner = format!("{}2", prefix(&in_slot));
+    let owner = format!("{}2", resume_prefix(&in_slot));
     let slot = |args: &[&str]| -> Value {
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .arg("slot")
@@ -269,10 +257,8 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         json!({"task":in_slot,"started":1_797_292_183}).to_string(),
     )
     .unwrap();
-    // A peer registered for the second task, in the controller's peer ledger.
-    let peer = format!("{}3", prefix(&on_peer));
+    let peer = format!("{}3", resume_prefix(&on_peer));
     let ledger = register_peer(&w, &peer, &on_peer);
-    // The ledgers are outside the journal; the conditional read still sees them change.
     assert_eq!(read(&before).0, 200);
     let since = "2026-12-14 23:49:43 UTC";
     let slot_grounds = format!("slot_held {in_slot}: {owner} in slot 1 since {since}");
@@ -310,7 +296,6 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
             })
             .collect()
     };
-    // One observation: the journal keeps each ready; the home, the pool and the next action agree per task.
     for (task, kind, by, grounds, next, place) in [
         (
             &in_slot,
@@ -355,7 +340,6 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         assert_eq!(pool["resume_when"], next);
     }
     assert_eq!(candidates(&view), vec![json!(free)]);
-    // Slot 1 is taken. Four remembered openings can be outside the CLI's limit.
     let local = root.join("controller-slots");
     let damaged = root.join("unreadable");
     std::fs::create_dir(&damaged).unwrap();
@@ -394,16 +378,13 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
             .clone()
     };
     let hold = |thread: &str, seconds: u64| json!({"operation":"hold","thread":thread,"seconds":seconds,"reason":"Wait for the gate"});
-    // Holds are journal writes; the comparisons below resume without any.
-    drop(journal);
-    // A hold on the task's own conversation wins over the earlier start on every reader.
+    drop(journal_frozen);
     w.apply("hold-slot", "commander", hold(&in_slot, 60));
     let both = w.show();
     let wait = "Respect the recorded wait and check its release";
     assert_eq!(turn(&both, &in_slot)["step"], wait);
     assert_eq!(held(&both, &in_slot).unwrap()["kind"], "hold");
     w.apply("release-slot", "commander", hold(&in_slot, 0));
-    // A hold on another conversation about the task holds nothing, on the pool as on the home.
     let side = w.apply("side", "commander", json!({"operation":"discuss","target":{"kind":"task","id":free},"body":"Aside.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("hold-side", "commander", hold(&side, 60));
     let aside = w.show();
@@ -411,7 +392,6 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     assert_eq!(turn(&aside, &free)["next"], "take");
     w.apply("release-side", "commander", hold(&side, 0));
     let _journal = w.hold_revision();
-    // A start rewrites its worker record without a journal write; the conditional read sees it.
     let held_tag = settled();
     std::fs::write(
         tree.join(".worker/worker.json"),
@@ -423,7 +403,6 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         200,
         "a rewritten worker record ends the conditional read"
     );
-    // The peer's reservation finishes and the slot is released: each task returns to pickup.
     let held_tag = settled();
     ledger
         .execute(
@@ -453,7 +432,6 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         assert_eq!(work(&view, task)["standing"], "Ready for pickup");
         assert!(held(&view, task).is_none());
     }
-    // A slot record that cannot be read leaves every ready task unread, never free, and the board still answers.
     let record = root.join("controller-slots/state.json");
     let kept = std::fs::read(&record).unwrap();
     std::fs::write(&record, "{").unwrap();

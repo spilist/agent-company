@@ -71,12 +71,13 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     Ok(())
 }
 
-fn commander_settlements(db: &Connection) -> Result<HashMap<String, (u64, u64)>> {
+fn commander_settlements(db: &Connection, only: Option<&str>) -> Result<HashMap<String, (u64, u64)>> {
     let mut events = db.prepare(&format!(
-        "SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post' ELSE 'plain' END,
+        "WITH scope AS (SELECT id FROM workspace_threads WHERE ?1 IS NULL OR session=?1)
+         SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post' ELSE 'plain' END,
                 c.id,c.digest,c.actor
          FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
-         WHERE c.thread IN (SELECT thread FROM workspace_comments WHERE actor='commander')
+         WHERE c.thread IN (SELECT thread FROM workspace_comments WHERE actor='commander' AND thread IN scope)
          AND (c.actor='commander' OR (
             responder(c.route_role IS 'main',c.main_author,c.actor IS c.receiver)
             AND json_extract(r.request,'$.command.reply_digest') IS NULL
@@ -85,10 +86,15 @@ fn commander_settlements(db: &Connection) -> Result<HashMap<String, (u64, u64)>>
          UNION ALL
          SELECT c.thread,r.sequence,'edit',c.id,a.digest,c.actor
          FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment
-         JOIN workspace_requests r ON r.key=a.id WHERE c.actor='commander'
+         JOIN workspace_requests r ON r.key=a.id WHERE c.actor='commander' AND c.thread IN scope
          UNION ALL
-         SELECT thread,sequence,'read',comment,digest,session FROM main_events
-         WHERE operation='acknowledge' AND digest IS NOT NULL
+         SELECT json_extract(request,'$.command.thread'),sequence,'read',
+                json_extract(request,'$.command.comment'),json_extract(request,'$.command.digest'),
+                COALESCE(json_extract(request,'$.command.session'),json_extract(request,'$.actor'))
+         FROM workspace_requests
+         WHERE json_extract(request,'$.command.operation') IN ('acknowledge')
+           AND json_extract(request,'$.command.digest') IS NOT NULL
+           AND json_extract(request,'$.command.thread') IN scope
          UNION ALL
          SELECT o.thread,r.sequence,o.kind,o.source,
                 CASE WHEN o.kind='resolved' THEN json_extract(r.request,'$.command.digest')
@@ -96,7 +102,7 @@ fn commander_settlements(db: &Connection) -> Result<HashMap<String, (u64, u64)>>
                          (SELECT digest FROM workspace_comments WHERE id=o.source AND o.id=o.reference)) END,NULL
          FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
          JOIN workspace_threads t ON t.id=o.thread
-         WHERE (o.kind IN ('answered','declined') AND EXISTS(
+         WHERE o.thread IN scope AND (o.kind IN ('answered','declined') AND EXISTS(
              SELECT 1 FROM delivery_posts d WHERE d.id=o.reference AND d.thread=o.thread
                AND responder(t.route_role IS 'main',d.main_author,d.actor IS t.session)))
             OR (o.kind='resolved' AND length(trim(o.reason))>0 AND
@@ -105,7 +111,7 @@ fn commander_settlements(db: &Connection) -> Result<HashMap<String, (u64, u64)>>
          ORDER BY 1,2",
         message = threads::MESSAGE
     ))?;
-    let mut rows = events.query([])?;
+    let mut rows = events.query([only])?;
     let mut settled = HashMap::new();
     let mut pending = BTreeMap::<String, (String, HashSet<String>)>::new();
     let mut thread = String::new();
@@ -162,33 +168,26 @@ fn commander_settlements(db: &Connection) -> Result<HashMap<String, (u64, u64)>>
     }
     Ok(settled)
 }
+#[path = "owed_messages.rs"]
+mod messages;
+use messages::MESSAGES;
 
 pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
-    super::delivery::main_history::ensure(db)?;
+    owed(db, None)
+}
+
+pub fn for_session(db: &Connection, session: &str) -> Result<Vec<OwedReply>> {
+    owed(db, Some(session))
+}
+
+fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
+    super::delivery::main_history::ensure_binds(db)?;
     let main = super::lifecycle::main_session(db)?;
-    let settled = commander_settlements(db)?;
+    let peers = only.is_none_or(|only| main.as_deref() == Some(only));
+    let settled = commander_settlements(db, only)?;
     let mut owed = Vec::new();
-    let mut messages = db.prepare(
-        "WITH inputs AS (
-            SELECT r.sequence,c.actor,c.id,c.latest_digest,c.latest,
-                   c.thread,t.session,t.rowid AS position,
-                   original.sequence AS original_sequence,
-                   max(original.sequence) FILTER (WHERE c.actor='commander') OVER (PARTITION BY c.thread) AS newest_original
-            FROM delivery_posts c JOIN workspace_threads t ON t.id=c.thread
-            LEFT JOIN workspace_amendments a ON a.sequence=c.latest
-            JOIN workspace_requests r ON r.key=COALESCE(a.id,c.id)
-            JOIN workspace_requests original ON original.key=c.id
-            WHERE c.actor='commander' OR c.id IN (
-                SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.request_reply')=1
-            )
-        )
-        SELECT i.sequence,i.actor,i.id,i.latest_digest,coalesce(a.body,c.body),coalesce(a.recorded_at,c.recorded_at),
-               i.thread,i.session
-        FROM inputs i JOIN workspace_comments c ON c.id=i.id
-        LEFT JOIN workspace_amendments a ON a.sequence=i.latest
-        WHERE i.actor!='commander' OR i.original_sequence=i.newest_original OR i.sequence>i.newest_original
-        ORDER BY i.position,i.sequence")?;
-    let mut rows = messages.query([])?;
+    let mut messages = db.prepare(MESSAGES)?;
+    let mut rows = messages.query(params![only, peers])?;
     while let Some(row) = rows.next()? {
         let thread: String = row.get(6)?;
         let assigned: Option<String> = row.get(7)?;
@@ -198,26 +197,29 @@ pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
         let Some(session) = (if peer { &main } else { &assigned }) else {
             continue;
         };
+        if only.is_some_and(|only| only != session) {
+            continue;
+        }
         let comment: String = row.get(2)?;
         let digest: String = row.get(3)?;
         let (reply, resolution) = if peer {
-            let reply: i64 = db.query_row(
+            let reply: i64 = db.prepare_cached(
                 "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
                  WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered'
-                 AND reply_matches(?2,?3,o.source,COALESCE(json_extract(r.request,'$.command.reply_digest'),''))",
-                params![thread, comment, digest], |r| r.get(0))?;
+                 AND reply_matches(?2,?3,o.source,COALESCE(json_extract(r.request,'$.command.reply_digest'),''))")?
+                .query_row(params![thread, comment, digest], |r| r.get(0))?;
             let reply = u64::try_from(reply)?;
             if !generated::reply_owed(true, message, reply, 0) {
                 continue;
             }
-            let resolution: i64 = db.query_row(
+            let resolution: i64 = db.prepare_cached(
                 "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
                  WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
                  AND responder(1,EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
                      AND b.sequence<r.sequence AND r.sequence<b.until),o.reference=?3)
                  AND length(trim(o.reason))>0
-                 AND reply_matches(?2,?4,o.source,COALESCE(json_extract(r.request,'$.command.digest'),''))",
-                params![thread, comment, session, digest], |r| r.get(0))?;
+                 AND reply_matches(?2,?4,o.source,COALESCE(json_extract(r.request,'$.command.digest'),''))")?
+                .query_row(params![thread, comment, session, digest], |r| r.get(0))?;
             (reply, u64::try_from(resolution)?)
         } else {
             settled.get(&comment).copied().unwrap_or_default()

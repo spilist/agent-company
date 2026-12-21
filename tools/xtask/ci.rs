@@ -4,21 +4,33 @@ use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 
 #[path = "../../crates/ac-cli/src/workspace/landing/verify_job.rs"]
 mod verify_job;
-use verify_job::{complete_list, recorded_pair, successful_job, unique_step, verified_tree};
+use verify_job::{complete_list, successful_job, unique_step};
 
 #[path = "meta_command.rs"]
 mod meta_command;
 use meta_command::MetaCommand;
+#[path = "ci_reuse.rs"]
+mod reuse;
+use reuse::matching_run;
 
 pub(super) fn meta(args: &[&str]) -> Option<Result> {
     let [target] = args else { return None };
     Some(match MetaCommand::parse(target)? {
-        MetaCommand::Plan => plan(),
-        MetaCommand::Test => cases().and_then(|()| super::verify::cases()),
+        MetaCommand::Plan => super::phase("CI scope", plan),
+        MetaCommand::Test => super::phase("CI scope fixtures", || {
+            cases()
+                .and_then(|()| super::verify::cases())
+                .and_then(|()| super::phase::cases())
+        }),
         MetaCommand::Aggregate => aggregate(),
         MetaCommand::Record => record(),
         MetaCommand::SeedRequest => seed_request(),
     })
+}
+
+pub(super) fn local_cases() -> Result {
+    let exe = env::current_exe()?;
+    run(super::suite(exe.to_str().ok_or("Invalid executable")?, false)?.arg("ci-test"))
 }
 
 fn api(path: &str) -> Result<Value> {
@@ -34,7 +46,12 @@ fn oid(text: &str) -> bool {
         && text.bytes().any(|b| b != b'0')
 }
 
-fn latest_verify<'a>(data: &'a Value, sha: &str, number: u64) -> Result<(u64, &'a Value)> {
+fn latest_verify<'a>(
+    data: &'a Value,
+    sha: &str,
+    number: u64,
+    current: Option<u64>,
+) -> Result<(u64, &'a Value)> {
     let mut runs = BTreeMap::new();
     for run in complete_list(data, "workflow_runs")? {
         let id = run["id"]
@@ -43,6 +60,9 @@ fn latest_verify<'a>(data: &'a Value, sha: &str, number: u64) -> Result<(u64, &'
             .ok_or("Invalid run ID")?;
         if run["name"] != "Verify" || run["event"] != "pull_request" || run["head_sha"] != sha {
             return Err("Unexpected Verify run".into());
+        }
+        if Some(id) == current {
+            continue;
         }
         if runs.insert(id, run).is_some() {
             return Err("Duplicate Verify run".into());
@@ -82,24 +102,10 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         .as_str()
         .filter(|s| oid(s))
         .ok_or("Missing PR head")?;
-    let runs = get(&format!(
-        "actions/workflows/verify.yml/runs?head_sha={sha}&event=pull_request&per_page=100"
-    ))?;
-    let (id, latest) = latest_verify(&runs, sha, number)?;
-    let green = latest["status"] == "completed" && latest["conclusion"] == "success";
-    if !green {
-        return Ok(false);
-    }
-    let attempt = latest["run_attempt"]
-        .as_u64()
-        .filter(|n| *n > 0)
-        .ok_or("Invalid Verify attempt")?;
-    let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
-    let steps = successful_steps(&jobs, "verify", id, attempt, sha)?;
-    let same = verified_tree(steps, sha) == Some(tree)
-        && recorded_pair(steps, number, sha).is_some_and(|(tested_base, _)| tested_base == base);
-    Ok(ci_reusable(green, same))
+    Ok(matching_run(sha, base, tree, number, None, get)?.is_some())
 }
+
+const SUITES: [&str; 4] = ["formal", "rust", "web", "docs"];
 
 fn successful_steps<'a>(
     data: &'a Value,
@@ -129,19 +135,7 @@ pub fn seed_request() -> Result {
 }
 
 fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
-    if !oid(base) || !oid(head) {
-        return Err("Invalid revision".into());
-    }
-    let paths = output(command("git").current_dir(dir).args([
-        "diff",
-        "--name-only",
-        "-z",
-        "--no-renames",
-        base,
-        head,
-        "--",
-    ]))?;
-    Ok(paths.split_terminator('\0').map(String::from).collect())
+    super::docscope::changed(dir, base, head)
 }
 
 fn review_prose_only(paths: &[String]) -> bool {
@@ -158,6 +152,61 @@ fn lean(path: &str) -> bool {
             && (path.ends_with(".lean")
                 || path.ends_with("/lakefile.toml")
                 || path.ends_with("/lake-manifest.json")))
+}
+
+fn spec(path: &str) -> bool {
+    path.strip_prefix("web/tests/").is_some_and(|n| {
+        n.ends_with(".spec.ts")
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    })
+}
+
+pub(super) fn playwright_scope(dir: &Path, files: &[String]) -> String {
+    let mut specs = Vec::new();
+    for path in files {
+        if lean(path) || review_prose_only(std::slice::from_ref(path)) {
+            continue;
+        }
+        if spec(path) && dir.join(path).is_file() {
+            specs.push(path.trim_start_matches("web/").to_string());
+        } else {
+            return "all".into();
+        }
+    }
+    if files.is_empty() {
+        "all".into()
+    } else if specs.is_empty() {
+        "none".into()
+    } else {
+        specs.sort();
+        specs.join(" ")
+    }
+}
+
+pub(super) fn local_playwright_scope() -> String {
+    let go = || -> Result<String> {
+        let dir = Path::new(".");
+        let base = git(&["merge-base", "HEAD", "origin/main"])?;
+        let mut files: Vec<String> = output(command("git").args([
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            &base,
+            "--",
+        ]))?
+        .split_terminator('\0')
+        .map(String::from)
+        .collect();
+        files.extend(
+            output(command("git").args(["ls-files", "-z", "--others", "--exclude-standard"]))?
+                .split_terminator('\0')
+                .map(String::from),
+        );
+        Ok(playwright_scope(dir, &files))
+    };
+    go().unwrap_or_else(|_| "all".into())
 }
 
 fn require_pull_snapshot(dir: &Path, base: &str, head: &str, merge: &str) -> Result {
@@ -188,10 +237,9 @@ fn classify(
     dir: &Path,
     event: &str,
     draft: bool,
-    base: &str,
-    head: &str,
-    checkout: &str,
+    (base, head, checkout): (&str, &str, &str),
     verified: bool,
+    prior: impl FnOnce() -> Option<u64>,
 ) -> Result<Value> {
     let pull = event == "pull_request";
     let skip = ci_skip(event == "push", verified);
@@ -216,15 +264,36 @@ fn classify(
         None
     };
     let files = paths.as_deref().unwrap_or_default();
+    let search = if pull { checkout } else { head };
     let docs = docs_only(
         pull,
         run,
         paths.is_some(),
         !files.is_empty(),
-        run && review_prose_only(files),
+        run && super::docscope::independent(dir, search, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
-    Ok(json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed}))
+    let playwright = paths
+        .as_ref()
+        .filter(|_| pull)
+        .map_or_else(|| "all".into(), |p| playwright_scope(dir, p));
+    let mut plan = json!({
+        "profile": if docs { "docs-only" } else { "full" },
+        "run": run,
+        "skip": skip,
+        "seed": seed,
+        "playwright": playwright
+    });
+    if pull
+        && run
+        && !docs
+        && paths.is_some()
+        && let Some(id) = prior()
+    {
+        plan["profile"] = json!("docs-only");
+        plan["reused"] = json!(id);
+    }
+    Ok(plan)
 }
 
 pub fn plan() -> Result {
@@ -241,15 +310,36 @@ pub fn plan() -> Result {
     } else {
         false
     };
+    let base = get("CI_BASE_SHA");
     let mut result = classify(
         Path::new("."),
         &event,
         get("CI_DRAFT") == "true",
-        &get("CI_BASE_SHA"),
-        &head,
-        &checkout,
+        (&base, &head, &checkout),
         verified,
+        || {
+            if get("GITHUB_RUN_ATTEMPT") != "1" {
+                return None;
+            }
+            let number = get("CI_PR_NUMBER").parse().ok().filter(|n| *n > 0)?;
+            let current = get("GITHUB_RUN_ID").parse().ok().filter(|n| *n > 0)?;
+            matching_run(&head, &base, &tree, number, Some(current), api).unwrap_or_else(|e| {
+                eprintln!("No reusable full run ({e}). Running full CI.");
+                None
+            })
+        },
     )?;
+    if let Some(id) = result["reused"].as_u64() {
+        let reason = format!("Reusing passing run {id} for head {head} base {base} tree {tree}");
+        println!("{reason}");
+        if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY") {
+            let mut file = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)?;
+            writeln!(file, "{reason}")?;
+        }
+    }
     result["tree"] = json!(tree);
     println!("{result}");
     if let Some(path) = env::var_os("GITHUB_OUTPUT") {
@@ -285,7 +375,7 @@ fn require(jobs: &Value) -> Result {
         Some("full") => false,
         _ => return Err("Invalid profile".into()),
     };
-    for name in ["formal", "rust", "web", "docs"] {
+    for name in SUITES {
         let status = &jobs[name]["result"];
         if !job_passes(
             run,
