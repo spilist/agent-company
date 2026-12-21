@@ -144,7 +144,7 @@ export function readerLinks(data: Workspace | null, root: string) {
   }
   function prose(text: string, repo?: string | null): { title: string; link?: Link }[] {
     return parts(text, repo ? { repo, path: '' } : undefined, true).flatMap(part => part.link || !data ? [part]
-      : part.title.split(/(https?:\/\/[^\s<>"']+)/).flatMap((piece, i) => i % 2 || !piece ? [{ title: piece }]
+      : part.title.split(/(https?:\/\/[^\s<>"']+|(?<![\p{L}\p{N}_/])\/[^\s<>"']+)/u).flatMap((piece, i) => i % 2 || !piece ? [{ title: piece }]
         : mentions(data, root, piece).map(({ title, href }) => href ? { title, link: { href, title } } : { title })).filter(p => p.title));
   }
   function decisionLinks(q: Question) {
