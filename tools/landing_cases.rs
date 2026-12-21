@@ -198,6 +198,18 @@ pub fn arrival(args: &[&str]) {
     );
 }
 
+pub fn gate(dir: &Path, name: &str, request: &str) {
+    if !dir.join(name).exists() {
+        return;
+    }
+    let gated = dir.join("gated");
+    fs::write(dir.join("gating"), request).unwrap();
+    fs::rename(dir.join("gating"), &gated).unwrap();
+    while gated.exists() {
+        sleep(Duration::from_millis(10));
+    }
+}
+
 pub fn lane(dir: &Path, method: &str, path: &str) -> bool {
     let lanes = dir.join("lanes");
     let (route, query) = path.split_once('?').unwrap_or((path, ""));
@@ -209,7 +221,10 @@ pub fn lane(dir: &Path, method: &str, path: &str) -> bool {
         }
         ("GET", ["pulls", number]) => format!("pull-{number}"),
         ("GET", ["pulls", number, "files"]) => format!("files-{number}"),
-        ("GET", ["issues", number, "comments"]) => format!("comments-{number}"),
+        ("GET", ["issues", number, "comments"]) => {
+            gate(dir, "gate-comments", number);
+            format!("comments-{number}")
+        }
         ("GET", ["actions", "runs", run, "jobs"]) if lanes.join(format!("jobs-{run}")).exists() => {
             format!("jobs-{run}")
         }

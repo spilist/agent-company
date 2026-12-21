@@ -103,6 +103,7 @@ fn github(dir: &Path, args: &[&str]) {
                 .split('&')
                 .next()
                 .unwrap();
+            landing_cases::gate(dir, "gate-lookup", branch);
             if let Ok(pr) = fs::read_to_string(dir.join(branch)) {
                 print!("[{pr}]");
             } else {

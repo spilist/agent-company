@@ -30,10 +30,6 @@ pub(super) fn merging(root: &Path) -> bool {
             .unwrap_or(true)
 }
 
-fn hold_present(root: &Path) -> bool {
-    merging(root) || super::publication_pending(root)
-}
-
 pub(super) fn step(
     root: &Path,
     provider: &Path,
@@ -161,7 +157,7 @@ pub(super) fn step(
                 if current["binding"].is_null() && current["claim_version"] == 1 {
                     super::block::block(&tx, work, &error.to_string())?;
                 }
-                if !hold_present(root) {
+                if !merging(root) {
                     super::block::release_fence(&tx, work)?;
                 }
                 tx.commit()?;
@@ -289,7 +285,7 @@ pub(super) fn step(
             retry(&tx, root, actor, work, &observed)?;
         }
         Some("wait")
-            if (!serial || !hold_present(root))
+            if (!serial || !merging(root))
                 && super::generated::release_fence(
                     result["queue"] == true,
                     result["merged"] == true,

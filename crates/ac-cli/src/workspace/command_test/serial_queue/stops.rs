@@ -89,3 +89,73 @@ fn a_blocker_frees_its_lane_when_another_run_shares_its_head() {
     assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
     q.publish("third", &commits[2], 9);
 }
+
+#[test]
+fn a_ready_sibling_losing_its_review_does_not_strand_a_lost_creation() {
+    let (q, commits) = Queue::start(&["first", "second", "third"]);
+    q.wait("creation without a reply", || {
+        q.created(&commits[0]).is_some()
+    });
+    let second = q.publish("second", &commits[1], 8);
+    q.judge(&second, "pass");
+    fs::write(q.root.join("gate-comments"), "").unwrap();
+    q.verify(&second);
+    let gated = q.root.join("gated");
+    loop {
+        q.wait("comment read", || gated.exists());
+        if q.exists("SELECT 1 FROM landing_install_fence WHERE report='ws-second-report'") {
+            break;
+        }
+        fs::remove_file(&gated).unwrap();
+    }
+    let markers = || {
+        fs::read_dir(&q.w.store)
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                let name = entry.file_name();
+                name.to_string_lossy()
+                    .starts_with("landing-github-pr-create-")
+            })
+            .count()
+    };
+    assert_eq!(markers(), 1);
+    let mut comments: Value =
+        serde_json::from_slice(&fs::read(q.root.join("lanes/comments-8")).unwrap()).unwrap();
+    comments.as_array_mut().unwrap().push(
+        json!({"id":13,"user":{"login":"spilist"},"body":"One more question about this change."}),
+    );
+    q.save("lanes/comments-8", &comments);
+    fs::remove_file(q.root.join("gate-comments")).unwrap();
+    fs::remove_file(&gated).unwrap();
+    q.wait("fresh judgment request", || {
+        q.lines("server.stderr")
+            .iter()
+            .any(|line| line.contains("Main review required for ws-second-task"))
+    });
+    fs::write(q.root.join("gate-lookup"), "").unwrap();
+    let branch = q.created(&commits[0]).unwrap().0;
+    let mut free = false;
+    let mut turns = 0;
+    while !free && turns < 4 {
+        q.wait("publication lookup", || gated.exists());
+        if fs::read_to_string(&gated).unwrap() == branch {
+            turns += 1;
+            free = !q.exists("SELECT 1 FROM landing_install_fence");
+        }
+        if !free {
+            fs::remove_file(&gated).unwrap();
+        }
+    }
+    assert!(free, "another report's marker holds the merge fence");
+    fs::remove_file(q.root.join("gate-lookup")).unwrap();
+    fs::remove_file(&gated).unwrap();
+    assert_eq!(markers(), 1);
+
+    let first = q.publish("first", &commits[0], 7);
+    q.wait("reconciled creation", || markers() == 0);
+    q.judge(&first, "blocker");
+    q.repaired(&first, "검토가 막았습니다");
+    q.publish("third", &commits[2], 9);
+    assert!(q.sent().is_none() && q.lines("merges").is_empty());
+}
