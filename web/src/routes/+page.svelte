@@ -64,7 +64,7 @@
   let wide = $state(true);
   $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false), menu = $state(false);
-  let resolving = $state(true);
+  let unanswered = $state(false), identifying = false; // unanswered: the last identity read got no clear answer, so it is asked again.
   let pending = $state<SavedSubmission | null>(null);
   let written = $state<Draft[]>([]);
   let draftEpoch = 0;
@@ -222,16 +222,28 @@
         else if (refreshAfterCommit) void refresh(kind);
         else { targetRefreshing = false; if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(kind); }
         drainPreparedPush(); } }
-    if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
+    if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; await identify(); }
   }
-  async function identify(): Promise<boolean> {
+  // Only a clear refusal asks for a key. A slow, restarting or unreachable controller is asked again on the next wake.
+  async function identify() {
+    if (identifying) return;
+    identifying = true;
+    const epoch = connection;
+    let offered: unknown, refused = false;
     try {
-      const response = await fetch(`${endpoint}/identity`, { signal: AbortSignal.timeout(5000) });
-      const offered = response.ok ? (await response.json()).credential : '';
-      if (typeof offered !== 'string' || !offered || token) return false;
-      token = offered; await connect(); return connected;
-    } catch { return false; /* @recovery Without a recognized tailnet identity the access key form remains. */ }
+      const response = await fetch(`${endpoint}/identity`, { signal: AbortSignal.timeout(10000) });
+      refused = [401, 403, 404].includes(response.status);
+      if (response.ok) offered = (await response.json()).credential;
+    } catch { /* @recovery No answer is not a refusal: the next wake asks again. */ }
+    identifying = false;
+    if (epoch !== connection || token) return; // A Disconnect or an entered key has replaced this question.
+    unanswered = !refused && !(typeof offered === 'string' && offered);
+    if (unanswered && connectionKind === 'read') connectionError = 'The workspace has not answered yet.'; // A rejected key is no longer the news.
+    if (typeof offered === 'string' && offered) { token = offered; await connect(); }
+    else if (refused) { needsLogin = true; targetLoading = false; }
   }
+  /** Reads again with the key in hand, or asks who is looking while no form is required. */
+  function reconnect(kind: RefreshKind = 'confirm') { if (token) void refresh(kind); else if (!needsLogin) void identify(); }
   async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
     token = '';
@@ -359,16 +371,16 @@
     if (!lost) history.replaceState(history.state, '', decision ? `${address}?decision=${encodeURIComponent(decision)}` : thread && query.has('conversation') ? address + '?conversation' : address);
     if (decision && !thread) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
   }
-  const opening = $derived(resolving && !shown && !needsLogin && !(readingPage && token));
-  const loginVisible = $derived(needsLogin || (!shown && !resolving && !(readingPage && token)));
-  const timings = trackBrowserTimings(() => shown?.actor, () => loginVisible);
+  const opening = $derived(!shown && !needsLogin && !(readingPage && token));
+  const retrying = $derived(unanswered || disconnectedSince > 0);
+  const timings = trackBrowserTimings(() => shown?.actor, () => needsLogin);
   onMount(() => {
     token = sessionStorage.getItem(workspaceAccessKey) ?? '';
     if (!readingPage) { landing = here(); if (landing.length) targetLoading = true; if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
     const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
-    loaded = true; void (token ? refresh() : identify()).finally(() => { resolving = false; if (!token) targetLoading = false; });
-    const wake = () => { if (!document.hidden) void refresh(); };
+    loaded = true; reconnect('normal');
+    const wake = () => { if (!document.hidden) reconnect('normal'); };
     const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
     const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     const pushed = (event: MessageEvent) => {
@@ -411,12 +423,12 @@
     <Notice id="workspace-pending" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>
       {#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}
-      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh('confirm')}>Reconnect</button>{/if}
+      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}
     </Notice>
   {:else if !connected && connectionAlert && (shown || (readingPage && token && !needsLogin))}
     <Notice id="workspace-disconnected" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{shown ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>
-      <button type="button" onclick={() => void refresh('confirm')}>Reconnect</button>
+      <button type="button" onclick={() => reconnect()}>Reconnect</button>
       {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
     </Notice>
   {:else if error || (connectionAlert && connectionError)}
@@ -428,7 +440,7 @@
 {/snippet}
 {#snippet targetSkeleton()}
   <main class="stage target-stage"><Notice id="workspace-target-loading" tag="div" class="target-skeleton">
-      <span class="target-skeleton-label">{targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
+      <span class="target-skeleton-label">{retrying ? `Connecting to the workspace… retrying. ${!unanswered && connectionKind === 'read' ? connectionError : ''}` : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
       <span class="sk-line sk-title" aria-hidden="true"></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
@@ -446,7 +458,7 @@
 }} />
 <div class="shell" class:withPanel={!!inlinePanel}>
   <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
-  {#if loginVisible}
+  {#if needsLogin}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => { need(() => open(question.thread, question.id)); if (queued) queued.from = question.id; }} />{/snippet}
