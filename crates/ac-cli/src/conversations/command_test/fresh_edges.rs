@@ -250,7 +250,7 @@ fn isolated_receipts_require_dates_and_overlapping_capture_evidence() {
         SESSION,
         "claude",
         Some(source),
-        Some(at(2)),
+        Some(at(0) + 120),
         "Archived words.",
     );
     let older = status(&store, &state_a, SESSION);
@@ -291,7 +291,7 @@ fn isolated_receipts_require_dates_and_overlapping_capture_evidence() {
         SESSION,
         "claude",
         Some(source),
-        Some(at(1)),
+        Some(at(0) - 120),
         "Future words.",
     );
     let outside = status(&store, &state_b, SESSION);

@@ -159,14 +159,19 @@ fn claude_queued_and_direct_prompts_interleaved_with_deliveries() {
 }
 
 fn observed(rows: &[Value], prompts: &[&str]) -> Value {
+    let timed: Vec<_> = prompts.iter().map(|prompt| (5, *prompt)).collect();
+    observed_at(rows, &timed)
+}
+
+fn observed_at(rows: &[Value], prompts: &[(i64, &str)]) -> Value {
     let dir = tempfile::tempdir().unwrap();
     let state = state(dir.path());
     let store = dir.path().join("store");
     let log = dir.path().join("main.jsonl");
     deliveries(&store, &[]);
     write_log(&log, rows);
-    for prompt in prompts {
-        capture(&state, &log, "claude", 5, prompt);
+    for (second, prompt) in prompts {
+        capture(&state, &log, "claude", *second, prompt);
     }
     status(&store, &state, SESSION)
 }
@@ -344,11 +349,27 @@ fn wholly_disjoint_history_does_not_prove_a_replayed_sequence() {
         typed(SESSION, "before", 1, "first"),
         typed(SESSION, "after", 2, "second"),
     ];
-    let shown = observed(&rows, &["first", "second"]);
+    let shown = observed_at(&rows, &[(301, "first"), (302, "second")]);
     assert_eq!(events(&shown), ["before", "after"]);
     assert!(shown["freshness"]["captured_later"].is_null());
     assert_eq!(
         shown["freshness"]["captures"]["unmatched_ids"],
         json!([1, 2])
     );
+}
+
+#[test]
+fn a_late_repetition_after_a_partly_overlapping_history_stays_unknown() {
+    let rows = [
+        typed(SESSION, "before", 1, "first"),
+        typed(SESSION, "after", 2, "again"),
+    ];
+    let shown = observed_at(&rows, &[(1, "first"), (301, "again")]);
+    assert_eq!(events(&shown), ["before", "after"]);
+    assert!(shown["freshness"]["captured_later"].is_null());
+    assert_eq!(shown["freshness"]["captures"]["unmatched_ids"], json!([2]));
+    assert_eq!(shown["freshness"]["captures"]["person"], 1);
+    let shown = observed_at(&rows, &[(1, "first"), (40, "again")]);
+    assert_eq!(shown["freshness"]["captured_later"], 0);
+    assert_eq!(shown["freshness"]["captures"]["unmatched_ids"], json!([]));
 }

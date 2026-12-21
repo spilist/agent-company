@@ -107,8 +107,6 @@ fn align(
         }
     }
     let mut end = archived.len();
-    let (mut first_receipt, mut last_receipt) = (i64::MAX, i64::MIN);
-    let (mut first_message, mut last_message) = (i64::MAX, i64::MIN);
     for &(index, row) in rows.iter().rev() {
         let events = candidates(&row.text);
         let before = events.partition_point(|&i| i < end);
@@ -126,14 +124,7 @@ fn align(
             matches[index] = None;
             continue;
         }
-        let second = time.unix_timestamp();
-        first_receipt = first_receipt.min(at);
-        last_receipt = last_receipt.max(at);
-        first_message = first_message.min(second);
-        last_message = last_message.max(second);
-    }
-    if last_receipt < first_message || last_message < first_receipt {
-        for (index, _) in rows {
+        if (at - time.unix_timestamp()).abs() > EVIDENCE_WINDOW {
             matches[index] = None;
         }
     }
