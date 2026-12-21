@@ -122,7 +122,7 @@ fn cycle(
             continue;
         }
         let Some(task) = load(last)? else { continue };
-        if let Some(wait) = current_wait(&task) {
+        for wait in holds(&task) {
             for p in &wait.after {
                 let mut next = path.clone();
                 next.push(p.task.clone());
@@ -159,7 +159,7 @@ pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> 
     if wait.outcome == Outcome::Uncertain {
         return next("Uncertain wait · main decides", By::Main);
     }
-    if wait.after.is_empty() {
+    if holds(task).next().is_none() {
         return next(
             "Waits on an unrecorded condition · main checks and reassigns",
             By::Main,
@@ -169,9 +169,14 @@ pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> 
         return next("Prerequisites accepted · any member resumes it", By::Member);
     }
     let mut by = None;
-    let held: Vec<String> = wait
-        .after
-        .iter()
+    let mut seen: Vec<&Prerequisite> = Vec::new();
+    let held: Vec<String> = holds(task)
+        .flat_map(|w| w.after.iter())
+        .filter(|p| {
+            let fresh = !seen.contains(p);
+            seen.push(p);
+            fresh
+        })
         .filter_map(|p| {
             let (text, owner) = match standing(p, lookup(&p.task)) {
                 Standing::Met => return None,
@@ -192,6 +197,9 @@ pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> 
             Some(text)
         })
         .collect();
+    if held.is_empty() {
+        return next("Waits are held with no open prerequisite · main decides", By::Main);
+    }
     let mut step = held.join("; ");
     if let Some(first) = step.get(..1) {
         step = first.to_uppercase() + &step[1..];
@@ -322,6 +330,36 @@ mod tests {
         assert!(!unheld(&w, at(accepted, None)));
         assert!(unheld(&w, at(accepted, accepted)));
         assert!(unheld(&waiting("w", &[], Outcome::Waiting), at(None, None)));
+    }
+
+    #[test]
+    fn a_repeated_wait_keeps_every_hold_visible_and_in_the_cycle_check() {
+        let mut a = waiting("a", &[("b", 1)], Outcome::Waiting);
+        let mut second = a.reports[0].clone();
+        second.id = "a-wait2".into();
+        second.after = vec![Prerequisite {
+            task: "c".into(),
+            revision: 1,
+        }];
+        a.reports.push(second);
+        a.latest_report = Some("a-wait2".into());
+        let look = |id: &str| match id {
+            "b" => Some((Phase::Accepted, 2)),
+            "c" => Some((Phase::Accepted, 1)),
+            _ => None,
+        };
+        assert!(!released(&a, look));
+        let n = next_step(&a, look).unwrap();
+        assert_eq!(
+            (n.text.as_str(), n.by),
+            ("B revised since the wait · main decides", By::Main)
+        );
+        let tasks = [a.clone()];
+        let load = |id: &str| Ok(tasks.iter().find(|t| t.id == id).cloned());
+        let b = task("b", Phase::Running, 1);
+        let named = ["a".to_owned()];
+        let error = record(&b, &named, false, load).unwrap_err().to_string();
+        assert!(error.contains("b → a → b"), "{error}");
     }
 
     #[test]
