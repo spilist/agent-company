@@ -1,4 +1,4 @@
-An older process could hide a live worker sharing its checkout and allow another wake to resume the same work.
+An older process could hide a live worker sharing its checkout and allow another [cron wake](<../Cron Wake.md>) to resume the same work.
 
 ## Detection gap
 
