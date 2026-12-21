@@ -261,3 +261,26 @@ fn an_abandoned_slot_is_released_even_when_the_controller_does_not_answer() {
         "the abandoned slot stayed held during the outage"
     );
 }
+
+#[test]
+fn a_held_network_skips_the_tick_before_the_board_or_a_slot_is_touched() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (_repo, bin, events) = fixture(root);
+    script(&bin, &format!("echo start >> {}", events.display()));
+    fs::create_dir(root.join("state")).unwrap();
+    fs::write(root.join("state").join("network-hold"), "").unwrap();
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let unreachable = closed.local_addr().unwrap().port();
+    drop(closed);
+    let result = answer(wake(root, unreachable));
+    assert_eq!(result["act"], "network_hold", "{result}");
+    assert_eq!(result["reason"], "manual", "{result}");
+    assert_eq!(starts(&events), 0, "a held network still started a member");
+    fs::remove_file(root.join("state").join("network-hold")).unwrap();
+    let out = wake(root, unreachable).wait_with_output().unwrap();
+    assert!(
+        !out.status.success(),
+        "with the hold gone the tick reads the board"
+    );
+}

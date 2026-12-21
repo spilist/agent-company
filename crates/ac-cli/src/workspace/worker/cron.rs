@@ -141,6 +141,12 @@ pub(super) fn tick(
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
     let mut recovery = super::cron_recovery::recover()?;
+    if let Some(mut hold) = super::machines::network::hold(state) {
+        hold["recovered"] = json!(recovery.released);
+        hold["held"] = json!(recovery.held);
+        hold["live"] = json!(recovery.live);
+        return Ok(hold);
+    }
     let board = client::json_call(endpoint, key, "state", None)?;
     let tasks = ready(&board);
     recovery.count_pending_charging_each_taken_task_to_the_oldest_wake(&tasks);

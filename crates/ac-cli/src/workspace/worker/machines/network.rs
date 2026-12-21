@@ -47,7 +47,7 @@ pub(in crate::workspace::worker) fn before_start(record: &Value) -> super::Resul
     Ok(hold(Path::new(store)))
 }
 
-pub(super) fn hold(store: &Path) -> Option<Value> {
+pub(in crate::workspace::worker) fn hold(store: &Path) -> Option<Value> {
     #[cfg(target_os = "macos")]
     let reading = observe();
     #[cfg(not(target_os = "macos"))]
