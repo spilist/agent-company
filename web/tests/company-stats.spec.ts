@@ -215,7 +215,10 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		}
 		const matching = { ...article };
 		Object.assign(article, { observation: 'different', current: false, status: 'File different · unverified', html: null });
-		await first.click();
+		// A wiki row opens in place with the board the list shows, so wait until the list has read the change.
+		const changed = list.getByRole('link', { name: 'Architecture' });
+		await expect(changed).toContainText('Verified text unavailable');
+		await changed.click();
 		await expect(page.locator('.publication')).toContainText('no longer matches');
 		await page.goBack();
 		await expect(first).toHaveAccessibleName('Earlier 5');

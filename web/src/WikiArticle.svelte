@@ -7,7 +7,7 @@
   import { publicationLabel, rememberReading } from './publicationReading.ts';
   import ReviewEvidence from './ReviewEvidence.svelte';
   import Notice from './Notice.svelte';
-  import { conversation, publication, wikiAddress } from './wikiLinks.ts';
+  import { conversation, publication, wikiAddress, wikiSource } from './wikiLinks.ts';
   import type { Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
     root: string; data: Workspace | null; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
@@ -34,6 +34,24 @@
   const unreadDigest = $derived(token && !query?.has('read') && content && !data?.read_publications?.includes(id) && page?.digest);
   $effect(() => {
     if (token && unreadDigest) return rememberReading(root, token, id, unreadDigest);
+  });
+  const wikiKey = $derived(full && !isFile && page?.observation === 'matching' && page.html != null ? page.id + '\n' + page.digest : '');
+  let wikiText = $state.raw<{ key: string; text: string }>();
+  let prefetch: { key: string; read: Promise<string> } | undefined;
+  const wikiCopy = $derived.by(() => {
+    if (wikiText && wikiText.key === wikiKey) return wikiText.text;
+    const key = wikiKey;
+    return (signal: AbortSignal) => prefetch?.key === key ? prefetch.read.catch(() => wikiSource(root.replace(/\/$/, '') + '/api', token ?? '', id, signal))
+      : wikiSource(root.replace(/\/$/, '') + '/api', token ?? '', id, signal);
+  });
+  $effect(() => {
+    const key = wikiKey;
+    if (!key || !token) return;
+    const controller = new AbortController();
+    const read = wikiSource(root.replace(/\/$/, '') + '/api', token, key.split('\n')[0], controller.signal);
+    prefetch = { key, read };
+    void read.then(text => { if (!controller.signal.aborted) wikiText = { key, text }; }, () => {});
+    return () => { controller.abort(); if (prefetch?.read === read) prefetch = undefined; };
   });
   let source = $state(false);
   let headings = $state.raw<HTMLElement[]>([]);
@@ -150,7 +168,7 @@
       {:else}
         <Notice id="wiki-publication-warning" class={`wiki-status${page.current ? '' : ' wiki-warning'}`}>{#if !page.head}Earlier publication · {/if}{page.status}{#if page.progress}{" · the accepted task settles it"}{/if}</Notice>
       {/if}
-      {#if full}<h1>{page.title}</h1>{:else}<h3><a data-sveltekit-reload href={wikiAddress(root, page.id)}>{page.title} ↗</a></h3>{/if}
+      {#if full}<h1>{page.title}</h1>{#if wikiKey && token}<CopyMarkdown source={wikiCopy} />{/if}{:else}<h3><a data-sveltekit-reload data-reader href={wikiAddress(root, page.id)}>{page.title} ↗</a></h3>{/if}
       {#if page.observation === 'matching' && page.html != null}
         {@render markdown()}
         {#if page.decisions.length}
