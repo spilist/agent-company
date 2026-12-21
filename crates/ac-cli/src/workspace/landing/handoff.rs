@@ -55,8 +55,14 @@ fn restarting(id: &str, holders: Option<&Holders>) -> bool {
         holders.iter().any(|(holder, _, began)| {
             holder.starts_with(&resume::prefix(id))
                 && began.is_some_and(|began| {
-                    let since = now.saturating_sub(u128::from(began.max(0).unsigned_abs()) * 1000);
-                    generated::is_restarting(Some(u64::try_from(since).unwrap_or(u64::MAX)))
+                    // `started` is unix seconds. A start more than the window ahead of this
+                    // clock is a bad record, not a restart in progress.
+                    let began = u128::from(began.max(0).unsigned_abs()) * 1000;
+                    let window = u128::from(generated::restarting_ms());
+                    began <= now + window
+                        && generated::is_restarting(Some(
+                            u64::try_from(now.saturating_sub(began)).unwrap_or(u64::MAX),
+                        ))
                 })
         })
     })

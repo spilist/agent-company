@@ -378,6 +378,14 @@ fn a_restart_that_just_began_is_not_displaced_however_old_the_request() {
     g.request_repair(10801);
     g.sweep(Some(&unrecorded));
     assert_eq!(g.phase(), "ready", "an unrecorded start is not recent");
+    let future = Fixture::new("main");
+    future.request_repair(10801);
+    future.sweep(Some(&began(-3600)));
+    assert_eq!(
+        future.phase(),
+        "ready",
+        "a start an hour ahead is a bad record"
+    );
     let h = Fixture::new("main");
     h.request_repair(10801);
     h.sweep(Some(&[(
