@@ -22,6 +22,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             viewer,
             task: None,
             kind: SnapshotKind::Full,
+            detail: true,
         },
         &mut |_| {},
     )
@@ -37,6 +38,7 @@ pub(in crate::workspace) struct Selection<'a> {
     pub viewer: Option<&'a str>,
     pub task: Option<&'a str>,
     pub kind: SnapshotKind,
+    pub detail: bool,
 }
 pub(in crate::workspace) fn snapshot(
     root: &Path,
@@ -104,6 +106,7 @@ fn project(
         viewer,
         task,
         kind,
+        detail,
     }: Selection<'_>,
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
@@ -195,7 +198,17 @@ fn project(
     let promises = promises::project(tx, &threads)?;
     measured(Phase::Board);
     let mut history = match kind {
-        SnapshotKind::First => None,
+        SnapshotKind::First => {
+            if comments.iter().any(|c| {
+                c.id.starts_with("mcp-") && c.body.starts_with(crate::workspace::mcp::GOAL_LABEL)
+            }) {
+                let mut history = history::look(tx, session)?;
+                history.owed_replies.retain(|r| r.goal_proposal.is_some());
+                Some(history)
+            } else {
+                None
+            }
+        }
         SnapshotKind::Look => Some(history::look(tx, session)?),
         SnapshotKind::Full => {
             let sources = task_view::history_sources(&interpretations, task);
@@ -212,9 +225,9 @@ fn project(
         }
     };
     measured(Phase::History);
-    let mut delivery = delivery::project(tx, session, &every)?;
+    let mut delivery = delivery::project(tx, session, &every, detail)?;
     let task_brief = if task.is_some() {
-        let complete = delivery::project(tx, None, &every)?;
+        let complete = delivery::project(tx, None, &every, detail)?;
         Some(brief::project(
             tx,
             &journal,
@@ -222,6 +235,7 @@ fn project(
             session,
             &complete,
             &every,
+            detail,
         )?)
     } else {
         None
@@ -291,7 +305,15 @@ fn project(
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
-        None => brief::project(tx, &journal, possible_answers, session, &delivery, &every)?,
+        None => brief::project(
+            tx,
+            &journal,
+            possible_answers,
+            session,
+            &delivery,
+            &every,
+            detail,
+        )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = observed.repositories.shown();

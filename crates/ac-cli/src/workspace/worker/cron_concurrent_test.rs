@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};

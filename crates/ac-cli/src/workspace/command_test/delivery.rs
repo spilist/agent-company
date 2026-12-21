@@ -12,7 +12,7 @@ use std::{
 #[path="delivery_remote.rs"] #[rustfmt::skip] mod delivery_remote; #[path="delivery_reach.rs"] #[rustfmt::skip] mod delivery_reach;
 #[path="delivery_notices.rs"] #[rustfmt::skip] pub(super) mod delivery_notices; #[path="delivery_relief.rs"] #[rustfmt::skip] mod delivery_relief;
 #[path="nudge.rs"] #[rustfmt::skip] mod nudge; #[path="worker.rs"] #[rustfmt::skip] pub(super) mod worker;
-#[path="worker_alert.rs"] #[rustfmt::skip] mod worker_alert;
+#[path="worker_alert.rs"] #[rustfmt::skip] mod worker_alert; #[path="../../../../../vendor/overlord/src/daemon/input/refusal.rs"] #[rustfmt::skip] mod refusal;
 const NOT_CLEAR: &str = "agent does not report whether its input is clear";
 #[derive(Default)]
 struct Stand {
@@ -157,7 +157,7 @@ impl Overlord {
             let (status, error) = if !stand.draft.is_empty() && sent["expect_idle"] == true {
                 (
                     409,
-                    ["input box is not empty", NOT_CLEAR][usize::from(stand.draft == "u")],
+                    [refusal::INPUT_NOT_CLEAR, NOT_CLEAR][usize::from(stand.draft == "u")],
                 )
             } else {
                 stand.answer.unwrap_or((200, ""))
@@ -320,7 +320,7 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
     assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
     let waiting = receiver(&w, "ready");
-    assert_eq!(waiting["detail"], "overlord: input box is not empty");
+    assert_eq!(waiting["detail"], "overlord: agent input is not clear");
     assert_eq!(waiting["label"], "Waiting to deliver");
 
     stand.draft("");

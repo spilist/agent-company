@@ -8,7 +8,7 @@ pub(in crate::workspace::delivery) fn pending(
     session: Option<&str>,
 ) -> Result<Vec<Pending>> {
     let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, session, &routes, false, |_, _| Ok(None))
+    pending_for(db, session, &routes, false, false, |_, _| Ok(None))
 }
 
 pub(in crate::workspace::delivery) fn marker_rows(
@@ -21,7 +21,7 @@ pub(in crate::workspace::delivery) fn marker_rows(
     // Refresh writes the main marker unconditionally. Only commander input can
     // require a worker marker (refresh_preserves_the_hook).
     let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, None, &routes, true, |_, _| Ok(None))
+    pending_for(db, None, &routes, true, false, |_, _| Ok(None))
 }
 
 // An answer to a question that a session asked while it was bound main, for the current main.
@@ -58,6 +58,10 @@ AND selected(
 AND incoming(main_route(c.route_role IS 'main' AND c.receiver IS ?2,COALESCE(c.receiver=?2,0),"#, main_answer!(), r#"),
     c.main_author,EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest
         AND received(c.route_role IS 'main',p.evidence)))
+AND (COALESCE(json_extract(c.source,'$.kind'),'message') <> 'issue_comment'
+    OR EXISTS(SELECT 1 FROM workspace_issue_watches w
+        WHERE w.question=json_extract(c.source,'$.record.issue_comment.question')
+          AND w.stopped_at IS NULL))
 "#)
     };
 }
