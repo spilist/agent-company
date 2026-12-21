@@ -1,12 +1,29 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { Fixture, wake } from './workspace-fixture.ts';
 
 const sizes = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
 
+/** The full board is read, then six messages arrive in a conversation that stays closed: the third is never sent to the page and the fifth is cut. */
+const bodies = ['One.', 'Two.', 'Three names heliotrope.', 'Four.', `${'Five is long. '.repeat(50)}zanzibar`, 'Six.'];
+async function heldInPart(f: Fixture, page: Page, viewport: typeof sizes[number]) {
+  await f.start();
+  const say = async (body: string) => (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
+  const talk = await say('Watch the overnight installation.'), mine = await say('Collect my notes.');
+  await page.setViewportSize(viewport);
+  await f.openAuthenticated(page);
+  await f.whole(page);
+  for (const body of bodies) await f.apply('fixture-codex', { operation: 'comment', thread: talk, body });
+  const arrived = page.waitForResponse(async r => r.url().endsWith('/api/state') && r.status() === 200 && (await r.text()).includes('Six.'));
+  await wake(page);
+  await arrived;
+  if (viewport.width < 900) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
+  return { talk, mine, search: page.getByRole('textbox', { name: 'Find a conversation', exact: true }), matches: page.getByRole('region', { name: 'Matching conversations', exact: true }) };
+}
+
 for (const viewport of sizes) {
-  test(`an answered decision leaves the first screen at once at ${viewport.width}`, async ({ page }, info) => {
+  test(`an answered decision leaves the first screen at once at ${viewport.width}`, async ({ page }) => {
     const f = new Fixture(), phone = viewport.width < 900;
     try {
       await f.start();
@@ -29,7 +46,9 @@ for (const viewport of sizes) {
           const marked = { etag: held.tag, 'ac-stale': '1' };
           return headers['if-none-match'] === held.tag ? route.fulfill({ status: 304, headers: marked }) : route.fulfill({ status: 200, headers: { ...marked, 'content-type': 'application/json' }, body: held!.body });
         }
-        const response = await route.fetch();
+        // A loaded server can mark its own answer too, and the page would then wait on the stopped clock.
+        let response = await route.fetch();
+        while (response.headers()['ac-stale'] === '1') response = await route.fetch();
         if (!held && response.status() === 200) held = { body: await response.text(), tag: response.headers().etag! };
         return route.fulfill({ response });
       });
@@ -47,51 +66,26 @@ for (const viewport of sizes) {
 
       // With the clock stopped no three-second poll runs, so only an immediate second read can bring the answer.
       await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
-      stale = 2;
+      stale = 1;
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-      if (phone) {
-        await expect.soft.poll(() => served, { timeout: 3000 }).toBe(2);
-        await expect.soft(page.getByRole('status').filter({ hasText: 'Updating' })).toBeVisible({ timeout: 3000 });
-        await page.screenshot({ path: info.outputPath('stale-390.png') });
-        await page.clock.fastForward(1100);
-      }
+      if (phone) await expect.poll(() => served).toBe(1);
       await expect(cards).toHaveCount(0);
       await expect(page.getByText('Updating', { exact: false })).toHaveCount(0);
     } finally { await f.closeRouted(page); }
   });
 
-  test(`search and Recent read the rest of a conversation held in part at ${viewport.width}`, async ({ page }, info) => {
+  test(`search reads the rest of a conversation held in part at ${viewport.width}`, async ({ page }, info) => {
     const f = new Fixture();
     try {
-      await f.start();
-      const say = async (body: string) => (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' })).result.thread as string;
-      const talk = await say('Watch the overnight installation.'), mine = await say('Collect my notes.');
-      const post = (actor: 'commander' | 'fixture-codex', thread: string, body: string) => f.apply(actor, { operation: 'comment', thread, body });
-      await page.setViewportSize(viewport);
-      await f.openAuthenticated(page);
-      await f.whole(page);
-
-      // Six messages arrive while the conversation stays closed: the third is never sent to the page and the fifth is cut.
-      const bodies = ['One.', 'Two.', 'Three names heliotrope.', 'Four.', `${'Five is long. '.repeat(50)}zanzibar`, 'Six.'];
-      for (const body of bodies) await post('fixture-codex', talk, body);
-      for (const body of ['Note alpha.', 'Note bravo.', 'Note charlie.', 'Note delta.', 'Note echo.']) await post('commander', mine, body);
-      const seen = async (text: string) => {
-        const arrived = page.waitForResponse(async r => r.url().endsWith('/api/state') && r.status() === 200 && (await r.text()).includes(text));
-        await wake(page);
-        await arrived;
-      };
-      await seen('Note echo.');
-
+      const { search, matches } = await heldInPart(f, page, viewport);
       let release = () => {};
-      let gate = new Promise<void>(done => { release = done; }), whole = 0;
+      const gate = new Promise<void>(done => { release = done; });
+      let whole = 0;
       await page.route('**/api/state', async route => {
         const headers = route.request().headers();
         if (headers['ac-view'] === 'board' && !headers['ac-refresh']) { whole++; await gate; }
         await route.continue();
       });
-      if (viewport.width < 900) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
-      const search = page.getByRole('textbox', { name: 'Find a conversation', exact: true });
-      const matches = page.getByRole('region', { name: 'Matching conversations', exact: true });
       await search.fill('heliotrope');
       await expect(matches).toContainText('Loading conversations…');
       await expect(matches).not.toContainText('Nothing matches.');
@@ -104,8 +98,15 @@ for (const viewport of sizes) {
       await search.fill('nowhere at all');
       await expect(matches).toContainText('Nothing matches.');
       expect(whole, 'at most one whole read for each search').toBeLessThanOrEqual(3);
+    } finally { await f.closeRouted(page); }
+  });
 
-      // An edit of a middle message is not sent either.
+  test(`search and Recent follow an edit, a notice and messages left out of a refresh at ${viewport.width}`, async ({ page }) => {
+    const f = new Fixture();
+    try {
+      const { talk, mine, search, matches } = await heldInPart(f, page, viewport);
+
+      // An edit of a middle message is not sent.
       const third = (await f.state()).comments.find(c => c.body === bodies[2])!;
       await search.fill('marzipan');
       await expect(matches).toContainText('Nothing matches.');
@@ -114,29 +115,30 @@ for (const viewport of sizes) {
       await expect(matches.getByRole('link')).toContainText('marzipan');
 
       // A controller's notice changes neither the coverage nor what a refresh shows, so a new search of a refreshed board reads it whole.
-      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
       try {
         db.prepare(`INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'hidden-notice',thread,'controller','The job saffron failed.',recorded_at,json_set(source,'$.kind','report_notice'),'hidden-notice' FROM workspace_comments WHERE id=?`).run(third.id);
       } finally { db.close(); }
       const refreshed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === 200);
-      await f.read('fixture-codex', (await f.state()).comments.find(c => c.body === 'Note echo.')!);
+      await f.read('fixture-codex', (await f.state()).comments.find(c => c.body === 'Six.')!);
       await wake(page);
       await refreshed;
       await search.fill('saffron');
       await expect(matches.getByRole('link')).toContainText('saffron');
 
       // Recent lists every message of the commander, not the ends of what arrived.
-      for (const body of ['Note foxtrot.', 'Note golf.', 'Note hotel.', 'Note india.']) await post('commander', mine, body);
+      const notes = ['Note alpha.', 'Note bravo.', 'Note charlie.', 'Note delta.', 'Note echo.'];
+      for (const body of notes) await f.apply('commander', { operation: 'comment', thread: mine, body });
       await search.fill('');
       await page.getByRole('button', { name: 'Recent', exact: true }).click();
       await wake(page);
       const recent = page.locator(`[data-recent="${mine}"]`);
-      for (const body of ['Note charlie.', 'Note foxtrot.', 'Note golf.', 'Note india.']) await expect(recent).toContainText(body);
+      for (const body of notes) await expect(recent).toContainText(body);
     } finally { await f.closeRouted(page); }
   });
 }
 
-test('a phone opens on a marked first view without waiting for the current one', async ({ page }) => {
+test('a phone opens on a marked first view and keeps the mark until a current one arrives', async ({ page }, info) => {
   const f = new Fixture();
   try {
     await f.start();
@@ -146,14 +148,47 @@ test('a phone opens on a marked first view without waiting for the current one',
     await page.route('**/api/state', async route => {
       if (route.request().headers()['ac-view'] !== 'first') return route.continue();
       const response = await route.fetch();
-      if (++first > 1) await gate;
-      await route.fulfill({ response, headers: { ...response.headers(), ...(first === 1 ? { 'ac-stale': '1' } : {}) } });
+      const turn = ++first;
+      if (turn > 2) await gate;
+      await route.fulfill({ response, headers: { ...response.headers(), 'ac-stale': turn > 2 ? '0' : '1' } });
     });
     await f.openAuthenticated(page);
-    await expect.poll(() => first).toBe(2);
+    await expect.poll(() => first).toBe(3);
     await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'Updating' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('stale-390.png') });
     release();
     await expect(page.getByText('Updating', { exact: false })).toHaveCount(0);
+  } finally { await f.closeRouted(page); }
+});
+
+test('a board chosen on a phone while Links still loads stays open', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Keep this board open.', session: 'fixture-codex' })).result.thread as string;
+    await page.setViewportSize(sizes[0]!);
+    await f.openAuthenticated(page, '/agent-company/other');
+    const heading = page.getByRole('heading', { level: 1, name: 'Everything else', exact: true });
+    await expect(heading).toBeVisible();
+    let release = () => {}, asked = 0;
+    const gate = new Promise<void>(done => { release = done; });
+    await page.route('**/api/state', async route => {
+      if (route.request().headers()['ac-scope']) return route.continue();
+      asked++;
+      await gate;
+      await route.continue().catch(() => {});
+    });
+    await page.getByRole('button', { name: 'Links', exact: true }).click();
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link', { name: 'Everything else' }).click();
+    release();
+    // A message read after the choice shows that the page has settled on what it draws.
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Read after the choice.' });
+    await wake(page);
+    await expect(page.locator(`article[data-thread="${thread}"]`)).toContainText('Read after the choice.');
+    await expect(heading).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Links', exact: true })).toHaveCount(0);
   } finally { await f.closeRouted(page); }
 });
