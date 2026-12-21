@@ -105,3 +105,61 @@ fn an_old_turn_that_only_became_visible_is_no_progress_but_a_new_one_is() {
     assert!(fresh.fold(&seen(Some(10 * MIN + 30_000)), 11 * MIN));
     assert_eq!(fresh.kinds, vec![Kind::Turn], "a turn begun since it");
 }
+
+#[test]
+fn a_delayed_reading_of_an_earlier_turn_never_recovers_a_stalled_member() {
+    let seen = |turn: u64| Evidence {
+        turn: Some(turn),
+        ..sample(10, "a", &[])
+    };
+    let mut state = State::begin("1.1");
+    assert!(state.fold(&seen(10 * MIN), 11 * MIN));
+    assert!(state.fold(&seen(10 * MIN), 12 * MIN));
+    assert!(state.fold(&seen(10 * MIN), 35 * MIN));
+    assert!(state.quiet(35 * MIN), "the stall is an open alert");
+    let stalled = state.advanced_at;
+    for (late, at) in [(5 * MIN, 36), (10 * MIN, 37), (9 * MIN, 38), (10 * MIN, 39)] {
+        assert!(state.fold(&seen(late), at * MIN));
+        assert_eq!(
+            (state.advanced_at, state.moved_recently(at * MIN)),
+            (stalled, false),
+            "turn {late} read at minute {at} is not newer than the newest turn seen"
+        );
+    }
+    assert!(state.fold(&seen(10 * MIN + 1), 40 * MIN));
+    assert_eq!(
+        (state.kinds.clone(), state.advanced_at),
+        (vec![Kind::Turn], 40 * MIN)
+    );
+    assert!(
+        state.moved_recently(40 * MIN),
+        "a turn newer than every one seen"
+    );
+}
+
+#[test]
+fn an_older_process_first_seen_in_the_slot_brings_no_work_of_its_own_past() {
+    let listed = |cpu: &[((i32, u64), u64)], newest| Evidence {
+        newest: Some(newest),
+        ..sample(10, "a", cpu)
+    };
+    let mut state = State::begin("1.1");
+    assert!(state.fold(&listed(&[], 50), MIN));
+    assert!(state.fold(&listed(&[], 50), 2 * MIN));
+    assert!(state.fold(&listed(&[], 50), 30 * MIN));
+    assert!(state.quiet(30 * MIN), "the stall is an open alert");
+    for start in [40, 50] {
+        assert!(state.fold(&listed(&[((9, start), 5_000)], 50), (start + 1) * MIN));
+        assert!(
+            !state.moved_recently((start + 1) * MIN),
+            "a process started by tick {start}, before the last listing's newest, worked earlier"
+        );
+        state.cpu.clear();
+    }
+    assert!(state.fold(&listed(&[((9, 51), 5_000)], 51), 52 * MIN));
+    assert_eq!(
+        state.kinds,
+        vec![Kind::Cpu],
+        "one started since that listing"
+    );
+}

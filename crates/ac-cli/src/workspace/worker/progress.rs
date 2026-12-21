@@ -182,6 +182,7 @@ pub(super) struct Evidence {
     pub supported: bool,
     pub readable: bool,
     pub since: Option<u64>,
+    pub newest: Option<u64>,
 }
 
 fn millis(time: std::time::SystemTime) -> Option<u64> {
@@ -209,6 +210,7 @@ pub(super) fn evidence(processes: &Processes, claim: &Claim) -> Evidence {
         cpu: processes.members(claim.tree, claim.launcher, &claim.excluded),
         supported: processes.readable,
         readable,
+        newest: processes.list.iter().map(|p| p.start).max(),
         since: [modified, claim.started, claim.turn]
             .into_iter()
             .flatten()
@@ -242,6 +244,8 @@ pub(super) struct State {
     #[serde(default)]
     turn: Option<u64>,
     #[serde(default)]
+    newest: Option<u64>,
+    #[serde(default)]
     cpu: Vec<(i32, u64, u64)>,
     #[serde(default)]
     pub sortie: Option<String>,
@@ -269,7 +273,7 @@ impl State {
             .iter()
             .map(|(id, &ticks)| match before.get(id) {
                 Some(&was) => ticks.saturating_sub(was),
-                None if self.baseline => ticks,
+                None if self.baseline && self.newest.is_some_and(|n| id.1 > n) => ticks,
                 None => 0,
             })
             .sum()
@@ -283,9 +287,9 @@ impl State {
         if self.head.is_some() && now.head.is_some() && now.head != self.head {
             kinds.push(Kind::Head);
         }
-        if now.turn.is_some()
-            && now.turn != self.turn
-            && (self.turn.is_some() || now.turn.is_some_and(|t| t > self.sampled_at))
+        if now
+            .turn
+            .is_some_and(|t| t > self.turn.unwrap_or(self.sampled_at))
         {
             kinds.push(Kind::Turn);
         }
@@ -336,9 +340,8 @@ impl State {
         if now.head.is_some() {
             self.head.clone_from(&now.head);
         }
-        if now.turn.is_some() {
-            self.turn = now.turn;
-        }
+        self.turn = self.turn.max(now.turn);
+        self.newest = now.newest;
         let mut cpu: BTreeMap<(i32, u64), u64> = if now.readable {
             BTreeMap::new()
         } else {

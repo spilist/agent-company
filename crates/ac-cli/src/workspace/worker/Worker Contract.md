@@ -567,6 +567,8 @@ Processes count as work when together they gained at least 100 ticks over the la
 [progress.rs](progress.rs) keeps one record per claim, sampled at most once a minute whoever asks, and the Lean `sampled` rule ignores a sample not newer than the record.
 A first sample only sets the baseline, dated by the latest of the claim's start, the log and the last turn (never the HEAD commit time, which a fresh slot inherits from its base), so the class stays unknown until a second sample compares.
 A sample missing any expected evidence (an unreadable process entry, the HEAD or the turn log) is unknown.
+A process first seen among the member's own counts its CPU so far only when it started after the newest process of the previous complete listing, so one that already existed and only then entered the slot tree brings none of its past.
+A turn is progress only when it is newer than every turn the record has seen, or, with none seen, than the last sample; a delayed reading of an earlier turn neither advances the record nor replaces the newest turn it holds.
 A new claim never reads another claim's record, and an observer that knows the sortie (the pass, the peer tick, a cron turn's binding) starts a fresh record when the sortie changes.
 A held claim whose evidence cannot be read is still listed, as progress unknown.
 

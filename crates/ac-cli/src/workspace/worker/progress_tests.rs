@@ -14,6 +14,7 @@ pub(super) fn sample(log: u64, head: &str, cpu: &[((i32, u64), u64)]) -> Evidenc
         supported: true,
         readable: true,
         since: Some(1_000),
+        newest: Some(0),
     }
 }
 
