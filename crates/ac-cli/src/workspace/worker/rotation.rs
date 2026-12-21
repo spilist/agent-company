@@ -88,8 +88,12 @@ pub(super) fn named_binding(agent: &str) -> Result<Binding> {
         && configured(&seat::agents_path()?)?
             .is_some_and(|entries| enabled_entry_names(&entries, agent, binding.account()));
     if !rotation_generated::named_admits(unreadable, listed) {
+        let why = match agent {
+            "pi" => "OpenGateway credits do not authorize a start from the pi profile",
+            _ => "another provider bills the profile, so ac cannot read its usage",
+        };
         return Err(format!(
-            "Refused: another provider bills the {agent} profile, so ac cannot read its usage, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
+            "Refused: {why}, and no enabled {agent} entry of this machine's worker-agents.json names the account `ac worker list` prints here; nothing was started"
         )
         .into());
     }

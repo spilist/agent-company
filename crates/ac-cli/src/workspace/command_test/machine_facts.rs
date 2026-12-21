@@ -462,3 +462,6 @@ fn worker_list_reads_agy_status_without_leaking_token_or_cli_output() {
     assert_eq!(signed["problem"], Value::Null);
     assert_eq!(signed["model"], "gemini-helium-high");
 }
+
+#[path = "machine_credits.rs"]
+mod machine_credits;

@@ -18,6 +18,7 @@ mod go_store;
 pub use go_store::GO_METERS;
 mod free_exhausted;
 mod pi;
+pub use pi::{CREDITS_URL, MODEL};
 mod route;
 mod route_schema;
 mod shell;
