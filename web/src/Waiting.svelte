@@ -15,6 +15,7 @@
   type Row = { key: string; kind: 'owed' | 'needs' | 'work'; queued?: boolean; who: string; what: string; body: string | null; waiting: string | null; why: string | null; href: string | null; go: () => void | null };
   const owedRows = $derived.by((): Row[] => {
     return (data.owed_replies ?? []).flatMap(reply => {
+      if (reply.goal_proposal) return [];
       const thread = data.threads.find(t => t.id === reply.thread);
       if (!thread) return [];
       if (repo && productOfThread(data, thread.id) !== repo) return [];

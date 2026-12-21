@@ -244,6 +244,15 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await expect(fresh.locator('h1')).toHaveText(title);
     await fresh.close();
 
+    const issueView = await f.state();
+    issueView.questions.at(-1)!.about = { kind: 'issue', id: 'https://github.com/example/project/issues/42' };
+    await page.route('**/api/state', route => route.fulfill({ json: issueView }));
+    await page.goto(root);
+    const issueCard = page.locator(`[data-decision="${issueView.questions.at(-1)!.id}"]`);
+    const issueLink = issueCard.getByRole('link', { name: 'Issue · https://github.com/example/project/issues/42 ↗' });
+    await expect(issueLink).toHaveAttribute('href', 'https://github.com/example/project/issues/42');
+    await page.unroute('**/api/state');
+
     const conflict = await f.state();
     conflict.questions.at(-1)!.about = { kind: 'wiki', id: 'unavailable' };
     await page.route('**/api/state', route => route.fulfill({ json: conflict }));

@@ -27,7 +27,7 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
+export interface Comment { relay?: { conversation: string; event: string; revision: string; text: string }; sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -49,14 +49,13 @@ export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
-export interface Question { recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
+export interface Question { recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread' | 'issue'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
 export function hasGrounds(question: Question) {
   return !!question.grounds_html || !!question.evidence_present || !!question.images?.length;
 }
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
 export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
-/** A commander's message waiting for the session responsible for its conversation. */
-export interface OwedReply { actor?: string; thread: string; comment: string; session: string; body: string; recorded_at: string }
+export interface OwedReply { goal_proposal?: { title: string; intent: string }; actor?: string; thread: string; comment: string; session: string; body: string; recorded_at: string }
 /** A repository of the company: its record, and what the server reads of the checkout it keeps for it. */
 export interface ReleaseTarget {
   key: string; host: string; executor: string; settings: Record<string, boolean>;
@@ -71,7 +70,7 @@ export interface TerminalOutcome { kind: 'work' | 'commissioned' | 'authority' |
 export interface TerminalStatement { session: string; event: string; recorded_at: string; text: string; outcomes: TerminalOutcome[] }
 export interface TerminalReach { session: string; read_through: string | null; captured_later: number | null; log: 'matches' | 'changed' | 'unverified' | 'unlocated' }
 export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
-export interface MessageOutcome { thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
+export interface MessageOutcome { digest?: string; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
 export interface PartitionSpan { start: number; end: number; kind: 'unknown' | 'work' | 'answered' | 'declined' | 'promise'; reference: string | null; reason: string | null }
 export interface Partition { id: string; source: string; actor: string; current: boolean; spans: PartitionSpan[] }
 export interface TerminalOpening { key: string; thread: string; actor: string; recorded_at: string; status: 'opened' | 'uncertain'; host: string | null; pane: string | null }
@@ -111,7 +110,11 @@ type BoardJournal = Omit<Journal, 'entries' | 'missions'> & {
 
 export interface HomePromise { id: string; thread: string; actor: string; body: string; deadline: string; overdue: boolean }
 export interface HomeResult { mission: string; task: string; title: string; thread: string | null; at: string | null; by: string | null }
-export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; working: number; ready: number; reported: number; waiting: number; held: number; queued: number; more: number }
+export interface CheckHold { reason?: string; by?: string; question?: string; respondent?: string; answer?: string; state?: string; thread?: string }
+export interface CheckMove { id: string; thread: string; by: string; at: string }
+export interface CheckItem { task: string; state: string; since?: string; next?: string; hold?: CheckHold; comment?: CheckMove; changed?: boolean }
+export interface GoalCheck { state: 'changed' | 'uncertain' | 'unobserved' | 'stale' | 'stalled' | 'unconfirmed' | 'watching' | 'paused' | 'waiting' | 'recovered' | 'clear'; at: string | null; age_seconds: number | null; changed_open?: number; watching: number; stalled: number; unrouted: number; paused: number; waiting: number; unconfirmed: number; recovered: number; commented: number; silent: number; oldest_since: string | null; moved: CheckMove | null; items: CheckItem[] }
+export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; working: number; ready: number; reported: number; waiting: number; held: number; queued: number; more: number; check?: GoalCheck }
 export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'verify_failed' | 'queue_blocked'; reason: string; who: string | null; main: boolean; former: boolean; since: string | null }
 export interface HomeMainReceiver { session: string; receiver: string; label: string; detail: string; action: string; pending: number; observed_at: string }
 export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null }
@@ -147,6 +150,8 @@ export interface Workspace {
 /** The rows that a list of decisions and the menu of boards read. The full board carries them,
 and so does the first read of a phone, which carries nothing else. */
 export interface Listing {
+  goal_proposals?: Pick<OwedReply, 'thread' | 'comment' | 'session' | 'goal_proposal'>[];
+  owed_replies?: OwedReply[];
   actor: string; overlord?: string | null;
   home?: Home;
   sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
