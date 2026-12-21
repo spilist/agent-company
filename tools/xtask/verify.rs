@@ -449,6 +449,7 @@ pub fn run() -> Result {
 
 pub fn cases() -> Result {
     super::platform::cases()?;
+    super::web::cases()?;
     #[cfg(target_os = "linux")]
     lanes::cases()?;
     super::docscope::cases()?;

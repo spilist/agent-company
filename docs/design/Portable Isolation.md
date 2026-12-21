@@ -12,6 +12,8 @@ Legacy practice separates portable checks from Linux-only proof: the legacy pre-
 
 Hosted and macOS fixture paths follow the same split. Disposable links to a utility keep the utility's basename because hosted Ubuntu 26.04 uutils rejects a mismatched invoked name (#968's repair); active fixtures use `/usr/bin/true` and `/usr/bin/false` because macOS lacks `/bin/true` and `/bin/false`; and fixture aliases that only need a successful command use a small executable stub instead of linking a utility.
 
+Hosted and local Playwright invocations both pass `--output=../target/web-test-results/playwright`. The launcher bind-mounts only `target/web-test-results` writable, so Playwright's startup cleanup must remove a child inside that bind rather than the bind mount point from its read-only parent; the xtask self-test asserts the nested output in both modes.
+
 ## Comparison
 
 | Option | Capability and tradeoffs | Evidence |
