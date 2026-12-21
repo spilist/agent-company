@@ -440,7 +440,7 @@ fn settle_under_launch_lock(
     reaches: &Reaches,
     read: &dyn Fn(&mut Vec<String>) -> Option<Vec<resume::HeldSince>>,
 ) -> Result<Vec<String>> {
-    let _launch = resume::serialize_launches(root)?;
+    let _launch = super::LandingLock(resume::serialize_launches(root)?);
     let mut held = Vec::new();
     let holders = read(&mut held);
     let tx = journal::store::begin(db)?;

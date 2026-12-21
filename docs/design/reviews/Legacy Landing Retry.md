@@ -18,3 +18,11 @@ A missing review leaves the failure cause unknown.
 The same handoff handles new notices and ordinary repair comments.
 Gate retries already have a separate request path and active installations remain fenced.
 The fixture does not measure pickup after installation.
+
+## Launch lock during verification
+
+The full Rust suite once failed the [release check](../../../crates/ac-cli/src/workspace/landing/handoff_tests.rs#the_final_holder_read_holds_the_launch_lock_and_spares_a_fresh_restart) after the transaction.
+A separate descriptor probe reproduced contention after closing the original with a duplicate still open.
+Explicit unlock allowed immediate acquisition in the same ordering.
+The run did not identify which process held a duplicate.
+The handoff now uses the existing [landing guard](../../../crates/ac-cli/src/workspace/landing/mod.rs#LandingLock) to unlock on every return after the transaction ends.
