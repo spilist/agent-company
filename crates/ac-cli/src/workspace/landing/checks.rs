@@ -144,8 +144,12 @@ impl Pass {
                 check["head"].as_str().ok_or("Missing review head")?,
             )?;
             let safe_choice = (choice.clear || choice.needs_main) && !choice.open_offer;
-            let clear = matches!(verdict.as_str(), "pass" | "blocker") && safe_choice;
-            let needs_main = undecided && safe_choice;
+            // A later decision on other evidence earns one new read, never a pass.
+            let reread = undecided
+                && super::external::decided(view, &work.task, &work.report)
+                    .is_some_and(|at| check["decided"] != at);
+            let clear = (reread || matches!(verdict.as_str(), "pass" | "blocker")) && safe_choice;
+            let needs_main = undecided && !reread && safe_choice;
             let base = if needs_main {
                 self.base(check)?
             } else {

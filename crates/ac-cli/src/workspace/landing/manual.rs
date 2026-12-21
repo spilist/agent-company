@@ -181,6 +181,8 @@ pub(super) struct Integration<'a> {
     pub base: &'a str,
     pub tree: &'a str,
     pub final_check: bool,
+    /// This review was parked before, so main's latest decision may name an older discussion.
+    pub resumed: bool,
 }
 
 pub(super) enum Source<'a> {
@@ -289,16 +291,23 @@ pub(super) fn submit(
             "blocker" => return Err(Blocker(detail).into()),
             _ if integration.is_some() => {
                 let choice = installation(&view, task, current, &screens, requested, head)?;
+                let id = field(current, "id")?;
+                let resumed = integration.is_some_and(|i| i.resumed);
                 if generated::serial_review_wait(
                     !last.internal(),
-                    last.undecided(&view, task, field(current, "id")?),
+                    !super::external::judged(&view, task, id)
+                        || resumed && last.undecided(&view, task, id),
                     last.matches(&first_review.evidence),
                     current == original && same_base && latest["head"]["sha"] == head,
                     mergeable,
                     (choice.clear || choice.needs_main) && !choice.open_offer,
                 ) {
-                    return Ok(json!({"review_wait":true,"review":last.evidence,
-                        "head":head,"base":base,"screens":screens,"review_request":detail}));
+                    // From before the read, so a decision recorded during it still counts as new.
+                    let decided = super::external::decided(&first, task, id);
+                    return Ok(
+                        json!({"review_wait":true,"review":last.evidence,"decided":decided,
+                        "head":head,"base":base,"screens":screens,"review_request":detail}),
+                    );
                 }
                 return Ok(json!({"review_request":detail}));
             }

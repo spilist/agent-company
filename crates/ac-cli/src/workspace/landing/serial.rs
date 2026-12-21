@@ -243,6 +243,7 @@ fn publish(
         head: &head,
         base: &base,
         tree: &tree,
+        resumed: check["resumed"] == true,
         final_check: check["ready"] == true && check["head"] == head && check["base"] == base,
     };
     let label = format!("PR #{number} integration {head} on {base}");

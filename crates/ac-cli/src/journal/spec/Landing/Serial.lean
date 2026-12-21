@@ -22,7 +22,8 @@ def serialLoad (active ready fenced : Bool) : Bool := active && (ready || fenced
 theorem waiting_is_free (active : Bool) : serialLoad active false false = false := by
   simp [serialLoad]
 
-/-- Only a completed, stable external review with no main decision may yield its lane. -/
+/-- Only a completed, stable external review with no main decision on it may yield its lane.
+A first review also keeps the lane when a decision names other evidence. -/
 def serialReviewWait (external absent stable current mergeable noHold : Bool) : Bool :=
   external && absent && stable && current && mergeable && noHold
 

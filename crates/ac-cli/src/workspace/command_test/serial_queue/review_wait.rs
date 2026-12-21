@@ -125,6 +125,11 @@ fn review_wait_survives_restart_and_sends_next_report_to_repair() {
 }
 
 #[test]
+fn a_decision_on_a_newer_reply_wakes_the_parked_review() {
+    exercise("fresh");
+}
+
+#[test]
 fn other_reports_are_reviewed_while_one_holds_the_publication_lane() {
     exercise("off-lane");
 }
@@ -139,8 +144,49 @@ fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
     exercise("moved");
 }
 
+/// The evidence main cites after reading the comments GitHub shows now.
+fn updated(root: &std::path::Path, prior: &Value) -> Value {
+    use sha2::{Digest, Sha256};
+    let items: Vec<Value> =
+        serde_json::from_slice(&fs::read(root.join("comments")).unwrap()).unwrap();
+    let records: Vec<Value> = items
+        .iter()
+        .map(|c| json!([c["id"], c["user"]["login"], c["updated_at"], c["body"]]))
+        .collect();
+    let digest: String = Sha256::digest(serde_json::to_vec(&records).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut fresh = prior.clone();
+    let text = prior["observation"].as_str().unwrap();
+    let (read, _) = text.split_once("discussion SHA256 ").unwrap();
+    fresh["observation"] = json!(format!("{read}discussion SHA256 {digest}"));
+    assert_ne!(fresh, *prior);
+    fresh
+}
+
+/// Two whole queue scans. Only a scan removes stale progress, and the second one starts after the
+/// first has finished.
+fn scans(root: &std::path::Path, db: &rusqlite::Connection) {
+    for _ in 0..2 {
+        db.execute(
+            "INSERT INTO landing_progress(task,report,status) VALUES('obsolete','old','active')",
+            [],
+        )
+        .unwrap();
+        wait(root, "queue scan", || {
+            !db.prepare("SELECT 1 FROM landing_progress WHERE task='obsolete'")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        });
+    }
+}
+
 fn exercise(mode: &str) {
-    let (mut w, reports) = setup(&["manual", "first", "third"]);
+    let names = ["manual", "first", "third"];
+    let count = if mode == "fresh" { 2 } else { 3 };
+    let (mut w, reports) = setup(&names[..count]);
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let git = |args: &[&str]| run(&repo, args);
@@ -325,10 +371,29 @@ fn exercise(mode: &str) {
     }
     verify(&first);
     let prior = helpers::review(&w, "ws-first-task", head, None);
+    let parked = || {
+        exists(
+            "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.review_wait')=1 AND json_extract(snapshot,'$.publishing') IS NULL",
+        )
+    };
+    if mode == "fresh" {
+        wait(&root, "parked review", parked);
+        w.stop();
+        expose(&first, "first", true);
+        verify(&first);
+        w.start();
+        // Main read the reply on GitHub. The queue has neither read it nor sent a notice for it.
+        let fresh = updated(&root, &prior);
+        helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
+        wait(&root, "merge after the newer decision", || sent.exists());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(sent).unwrap()).unwrap()["sha"],
+            head
+        );
+        return;
+    }
     let third = publication(1);
-    assert!(exists(
-        "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.review_wait')=1 AND json_extract(snapshot,'$.publishing') IS NULL"
-    ));
+    assert!(parked());
     assert!(!sent.exists() && !hold.exists());
     w.stop();
     expose(&third, "third", false);
@@ -367,6 +432,13 @@ fn exercise(mode: &str) {
     assert_eq!(posts().len(), 2);
     save(first["head"]["ref"].as_str().unwrap(), first.clone());
     let fresh = helpers::review(&w, "ws-first-task", head, Some(&prior));
+    // The old pass cost one read. It neither merges nor reads GitHub again on later scans.
+    wait(&root, "parked after the old pass", parked);
+    w.stop();
+    fs::write(root.join("count-polls"), "").unwrap();
+    w.start();
+    scans(&root, &db);
+    assert!(!root.join("polls").exists());
     assert!(!sent.exists() && !hold.exists());
     helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
     wait(&root, "authorized merge", || sent.exists());
