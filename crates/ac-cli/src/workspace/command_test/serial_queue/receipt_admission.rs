@@ -74,7 +74,17 @@ pub(super) fn fixture_digest(environment: &str, scope: &str) -> String {
             "chromium",
         ],
         "macos" => &[
-            "os", "arch", "rustc", "cargo", "node", "npm", "awiki", "shear", "deny", "env",
+            "os",
+            "arch",
+            "rustc",
+            "cargo",
+            "node",
+            "npm",
+            "playwright",
+            "awiki",
+            "shear",
+            "deny",
+            "env",
         ],
         "docs" => &[
             "os", "arch", "rustc", "cargo", "node", "awiki", "shear", "deny", "env",

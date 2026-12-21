@@ -167,7 +167,7 @@ fn marker_must_match_tree_and_environment_descriptor() {
 }
 
 #[test]
-fn macos_scope_ignores_unrun_lake_playwright_and_chromium_but_keeps_own_pins() {
+fn macos_scope_requires_playwright_but_not_lake_or_chromium() {
     let (dir, commit, tree) = fixture();
     let repo = dir.path();
     let fields = EnvironmentFields {
@@ -178,7 +178,7 @@ fn macos_scope_ignores_unrun_lake_playwright_and_chromium_but_keeps_own_pins() {
         node: "26.14.0".into(),
         npm: "11.21.3".into(),
         lake: "missing".into(),
-        playwright: "missing".into(),
+        playwright: "1.65.2".into(),
         awiki: "0.8.0".into(),
         shear: "1.14.1".into(),
         deny: "0.22.3".into(),
@@ -204,7 +204,14 @@ fn macos_scope_ignores_unrun_lake_playwright_and_chromium_but_keeps_own_pins() {
     assert!(
         admission(repo, Some(&commit), Some(&macos_package.canonical()))
             .receipt
-            .is_some()
+            .is_none()
+    );
+    let mut missing = fields.clone();
+    missing.playwright = "missing".into();
+    assert!(
+        admission(repo, Some(&commit), Some(&missing.canonical()))
+            .receipt
+            .is_none()
     );
     let mut wrong = fields.clone();
     wrong.rustc = "1.99.0".into();

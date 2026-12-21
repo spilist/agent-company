@@ -195,6 +195,7 @@ impl EnvironmentFields {
                         | "cargo"
                         | "node"
                         | "npm"
+                        | "playwright"
                         | "awiki"
                         | "shear"
                         | "deny"
@@ -379,6 +380,7 @@ impl EnvironmentFields {
                         ("cargo", &self.cargo),
                         ("node", &self.node),
                         ("npm", &self.npm),
+                        ("playwright", &self.playwright),
                         ("awiki", &self.awiki),
                         ("shear", &self.shear),
                         ("deny", &self.deny),
@@ -435,7 +437,7 @@ impl EnvironmentFields {
                 self.node, pins.node
             ));
         }
-        if scope == Scope::Full && self.playwright != pins.playwright {
+        if scope != Scope::Docs && self.playwright != pins.playwright {
             return Err(format!(
                 "verification receipt playwright {} does not match the report tree pin {}",
                 self.playwright, pins.playwright

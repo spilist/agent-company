@@ -49,12 +49,14 @@ pub(super) fn scope_token(scope: &str) -> Result<environment::Scope> {
         .ok_or_else(|| format!("Unknown verification scope {scope:?}").into())
 }
 
-pub(super) fn environment_descriptor() -> Result<String> {
-    Ok(environment::observe(Path::new(".")).descriptor())
-}
-
-pub(super) fn fingerprint_for(slot: bool, scope: &str) -> Option<String> {
-    let observed = environment::observe(Path::new("."));
+fn fingerprint_for(slot: bool, scope: &str, observed: &environment::Observed) -> Option<String> {
+    let kind = environment::Scope::from_long(scope)?;
+    if kind != environment::Scope::Docs && (observed.playwright_raw.trim().is_empty() || observed.playwright_raw.trim() == "missing") {
+        return None;
+    }
+    if kind == environment::Scope::Full && observed.browser.is_none() {
+        return None;
+    }
     let mut hash = Sha256::new();
     let mut add = |name: &str, value: String| {
         hash.update(name.as_bytes());
@@ -106,9 +108,10 @@ pub(super) struct Before {
 }
 
 pub(super) fn before(slot: bool, scope: &str) -> Option<Before> {
+    let observed = environment::observe(Path::new("."));
     Some(Before {
-        fingerprint: fingerprint_for(slot, scope)?,
-        environment: environment_descriptor().ok()?,
+        fingerprint: fingerprint_for(slot, scope, &observed)?,
+        environment: observed.descriptor(),
     })
 }
 
@@ -316,6 +319,20 @@ pub(super) fn verify_macos() -> Result {
 }
 
 pub(super) fn cases() -> Result {
+    let mut observed = environment::observe(Path::new("."));
+    observed.playwright_raw = "Version 1.65.2".into();
+    observed.browser = Some("browser".into());
+    let macos = "macOS verification scope: fixture";
+    let docs = "documentation-only scope: fixture";
+    let mac_fingerprint = fingerprint_for(false, macos, &observed).ok_or("macOS fingerprint missing")?;
+    observed.browser = None;
+    assert!(fingerprint_for(false, macos, &observed).is_some());
+    assert!(fingerprint_for(false, "full verification", &observed).is_none());
+    observed.playwright_raw = "missing".into();
+    assert!(fingerprint_for(false, macos, &observed).is_none());
+    assert!(fingerprint_for(false, docs, &observed).is_some());
+    observed.playwright_raw = "Version 1.65.1".into();
+    assert_ne!(Some(mac_fingerprint), fingerprint_for(false, macos, &observed));
     let tree = "a".repeat(40);
     let other = "b".repeat(40);
     let dir = tempfile::tempdir()?;
