@@ -722,6 +722,57 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
     } finally { await f.close(); }
   });
 
+  test('a reader address opens at its section with its cited version and Back returns to it', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      await f.connect(page);
+      const thread = await f.say(page, 'Where are the rules?');
+      await f.enroll();
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
+        title: 'Long guide', markdown: 'Intro.\n\n' + 'Filler paragraph.\n\n'.repeat(80) + '## Far section\n\nThe evidence.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+      const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      const cited = 'https://github.com/spilist/agent-company/blob/main/docs/Development.md';
+      const reader = f.origin + '/agent-company/?';
+      const file = reader + new URLSearchParams({ read: 'file', repo: 'ac', path: 'docs/Development.md', source: cited, section: 'structural-review' });
+      const page2 = reader + new URLSearchParams({ wiki: wiki.key, section: 'far-section' });
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: `The rule is at ${file} and the evidence at ${page2}` });
+      const message = page.locator('.message').filter({ hasText: 'The rule is at' });
+      const links = [message.getByRole('link', { name: file, exact: true }), message.getByRole('link', { name: page2, exact: true })];
+      const targets = [
+        { article: page.getByRole('article', { name: 'Repository document' }), heading: 'Structural review', top: 'Setup' },
+        { article: page.getByRole('article', { name: 'Published conclusion' }), heading: 'Far section', top: 'Intro.' },
+      ];
+      for (const [i, link] of links.entries()) {
+        const { article, heading, top } = targets[i];
+        await link.click();
+        await expect(article.getByRole('heading', { name: heading, exact: true })).toBeInViewport();
+        await expect(article.getByText(top, { exact: true })).not.toBeInViewport();
+        if (!i) await expect(article.getByRole('link', { name: 'Cited version on GitHub ↗' })).toHaveAttribute('href', cited);
+        await page.goBack();
+        await expect(link).toBeFocused();
+        await expect(link).toBeInViewport();
+      }
+    } finally { await f.close(); }
+  });
+
+  test('a company conversation keeps a unique checkout path linked when a wiki has its name', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      await f.connect(page);
+      const thread = await f.say(page, 'Where are the panes?');
+      await f.enroll();
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
+        title: 'docs/Panes.md', markdown: 'A summary of the panes.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+      await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Read docs/Panes.md first.' });
+      const link = page.locator('.message').filter({ hasText: 'Read docs/Panes.md' }).getByRole('link', { name: 'docs/Panes.md', exact: true });
+      await link.click();
+      await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('The panes of every machine.');
+    } finally { await f.close(); }
+  });
+
   test('open, copy, follow and return while the board is held', async ({ page, context }) => {
     const f = new Fixture();
     const board = Promise.withResolvers<void>();
