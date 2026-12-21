@@ -48,7 +48,6 @@ export function subjects(data: Listing, root: string, question: Question) {
   return page ? [{ title: page.title, href: wikiAddress(root, page.id) }] : [];
 }
 
-/** The verified Markdown of a published page, as Download and Copy Markdown give it. */
 export async function wikiSource(endpoint: string, token: string, id: string, signal?: AbortSignal): Promise<string> {
   const timeout = AbortSignal.timeout(10000);
   const response = await fetch(`${endpoint}/wiki/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });

@@ -1,7 +1,6 @@
 <script module lang="ts">
   import { tick } from 'svelte';
 
-  /** A plain primary click on a reader link of this workspace. Read in the capture phase, so SvelteKit never starts its own navigation for it. */
   export function readerClick(event: MouseEvent, root: string) {
     if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[data-reader]');
@@ -19,8 +18,6 @@
       last = index;
     }
     let caller: WeakRef<HTMLElement> | undefined;
-    // A refresh can redraw or reuse the clicked link while it is hidden: find the same link in the same message, report or reply again.
-    // A button opener (a Files row) has no href: null matches null, so it is focused again while it is connected.
     let place: { scope?: string; href: string | null } | undefined;
     let source = $state<'Links' | 'Back'>();
     function open(href: string, from: HTMLElement, label?: 'Links' | 'Back') {
@@ -35,7 +32,6 @@
     function returned() {
       const link = caller?.deref();
       if (link?.isConnected && link.getAttribute('href') === place?.href) return link.focus();
-      // Never focus a reused link that now leads elsewhere.
       const scope = place?.scope ? document.querySelector<HTMLElement>(place.scope) : null;
       const again = place?.href != null ? scope?.querySelector<HTMLElement>(`a[href="${CSS.escape(place.href)}"]`) : undefined;
       if (again) again.focus();
@@ -46,10 +42,8 @@
       get last() { return last; },
       get active() { return active; },
       get embedded() { return !!caller; },
-      /** Where a reader opened from a board link returns; lists name themselves. */
       get source() { return source; },
       open: (href: string, from: HTMLElement) => open(href, from),
-      /** Opens a reader link outside the reader in place, keeping the board. Without the full board the link loads the page as before. */
       take(event: MouseEvent, root: string, ready: boolean) {
         const link = ready && readerClick(event, root);
         if (!link || link.closest('main.reader-stage')) return;

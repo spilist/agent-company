@@ -35,11 +35,8 @@
   $effect(() => {
     if (token && unreadDigest) return rememberReading(root, token, id, unreadDigest);
   });
-  // The verified Markdown that Download gives, fetched once per published digest so Copy Markdown answers at once;
-  // until it arrives, or after it failed, Copy Markdown reads it on demand.
   const wikiKey = $derived(full && !isFile && page?.observation === 'matching' && page.html != null ? page.id + '\n' + page.digest : '');
   let wikiText = $state.raw<{ key: string; text: string }>();
-  // A tap before the prefetch answers waits for that same read; after a failure it reads again.
   let prefetch: { key: string; read: Promise<string> } | undefined;
   const wikiCopy = $derived.by(() => {
     if (wikiText && wikiText.key === wikiKey) return wikiText.text;

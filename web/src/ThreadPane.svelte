@@ -19,7 +19,6 @@
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
-  // Document references in this conversation open in the reader (readerRoute.take).
   const references = $derived(readerLinks(data, root));
   const repo = $derived(productOfThread(data, thread.id));
   let reader: ReturnType<typeof followConversation>;
@@ -102,7 +101,6 @@
     {#if mode === 'conversation'}
       <div use:track={reading}>
       {#each tasks as one (one.id)}
-        <!-- A goal's conversation shows reports of work run in several repositories: each report reads paths in its own. -->
         {@const taskRepo = data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.repository ?? repo}
         <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
           {#if !one.reports.length}<p class="muted">No report yet.</p>{/if}

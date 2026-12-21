@@ -126,14 +126,11 @@ export function readerLinks(data: Workspace | null, root: string) {
   const known = names.length ? names.join('|') : '(?!)';
   const reference = String.raw`https?://[^\s<>"']+|(?<![\p{L}\p{N}_/])(?:\?wiki=[\w-]+|docs/[\p{L}\p{N} _./()-]+?\.(?:md|yaml)`;
   const pattern = new RegExp(String.raw`${reference}|${known}|(?:ws-|ask-|publish-)[\w-]+)(?![\p{L}\p{N}_])`, 'gu');
-  // Conversation prose links only what names a document explicitly: a URL, a wiki address or a docs path. Titles and record IDs stay words there.
-  // A Korean particle may follow the path directly (`docs/Roadmap.md를`); only a Latin letter or digit continues it.
   const explicitPattern = new RegExp(String.raw`${reference})(?![A-Za-z0-9_])`, 'gu');
   function parts(text: string, base?: File, explicit = false) {
     const result: { title: string; link?: Link }[] = [];
     let start = 0;
     for (const match of text.matchAll(explicit ? explicitPattern : pattern)) {
-      // Closing punctuation after a URL belongs to the sentence, as in `(https://…/X.md).`
       const title = /^https?:/.test(match[0]) ? match[0].replace(/[)\]}.,;:!?]+$/, '') : match[0];
       const link = base && title.startsWith('docs/') ? file(base.repo, title)
         : record(title) ?? (titles.has(title) ? named(title) : resolve(title, base));
@@ -145,7 +142,6 @@ export function readerLinks(data: Workspace | null, root: string) {
     if (start < text.length) result.push({ title: text.slice(start) });
     return result;
   }
-  /** Conversation prose: explicit document references, read in the conversation's repository, then the published wiki titles mentions() has always linked. */
   function prose(text: string, repo?: string | null): { title: string; link?: Link }[] {
     return parts(text, repo ? { repo, path: '' } : undefined, true).flatMap(part => part.link || !data ? [part]
       : mentions(data, root, part.title).map(({ title, href }) => href ? { title, link: { href, title } } : { title }));

@@ -1,8 +1,6 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  // A loader reads the source on demand, so a failed prefetch still leaves a working button.
   let { source }: { source: string | ((signal: AbortSignal) => Promise<string>) } = $props();
-  // Leaving the document cancels a read in flight, so a late answer never replaces a newer clipboard value.
   const leaving = new AbortController();
   $effect(() => () => leaving.abort());
   let copied = $state(false), manual = $state(false), busy = $state(false), unavailable = $state(false);
