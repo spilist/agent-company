@@ -29,3 +29,13 @@ An exact open PR on the bound base now confirms that binding before verification
 A current report still owns the lane during Verify.
 A withdrawn one can leave selection after confirmation, subject to the existing merge and installation fences.
 An unknown creation outcome still needs reconciliation.
+
+## Main moving past a bound publication
+
+The arrival review of the queued report found a permanent stall.
+A confirmed publication rebuilt its integration on the bound base after main had moved, and the PR's moved base then failed every pass without giving up the lane.
+The restart check now pushes a new main and moves the PR base while the first report's Verify runs.
+It previously held with "Integration no longer matches this report and base".
+Now the next publication is built on the new main, with no merge request and no hold.
+A publisher yields when local Git shows main descends from its bound base and the exact PR is still open, or before any push or PR creation on the old base.
+An unknown creation outcome keeps the lane, and a main that does not descend from the bound base waits for reconciliation.

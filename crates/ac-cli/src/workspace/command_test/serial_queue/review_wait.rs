@@ -67,15 +67,20 @@ pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
 
 #[test]
 fn review_wait_survives_restart_and_sends_next_report_to_repair() {
-    exercise(false);
+    exercise("wait");
 }
 
 #[test]
 fn cancelled_confirmed_publication_frees_the_lane_after_restart() {
-    exercise(true);
+    exercise("cancel");
 }
 
-fn exercise(cancel: bool) {
+#[test]
+fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
+    exercise("moved");
+}
+
+fn exercise(mode: &str) {
     let (mut w, reports) = setup(&["manual", "first", "third"]);
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -153,7 +158,34 @@ fn exercise(cancel: bool) {
     w.start();
     wait(&root, "first CI", || helpers::pending(&root, head) > 0);
     assert_eq!(posts().len(), 1);
-    if cancel {
+    if mode == "moved" {
+        wait(&root, "confirmed publication", || {
+            exists(
+                "SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND confirmed=1",
+            )
+        });
+        w.stop();
+        git(&["switch", "-qc", "upstream", "main"]);
+        fs::write(repo.join("upstream"), "upstream").unwrap();
+        git(&["add", "upstream"]);
+        git(&["commit", "-qm", "upstream"]);
+        let moved = git(&["rev-parse", "HEAD"]);
+        git(&["push", "-q", "origin", "HEAD:main"]);
+        git(&["switch", "-q", "main"]);
+        let mut drifted = first.clone();
+        drifted["base"]["sha"] = json!(moved);
+        expose(&drifted, "first", false);
+        helpers::green(save, &moved);
+        w.start();
+        wait(&root, "publication on moved main", || posts().len() > 1);
+        let branch = posts()[1]["head"].as_str().unwrap().to_string();
+        let rebuilt = git(&["rev-parse", &format!("origin/{branch}")]);
+        let parents = git(&["show", "-s", "--format=%P", &rebuilt]);
+        assert_eq!(parents.split(' ').next(), Some(moved.as_str()));
+        assert!(!sent.exists() && !hold.exists());
+        return;
+    }
+    if mode == "cancel" {
         w.apply(
             "cancel-first",
             "commander",

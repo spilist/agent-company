@@ -170,10 +170,7 @@ fn publish(
     }
     clean(repo)?;
     let fetched = fetch(repo)?;
-    let base = check["binding"]["base"]
-        .as_str()
-        .unwrap_or(&fetched)
-        .to_owned();
+    let (base, moved) = super::stale::bound(repo, &check["binding"], &fetched)?;
     super::share::ensure_commit(repo, &work.commit)?;
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
@@ -189,7 +186,7 @@ fn publish(
         github_publish::lookup(REPO, &identity, &head, repo, gh.executable)
     } else {
         github_publish::publish_checked(gh, &identity, &head, repo, Path::new("git"), root, || {
-            if arrival && fetch(repo)? != base {
+            if (arrival || moved) && fetch(repo)? != base {
                 superseded = true;
                 return Err(
                     "Main changed after arrival review. Recheck the new integration".into(),
@@ -217,6 +214,11 @@ fn publish(
         Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
+    if moved && pr["state"] == "open" {
+        return Ok(
+            json!({"terminal_hold":true,"observed_publication":observed,"hold_reason":format!("Queue report {} yielded. Main moved past {base}", work.report)}),
+        );
+    }
     if !confirmed && pr["state"] == "open" && pr["base"]["sha"] == base {
         super::checks::confirm(
             &storage::database(&root.join("journal.sqlite3"))?,

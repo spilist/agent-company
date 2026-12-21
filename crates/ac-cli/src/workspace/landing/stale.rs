@@ -1,6 +1,7 @@
 //! Whether a parked decision still waits once main may have moved past its base.
 use super::generated;
 use crate::slots::line;
+use serde_json::Value;
 use std::path::Path;
 
 /// Where a parked check's integration base stands against the last fetched main.
@@ -56,6 +57,18 @@ pub(super) fn relation(repo: &Path, base: &str, main: &str) -> Base {
         Base::Moved
     } else {
         Base::Unknown
+    }
+}
+
+pub(super) fn bound(repo: &Path, binding: &Value, main: &str) -> super::Result<(String, bool)> {
+    let base = binding["base"].as_str().unwrap_or(main).to_owned();
+    match relation(repo, &base, main) {
+        Base::Current => Ok((base, false)),
+        Base::Moved => Ok((base, true)),
+        Base::Unknown => Err(format!(
+            "Main {main} does not descend from publication base {base}. Reconcile the publication"
+        )
+        .into()),
     }
 }
 
