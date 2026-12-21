@@ -382,14 +382,12 @@ fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
             cover.covers(task, sortie)
         })
     };
-    // A marker from before this record, or none at all, covers everything.
     write("cron-wake.json", &json!({"phase":"starting"}).to_string());
     assert_eq!(covered(), [true; 4]);
     write(
         "cron-wake.json",
         &json!({"handed":"handed","before":["s-old"]}).to_string(),
     );
-    // Not yet seen recording: it may have taken anything that is newer than its launch.
     assert_eq!(covered(), [true, false, true, false]);
     write("cron-wake.tasks", "-\n-taken\n");
     assert_eq!(covered(), [true, true, false, false]);

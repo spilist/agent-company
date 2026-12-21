@@ -272,8 +272,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ),
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
-            let request = serde_json::to_value(request)?;
-            worker::note_cron_write(&request)?;
+            let request = worker::noted(serde_json::to_value(request)?)?;
             print(&client::acting_call(
                 endpoint,
                 Path::new(credential),

@@ -1,4 +1,3 @@
-//! A CLI that refused a turn for its usage limit is skipped until the limit resets.
 use serde_json::Value;
 use std::{
     fs,
@@ -6,7 +5,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Codex names no reset time the wake can read.
 const UNDATED: u64 = 3600;
 
 fn path(state: &Path, cli: &str) -> PathBuf {
@@ -20,7 +18,6 @@ pub(super) fn limited(state: &Path, cli: &str, now: u64) -> bool {
         .is_some_and(|until| now < until)
 }
 
-/// Read only the CLI's own events: tool output quoting a limit is nested inside other events.
 fn refusal(line: &str, now: u64) -> Option<u64> {
     let event: Value = serde_json::from_str(line).ok()?;
     let message = match event["type"].as_str()? {
@@ -46,7 +43,6 @@ fn refusal(line: &str, now: u64) -> Option<u64> {
     .then_some(now + UNDATED)
 }
 
-/// Remember a refusal found in a failed turn's log, and say until when.
 pub(super) fn record(state: &Path, cli: &str, log: &Path) -> Option<u64> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -129,7 +129,6 @@ fn handed_path(state: &Path) -> std::path::PathBuf {
     state.join("cron-handed")
 }
 
-/// One stopped task per turn, after the last one handed out so none is starved.
 fn next_stopped<'a>(
     stopped: &'a [(String, String, String)],
     last: &str,

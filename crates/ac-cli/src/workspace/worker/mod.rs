@@ -14,8 +14,9 @@ mod cron_recovery;
 mod cron_work;
 mod exit_summary;
 pub use commands::{check, run};
-pub(super) fn note_cron_write(request: &Value) -> Result<()> {
-    cron_recovery::note(request)
+pub(super) fn noted(request: Value) -> Result<Value> {
+    cron_recovery::note(&request)?;
+    Ok(request)
 }
 mod free_check;
 mod fresh;

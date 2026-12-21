@@ -3,7 +3,6 @@ use super::{Result, slots};
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, fs, path::Path};
 
-/// Names the file in which `ac workspace apply` records a cron turn's writes.
 pub(super) const TASKS_ENV: &str = "AC_CRON_TASKS";
 
 pub(super) fn lock() -> Result<fs::File> {
@@ -34,7 +33,6 @@ pub(super) fn tasks_file(tree: &Path) -> Result<std::path::PathBuf> {
     Ok(marker(tree)?.with_extension("tasks"))
 }
 
-/// Record a request before it is sent, so a sortie never shows on the board unrecorded.
 pub(super) fn note(request: &Value) -> Result<()> {
     use std::io::Write;
     let Some(path) = std::env::var_os(TASKS_ENV) else {
@@ -49,7 +47,6 @@ pub(super) fn note(request: &Value) -> Result<()> {
     Ok(())
 }
 
-/// What a slot whose turn may still be running could be working on.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Cover {
     pub unknown: bool,
@@ -184,7 +181,6 @@ pub(super) struct Recovery {
 }
 
 impl Recovery {
-    /// Whether no live or unknown slot may still be working on this sortie.
     pub(super) fn quiet(&self, task: &str, sortie: &str) -> bool {
         let covered = |unknown| {
             self.covers
@@ -200,11 +196,7 @@ const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
 #[derive(Debug, PartialEq)]
 pub(super) enum Disposition {
     Released,
-    /// `gone`: a process remains in the slot but the turn itself has ended.
-    Live {
-        pending: bool,
-        gone: bool,
-    },
+    Live { pending: bool, gone: bool },
     Kept(String),
     Unknown(String),
 }
@@ -287,7 +279,6 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
     Ok(recovery)
 }
 
-/// Whether a process holds the slot, and whether the turn's own process group is proven empty.
 fn busy(
     observe: &dyn Observe,
     tree: &Path,

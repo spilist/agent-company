@@ -63,7 +63,6 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
     }
 }
 
-/// Sorties already under way. A turn launched now cannot have taken any of them.
 pub(super) fn sorties(board: &Value) -> Vec<String> {
     board["journal"]["tasks"]
         .as_array()

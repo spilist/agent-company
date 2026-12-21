@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use super::Workspace;
+use super::super::super::Workspace;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -8,7 +8,6 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
-/// A process that is not any turn's, or a live member's process group.
 struct Running(Child);
 
 impl Running {
@@ -48,7 +47,6 @@ impl Machine {
         serde_json::from_slice(&out.stdout).unwrap()
     }
 
-    /// A cron slot whose wake started later than every process now running.
     fn claim(&self) -> (PathBuf, String, String) {
         let owner = format!("cron2-{}:999999999999:claude", self.boot);
         let repo = self.root.join("project");
@@ -149,13 +147,11 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         );
     }
 
-    // Slot 1: a dead turn's request scratch, and a process that was there before the claim.
     fs::create_dir_all(root.join("slots")).unwrap();
     let (dead, _, _) = machine.claim();
     fs::create_dir(dead.join(".worker")).unwrap();
     fs::write(dead.join(".worker/task.json"), "{}").unwrap();
     let _earlier = Running::in_(&dead);
-    // Slot 2: a live member that was handed the second task.
     let (tree, token, owner) = machine.claim();
     let member = Running::in_(&tree);
     let slot = tree.parent().unwrap();
@@ -168,6 +164,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     )
     .unwrap();
 
+    fs::write(slot.join("cron-wake.tasks"), "-\n").unwrap();
     let cli = root.join("bin/claude");
     fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
@@ -178,7 +175,6 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // The turn claims the slot the wake has just recovered.
     let started = root.join("slots/1/tree/seen.env");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !started.exists() {
@@ -201,7 +197,6 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
         "{environment}"
     );
 
-    // The live turn takes the ready task; the next wake must not hand that to anyone else.
     let request = root.join("take.json");
     fs::write(
         &request,
@@ -249,7 +244,6 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     assert!(slots["slots"][0]["owner"].is_null(), "{slots}");
     assert_eq!(slots["slots"][1]["owner"], owner.as_str(), "{slots}");
 
-    // The CLI refused for its limit, so the next wake does not start it again.
     assert_eq!(woke["limited_until"], u32::MAX, "{woke}");
     let skipped = machine.wake(&w);
     assert_eq!(skipped["act"], "no_cli", "{skipped}");

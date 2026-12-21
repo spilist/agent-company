@@ -113,7 +113,6 @@ impl Observe for Host {
                 Err(gone) if disappeared(&gone) => continue,
                 Err(other) => return Err(other.into()),
             };
-            // A process older than the claim is not this turn's.
             if start_ticks(&stat)? >= since {
                 return match denied {
                     Some(e) => Err(e.into()),
