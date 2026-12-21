@@ -114,7 +114,9 @@ fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Va
         "phase": task.as_ref().map(|t| &t.state.phase),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
-    facts["silent_fenced"] = json!(silent::fenced(&tx, root, session)?);
+    if silent::fenced(&tx, root, session)? {
+        facts["silent_fenced"] = json!(true);
+    }
     if rules::peer_silent(cancelled, authority == Some(true))
         || (facts["reported"] == true && retire::active(&tx, session)?)
     {
