@@ -22,10 +22,7 @@ pub(super) struct ScreenHeaders {
     selected: Option<String>,
     after: Option<i64>,
     amended_after: Option<u64>,
-    /// The one board a phone screen draws (AC-Scope), so the answer carries only its rows.
     pub scope: Option<String>,
-    /// The browser asked for a prompt answer (AC-Wait: bounded): a cold build that takes
-    /// longer answers 503 building and keeps running for the next read.
     pub bounded: bool,
 }
 
@@ -44,8 +41,6 @@ impl ScreenHeaders {
         }
     }
 
-    /// A scoped board read with no conversation cursor is the same for every reader of
-    /// one identity, so it is served from the view cache like the first view.
     pub(super) fn scoped(scope: String) -> Self {
         Self {
             refresh: true,

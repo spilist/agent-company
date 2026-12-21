@@ -33,6 +33,7 @@
   import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
+  import { boardKeyOf, scopeHeaders, scopeOfPath, stillBuilding, threadOfPath, type Intent } from '../boardScope.ts';
   import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state.raw<Workspace | null>(null);
@@ -56,8 +57,7 @@
   let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
   snapshot({ id: 'links', capture: () => view === 'links', restore: links => { if (links) view = 'links'; } });
-  let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0); let theme = $state<Theme>(storedTheme());
-  let fontsFrom = '';
+  let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0); let theme = $state<Theme>(storedTheme()); let fontsFrom = '';
   $effect(() => { const from = shown?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
   const waiting = $derived((shown?.decisions ?? []).length);
   $effect(() => { updateFavicon(waiting > 0); });
@@ -66,49 +66,30 @@
   $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false), menu = $state(false);
   // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
-  let resolving = $state(true);
-  let pending = $state<SavedSubmission | null>(null);
-  let written = $state<Draft[]>([]);
-  let draftEpoch = 0;
-  const holds = new Set<() => Promise<boolean>>();
-  const settling = new Set<Promise<boolean>>();
-  let reason = '';
+  let resolving = $state(true), pending = $state<SavedSubmission | null>(null), written = $state<Draft[]>([]), draftEpoch = 0, reason = '';
+  const holds = new Set<() => Promise<boolean>>(), settling = new Set<Promise<boolean>>();
   // A change of what is written that is still on its way; a send waits for it, so a quick send leaves nothing behind.
   function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
-  let sending = $state(false);
-  const root = resolve('/');
+  let sending = $state(false); const root = resolve('/');
   const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => !!terminals.current, () => view, () => shown?.actor);
   onMount(() => release.watch());
-  let connection = 0;
-  let departing = $state<Departing[]>([]), saved = $state<Submission[]>([]);
-  let failures = $state<Record<string, string>>({});
+  let connection = 0, departing = $state<Departing[]>([]), saved = $state<Submission[]>([]), failures = $state<Record<string, string>>({}), refused = false;
   const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, activeSubmission) : []);
   const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
-  let refused = false;
   const readerNav = readerRoute(), readingPage = $derived(readerNav.active);
-  let landing = $state<string[] | null>(null);
-  let lost = $state(false);
-  let showCompany = $state(false);
-  let filesRepo = $state('');
+  let landing = $state<string[] | null>(null), lost = $state(false), showCompany = $state(false), filesRepo = $state('');
   let settings = $state<AppSettings>(loadLocalSettings());
   function updateSettings(next: AppSettings) { settings = next; saveLocalSettings(next); if (data?.overlord) void pushSettingsToHosts([data.overlord], next); }
   let wipLimit = $state<number>(), wipReason = $state('');
   $effect(() => { if (data && wipLimit === undefined) wipLimit = data.wip.max_open_goals; });
   let retroHour = $state<number>(), retroMinute = $state<number>(), retroPeriod = $state<number>(), retroReason = $state('');
   $effect(() => { if (data && retroHour === undefined) { const [h, m] = data.retro.time_kst.split(':').map(Number); retroHour = h; retroMinute = m; retroPeriod = data.retro.period_hours; } });
-  let seatSkip = $state(''), seatReason = $state('');
-  let seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
+  let seatSkip = $state(''), seatReason = $state(''), seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
-  let needsLogin = $state(false), rejected = false;
-  let observation: AbortController | undefined;
+  let needsLogin = $state(false), rejected = false, observation: AbortController | undefined;
   let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, refreshEpoch = 0, commitEpoch = 0;
-  // A phone opens one board at a time: `scope` names the board the data covers ('' when it is the whole board or there is none), `intent` the resolution asked for next, and `building` an answer that said the view is still being prepared.
-  let scope = $state(''), intent: { kind: 'scope'; key: string; thread?: string } | { kind: 'whole' } | null = null, building = $state(false), again503: ReturnType<typeof setTimeout> | undefined;
-  const boardKeyOf = (source: First | Workspace, id: string) => source.boards.list.find(b => b.threads.includes(id))?.key ?? '';
-  const scopeOfPath = (parts: string[]) => parts.find(part => part === 'other' || part.includes(':')) ?? '', threadOfPath = (parts: string[]) => { const at = parts.findIndex(part => part === 'other' || part.includes(':')); return at >= 0 ? parts[at + 1] ?? '' : ''; };
-  let targetLoading = $state(false), targetRefreshing = $state(false);
-  const imageUrls = new Set<string>();
-  const endpoint = `${root.replace(/\/$/, '')}/api`;
+  let scope = $state(''), intent: Intent = null, building = $state(false), again503: ReturnType<typeof setTimeout> | undefined;
+  let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   // Match the company-wide decisions and additional conversations shown for this identity.
   const attentionCount = $derived(waiting + (shown?.threads.filter(t => t.status.also_needs_me).length ?? 0));
@@ -117,13 +98,7 @@
   const boardPage = () => selected ? undefined : `${view}:${address}:${location.href}`;
   const showNotice = $derived(error || (connectionAlert && connectionError) || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
   const covered = $derived(!wide && (!!selectedThread || !!filesRepo || menu));
-  $effect(() => {
-    if (dock.current && (needsLogin || (covered && !dock.pane))) {
-      const { flush } = dock.current;
-      flush();
-      dock.release(flush);
-    }
-  });
+  $effect(() => { if (dock.current && (needsLogin || (covered && !dock.pane))) { const { flush } = dock.current; flush(); dock.release(flush); } });
   $effect(() => dock.measureBoard());
   const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
@@ -193,17 +168,13 @@
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
-      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly || scoping ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? { ...(data && scope === scoping ? screenHeaders(data, selected) : wanted?.kind === 'scope' && wanted.thread ? { 'AC-Refresh': '1', 'AC-Thread': wanted.thread, 'AC-After-Amendment': '0' } : { 'AC-Refresh': '1' }), 'AC-Scope': scoping } : !firstOnly && data && !scope && !nextFull ? screenHeaders(data, selected) : {}) }; nextFull = false;
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? scopeHeaders(scoping, data, scope, selected, wanted) : !firstOnly && data && !scope && !nextFull ? screenHeaders(data, selected) : {}) }; nextFull = false;
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = true; clearAccess(); }
-      // A bounded read whose build is still running is an answer, not a lost connection: the page keeps what it shows and reads again shortly.
-      if (response.status === 503 && (firstOnly || scoping) && (await response.clone().json().catch(() => null))?.building === true) {
-        if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
-        missed = false; answered = true; building = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), 1000 * Math.min(5, Math.max(1, Number(response.headers.get('Retry-After')) || 1))); return;
-      }
-      building = false;
+      const wait = firstOnly || scoping ? await stillBuilding(response) : null; if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
+      building = wait !== null; if (wait !== null) { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); return; }
       const unchanged = response.status === 304 && (firstOnly ? first : scoping ? scope === scoping && data : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
@@ -216,7 +187,6 @@
         firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
-      // A server that does not read one board alone answers with the whole board, which serves too; a screen of something else asks for the whole board next.
       const screen = isScreen(answer), scoped = !!scoping && (!!unchanged || answer.scope === scoping);
       if (!scoped && screen && (!data || !!scope || answer.actor !== data.actor)) { if (scoping) intent = { kind: 'whole' }; nextFull = true; refreshAfterCommit = true; return; } if (screen) screenApplied = true;
       const fresh = scoped && (!data || scope !== scoping || answer.actor !== data.actor);
@@ -326,15 +296,8 @@
   const loadEvidence = cachedRead(id => `${endpoint}/evidence/${encodeURIComponent(id)}`, () => token, 'Evidence unavailable', async response => { const html = (await response.json()).evidence_html; if (typeof html !== 'string') throw new Error('Evidence unavailable'); return html as string; });
   const upload = (file: File) => release.upload(file, endpoint, token);
   function open(id: string, decision?: string, again = false) {
-    // A conversation outside the board read alone (a new request, a link) reads its own board first, once.
-    if (scope && data && !data.threads.some(t => t.id === id)) {
-      if (again) return;
-      const key = boardKeyOf(data, id) || (first && boardKeyOf(first, id)) || 'other';
-      queued = { actor: data.actor, run: () => { open(id, decision, true); if (data?.threads.some(t => t.id === id)) { zoomed = key; repo = repositoryOf(data, key); } }, need: key };
-      intent = { kind: 'scope', key, thread: id };
-      if (refreshing) { observation?.abort(); refreshing = false; }
-      void refresh(); return;
-    }
+    if (scope && data && !data.threads.some(t => t.id === id)) { if (again) return; const key = boardKeyOf(data, id) || (first && boardKeyOf(first, id)) || 'other';
+      queued = { actor: data.actor, run: () => { open(id, decision, true); if (data?.threads.some(t => t.id === id)) { zoomed = key; repo = repositoryOf(data, key); } }, need: key }; intent = { kind: 'scope', key, thread: id }; supersede(); return; }
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false; if (screenApplied && data && !readingPage && !(scope && data.comment_cursors?.[id])) { refreshAfterCommit = true; void refresh(); }
   }
@@ -345,30 +308,17 @@
     refreshing = false;
     void refresh();
   }
-  /** Runs what needs the full board, or with `target` only that board: at once when it is here, otherwise once it is read, for the same identity. An answer of another resolution never runs it. */ function need(action?: () => void, keep = false, target = '', thread?: string) {
-    if (data && (!scope || (!!target && scope === target))) return action?.();
-    if (!first && !data) return;
-    const actor = (data ?? first)!.actor;
-    if (!target) asked = true; if (!keep) carried = [];
-    if (action) queued = { actor, run: action, need: target || undefined }; else if (queued?.need !== (target || undefined)) queued = undefined;
-    if (landing && !landing.length) landing = null;
-    intent = target ? { kind: 'scope', key: target, thread } : data ? { kind: 'whole' } : null;
-    if (refreshing) { observation?.abort(); refreshing = false; }
-    void refresh();
+  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false, target = '', thread?: string) {
+    if (data && (!scope || (!!target && scope === target))) return action?.(); if (!first && !data) return; const actor = (data ?? first)!.actor; if (!target) asked = true; if (!keep) carried = [];
+    if (action) queued = { actor, run: action, need: target || undefined }; else if (queued?.need !== (target || undefined)) queued = undefined; if (landing && !landing.length) landing = null;
+    intent = target ? { kind: 'scope', key: target, thread } : data ? { kind: 'whole' } : null; supersede();
   }
-  /** On a phone the board behind a conversation or a goal is read alone; elsewhere the whole board is. */
+  function supersede() { if (refreshing) { observation?.abort(); refreshing = false; } void refresh(); }
   const scopeFor = (key: string) => narrow() && !(data && !scope) ? key : '';
   function openThere(id: string, decision?: string) { const key = shown ? scopeFor(boardKeyOf(shown, id) || 'other') : ''; need(() => open(id, decision), false, key, id); }
   const zoomThere = (key: string) => need(() => zoomTo(key), false, key ? scopeFor(key) : '');
   const visitThere = (destination: Target) => need(() => visit(destination), false, shown ? scopeFor(keyOfTarget(shown, destination)) : '');
-  /** Back to the company from a board read alone: the first view draws it again, as on arrival. */
-  function leaveScope() {
-    if (!scope) return;
-    data = null; scope = ''; tag = ''; intent = null; screenApplied = false; rooted = true; queued = undefined;
-    if (location.pathname !== root || location.search) history.pushState(history.state, '', root);
-    if (refreshing) { observation?.abort(); refreshing = false; }
-    void refresh();
-  }
+  function leaveScope() { if (!scope) return; data = null; scope = ''; tag = ''; intent = null; screenApplied = false; rooted = true; queued = undefined; if (location.pathname !== root || location.search) history.pushState(history.state, '', root); supersede(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
@@ -381,7 +331,6 @@
     const old = selected;
     selected = '';
     dismissPanel();
-    // A conversation opened from the first view returns to it; its board was read only to draw the conversation.
     if (scope && !zoomed) { leaveScope(); return; }
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true }));
   }

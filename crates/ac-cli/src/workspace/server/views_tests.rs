@@ -410,3 +410,48 @@ fn a_cancelled_reader_releases_its_slot() {
         until(|| !lock(&views.0).contains_key("slow")).await;
     });
 }
+
+#[test]
+fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read() {
+    runtime().block_on(async {
+        let store = Arc::new(AtomicI64::new(1));
+        let views = Arc::new(Views::with_cold(
+            Duration::from_secs(60),
+            Duration::from_millis(50),
+            MAX_STALE,
+            MAX_IDLE_ENTRIES,
+            MAX_IDLE_BYTES,
+        ));
+        let slow = gated(&store, true);
+        let started = std::time::Instant::now();
+        let (status, body) = views
+            .read("cold", Some(1), slow.source.clone(), true)
+            .await
+            .unwrap_err();
+        assert!(building(status, &body), "{status} {body}");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let (v, s) = (views.clone(), slow.source.clone());
+        let waiting = tokio::spawn(async move { v.read("cold", Some(1), s, false).await });
+        slow.release.send(()).unwrap();
+        assert_eq!(state(&waiting.await.unwrap().unwrap()), 1);
+        assert_eq!(
+            state(
+                &views
+                    .read("cold", Some(1), slow.source.clone(), true)
+                    .await
+                    .unwrap()
+            ),
+            1
+        );
+        assert_eq!(slow.started.load(Ordering::SeqCst), 1);
+        let failing = Arc::new(Source {
+            revision: Box::new(|| Some(1)),
+            build: Box::new(|| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
+        });
+        let (status, body) = views
+            .read("failing", Some(1), failing, true)
+            .await
+            .unwrap_err();
+        assert!(!building(status, &body));
+    });
+}

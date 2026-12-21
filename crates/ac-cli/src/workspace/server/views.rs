@@ -11,8 +11,6 @@ use std::{
 const MAX_STALE: Duration = Duration::from_secs(600);
 const FRESH: Duration = Duration::from_secs(5);
 const REBUILD_WAIT: Duration = Duration::from_millis(200);
-/// How long a browser read that asks for a prompt answer waits for a cold build
-/// before it is told the view is still being built (a phone aborts at 10 s).
 const COLD_WAIT: Duration = Duration::from_secs(3);
 const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 256 << 20;
@@ -29,7 +27,6 @@ impl Ready {
     fn new(tag: String, raw: Vec<u8>) -> Result<Self, Failure> {
         let mut encoder = flate2::write::GzEncoder::new(
             Vec::with_capacity(raw.len() / 4),
-            // Compressed once per build and sent to every reader of it.
             flate2::Compression::default(),
         );
         let gzip = encoder
@@ -349,7 +346,6 @@ fn still_building() -> Failure {
     )
 }
 
-/// The answer to a bounded read whose cold build is still running.
 pub(super) fn building(status: StatusCode, body: &Value) -> bool {
     status == StatusCode::SERVICE_UNAVAILABLE && body["building"] == true
 }
