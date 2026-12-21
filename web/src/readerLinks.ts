@@ -6,6 +6,8 @@ import type { Question, Workspace } from './workspace.ts';
 export const readThread = (root: string, id: string) => root + '?read=thread&id=' + encodeURIComponent(id);
 export const readDecision = (root: string, id: string) => root + '?read=decision&id=' + encodeURIComponent(id);
 type Link = { href: string; title: string };
+// The place a reader address names, without the passage or cited version it opens at.
+const target = (href = '') => href.split(/&(?:source|section)=/)[0];
 type File = { repo: string; path: string };
 const documentPath = /\.(?:md|markdown|ya?ml)$/i;
 
@@ -179,7 +181,7 @@ export function readerLinks(data: Workspace | null, root: string) {
       a.href = link.href;
       a.title = link.title;
       a.dataset.reader = '';
-      targets.add(link.href.split(/&(?:source|section)=/)[0]);
+      targets.add(target(link.href));
     }
     for (const a of template.content.querySelectorAll('a')) {
       const link = resolve(a.getAttribute('href') ?? a.dataset.reference ?? '', base, explicit);
@@ -238,12 +240,12 @@ export function readerLinks(data: Workspace | null, root: string) {
     const page = pages.find(p => wikiAddress(root, p.id) === address);
     if (data && page) {
       for (const q of questions.values()) {
-        if (decisionLinks(q).some(link => link.href === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + q.body);
+        if (decisionLinks(q).some(link => target(link.href) === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + q.body);
       }
       for (const message of data.comments) {
         if (questions.has(message.id) || (!message.body.includes(page.title) && !message.body.includes(page.id))) continue;
         const href = readThread(root, message.thread);
-        if (incoming.has(href) || !parts(message.body).some(part => part.link?.href === address)) continue;
+        if (incoming.has(href) || !parts(message.body).some(part => part.link && target(part.link.href) === address)) continue;
         const source = conversation(data, root, message.thread);
         if (source) incoming.set(href, 'Conversation · ' + source.title);
       }

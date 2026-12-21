@@ -2,6 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { products } from '../src/products.ts';
+import { readerLinks } from '../src/readerLinks.ts';
+import type { Workspace } from '../src/workspace.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 test('a goal names other repositories and can return from their work', async ({ browser }) => {
@@ -673,6 +675,45 @@ test('the company shows each product with its decisions, owners, linked work and
 });
 
 // A document named in a conversation opens in the reader in place: no page load, no wait for the board.
+// Resolution only: a board no server can produce today (wiki titles refuse a slash) shows that a path's uniqueness ignores titles.
+test('reader addresses keep a verified section and citation, and document paths stay apart from wiki titles', () => {
+  const origin = 'http://reader.test', root = '/agent-company/';
+  Object.defineProperty(globalThis, 'location', { value: { origin }, configurable: true });
+  try {
+    const row = (repository: string) => ({ group: 'Documents', repository, title: 'Panes', text: '', board: null, page: null, path: `/${repository}/docs/Panes.md` });
+    const repository = (slug: string) => ({ slug, remote: null, actor: 'commander', reason: 'Test', recorded_at: '2026-12-21T00:00:00.000Z', checkout: true, areas: [] });
+    const page = { id: 'publish-panes', title: 'docs/Panes.md', path: 'wiki/panes.md', state: 'published', head: true, observation: 'matching', html: null, decisions: [] };
+    const board = (slugs: string[], body = '') => ({ actor: 'commander', repositories: slugs.map(repository), links: slugs.map(row), threads: [], comments: [],
+      questions: body ? [{ id: 'ask-1', body, current: true }] : [], wiki: { publications: [page] } }) as unknown as Workspace;
+    const href = (parts: { link?: { href: string } }[]) => parts.map(part => part.link?.href);
+    const file = root + '?read=file&repo=overlord&path=docs%2FPanes.md';
+
+    // A unique checkout path keeps its link next to a wiki of the same name; two checkouts make it ambiguous.
+    expect(href(readerLinks(board(['overlord']), root).parts('docs/Panes.md', undefined, true))).toEqual([file]);
+    expect(href(readerLinks(board(['overlord', 'ac']), root).parts('docs/Panes.md', undefined, true))).toEqual([undefined]);
+
+    const links = readerLinks(board(['ac']), root);
+    const cited = 'https://github.com/spilist/agent-company/blob/main/docs/Development.md#L42';
+    const development = root + '?read=file&repo=ac&path=docs%2FDevelopment.md';
+    const at = (query: Record<string, string> | string[][]) => origin + root + '?' + new URLSearchParams(query);
+    const read = { read: 'file', repo: 'ac', path: 'docs/Development.md' };
+    // The cited version stays when it resolves back to this file; another document or site does not ride along.
+    expect(links.resolve(at({ ...read, source: cited, section: 'setup' }))?.href).toBe(development + '&source=' + encodeURIComponent(cited) + '&section=setup');
+    for (const source of ['https://example.com/x', 'https://github.com/spilist/agent-company/blob/main/docs/Landing.md']) {
+      expect(links.resolve(at({ ...read, source }))?.href).toBe(development);
+    }
+    // One section: the address's own, ahead of a repeated one or a hash.
+    expect(links.resolve(at([...Object.entries(read), ['section', 'first'], ['section', 'second']]) + '#third')?.href).toBe(development + '&section=first');
+    expect(links.resolve(at(read) + '#third')?.href).toBe(development + '&section=third');
+
+    // A decision that cites the wiki at a section still counts as linking to it.
+    const wiki = root + '?wiki=publish-panes';
+    const cites = readerLinks(board(['ac'], `See ${at({ wiki: 'publish-panes', section: 'far' })}`), root);
+    expect(cites.resolve(at({ wiki: 'publish-panes', section: 'far' }))?.href).toBe(wiki + '&section=far');
+    expect(cites.backlinks(wiki).map(link => link.href)).toEqual([root + '?read=decision&id=ask-1']);
+  } finally { Reflect.deleteProperty(globalThis, 'location'); }
+});
+
 for (const width of [390, 1280]) test.describe(`conversation document links at ${width}px`, () => {
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone });
@@ -749,28 +790,11 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
         await expect(article.getByRole('heading', { name: heading, exact: true })).toBeInViewport();
         await expect(article.getByText(top, { exact: true })).not.toBeInViewport();
         if (!i) await expect(article.getByRole('link', { name: 'Cited version on GitHub ↗' })).toHaveAttribute('href', cited);
+        else await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: /^Conversation · / })).toHaveCount(1);
         await page.goBack();
         await expect(link).toBeFocused();
         await expect(link).toBeInViewport();
       }
-    } finally { await f.close(); }
-  });
-
-  // Wiki titles cannot hold a path separator, so the nearest same name is the file's own; the path index ignores titles either way.
-  test('a company conversation keeps a unique checkout path linked when a wiki has its name', async ({ page }) => {
-    const f = new Fixture();
-    try {
-      await f.start();
-      await f.connect(page);
-      const thread = await f.say(page, 'Where are the panes?');
-      await f.enroll();
-      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-        title: 'Panes.md', markdown: 'A summary of the panes.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
-      await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
-      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Read docs/Panes.md first.' });
-      const link = page.locator('.message').filter({ hasText: 'Read docs/Panes.md' }).getByRole('link', { name: 'docs/Panes.md', exact: true });
-      await link.click();
-      await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('The panes of every machine.');
     } finally { await f.close(); }
   });
 
