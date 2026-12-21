@@ -301,10 +301,48 @@ fn a_shared_or_redirected_log_directory_keeps_nothing_and_says_so() {
 fn the_host_keeps_only_the_newest_logs() {
     let dir = tempfile::tempdir().unwrap();
     let logs = dir.path().join("host-output");
-    for _ in 0..205 {
+    let count = || fs::read_dir(&logs).unwrap().count();
+    let first = HostFailure::keep(&logs, "git show", Some(128), "", b"first");
+    let first = serde_json::to_value(&first).unwrap()["log"]["name"].clone();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    for _ in 1..200 {
         HostFailure::keep(&logs, "git show", Some(128), "", b"fatal: bad object");
     }
-    assert_eq!(fs::read_dir(&logs).unwrap().count(), 200);
+    assert_eq!(count(), 200);
+    assert!(logs.join(first.as_str().unwrap()).exists());
+    HostFailure::keep(&logs, "git show", Some(128), "", b"fatal: bad object");
+    assert_eq!(count(), 200);
+    assert!(!logs.join(first.as_str().unwrap()).exists());
+}
+
+#[test]
+fn concurrent_failures_each_get_their_own_log_and_the_cap_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("host-output");
+    let names: Vec<String> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    (0..30)
+                        .map(|_| {
+                            let failure = HostFailure::keep(&logs, "git fetch", Some(1), "", b"x");
+                            serde_json::to_value(&failure).unwrap()["log"]["name"]
+                                .as_str()
+                                .unwrap()
+                                .to_owned()
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap())
+            .collect()
+    });
+    let unique: std::collections::BTreeSet<_> = names.iter().collect();
+    assert_eq!(unique.len(), 240);
+    assert!(fs::read_dir(&logs).unwrap().count() <= 200);
 }
 
 #[test]
