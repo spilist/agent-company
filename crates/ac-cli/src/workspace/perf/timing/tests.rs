@@ -32,6 +32,22 @@ fn readers(journal: &Path) -> usize {
 fn journal_wait_belongs_to_open() -> super::Result<()> {
     use std::time::{Duration, Instant};
     let dir = tempfile::tempdir()?;
+    if std::env::var_os("AC_OPEN_TIMING_CHILD").is_none() {
+        let mapping = dir.path().join("repositories.json");
+        fs::write(&mapping, "{}")?;
+        let name = concat!(module_path!(), "::journal_wait_belongs_to_open");
+        let child = Command::new(std::env::current_exe()?)
+            .args(["--exact", name.split_once("::").unwrap().1])
+            .env("AC_OPEN_TIMING_CHILD", "1")
+            .env("AC_REPOSITORIES", mapping)
+            .output()?;
+        assert!(child.status.success(), "{child:?}");
+        assert!(
+            String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+            "{child:?}"
+        );
+        return Ok(());
+    }
     super::store::initialize(dir.path())?;
     let journal = dir.path().join("journal.sqlite3");
     let db = rusqlite::Connection::open(&journal)?;
