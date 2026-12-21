@@ -11,6 +11,9 @@ use std::{
 const MAX_STALE: Duration = Duration::from_secs(600);
 const FRESH: Duration = Duration::from_secs(5);
 const REBUILD_WAIT: Duration = Duration::from_millis(200);
+/// How long a browser read that asks for a prompt answer waits for a cold build
+/// before it is told the view is still being built (a phone aborts at 10 s).
+const COLD_WAIT: Duration = Duration::from_secs(3);
 const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 256 << 20;
 
@@ -26,7 +29,8 @@ impl Ready {
     fn new(tag: String, raw: Vec<u8>) -> Result<Self, Failure> {
         let mut encoder = flate2::write::GzEncoder::new(
             Vec::with_capacity(raw.len() / 4),
-            flate2::Compression::fast(),
+            // Compressed once per build and sent to every reader of it.
+            flate2::Compression::default(),
         );
         let gzip = encoder
             .write_all(&raw)
@@ -120,6 +124,7 @@ impl Slot {
 struct Inner {
     slots: Mutex<HashMap<String, Slot>>,
     wait: Duration,
+    cold: Duration,
     expiry: Duration,
     entries: usize,
     bytes: usize,
@@ -247,9 +252,20 @@ impl Drop for Waiting<'_> {
 
 impl Views {
     fn with_limits(wait: Duration, expiry: Duration, entries: usize, bytes: usize) -> Self {
+        Self::with_cold(wait, COLD_WAIT, expiry, entries, bytes)
+    }
+
+    fn with_cold(
+        wait: Duration,
+        cold: Duration,
+        expiry: Duration,
+        entries: usize,
+        bytes: usize,
+    ) -> Self {
         Self(Arc::new(Inner {
             slots: Mutex::default(),
             wait,
+            cold,
             expiry,
             entries,
             bytes,
@@ -261,6 +277,7 @@ impl Views {
         key: &str,
         seen: Option<i64>,
         source: Arc<Source>,
+        bounded: bool,
     ) -> Result<Arc<Ready>, Failure> {
         let inner = &self.0;
         let (ticket, mut changed, stale) =
@@ -317,9 +334,24 @@ impl Views {
                 .ok()
                 .and_then(Result::ok)
                 .unwrap_or(held)),
+            None if bounded => tokio::time::timeout(inner.cold, wait)
+                .await
+                .unwrap_or_else(|_| Err(still_building())),
             None => wait.await,
         }
     }
+}
+
+fn still_building() -> Failure {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        json!({"building": true, "error": "The board is still being prepared; it is read again shortly."}),
+    )
+}
+
+/// The answer to a bounded read whose cold build is still running.
+pub(super) fn building(status: StatusCode, body: &Value) -> bool {
+    status == StatusCode::SERVICE_UNAVAILABLE && body["building"] == true
 }
 
 fn ready(
@@ -327,8 +359,12 @@ fn ready(
     actor: &Actor,
     selection: &Selection,
     kind: &str,
+    scope: Option<&str>,
 ) -> crate::workspace::Result<Ready> {
-    let (tag, raw) = match build(app, actor, selection, kind, None, &ScreenHeaders::default())? {
+    let screen = scope.map_or_else(ScreenHeaders::default, |scope| {
+        ScreenHeaders::scoped(scope.to_owned())
+    });
+    let (tag, raw) = match build(app, actor, selection, kind, None, &screen)? {
         Prepared::Json { tag, value } => (tag, serde_json::to_vec(&value)?),
         Prepared::Bytes { tag, body } => (tag, body),
         Prepared::NotModified { .. } => {
@@ -343,8 +379,10 @@ pub(super) async fn read(
     actor: &Actor,
     selection: &Selection,
     kind: &'static str,
+    scope: Option<String>,
+    bounded: bool,
 ) -> std::result::Result<Arc<Ready>, (StatusCode, Json<Value>)> {
-    let key = format!("{:?}{}{kind}", app.started, actor.0);
+    let key = format!("{:?}{}{kind}{scope:?}", app.started, actor.0);
     let seen = app.revision();
     let source = {
         let (app, actor, selection) = (app.clone(), actor.clone(), selection.clone());
@@ -352,12 +390,13 @@ pub(super) async fn read(
         Arc::new(Source {
             revision: Box::new(move || revision.revision()),
             build: Box::new(move || {
-                ready(&app, &actor, &selection, kind).map_err(|e| super::failure(e.as_ref()))
+                ready(&app, &actor, &selection, kind, scope.as_deref())
+                    .map_err(|e| super::failure(e.as_ref()))
             }),
         })
     };
     app.views
-        .read(&key, seen, source)
+        .read(&key, seen, source, bounded)
         .await
         .map_err(|(status, body)| (status, Json(body)))
 }

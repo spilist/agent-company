@@ -22,6 +22,11 @@ pub(super) struct ScreenHeaders {
     selected: Option<String>,
     after: Option<i64>,
     amended_after: Option<u64>,
+    /// The one board a phone screen draws (AC-Scope), so the answer carries only its rows.
+    pub scope: Option<String>,
+    /// The browser asked for a prompt answer (AC-Wait: bounded): a cold build that takes
+    /// longer answers 503 building and keeps running for the next read.
+    pub bounded: bool,
 }
 
 impl ScreenHeaders {
@@ -32,6 +37,20 @@ impl ScreenHeaders {
             selected: text("ac-thread").map(str::to_owned),
             after: text("ac-after").and_then(|value| value.parse().ok()),
             amended_after: text("ac-after-amendment").and_then(|value| value.parse().ok()),
+            scope: text("ac-scope")
+                .filter(|scope| !scope.is_empty() && scope.len() <= 512)
+                .map(str::to_owned),
+            bounded: text("ac-wait") == Some("bounded"),
+        }
+    }
+
+    /// A scoped board read with no conversation cursor is the same for every reader of
+    /// one identity, so it is served from the view cache like the first view.
+    pub(super) fn scoped(scope: String) -> Self {
+        Self {
+            refresh: true,
+            scope: Some(scope),
+            ..Self::default()
         }
     }
 }
@@ -44,7 +63,7 @@ pub(super) enum Prepared {
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
 const STATS_REFRESH_SECONDS: u64 = 60;
-const VARY: &str = "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment";
+const VARY: &str = "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope";
 
 fn stats_refresh_seconds() -> u64 {
     std::env::var("AC_STATS_REFRESH_SECONDS")
@@ -71,6 +90,8 @@ pub(super) fn build(
         selected,
         after,
         amended_after,
+        scope,
+        bounded: _,
     } = screen.clone();
     // The board's statistics follow the clock: this view's tag changes once per refresh
     // interval and with nothing else, so an unchanged interval answers 304 without reading
@@ -112,7 +133,7 @@ pub(super) fn build(
     };
     let chosen = delivery::chosen(&app.root, &panes)?;
     let view = format!(
-        "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}{}{:?}{after:?}{amended_after:?}",
+        "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}{}{:?}{after:?}{amended_after:?}{scope:?}",
         app.started,
         actor.0,
         (&selection.task, &selection.status),
@@ -150,6 +171,9 @@ pub(super) fn build(
     };
     if use_screen {
         let mut value = store::screen_value(shown, selected.as_deref())?;
+        if let Some(scope) = scope.as_deref() {
+            store::scope_value(&mut value, scope, selected.as_deref());
+        }
         if let Some(((_, page), host)) = overlord {
             value["files"] = json!(format!("{page}/f/{host}"));
             value["overlord"] = json!(page);
@@ -365,9 +389,27 @@ pub(super) async fn snapshot(
         && selection.session.is_none()
         && selection.status.is_none()
         && selection.omit.is_none();
-    if cacheable {
-        let ready = views::read(&app, &actor, &selection, kind).await?;
-        return Ok(cached(&ready, known.as_ref(), &headers));
+    let scoped = kind == "board"
+        && screen.refresh
+        && screen.selected.is_none()
+        && screen.scope.is_some()
+        && selection.task.is_none()
+        && selection.session.is_none()
+        && selection.status.is_none()
+        && selection.omit.is_none();
+    if cacheable || scoped {
+        let scope = if scoped { screen.scope.clone() } else { None };
+        let bounded = screen.bounded && kind != "look";
+        return match views::read(&app, &actor, &selection, kind, scope, bounded).await {
+            Ok(ready) => Ok(cached(&ready, known.as_ref(), &headers)),
+            Err((status, body)) if views::building(status, &body) => Ok((
+                status,
+                [("retry-after", "1"), ("cache-control", "no-store")],
+                body,
+            )
+                .into_response()),
+            Err(failure) => Err(failure),
+        };
     }
     let prepared =
         blocking_value(move || build(&app, &actor, &selection, kind, known.as_ref(), &screen))

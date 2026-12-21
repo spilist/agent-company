@@ -439,12 +439,16 @@ test('a long decision list keeps the goals one open away from the phone first re
       await page.goBack();
       await expect(cards(page).first()).toBeInViewport({ ratio: 1 });
       await cards(page).first().getByRole('link', { name: 'Open decision', exact: true }).click();
+      // Back from a goal a phone draws its first view again, where a card opens in place and answering opens the conversation.
+      if (context === phone) await cards(page).first().getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).click();
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Decision 1:');
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
       const request = page.getByRole('form', { name: 'New request composer', exact: true });
       await request.getByRole('textbox', { name: 'New request', exact: true }).fill('Request after returning from goals');
       await request.getByRole('button', { name: 'Send', exact: true }).click();
-      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Request after returning from goals');
+      // Closed, the phone's conversation returns to its first view, which keeps a request as received.
+      if (context === phone) await expect(page.getByText('Request received.', { exact: true })).toBeVisible();
+      else await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Request after returning from goals');
       if (context === phone) {
         await page.goto('about:blank');
         await page.goto(`${f.origin}/agent-company/`);

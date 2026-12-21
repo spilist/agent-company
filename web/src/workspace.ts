@@ -120,6 +120,8 @@ export interface Workspace {
   amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
   screen_pending?: boolean;
+  /** The one board this answer covers, when a phone read it alone; absent on the whole board. */
+  scope?: string;
   home?: Home;
   read_publications?: string[];
   waiting?: BoardWait[];
