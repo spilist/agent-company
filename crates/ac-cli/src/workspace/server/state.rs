@@ -41,12 +41,11 @@ impl ScreenHeaders {
         }
     }
 
-    pub(super) fn scoped(scope: String) -> Self {
-        Self {
-            refresh: true,
-            scope: Some(scope),
-            ..Self::default()
-        }
+    pub(super) fn key(&self) -> String {
+        format!(
+            "{:?}{:?}{:?}{:?}",
+            self.scope, self.selected, self.after, self.amended_after
+        )
     }
 }
 
@@ -386,16 +385,15 @@ pub(super) async fn snapshot(
         && selection.omit.is_none();
     let scoped = kind == "board"
         && screen.refresh
-        && screen.selected.is_none()
         && screen.scope.is_some()
         && selection.task.is_none()
         && selection.session.is_none()
         && selection.status.is_none()
         && selection.omit.is_none();
     if cacheable || scoped {
-        let scope = if scoped { screen.scope.clone() } else { None };
         let bounded = screen.bounded && kind != "look";
-        return match views::read(&app, &actor, &selection, kind, scope, bounded).await {
+        let screen = scoped.then_some(screen);
+        return match views::read(&app, &actor, &selection, kind, screen, bounded).await {
             Ok(ready) => Ok(cached(&ready, known.as_ref(), &headers)),
             Err((status, body)) if views::building(status, &body) => Ok((
                 status,

@@ -355,12 +355,9 @@ fn ready(
     actor: &Actor,
     selection: &Selection,
     kind: &str,
-    scope: Option<&str>,
+    screen: &ScreenHeaders,
 ) -> crate::workspace::Result<Ready> {
-    let screen = scope.map_or_else(ScreenHeaders::default, |scope| {
-        ScreenHeaders::scoped(scope.to_owned())
-    });
-    let (tag, raw) = match build(app, actor, selection, kind, None, &screen)? {
+    let (tag, raw) = match build(app, actor, selection, kind, None, screen)? {
         Prepared::Json { tag, value } => (tag, serde_json::to_vec(&value)?),
         Prepared::Bytes { tag, body } => (tag, body),
         Prepared::NotModified { .. } => {
@@ -375,10 +372,11 @@ pub(super) async fn read(
     actor: &Actor,
     selection: &Selection,
     kind: &'static str,
-    scope: Option<String>,
+    screen: Option<ScreenHeaders>,
     bounded: bool,
 ) -> std::result::Result<Arc<Ready>, (StatusCode, Json<Value>)> {
-    let key = format!("{:?}{}{kind}{scope:?}", app.started, actor.0);
+    let screen = screen.unwrap_or_default();
+    let key = format!("{:?}{}{kind}{}", app.started, actor.0, screen.key());
     let seen = app.revision();
     let source = {
         let (app, actor, selection) = (app.clone(), actor.clone(), selection.clone());
@@ -386,7 +384,7 @@ pub(super) async fn read(
         Arc::new(Source {
             revision: Box::new(move || revision.revision()),
             build: Box::new(move || {
-                ready(&app, &actor, &selection, kind, scope.as_deref())
+                ready(&app, &actor, &selection, kind, &screen)
                     .map_err(|e| super::failure(e.as_ref()))
             }),
         })

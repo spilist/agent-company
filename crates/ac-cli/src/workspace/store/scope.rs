@@ -68,21 +68,12 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
         }
     }
     keep(&mut value["comments"], &|row| within(row, "thread"));
-    let comments: BTreeSet<String> = value["comments"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|row| row["id"].as_str().map(str::to_owned))
-        .collect();
     keep(&mut value["delivery"]["attempts"], &|row| {
         within(row, "thread")
     });
     keep(&mut value["delivery"]["pending"], &|row| {
         within(row, "thread")
     });
-    if let Some(prior) = value["delivery"]["prior_main"].as_object_mut() {
-        prior.retain(|comment, _| comments.contains(comment));
-    }
     keep(&mut value["questions"], &|row| {
         within(row, "thread") || unanswered(row)
     });
@@ -118,6 +109,7 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
         row.remove("stats");
         row.remove("terminal");
         row.insert("grants".into(), Value::Array(vec![]));
+        row.remove("drafts");
         row.insert("scope".into(), Value::String(scope.to_owned()));
     }
     finished_detail(value, selected);

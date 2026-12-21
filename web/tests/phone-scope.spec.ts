@@ -81,11 +81,21 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     await expect(pane).toBeVisible({ timeout: 30000 });
     await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'An update while the phone reads.' });
     await expect(pane).toContainText('An update while the phone reads.', { timeout: 30000 });
+    await pane.getByRole('textbox', { name: 'Message', exact: true }).fill('A reply from the phone.');
+    await pane.getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect(pane).toContainText('A reply from the phone.', { timeout: 30000 });
     await page.screenshot({ path: info.outputPath('phone-scope-390x844.png') });
 
     expect(building).toBe(0);
     expect(reads.filter(r => r.view === 'board' && !r.scope), `whole-board reads: ${JSON.stringify(reads)}`).toEqual([]);
-    expect(reads.filter(r => r.scope).every(r => r.scope === key && r.refresh === '1')).toBe(true);
     expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+    // Search needs every conversation: on one board it reads the whole board once before it answers.
+    await pane.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    const before = reads.length;
+    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('Old matter 7');
+    await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Old matter 7', { timeout: 60000 });
+    expect(reads.slice(before).filter(r => r.view === 'board' && !r.scope).length).toBe(1);
+    expect(reads.filter(r => r.scope).every(r => r.scope === key && r.refresh === '1')).toBe(true);
   } finally { await phone.close(); await f.close(); }
 });

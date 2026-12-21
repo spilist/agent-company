@@ -99,7 +99,7 @@ fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
     assert!(value["goals"][1]["work"].as_array().unwrap().is_empty());
     assert!(value["journal"]["tasks"][1].get("assessments").is_none());
     assert!(value["journal"]["tasks"][0].get("assessments").is_some());
-    assert_eq!(ids(&value, "/drafts"), ["draft-1"]);
+    assert!(value.get("drafts").is_none());
     assert!(value.get("stats").is_none() && value.get("terminal").is_none());
     assert_eq!(value["grants"], json!([]));
     assert_eq!(ids(&value, "/sessions"), ["worker"]);
