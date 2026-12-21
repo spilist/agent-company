@@ -3,7 +3,7 @@ use sha2_10::{Digest, Sha256};
 use std::{
     env,
     fs::{self, File, Permissions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     os::unix::fs::{MetadataExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -148,7 +148,13 @@ pub(super) fn current_checkout() -> Result<PathBuf> {
     Ok(worktree(&cwd).unwrap_or(&cwd).to_path_buf())
 }
 
-fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str)) -> Result<()> {
+fn run(
+    provider: &str,
+    pending: bool,
+    event: Option<&str>,
+    warning: impl Fn(&str),
+    stale_news: impl Fn() -> bool,
+) -> Result<()> {
     let cwd = env::current_dir()?;
     let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
     let root = project
@@ -199,7 +205,8 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
         .args(["conversations", "context-hook", provider])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if !fresh {
+    // The child adds its stale warning to every prompt, so it hears of staleness only once.
+    if !fresh && stale_news() {
         cmd.env("AC_CONTEXT_SOURCE_STALE", "1");
     }
     if event.is_some() {
@@ -226,14 +233,115 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
     Ok(())
 }
 
+const STALE_NOTICE: &str = "context hook source stale";
+
+fn event_input(pending: bool) -> Result<Option<String>> {
+    if pending {
+        return pending_event();
+    }
+    let mut event = String::new();
+    io::stdin().read_to_string(&mut event)?;
+    Ok((!event.is_empty()).then_some(event))
+}
+
+fn event_session(event: Option<&str>) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(event?).ok()?;
+    let session = value["session_id"].as_str().filter(|s| !s.is_empty())?;
+    Some(session.to_owned())
+}
+
+fn session_key(session: &str) -> String {
+    format!("{:x}", Sha256::digest(session.as_bytes()))
+}
+
+fn fault_path(runtime: &std::ffi::OsStr, provider: &str, session: &str, cwd: &Path) -> PathBuf {
+    let place = format!(
+        "{:x}",
+        Sha256::digest(format!("{provider}\n{}", cwd.display()))
+    );
+    PathBuf::from(runtime)
+        .join("agent-company/context-fault")
+        .join(session_key(session))
+        .join(place)
+}
+
+fn first_notice(provider: &str, session: Option<&str>, message: &str, record: bool) -> bool {
+    let Some(session) = session.filter(|s| !s.is_empty()) else {
+        return record;
+    };
+    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
+        return record;
+    };
+    let Ok(cwd) = env::current_dir() else {
+        return record;
+    };
+    let path = fault_path(&runtime, provider, session, &cwd);
+    if !record {
+        let _ = fs::remove_file(&path);
+        if let Some(dir) = path.parent() {
+            let _ = fs::remove_dir(dir);
+        }
+        return false;
+    }
+    let Some(dir) = path.parent() else {
+        return true;
+    };
+    if fs::create_dir_all(dir).is_err() {
+        return true;
+    }
+    let Ok(mut file) = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+    else {
+        return true;
+    };
+    if file.lock().is_err() {
+        return true;
+    }
+    let mut saved = String::new();
+    if file.read_to_string(&mut saved).is_err() {
+        return true;
+    }
+    if saved == message {
+        return false;
+    }
+    if file.set_len(0).is_err()
+        || file.rewind().is_err()
+        || file.write_all(message.as_bytes()).is_err()
+        || file.set_len(message.len() as u64).is_err()
+    {
+        return true;
+    }
+    true
+}
+
+pub(crate) fn retire_session_state(session: &str) {
+    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
+        return;
+    };
+    let dir = PathBuf::from(runtime)
+        .join("agent-company/context-fault")
+        .join(session_key(session));
+    let _ = fs::remove_dir_all(dir);
+}
+
 pub(super) fn launch(provider: &str, pending: bool) {
-    let input = if pending { pending_event() } else { Ok(None) };
+    let input = event_input(pending);
     if pending && matches!(input, Ok(None)) {
         return;
     }
     let event = input.as_ref().ok().and_then(|v| v.as_deref());
+    let session = event_session(event);
+    let warned = std::cell::Cell::new(false);
     let warning = |message: &str| {
+        warned.set(true);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
+        if !first_notice(provider, session.as_deref(), &reason, true) {
+            return;
+        }
         if let Some(agent) = ac_agents::agent(provider)
             && let Some(raw) = event
             && let Ok(value) = serde_json::from_str(raw)
@@ -244,10 +352,17 @@ pub(super) fn launch(provider: &str, pending: bool) {
             println!("{}", serde_json::json!({"systemMessage":reason}));
         }
     };
-    if input.is_err() || run(provider, pending, event, warning).is_err() {
+    let stale_news = || {
+        warned.set(true);
+        first_notice(provider, session.as_deref(), STALE_NOTICE, true)
+    };
+    if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
         warning(
             "Agent Company context hook is unavailable or its executable failed verification; this input may not be captured.",
         )
+    }
+    if !warned.get() {
+        first_notice(provider, session.as_deref(), "", false);
     }
 }
 
