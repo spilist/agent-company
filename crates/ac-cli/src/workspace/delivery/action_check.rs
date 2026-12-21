@@ -255,9 +255,25 @@ pub(super) fn relevance_order(open: &[QuestionView], text: &str) -> Vec<usize> {
     ranked.into_iter().map(|(_, index)| index).collect()
 }
 
+// A bag of words can rank candidates, but cannot establish that an action is
+// the same: reversing its source and destination leaves that bag unchanged.
+fn exact_field_match(segment: &str, view: &QuestionView) -> bool {
+    let normalize = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let requested = normalize(segment);
+    !requested.is_empty()
+        && std::iter::once(&view.question.body)
+            .chain(view.question.steps.iter())
+            .any(|field| normalize(field) == requested)
+}
+
 fn strictly_covered(open: &[QuestionView], kind: Kind, segment: &str) -> bool {
     open.iter()
-        .any(|view| valid_match(kind, view) && matches_view(segment, view))
+        .any(|view| valid_match(kind, view) && exact_field_match(segment, view))
 }
 
 pub(super) fn all_covered(open: &[QuestionView], text: &str) -> bool {
@@ -366,7 +382,7 @@ pub(super) fn uncovered(open: &[QuestionView], text: &str) -> Option<Value> {
     segments(text).into_iter().find_map(|(kind, segment)| {
         let covered = open
             .iter()
-            .any(|view| matches_view(&segment, view) && valid_match(kind, view));
+            .any(|view| exact_field_match(&segment, view) && valid_match(kind, view));
         (!covered).then(|| {
             json!({
                 "required": true, "matched": false, "kind": format!("{kind:?}").to_lowercase(),
