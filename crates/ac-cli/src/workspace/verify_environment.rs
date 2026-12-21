@@ -191,7 +191,15 @@ impl EnvironmentFields {
                 Scope::Macos => !matches!(*key, "bwrap" | "strace"),
                 Scope::Docs => matches!(
                     *key,
-                    "os" | "arch" | "rustc" | "cargo" | "node" | "awiki" | "shear" | "deny" | "env"
+                    "os" | "arch"
+                        | "rustc"
+                        | "cargo"
+                        | "node"
+                        | "awiki"
+                        | "shear"
+                        | "deny"
+                        | "nose"
+                        | "env"
                 ),
             })
             .collect()

@@ -70,26 +70,30 @@ fn fill(request: &mut crate::workspace::types::ClientRequest) -> Result<()> {
     Ok(())
 }
 
-/// The descriptor `cargo xtask verify` recorded for this tree in the local reuse marker, when every
-/// field this process can observe again still agrees. Only `env` is taken on the producer's word:
-/// it digests the variables of the verifying process, which Cargo and rustup start with settings
-/// (`RUSTUP_TOOLCHAIN`, Cargo's `[env]` table, a wrapper's exports) that this process never sees.
+/// This process's observation with the `env` digest that `cargo xtask verify` recorded for this
+/// tree in the local reuse marker, when every other field the recorded scope binds still agrees.
+/// Only `env` is taken on the producer's word: it digests the variables of the verifying process,
+/// which Cargo and rustup start with settings (`RUSTUP_TOOLCHAIN`, Cargo's `[env]` table, a
+/// wrapper's exports) that this process never sees.
 fn produced(marker: &str, tree: &str, fresh: &str) -> Option<String> {
-    use crate::workspace::verify_environment::EnvironmentFields;
+    use crate::workspace::verify_environment::{EnvironmentFields, Scope};
     let lines: Vec<&str> = marker.lines().collect();
-    let [marked_tree, _, _, _, descriptor] = lines[..] else {
+    let [marked_tree, _, _, scope, descriptor] = lines[..] else {
         return None;
     };
     if marked_tree != tree {
         return None;
     }
+    let scope = Scope::from_long(scope)?;
     let recorded = EnvironmentFields::parse(descriptor).ok()?;
     let fresh = EnvironmentFields::parse(fresh).ok()?;
-    let observable = EnvironmentFields {
-        env: fresh.env.clone(),
-        ..recorded
+    let expected = EnvironmentFields {
+        env: recorded.env.clone(),
+        ..fresh
     };
-    (observable == fresh).then(|| descriptor.to_owned())
+    expected
+        .same_for(&recorded, scope)
+        .then(|| expected.canonical())
 }
 
 #[cfg(test)]

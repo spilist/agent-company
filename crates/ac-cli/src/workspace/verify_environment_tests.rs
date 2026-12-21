@@ -207,3 +207,46 @@ fn tools_resolve_alike_with_and_without_the_launcher_path() {
         Some(&PathBuf::from("/opt/cargo/bin"))
     );
 }
+
+/// The documentation scope runs Nose in its structural checks, so another Nose build is another
+/// environment there too.
+#[test]
+fn every_scope_binds_the_nose_build_it_runs() {
+    let text = [
+        "os=linux",
+        "arch=x86_64",
+        "rustc=1.100.1",
+        "cargo=1.100.1",
+        "node=26.14.0",
+        "npm=11.21.3",
+        "lake=4.36.0",
+        "playwright=1.65.2",
+        "awiki=0.8.0",
+        "shear=1.14.1",
+        "deny=0.22.3",
+        "elan=4.5.0",
+        "tlc=aaaaaaaaaaaaaaaa",
+        "nose=bbbbbbbbbbbbbbbb",
+        "env=cccccccccccccccc",
+        "bwrap=0.6.1",
+        "strace=5.16",
+        "java=17.0.21.1",
+    ]
+    .join(";")
+        + ";chromium="
+        + &"d".repeat(64);
+    let first = EnvironmentFields::parse(&text).unwrap();
+    let mut second = first.clone();
+    second.nose = "9".repeat(16);
+    for scope in [super::Scope::Full, super::Scope::Macos, super::Scope::Docs] {
+        assert_ne!(first.scope_digest(scope), second.scope_digest(scope));
+        assert!(!first.same_for(&second, scope));
+    }
+    // Unrun inputs stay outside the documentation scope.
+    let mut browser = first.clone();
+    browser.chromium = "missing".into();
+    assert_eq!(
+        first.scope_digest(super::Scope::Docs),
+        browser.scope_digest(super::Scope::Docs)
+    );
+}

@@ -25,8 +25,14 @@ fn fields(env: &str) -> EnvironmentFields {
     }
 }
 
+const DOCS: &str = "documentation-only scope: changed documents";
+
 fn marker(tree: &str, descriptor: &str) -> String {
-    format!("{tree}\nfingerprint\n123\nfull verification\n{descriptor}\n")
+    scoped(tree, "full verification", descriptor)
+}
+
+fn scoped(tree: &str, scope: &str, descriptor: &str) -> String {
+    format!("{tree}\nfingerprint\n123\n{scope}\n{descriptor}\n")
 }
 
 /// Cargo's `[env]` table, rustup or a wrapper gives the verifying process variables the reporting
@@ -80,7 +86,50 @@ fn a_marker_is_not_adopted_for_another_tree_or_another_tool_state() {
         format!("{tree}\nfingerprint\n123\nfull verification\n"),
         format!("{text}extra\n"),
         marker(&tree, "os=linux"),
+        scoped(&tree, "some other scope", &verifier.canonical()),
     ] {
         assert_eq!(produced(&bad, &tree, &reporter), None);
+    }
+}
+
+/// A documentation run binds no browser, Lean or isolation tool, so their state at report time
+/// neither blocks the report nor is copied from the verifier.
+#[test]
+fn a_documentation_marker_ignores_what_its_scope_never_ran() {
+    let tree = "1".repeat(40);
+    let verifier = fields("c");
+    let mut reporter = fields("e");
+    reporter.chromium = "missing".into();
+    reporter.lake = "missing".into();
+    reporter.strace = "missing".into();
+    let text = scoped(&tree, DOCS, &verifier.canonical());
+    let expected = produced(&text, &tree, &reporter.canonical()).expect("adopted");
+    let expected = EnvironmentFields::parse(&expected).unwrap();
+    assert_eq!(
+        expected.scope_digest(Scope::Docs),
+        verifier.scope_digest(Scope::Docs)
+    );
+    assert_eq!(expected.chromium, "missing");
+    assert_ne!(
+        expected.scope_digest(Scope::Full),
+        verifier.scope_digest(Scope::Full)
+    );
+    // The same reporter under a full marker is a changed environment.
+    assert_eq!(
+        produced(
+            &marker(&tree, &verifier.canonical()),
+            &tree,
+            &reporter.canonical()
+        ),
+        None
+    );
+    // What the documentation scope runs still has to agree, Nose included.
+    for change in [
+        (|f| f.awiki = "0.8.1".into()) as fn(&mut EnvironmentFields),
+        |f| f.nose = "9".repeat(16),
+    ] {
+        let mut current = fields("e");
+        change(&mut current);
+        assert_eq!(produced(&text, &tree, &current.canonical()), None);
     }
 }
