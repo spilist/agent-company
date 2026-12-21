@@ -171,7 +171,7 @@ The queue checks the changed files and the current review again after Verify suc
 A report waiting on an installation choice or repair yields the publication lane to the next report.
 A [completed external review](<design/reviews/Review Wait Investigation.md>) also yields after successful verification when its discussion is stable and main has made no decision.
 An explicit unknown verdict, an incomplete external review, an uncertain publication or a run, merge or installation in flight keeps the lane.
-A publication whose bound base main has moved past yields, and its report is integrated again on the current base.
+A publication whose bound base main has moved past yields once its Verify run has finished, and its report is integrated again on the current base; each such move costs at most one new publication of the lane holder.
 A pre-upgrade publisher without a recorded integration identity requires reconciliation before the queue can publish again.
 A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
 Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.

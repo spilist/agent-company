@@ -1,7 +1,7 @@
 //! Whether a parked decision still waits once main may have moved past its base.
 use super::generated;
 use crate::slots::line;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Where a parked check's integration base stands against the last fetched main.
@@ -70,6 +70,29 @@ pub(super) fn bound(repo: &Path, binding: &Value, main: &str) -> super::Result<(
         )
         .into()),
     }
+}
+
+pub(super) fn superseded(repo: &Path, base: &str, main: &str) -> super::Result<bool> {
+    Ok(bound(repo, &json!({ "base": base }), main)?.1)
+}
+
+pub(super) fn unlisted(report: &str, base: &str) -> Value {
+    json!({"flight":true,"hold_reason":format!("Queue report {report} held. Its confirmed PR on {base} is not listed. Reconcile it")})
+}
+
+pub(super) fn yielded(
+    gh: &super::github::GitHub,
+    report: &str,
+    base: &str,
+    head: &str,
+    observed: Value,
+) -> super::Result<Value> {
+    if !super::manual::settled(gh, head)? {
+        return Ok(json!({"flight":true,"hold_reason":format!(
+            "Queue report {report} waits for the Verify run of {head} on {base} to finish before yielding")}));
+    }
+    Ok(json!({"terminal_hold":true,"observed_publication":observed,
+        "hold_reason":format!("Queue report {report} yielded. Main moved past {base}")}))
 }
 
 /// Whether a report other than `report` awaits main's choice on the current base. Without a

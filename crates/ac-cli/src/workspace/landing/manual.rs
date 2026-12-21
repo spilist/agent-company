@@ -107,6 +107,7 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
 
 #[path = "verify.rs"]
 mod verification;
+pub(in crate::workspace::landing) use verification::settled;
 use verification::verify;
 
 /// A pending external review is in-flight work: the queue keeps the publication lane for it.

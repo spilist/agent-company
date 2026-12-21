@@ -136,15 +136,6 @@ pub(super) fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<
     Ok(Some((head, tree)))
 }
 
-fn clean(repo: &Path) -> Result<()> {
-    if line(repo, &["branch", "--show-current"])? != "main"
-        || !line(repo, &["status", "--porcelain"])?.is_empty()
-    {
-        return Err("Queue needs clean primary main".into());
-    }
-    Ok(())
-}
-
 fn publish(
     root: &Path,
     repo: &Path,
@@ -168,7 +159,7 @@ fn publish(
     if check["claim_version"] != 1 || check["publishing"] != true {
         return Err("Unbound legacy publication needs reconciliation".into());
     }
-    clean(repo)?;
+    super::share::clean(repo)?;
     let fetched = fetch(repo)?;
     let (base, moved) = super::stale::bound(repo, &check["binding"], &fetched)?;
     super::share::ensure_commit(repo, &work.commit)?;
@@ -186,7 +177,7 @@ fn publish(
         github_publish::lookup(REPO, &identity, &head, repo, gh.executable)
     } else {
         github_publish::publish_checked(gh, &identity, &head, repo, Path::new("git"), root, || {
-            if (arrival || moved) && fetch(repo)? != base {
+            if (arrival || moved) && super::stale::superseded(repo, &base, &fetch(repo)?)? {
                 superseded = true;
                 return Err(
                     "Main changed after arrival review. Recheck the new integration".into(),
@@ -198,6 +189,7 @@ fn publish(
     let observed = json!({"base":base,"head":head});
     let pr = match published {
         Ok(Some(pr)) => pr,
+        Ok(None) if confirmed => return Ok(super::stale::unlisted(&work.report, &base)),
         Ok(None) => return Ok(json!({"flight":true})),
         Err(error) if superseded => {
             return Ok(json!({"terminal_hold":true,"observed_publication":observed,
@@ -215,9 +207,7 @@ fn publish(
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
     if moved && pr["state"] == "open" {
-        return Ok(
-            json!({"terminal_hold":true,"observed_publication":observed,"hold_reason":format!("Queue report {} yielded. Main moved past {base}", work.report)}),
-        );
+        return super::stale::yielded(gh, &work.report, &base, &head, observed);
     }
     if !confirmed && pr["state"] == "open" && pr["base"]["sha"] == base {
         super::checks::confirm(
@@ -375,7 +365,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
 }
 
 fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) -> Result<()> {
-    clean(repo)?;
+    super::share::clean(repo)?;
     line(repo, &["merge", "--ff-only", sha])?;
     if line(repo, &["rev-parse", "HEAD"])? != sha {
         return Err("Primary main differs from verified merge".into());

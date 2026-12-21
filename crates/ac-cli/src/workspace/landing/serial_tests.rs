@@ -59,4 +59,8 @@ fn a_bound_base_is_current_moved_or_held_for_reconciliation() {
     );
     let rewound = bound(json!({"base":next}), &base).unwrap_err().to_string();
     assert!(rewound.contains("Reconcile the publication"), "{rewound}");
+    let stale = super::super::stale::superseded;
+    assert!(stale(repo, &base, &next).unwrap());
+    assert!(!stale(repo, &next, &next).unwrap());
+    assert!(stale(repo, &next, &base).is_err());
 }

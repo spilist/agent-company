@@ -205,6 +205,15 @@ fn require_success(
     Ok(())
 }
 
+pub(in crate::workspace::landing) fn settled(gh: &GitHub, sha: &str) -> Result<bool> {
+    let path =
+        format!("actions/workflows/verify.yml/runs?event=pull_request&head_sha={sha}&per_page=1");
+    let runs = get(gh, &path)?;
+    Ok(rows(&runs, "workflow_runs")?
+        .first()
+        .is_some_and(|run| run["head_sha"] == sha && run["status"] == "completed"))
+}
+
 pub(super) fn verify(
     gh: &GitHub,
     sha: &str,

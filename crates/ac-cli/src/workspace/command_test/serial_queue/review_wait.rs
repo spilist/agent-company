@@ -100,22 +100,24 @@ fn exercise(mode: &str) {
     };
     let sent = root.join("sent");
     let hold = repo.join(".git/ac-landing-pending");
-    let publication = |i: usize| {
+    let published = |i: usize, on: &str, report: usize, number: usize| {
         wait(&root, "published", || posts().len() > i);
         assert_eq!(posts().len(), i + 1);
         let branch = posts()[i]["head"].as_str().unwrap().to_string();
         let head = git(&["rev-parse", &format!("origin/{branch}")]);
         assert_eq!(
             git(&["show", "-s", "--format=%P", &head]),
-            format!("{} {}", base, reports[i])
+            format!("{on} {}", reports[report])
         );
         let owner = json!({"full_name":"spilist/agent-company"});
-        json!({"number":7+i,"node_id":format!("pr-{i}"),"state":"open","mergeable":true,"draft":false,
-            "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":base,"repo":owner},
+        json!({"number":number,"node_id":format!("pr-{i}"),"state":"open","mergeable":true,"draft":false,
+            "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":on,"repo":owner},
             "changed_files":1,"user":{"login":"worker"}})
     };
+    let publication = |i: usize| published(i, &base, i, 7 + i);
     let expose = |pr: &Value, file: &str, changed: bool| {
         let head = pr["head"]["sha"].as_str().unwrap();
+        let base = pr["base"]["sha"].as_str().unwrap();
         save("pr", pr.clone());
         save("files", json!([{"filename":file,"status":"added"}]));
         let mut comments = json!([{"id":12,"user":{"login":"spilist"},
@@ -132,6 +134,7 @@ fn exercise(mode: &str) {
     };
     let verify = |pr: &Value| {
         let head = pr["head"]["sha"].as_str().unwrap();
+        let base = pr["base"]["sha"].as_str().unwrap();
         let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
         let merged = git(&["commit-tree", &tree, "-p", &base, "-p", head, "-m", "merge"]);
         save(
@@ -177,12 +180,34 @@ fn exercise(mode: &str) {
         expose(&drifted, "first", false);
         helpers::green(save, &moved);
         w.start();
-        wait(&root, "publication on moved main", || posts().len() > 1);
-        let branch = posts()[1]["head"].as_str().unwrap().to_string();
-        let rebuilt = git(&["rev-parse", &format!("origin/{branch}")]);
-        let parents = git(&["show", "-s", "--format=%P", &rebuilt]);
-        assert_eq!(parents.split(' ').next(), Some(moved.as_str()));
+        let waiting = format!("waits for the Verify run of {head}");
+        wait(&root, "superseded run keeps the lane", || {
+            fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&waiting))
+        });
+        assert_eq!(posts().len(), 1);
+        w.stop();
+        verify(&drifted);
+        w.start();
+        let next = published(1, &moved, 1, 8);
+        let other = next["head"]["sha"].as_str().unwrap();
+        w.stop();
+        expose(&next, "third", false);
+        w.start();
+        wait(&root, "independent CI on moved main", || {
+            helpers::pending(&root, other) > 0
+        });
+        verify(&next);
+        let review = helpers::review(&w, "ws-third-task", other, None);
+        w.apply("repair-moved","worker-b",json!({"operation":"comment","landing_review":true,"thread":"ws-third-task","report":"ws-third-report",
+            "body":json!({"review":review,"verdict":"blocker"}).to_string()}));
+        let again = published(2, &moved, 0, 7);
+        let rebuilt = again["head"]["sha"].as_str().unwrap();
+        assert!(exists(&format!(
+            "SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND base='{moved}' AND head='{rebuilt}'"
+        )));
         assert!(!sent.exists() && !hold.exists());
+        let pushes = fs::read_to_string(root.join("builtin-bin/pushes")).unwrap();
+        assert_eq!(pushes.lines().count(), 3);
         return;
     }
     if mode == "cancel" {
