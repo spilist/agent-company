@@ -429,6 +429,49 @@ fn a_legacy_note_counts_only_for_who_owned_the_conversation_when_it_was_written(
 }
 
 #[test]
+fn a_session_addressed_conversation_keeps_its_receiver_for_legacy_notes() {
+    let w = Workspace::new();
+    let _ = start(&w);
+    let created = w.apply("session-intent", "commander", json!({"operation":"discuss","target":{"kind":"session","id":"worker-b"},"body":"A request addressed to worker-b.","session":null}));
+    let thread = created["result"]["thread"].as_str().unwrap().to_owned();
+    assert_eq!(owed(&w.show(), "session-intent").unwrap()["session"], "worker-b");
+    let drop_receiver = |id: &str| {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        db.execute("UPDATE workspace_comments SET source=json_remove(source,'$.record.receiver') WHERE id=?1", [id]).unwrap();
+    };
+    w.apply("main-note", "worker-a", json!({"operation":"comment","thread":thread,"body":"Main is not the receiver of this session target."}));
+    drop_receiver("main-note");
+    assert_eq!(owed(&w.show(), "session-intent").unwrap()["session"], "worker-b", "a legacy note from main cannot answer a session-addressed thread");
+    w.apply("owner-note", "worker-b", json!({"operation":"comment","thread":thread,"body":"The session target's pre-upgrade answer."}));
+    drop_receiver("owner-note");
+    assert!(owed(&w.show(), "session-intent").is_none(), "the session target's legacy note settles its own request");
+}
+
+#[test]
+fn a_take_by_the_bound_main_keeps_the_main_route_for_legacy_notes() {
+    let w = Workspace::new();
+    let _ = start(&w);
+    w.apply("task-open", "commander", json!({"operation":"open","title":"Main route task","body":"Task body","requirements":"A condition.","session":null,"consumer":"commander"}));
+    let task = "ws-task-open-task";
+    w.apply("take-main", "worker-a", json!({"operation":"take","task":task,"expected":w.basis_for(task)}));
+    let state = w.show()["threads"].as_array().unwrap().iter().find(|t| t["id"] == task).unwrap().clone();
+    assert_eq!(state["session"], "worker-a");
+    assert_eq!(state["route_role"], "main");
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    w.apply("follow-task", "commander", json!({"operation":"comment","thread":task,"body":"A request on the main-routed task."}));
+    let drop_receiver = |id: &str| {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        db.execute("UPDATE workspace_comments SET source=json_remove(source,'$.record.receiver') WHERE id=?1", [id]).unwrap();
+    };
+    w.apply("former-main-note", "worker-a", json!({"operation":"comment","thread":task,"body":"The former main's note."}));
+    drop_receiver("former-main-note");
+    assert_eq!(owed(&w.show(), "follow-task").unwrap()["session"], "worker-b", "a take by the bound main leaves the route following main");
+    w.apply("current-main-note", "worker-b", json!({"operation":"comment","thread":task,"body":"The current main's legacy answer."}));
+    drop_receiver("current-main-note");
+    assert!(owed(&w.show(), "follow-task").is_none());
+}
+
+#[test]
 fn an_explicit_outcome_link_closes_the_unamended_request_it_names() {
     let w = Workspace::new();
     let thread = start(&w);

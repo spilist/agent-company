@@ -77,15 +77,18 @@ fn commander_settlements(
 ) -> Result<HashMap<String, (u64, u64)>> {
     let mut events = db.prepare(&format!(
         "WITH scope AS (SELECT id FROM workspace_threads WHERE ?1 IS NULL OR session=?1),
-         route_events AS (
+         base_events AS (
              SELECT 'ws-' || key || '-task' AS thread, sequence,
                     json_extract(request,'$.command.session') IS NULL AS main_route,
                     json_extract(request,'$.command.session') AS session
              FROM workspace_requests WHERE json_extract(request,'$.command.operation')='open'
              UNION ALL
              SELECT 'ws-' || key || '-thread', sequence,
-                    json_extract(request,'$.command.session') IS NULL,
-                    json_extract(request,'$.command.session')
+                    json_extract(request,'$.command.session') IS NULL
+                      AND COALESCE(json_extract(request,'$.command.target.kind'),'')<>'session',
+                    COALESCE(json_extract(request,'$.command.session'),
+                      CASE WHEN json_extract(request,'$.command.target.kind')='session'
+                           THEN json_extract(request,'$.command.target.id') END)
              FROM workspace_requests WHERE json_extract(request,'$.command.operation')='discuss'
              UNION ALL
              SELECT json_extract(receipt,'$.result.object'), sequence,
@@ -99,10 +102,24 @@ fn commander_settlements(
              UNION ALL
              SELECT json_extract(request,'$.command.thread'), sequence, 1, NULL
              FROM workspace_requests WHERE json_extract(request,'$.command.operation')='return_thread'
+         ),
+         route_events AS (
+             SELECT thread, sequence, main_route, session FROM base_events
              UNION ALL
-             SELECT json_extract(request,'$.command.task'), sequence, 0,
-                    json_extract(request,'$.actor')
-             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='take'
+             SELECT json_extract(r.request,'$.command.task'), r.sequence, 0,
+                    json_extract(r.request,'$.actor')
+             FROM workspace_requests r
+             WHERE json_extract(r.request,'$.command.operation')='take'
+               AND (
+                 NOT EXISTS(SELECT 1 FROM main_binds b
+                            WHERE b.session=json_extract(r.request,'$.actor')
+                              AND b.sequence<r.sequence AND r.sequence<b.until)
+                 OR COALESCE((SELECT CASE WHEN re.main_route=1 THEN 1 ELSE 0 END
+                              FROM base_events re
+                              WHERE re.thread=json_extract(r.request,'$.command.task')
+                                AND re.sequence<=r.sequence
+                              ORDER BY re.sequence DESC LIMIT 1),0)=0
+               )
          )
          SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post'
                      WHEN json_type(c.source,'$.record.receiver') IS NULL THEN 'legacy' ELSE 'plain' END,
