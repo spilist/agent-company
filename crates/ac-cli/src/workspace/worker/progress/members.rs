@@ -46,6 +46,31 @@ pub(in crate::workspace::worker) fn turn(
         .max()
 }
 
+pub(in crate::workspace::worker) fn pane_claim<'a>(
+    token: &'a str,
+    tree: &'a Path,
+    files: &Path,
+    record: &serde_json::Value,
+    pane: Option<&crate::workspace::delivery::overlord::Pane>,
+    sortie: Option<String>,
+    now: u64,
+) -> Claim<'a> {
+    let agent = fs::read_to_string(files.join("agent"))
+        .ok()
+        .and_then(|t| pid(&t));
+    Claim {
+        token,
+        tree,
+        record: files.join(RECORD),
+        launcher: record["pid"].as_i64().and_then(|p| i32::try_from(p).ok()),
+        excluded: agent.into_iter().collect(),
+        log: None,
+        turn: pane.and_then(|p| turn(p, now)),
+        started: written(&files.join("worker.json")),
+        sortie,
+    }
+}
+
 fn describe<'a>(
     owner: &str,
     token: &'a str,
@@ -112,17 +137,7 @@ fn describe<'a>(
             && p.agent != "shell"
             && !p.state_approx
     });
-    let claim = Claim {
-        token,
-        tree,
-        record: files.join(RECORD),
-        launcher: record["pid"].as_i64().and_then(|p| i32::try_from(p).ok()),
-        excluded: agent.into_iter().collect(),
-        log: None,
-        turn: pane.and_then(|p| turn(p, now)),
-        started: written(&files.join("worker.json")),
-        sortie: None,
-    };
+    let claim = pane_claim(token, tree, &files, &record, pane, None, now);
     Some((claim, row))
 }
 

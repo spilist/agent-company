@@ -408,8 +408,8 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(assigned["session"], name);
     w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":assigned["basis"]["task"]["expected"]}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
-    use super::super::delivery::worker_helpers::{age_take, main_pending};
-    let finish = age_take(&w, TASK);
+    use super::super::delivery::worker_helpers::{age_started, main_pending};
+    let finish = age_started(&w, &files, TASK);
     peer.stand.set(vec![running("idle", json!(finish))]);
     let observed_idle:Value=serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
     assert_eq!(observed_idle["workers"][0]["standing"],"stalled");
@@ -466,7 +466,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     w.apply("go-take", &go, json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
     // A controller restart can deliver this input during the invalid-limit checks.
     w.read_message(&go, "second", "Take it too.");
-    super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, opencode("idle", json!(1)), |w| peer.tick(w));
+    super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, &files, opencode("idle", json!(1)), |w| peer.tick(w));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
     switch(&w, "pause-again", false, &[], 1);
     w.apply("go-report", &go, json!({"operation":"report","task":SECOND,"expected":w.basis_for(SECOND),"sortie":sortie,"summary":"OpenCode on a peer.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));

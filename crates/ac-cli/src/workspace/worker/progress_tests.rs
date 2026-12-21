@@ -212,6 +212,83 @@ fn a_working_turn_dates_progress_and_a_new_claim_is_dated_from_its_start() {
     );
 }
 
+#[test]
+fn pass_and_survey_date_a_pane_baseline_from_the_same_turn_and_claim_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let tree = dir.path().join("tree");
+    let files = tree.join(".worker/.ac");
+    fs::create_dir_all(&files).unwrap();
+    let record = serde_json::json!({"pid": 123});
+    let worker = files.join("worker.json");
+    fs::write(&worker, b"{}").unwrap();
+    let started = 10 * MIN;
+    let turn = 12 * MIN;
+    let now = 13 * MIN;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&worker)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(started))
+        .unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&tree)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "base",
+    ]);
+    let pane: crate::workspace::delivery::overlord::Pane =
+        serde_json::from_value(serde_json::json!({
+            "pane":"%1","state":"working","state_approx":false,"pending_questions":0,
+            "session_id":null,"latest_request":null,
+            "task":{"started_at":turn,"finished_at":null}
+        }))
+        .unwrap();
+    let pass = pane_claim(
+        "1.1",
+        &tree,
+        &files,
+        &record,
+        Some(&pane),
+        Some("sortie".into()),
+        now,
+    );
+    let survey = pane_claim("1.1", &tree, &files, &record, Some(&pane), None, now);
+    assert_eq!((pass.turn, pass.started), (Some(turn), Some(started)));
+    assert_eq!((survey.turn, survey.started), (pass.turn, pass.started));
+    let processes = Processes {
+        list: Vec::new(),
+        readable: true,
+        complete: true,
+    };
+    let sampled = evidence(&processes, &pass);
+    assert!(sampled.readable);
+    assert_eq!(sampled.since, Some(turn));
+    let mut state = State::begin("1.1");
+    assert!(state.fold(&sampled, now));
+    assert_eq!(state.advanced_at, turn);
+    assert_eq!(state.class(now), Progress::Unknown);
+    assert!(state.fold(&evidence(&processes, &survey), now + MIN));
+    assert_eq!(state.advanced_at, turn);
+    assert_eq!(state.class(now + MIN), Progress::Running);
+}
+
 fn process(pid: i32, parent: i32, cwd: &str) -> Process {
     Process {
         pid,
