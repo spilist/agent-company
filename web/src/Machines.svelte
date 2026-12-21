@@ -127,15 +127,20 @@
     if (a.route && a.availability === 'Profile not allowed') return ['Not allowed', 'This profile has no usage reading. To allow starts without one, add the account that ac worker list shows on that machine to its worker-agents.json as an enabled entry.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
-  const kindName = { log: 'turn log', cpu: 'own processes', head: 'commit' };
+  const kindName = { log: 'turn log', cpu: 'own processes', head: 'commit', turn: 'agent turn' };
   const classes = { running: 'Working', unknown: 'Progress unknown', candidate: 'Stall candidate', recovered: 'Recovered' };
-  const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { timeStyle: 'short' });
-  function progress(member: MachineMember): string {
-    const kinds = member.kinds.map(k => kindName[k]).join(', ');
-    if (member.class === 'unknown') return member.sampled_at ? 'last read ' + stamp(member.sampled_at) : 'not read yet';
-    const since = member.class === 'candidate' ? 'nothing advanced since ' : (kinds || 'evidence') + ' advanced ';
-    return since + time(member.advanced_at) + ' · read ' + time(member.sampled_at);
+  function span(ms: number): string {
+    const minutes = Math.max(0, Math.round(ms / 60000));
+    return minutes < 60 ? minutes + ' min' : Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min';
   }
+  function progress(member: MachineMember): string {
+    const kinds = member.kinds.map(k => kindName[k]).join(', ') || 'no evidence yet';
+    const last = 'last advanced ' + stamp(member.advanced_at) + ' (' + kinds + ')';
+    const read = 'read ' + stamp(member.sampled_at);
+    if (member.class === 'unknown') return member.sampled_at ? [last, read].join(' · ') : 'not read yet';
+    return [last, 'unchanged ' + span(member.sampled_at - member.advanced_at) + ' when read', read].join(' · ');
+  }
+  const stalled = (m: Machine) => (m.members ?? []).filter(x => x.class === 'candidate' && x.sortie).length;
   const route = (a: Agent) => a.route ? 'Profile ' + a.route.profile + ' · provider ' + a.route.provider + (a.route.readable ? '' : ' bills it, so ac cannot read its usage') : '';
 </script>
 
@@ -168,7 +173,7 @@
   {@const issue = m.checked_at == null ? 'No reading' : 'Stale'}
   <button class="host" data-machine={m.host} aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
     aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue)}>
-    <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{:else if m.members?.some(x => x.class === 'candidate')}<span class="stall">{m.members.filter(x => x.class === 'candidate').length} stall?</span>{/if}
+    <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{:else if stalled(m)}<span class="stall">{stalled(m)} stall?</span>{/if}
   </button>
 {/snippet}
 

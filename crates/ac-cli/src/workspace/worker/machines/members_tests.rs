@@ -59,6 +59,8 @@ fn a_member_is_judged_at_its_own_sample_and_unknown_once_that_sample_is_stale() 
         Progress::Unknown,
         "a stale machine survey"
     );
+    let corrupt = member(Some("w2"), None, now - MIN, u64::MAX);
+    assert_eq!(view(&corrupt, true), Progress::Unknown);
 }
 
 #[test]

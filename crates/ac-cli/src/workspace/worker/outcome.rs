@@ -212,7 +212,7 @@ impl Check<'_> {
             Value::Null if working => last.finished,
             at => at.as_u64()?,
         };
-        let slot = self.slot(now);
+        let slot = self.slot(pane, now);
         let desired = generated::observation(
             standing,
             working,
@@ -234,7 +234,7 @@ impl Check<'_> {
         sample(idle.key(sortie), command, confirm.then_some(idle))
     }
 
-    fn slot(&self, now: u64) -> Option<super::progress::State> {
+    fn slot(&self, pane: &overlord::Pane, now: u64) -> Option<super::progress::State> {
         let excluded = std::fs::read_to_string(self.files.join("agent"))
             .ok()
             .and_then(|t| t.trim().parse().ok())
@@ -249,6 +249,8 @@ impl Check<'_> {
                 .and_then(|p| i32::try_from(p).ok()),
             excluded,
             log: None,
+            turn: super::progress::turn(pane, now),
+            started: None,
         };
         super::progress::observe(&claim, None, now).ok()
     }

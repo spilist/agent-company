@@ -412,7 +412,7 @@ An unrelated grant cannot replace a revoked one.
 After a peer retakes a revised task, a historical cancellation still guards cleanup while the new take owns the observation.
 The completion must be at least twenty minutes old on synchronized clocks.
 An exact idle pane with no pending questions supplies that evidence.
-The [slot's own evidence](#member-progress) must also have stayed the same for twenty minutes, so a worker idle at its prompt while a build or browser test of its own runs gets no alert; unreadable slot evidence withholds nothing.
+The [slot's own evidence](#member-progress) must also have stayed the same for twenty minutes, so a worker idle at its prompt while a build or browser test of its own runs gets no alert; a baseline or incomplete sample withholds the alert until a complete comparison exists, and only a machine without process information (no `/proc`) alerts as before.
 Slot evidence that advances after the alert closes that completion's episode without a new notice, so the goal check no longer counts it as open.
 An unknown host, an approximate observation or a missing completion cannot start an episode.
 The supervisor needs a live pass, a supported provider and the registered session.
@@ -547,11 +547,12 @@ A free slot, an enabled controller and actual work still have to be observed sep
 
 ### Member progress
 
-Every held slot claim on a machine is reported with its work evidence: the cron turn log's size, the CPU of the member's own processes and the slot HEAD.
+Every held slot claim on a machine is reported with its work evidence: the cron turn log's size, the CPU of the member's own processes, the slot HEAD and, for a pane worker, its agent turn (working, or the last completion time).
 Own processes are the descendants of the claim's launcher (the cron supervisor or the pane shell) below the agent itself, plus any process whose working directory is inside the slot tree; the agent's own CPU is never counted, because an idle CLI still gains ticks, and is measured by its log and turns instead.
-Processes count as work when together they gained at least 20 ticks a minute since the previous sample; measured on the controller, idle helpers gain 0–2 a minute in total and a build or browser test tens a second.
+Processes count as work when together they gained at least 60 ticks and at least 20 ticks a minute since the previous sample, so neither a short burst nor a slow trickle depends on how often a machine samples; measured on the controller, idle helpers gain 0–2 a minute in total and a build or browser test tens a second.
 [progress.rs](progress.rs) keeps one record per claim, sampled at most once a minute whoever asks, and the Lean `sampled` rule ignores a sample not newer than the record.
-A first sample only sets the baseline, dated by the log or the HEAD commit, so the class stays unknown until a second sample compares.
+A first sample only sets the baseline, dated by the latest of the claim's start, the log, the HEAD commit and the last turn, so the class stays unknown until a second sample compares.
+A sample missing any expected evidence (an unreadable process entry, the HEAD or the turn log) is unknown.
 A new claim never reads another claim's record.
 
 The survey (the controller's own loop and `ac worker survey` on a peer) lists the claims as `members` with slot, CLI, the pane worker's session, task, the cron turn's sortie, which evidence last advanced, and the sample and advance times; no path, command, log text or process name leaves the machine.

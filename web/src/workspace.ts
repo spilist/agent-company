@@ -101,7 +101,7 @@ export interface Machine {
 }
 export interface MachineMember {
   slot: number; agent: string | null; name: string | null; task: string | null; sortie: string | null;
-  class: 'running' | 'unknown' | 'candidate' | 'recovered'; kinds: ('log' | 'cpu' | 'head')[]; advanced_at: number; sampled_at: number;
+  class: 'running' | 'unknown' | 'candidate' | 'recovered'; kinds: ('log' | 'cpu' | 'head' | 'turn')[]; advanced_at: number; sampled_at: number;
 }
 export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }

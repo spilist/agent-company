@@ -248,8 +248,15 @@ pub(super) fn tick(
                 launcher: Some(launcher),
                 excluded: Vec::new(),
                 log: Some(log.clone()),
+                turn: None,
+                started: None,
             };
-            super::progress::observe(&claim, None, now).is_ok_and(|s| s.stop(now, bound))
+            super::progress::confirm_stop(
+                super::progress::observe(&claim, None, now).ok(),
+                || super::progress::observe_now(&claim, now).ok(),
+                now,
+                bound,
+            )
         },
     );
     guard.take();
@@ -354,16 +361,35 @@ mod tests {
 
     fn evidence_stop(log: &Path, bound_ms: u64) -> impl FnMut(i32, u64) -> bool + use<> {
         let log = log.to_owned();
+        let tree = log.with_extension("tree");
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .arg("-C")
+                .arg(&tree)
+                .args(args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            assert!(status.unwrap().success());
+        };
+        fs::create_dir_all(&tree).unwrap();
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "base"]);
         let mut state = super::super::progress::State::begin("test");
         move |launcher, now| {
             let processes = super::super::progress::Processes::read();
-            let sample = super::super::progress::evidence(
-                &processes,
-                Path::new("/nonexistent-slot-tree"),
-                Some(launcher),
-                &[],
-                Some(&log),
-            );
+            let claim = super::super::progress::Claim {
+                token: "test",
+                tree: &tree,
+                record: log.with_extension("record"),
+                launcher: Some(launcher),
+                excluded: Vec::new(),
+                log: Some(log.clone()),
+                turn: None,
+                started: None,
+            };
+            let sample = super::super::progress::evidence(&processes, &claim);
             state.fold(&sample, now);
             state.stop(now, bound_ms)
         }

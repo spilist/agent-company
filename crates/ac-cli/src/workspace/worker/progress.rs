@@ -6,9 +6,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const WORK_TICKS: u64 = 60;
 const WORK_TICKS_PER_MINUTE: u64 = 20;
 pub(super) const SAMPLE_MS: u64 = 60_000;
 pub(super) const RECORD: &str = "progress.json";
+
+mod members;
+pub(crate) use members::bind_turn;
+pub(in crate::workspace::worker) use members::{
+    CRON_MEMBER, CRON_RECORD, Member, cron_file, members, turn, write_binding,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -16,6 +23,7 @@ pub(super) enum Kind {
     Log,
     Cpu,
     Head,
+    Turn,
 }
 
 #[derive(Debug, Clone)]
@@ -30,6 +38,7 @@ pub(super) struct Process {
 pub(super) struct Processes {
     pub list: Vec<Process>,
     pub readable: bool,
+    pub complete: bool,
 }
 
 impl Processes {
@@ -38,10 +47,12 @@ impl Processes {
             return Self {
                 list: Vec::new(),
                 readable: false,
+                complete: false,
             };
         };
         let uid = rustix::process::geteuid().as_raw();
         let mut list = Vec::new();
+        let mut complete = true;
         for entry in entries.flatten() {
             use std::os::unix::fs::MetadataExt;
             let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
@@ -50,10 +61,18 @@ impl Processes {
             if entry.metadata().map_or(true, |m| m.uid() != uid) {
                 continue;
             }
-            let Some(mut process) = fs::read_to_string(entry.path().join("stat"))
-                .ok()
-                .and_then(|stat| parse_stat(pid, &stat))
-            else {
+            let stat = match fs::read(entry.path().join("stat")) {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) if e.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) => {
+                    continue;
+                }
+                Err(_) => {
+                    complete = false;
+                    continue;
+                }
+            };
+            let Some(mut process) = parse_stat(pid, &String::from_utf8_lossy(&stat)) else {
                 continue;
             };
             process.cwd = fs::read_link(entry.path().join("cwd")).ok();
@@ -62,6 +81,7 @@ impl Processes {
         Self {
             list,
             readable: true,
+            complete,
         }
     }
 
@@ -122,34 +142,44 @@ fn parse_stat(pid: i32, stat: &str) -> Option<Process> {
 pub(super) struct Evidence {
     pub log: Option<u64>,
     pub head: Option<String>,
+    pub turn: Option<u64>,
     pub cpu: BTreeMap<(i32, u64), u64>,
+    pub supported: bool,
     pub readable: bool,
     pub since: Option<u64>,
 }
 
-pub(super) fn evidence(
-    processes: &Processes,
-    tree: &Path,
-    launcher: Option<i32>,
-    excluded: &[i32],
-    log: Option<&Path>,
-) -> Evidence {
-    let meta = log.and_then(|path| fs::metadata(path).ok());
+fn millis(time: std::time::SystemTime) -> Option<u64> {
+    let since = time.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
+}
+
+pub(super) fn evidence(processes: &Processes, claim: &Claim) -> Evidence {
+    let meta = claim
+        .log
+        .as_deref()
+        .and_then(|path| fs::metadata(path).ok());
     let modified = meta
         .as_ref()
         .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64);
-    let committed = crate::slots::line(tree, &["show", "-s", "--format=%ct", "HEAD"])
+        .and_then(millis);
+    let committed = crate::slots::line(claim.tree, &["show", "-s", "--format=%ct", "HEAD"])
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .map(|s| s.saturating_mul(1000));
+    let head = crate::slots::line(claim.tree, &["rev-parse", "HEAD"]).ok();
+    let readable = processes.complete && head.is_some() && (claim.log.is_none() || meta.is_some());
     Evidence {
         log: meta.map(|m| m.len()),
-        head: crate::slots::line(tree, &["rev-parse", "HEAD"]).ok(),
-        cpu: processes.members(tree, launcher, excluded),
-        readable: processes.readable,
-        since: modified.max(committed),
+        head,
+        turn: claim.turn,
+        cpu: processes.members(claim.tree, claim.launcher, &claim.excluded),
+        supported: processes.readable,
+        readable,
+        since: [modified, committed, claim.started, claim.turn]
+            .into_iter()
+            .flatten()
+            .max(),
     }
 }
 
@@ -163,6 +193,8 @@ pub(super) struct State {
     #[serde(default)]
     pub readable: bool,
     #[serde(default)]
+    pub supported: bool,
+    #[serde(default)]
     pub candidate: bool,
     #[serde(default)]
     pub alive: bool,
@@ -170,6 +202,8 @@ pub(super) struct State {
     log: Option<u64>,
     #[serde(default)]
     head: Option<String>,
+    #[serde(default)]
+    turn: Option<u64>,
     #[serde(default)]
     cpu: Vec<(i32, u64, u64)>,
 }
@@ -190,6 +224,9 @@ impl State {
         if now.head.is_some() && now.head != self.head {
             kinds.push(Kind::Head);
         }
+        if now.turn.is_some() && now.turn != self.turn {
+            kinds.push(Kind::Turn);
+        }
         let before: BTreeMap<(i32, u64), u64> = self
             .cpu
             .iter()
@@ -200,8 +237,8 @@ impl State {
             .iter()
             .map(|(id, &ticks)| ticks.saturating_sub(before.get(id).copied().unwrap_or(0)))
             .sum();
-        if gained.saturating_mul(60_000) >= WORK_TICKS_PER_MINUTE.saturating_mul(elapsed.max(1))
-            && gained > 0
+        if gained >= WORK_TICKS
+            && gained.saturating_mul(60_000) >= WORK_TICKS_PER_MINUTE.saturating_mul(elapsed.max(1))
         {
             kinds.push(Kind::Cpu);
         }
@@ -229,8 +266,10 @@ impl State {
         self.advanced_at = advanced;
         self.sampled_at = time;
         self.readable = now.readable && !first;
+        self.supported = now.supported;
         self.log = now.log;
         self.head = now.head.clone();
+        self.turn = now.turn;
         self.cpu = now.cpu.iter().map(|(&(p, s), &t)| (p, s, t)).collect();
         self.alive = !now.cpu.is_empty();
         true
@@ -242,15 +281,18 @@ impl State {
         } else {
             generated::Progress::Running
         };
-        generated::progress(self.readable, self.advanced_at, at, prev)
+        let ordered = self.advanced_at <= self.sampled_at && self.sampled_at <= at;
+        generated::progress(self.readable && ordered, self.advanced_at, at, prev)
     }
 
     pub(super) fn quiet(&self, now: u64) -> bool {
-        !self.readable || self.class(now) == generated::Progress::Candidate
+        !self.supported || self.class(now) == generated::Progress::Candidate
     }
 
     pub(super) fn stop(&self, now: u64, bound: u64) -> bool {
-        self.readable && generated::turn_stop(self.advanced_at, now, bound, self.alive)
+        self.readable
+            && self.advanced_at <= now
+            && generated::turn_stop(self.advanced_at, now, bound, self.alive)
     }
 }
 
@@ -261,15 +303,34 @@ pub(super) struct Claim<'a> {
     pub launcher: Option<i32>,
     pub excluded: Vec<i32>,
     pub log: Option<PathBuf>,
+    pub turn: Option<u64>,
+    pub started: Option<u64>,
 }
 
 pub(super) fn observe(claim: &Claim, processes: Option<&Processes>, now: u64) -> Result<State> {
-    let stored = load(&claim.record, claim.token);
-    if let Some(state) = stored
-        .as_ref()
-        .filter(|s| now < s.sampled_at.saturating_add(SAMPLE_MS))
-    {
-        return Ok(state.clone());
+    sample(claim, processes, now, false)
+}
+
+pub(super) fn observe_now(claim: &Claim, now: u64) -> Result<State> {
+    sample(claim, None, now, true)
+}
+
+pub(super) fn confirm_stop(
+    cached: Option<State>,
+    fresh: impl FnOnce() -> Option<State>,
+    now: u64,
+    bound: u64,
+) -> bool {
+    cached.is_some_and(|s| s.stop(now, bound)) && fresh().is_some_and(|s| s.stop(now, bound))
+}
+
+fn due(state: &State, now: u64) -> bool {
+    now >= state.sampled_at.saturating_add(SAMPLE_MS)
+}
+
+fn sample(claim: &Claim, processes: Option<&Processes>, now: u64, fresh: bool) -> Result<State> {
+    if let Some(state) = load(&claim.record, claim.token).filter(|s| !fresh && !due(s, now)) {
+        return Ok(state);
     }
     let owned;
     let processes = match processes {
@@ -279,174 +340,15 @@ pub(super) fn observe(claim: &Claim, processes: Option<&Processes>, now: u64) ->
             &owned
         }
     };
-    let sample = evidence(
-        processes,
-        claim.tree,
-        claim.launcher,
-        &claim.excluded,
-        claim.log.as_deref(),
-    );
+    let taken = evidence(processes, claim);
     crate::slots::with_claim(claim.token, |_| -> Result<State> {
         let mut state =
             load(&claim.record, claim.token).unwrap_or_else(|| State::begin(claim.token));
-        if state.fold(&sample, now) {
+        if (fresh || due(&state, now)) && state.fold(&taken, now) {
             save(&claim.record, &state)?;
         }
         Ok(state)
     })?
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(in crate::workspace::worker) struct Member {
-    pub slot: u64,
-    pub agent: Option<String>,
-    pub name: Option<String>,
-    pub task: Option<String>,
-    pub sortie: Option<String>,
-    pub kinds: Vec<Kind>,
-    pub sampled_at: u64,
-    pub advanced_at: u64,
-    pub readable: bool,
-    pub candidate: bool,
-}
-
-pub(super) fn cron_file(tree: &Path, name: &str) -> Option<PathBuf> {
-    Some(tree.parent()?.join(name))
-}
-
-pub(super) const CRON_RECORD: &str = "cron-progress.json";
-pub(super) const CRON_MEMBER: &str = "cron-member.json";
-
-fn pid(text: &str) -> Option<i32> {
-    text.trim().parse().ok().filter(|p: &i32| *p > 1)
-}
-
-fn describe<'a>(owner: &str, token: &'a str, tree: &'a Path) -> Option<(Claim<'a>, Member)> {
-    let member = |agent: Option<String>, name: Option<String>| Member {
-        slot: crate::slots::parse_token(token).map_or(0, |(slot, _)| slot as u64),
-        agent,
-        name,
-        task: None,
-        sortie: None,
-        kinds: Vec::new(),
-        sampled_at: 0,
-        advanced_at: 0,
-        readable: false,
-        candidate: false,
-    };
-    if owner.starts_with("cron2-") {
-        let marker: serde_json::Value =
-            serde_json::from_slice(&fs::read(cron_file(tree, "cron-wake.json")?).ok()?).ok()?;
-        let launcher = fs::read_to_string(cron_file(tree, "cron-wake.group")?)
-            .ok()
-            .and_then(|t| pid(&t));
-        let bound: Option<serde_json::Value> = fs::read(cron_file(tree, CRON_MEMBER)?)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
-        let mut row = member(owner.rsplit(':').next().map(str::to_owned), None);
-        if let Some(bound) = bound.filter(|b| b["claim"] == token) {
-            row.task = bound["task"].as_str().map(str::to_owned);
-            row.sortie = bound["sortie"].as_str().map(str::to_owned);
-        }
-        let claim = Claim {
-            token,
-            tree,
-            record: cron_file(tree, CRON_RECORD)?,
-            launcher,
-            excluded: Vec::new(),
-            log: marker["log"].as_str().map(PathBuf::from),
-        };
-        return Some((claim, row));
-    }
-    let files = super::window::control(tree).ok()?;
-    let record: serde_json::Value =
-        serde_json::from_slice(&fs::read(files.join("worker.json")).ok()?).ok()?;
-    let mut row = member(
-        record["agent"].as_str().map(str::to_owned),
-        Some(owner.to_owned()),
-    );
-    row.task = record["task"].as_str().map(str::to_owned);
-    let excluded = fs::read_to_string(files.join("agent"))
-        .ok()
-        .and_then(|t| pid(&t))
-        .into_iter()
-        .collect();
-    let claim = Claim {
-        token,
-        tree,
-        record: files.join(RECORD),
-        launcher: record["pid"].as_i64().and_then(|p| i32::try_from(p).ok()),
-        excluded,
-        log: None,
-    };
-    Some((claim, row))
-}
-
-pub(in crate::workspace::worker) fn members(now: u64) -> Vec<Member> {
-    let Ok(list) = crate::slots::list() else {
-        return Vec::new();
-    };
-    let processes = Processes::read();
-    let mut found = Vec::new();
-    for slot in list["slots"].as_array().into_iter().flatten() {
-        let (Some(owner), Some(tree), Some(token)) = (
-            slot["owner"].as_str(),
-            slot["tree"].as_str(),
-            slot["token"].as_str(),
-        ) else {
-            continue;
-        };
-        let Some((claim, mut row)) = describe(owner, token, Path::new(tree)) else {
-            continue;
-        };
-        let Ok(state) = observe(&claim, Some(&processes), now) else {
-            continue;
-        };
-        row.kinds = state.kinds.clone();
-        row.sampled_at = state.sampled_at;
-        row.advanced_at = state.advanced_at;
-        row.readable = state.readable;
-        row.candidate = state.candidate;
-        found.push(row);
-    }
-    found
-}
-
-pub(crate) fn bind_turn(request: &serde_json::Value, receipt: &serde_json::Value) {
-    let Some(path) = std::env::var_os("AC_CRON_MEMBER").map(PathBuf::from) else {
-        return;
-    };
-    let command = &request["command"];
-    let sortie = match command["operation"].as_str() {
-        Some("take") => receipt["result"]["key"].as_str(),
-        Some("report" | "wait") => command["sortie"].as_str(),
-        _ => None,
-    };
-    let (Some(task), Some(sortie)) = (command["task"].as_str(), sortie) else {
-        return;
-    };
-    let _ = write_binding(&path, task, sortie);
-}
-
-pub(super) fn write_binding(path: &Path, task: &str, sortie: &str) -> Result<()> {
-    if path.file_name().and_then(|n| n.to_str()) != Some(CRON_MEMBER) {
-        return Err("Not a cron turn binding".into());
-    }
-    let marker = path.with_file_name("cron-wake.json");
-    let marker: serde_json::Value = serde_json::from_slice(&fs::read(marker)?)?;
-    let claim = marker["token"].as_str().ok_or("Cron marker has no claim")?;
-    save_json(
-        path,
-        &serde_json::json!({"claim":claim,"task":task,"sortie":sortie}),
-    )
-}
-
-fn save_json(path: &Path, value: &serde_json::Value) -> Result<()> {
-    let staged = path.with_extension("json.new");
-    fs::write(&staged, serde_json::to_vec(value)?)?;
-    fs::rename(staged, path)?;
-    Ok(())
 }
 
 fn load(path: &Path, claim: &str) -> Option<State> {

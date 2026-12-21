@@ -8,7 +8,9 @@ fn sample(log: u64, head: &str, cpu: &[((i32, u64), u64)]) -> Evidence {
     Evidence {
         log: Some(log),
         head: Some(head.to_owned()),
+        turn: None,
         cpu: cpu.iter().copied().collect(),
+        supported: true,
         readable: true,
         since: Some(1_000),
     }
@@ -27,9 +29,33 @@ fn a_first_sample_only_sets_the_baseline_dated_by_its_log_or_commit() {
     assert!(!state.readable);
     assert_eq!(state.class(state.sampled_at), Progress::Unknown);
     assert!(
-        state.quiet(state.sampled_at),
-        "unknown evidence withholds no alert"
+        !state.quiet(state.sampled_at),
+        "a baseline withholds the idle alert until a second sample compares"
     );
+    let mut unsupported = State::begin("1.1");
+    let none = Evidence {
+        supported: false,
+        readable: false,
+        ..sample(10, "a", &[])
+    };
+    assert!(unsupported.fold(&none, MIN));
+    assert!(unsupported.fold(&none, 2 * MIN));
+    assert!(
+        unsupported.quiet(30 * MIN),
+        "without /proc the alert behaves as before slot evidence"
+    );
+    let mut partial = started(MIN);
+    let missing = Evidence {
+        readable: false,
+        ..sample(10, "a", &[])
+    };
+    assert!(partial.fold(&missing, 30 * MIN));
+    assert_eq!(partial.class(30 * MIN), Progress::Unknown);
+    assert!(
+        !partial.quiet(30 * MIN),
+        "incomplete evidence never raises the alert"
+    );
+    assert!(!partial.stop(60 * MIN, 30 * MIN), "nor stops a turn");
 }
 
 #[test]
@@ -57,6 +83,18 @@ fn processes_count_by_rate_so_idle_helpers_never_look_like_work() {
     assert!(fine.kinds.is_empty());
     assert!(state.fold(&sample(10, "a", &[((7, 1), 2510), ((9, 2), 300)]), 8 * MIN));
     assert_eq!(state.kinds, [Kind::Cpu]);
+    let burst = |every: u64| {
+        let mut s = started(MIN);
+        assert!(s.fold(&sample(10, "a", &[((7, 1), 530)]), MIN + every));
+        assert!(s.fold(&sample(10, "a", &[((7, 1), 530)]), MIN + 2 * every));
+        s.advanced_at
+    };
+    assert_eq!(
+        burst(MIN),
+        1_000,
+        "a 30-tick burst is not work at either cadence"
+    );
+    assert_eq!(burst(5 * MIN), 1_000);
 }
 
 #[test]
@@ -103,6 +141,63 @@ fn quiet_and_stop_follow_the_evidence_and_live_processes() {
     assert!(state.stop(32 * MIN, 30 * MIN));
 }
 
+#[test]
+fn a_stop_needs_a_fresh_sample_that_still_shows_nothing_of_its_own_alive() {
+    let mut quiet = started(MIN);
+    assert!(quiet.fold(&sample(20, "a", &[]), 2 * MIN));
+    let mut started_late = quiet.clone();
+    assert!(started_late.fold(&sample(20, "a", &[((9, 9), 0)]), 33 * MIN));
+    assert!(quiet.stop(33 * MIN, 30 * MIN));
+    assert!(!confirm_stop(
+        Some(quiet.clone()),
+        || Some(started_late),
+        33 * MIN,
+        30 * MIN
+    ));
+    assert!(!confirm_stop(
+        Some(quiet.clone()),
+        || None,
+        33 * MIN,
+        30 * MIN
+    ));
+    assert!(confirm_stop(
+        Some(quiet.clone()),
+        || Some(quiet),
+        33 * MIN,
+        30 * MIN
+    ));
+}
+
+#[test]
+fn a_corrupt_record_time_is_unknown_and_never_panics() {
+    let mut state = started(MIN);
+    assert!(state.fold(&sample(20, "a", &[]), 2 * MIN));
+    state.advanced_at = u64::MAX;
+    assert_eq!(state.class(state.sampled_at), Progress::Unknown);
+    assert!(!state.stop(40 * MIN, 30 * MIN));
+}
+
+#[test]
+fn a_working_turn_dates_progress_and_a_new_claim_is_dated_from_its_start() {
+    let mut state = State::begin("1.1");
+    let at = |turn, since| Evidence {
+        turn,
+        since: Some(since),
+        ..sample(10, "a", &[])
+    };
+    assert!(state.fold(&at(None, 50 * MIN), 51 * MIN));
+    assert_eq!(
+        state.advanced_at,
+        50 * MIN,
+        "claim start, not an old HEAD commit"
+    );
+    assert!(state.fold(&at(Some(52 * MIN), 50 * MIN), 52 * MIN));
+    assert_eq!(
+        (state.kinds.clone(), state.advanced_at),
+        (vec![Kind::Turn], 52 * MIN)
+    );
+}
+
 fn process(pid: i32, parent: i32, cwd: &str) -> Process {
     Process {
         pid,
@@ -116,6 +211,7 @@ fn process(pid: i32, parent: i32, cwd: &str) -> Process {
 #[test]
 fn only_the_members_own_processes_count_and_never_the_agent_itself() {
     let processes = Processes {
+        complete: true,
         list: vec![
             process(10, 1, "/elsewhere"),
             process(11, 10, "/slot/tree"),

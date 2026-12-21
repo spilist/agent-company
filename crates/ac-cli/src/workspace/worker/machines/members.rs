@@ -52,7 +52,7 @@ fn member_view(
         task: member.task.clone(),
         sortie: current_sortie(journal, member),
         class: crate::workspace::worker::generated::progress(
-            current && member.readable,
+            current && member.readable && member.advanced_at <= member.sampled_at,
             member.advanced_at,
             member.sampled_at,
             prev,
@@ -65,7 +65,7 @@ fn member_view(
 
 pub(in crate::workspace::worker) fn reported(base: &str) -> Result<Survey> {
     let (mut survey, _) = survey(base)?;
-    survey.members = crate::workspace::worker::progress::members(now());
+    survey.members = crate::workspace::worker::progress::members(base, now());
     Ok(survey)
 }
 
