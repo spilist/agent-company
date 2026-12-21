@@ -130,6 +130,7 @@ pub(crate) fn shell_path(root: PathBuf, bytes: &[u8]) -> Result<PathBuf, String>
 
 fn browser_install(checkout: &Path) -> Result<PathBuf, String> {
     let root = env::var_os("PLAYWRIGHT_BROWSERS_PATH")
+        .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .or_else(|| {
             env::var_os("HOME").map(|home| {
