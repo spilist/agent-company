@@ -183,7 +183,6 @@ fn worker_delivery_checks_the_receiver_without_replaying_a_replacement() {
     receiver("list", b"", 2);
     receiver("import", b"KEY=old", 0);
     verify(2);
-    // The receiver commits before reporting a transport failure.
     let lost = vault(
         a.path(),
         &[

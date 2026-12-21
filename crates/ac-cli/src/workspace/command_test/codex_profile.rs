@@ -1,3 +1,4 @@
+use super::codex_paths::vault;
 use super::*;
 use std::fs;
 
@@ -22,28 +23,8 @@ fn fixture(root: &Path) {
     fs::write(root.join("codex-profile"), "").unwrap();
 }
 
-fn vault(root: &Path, args: &[&str], document: &str) {
-    use std::io::Write;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .env("HOME", root)
-        .arg("vault")
-        .args(args)
-        .args(["ac", "worker-codex"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(document.as_bytes())
-        .unwrap();
-    assert!(child.wait().unwrap().success(), "vault {args:?}");
-}
-
 fn import_key(root: &Path, value: &str) {
-    vault(root, &["import"], &format!("export GATE_KEY='{value}'\n"));
+    vault(root, &format!("export GATE_KEY='{value}'\n"));
 }
 
 fn ac(root: &Path, args: &[&str]) -> Command {
@@ -156,18 +137,19 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     fs::set_permissions(&keys, PermissionsExt::from_mode(0o755)).unwrap();
     keyless("a vault others can read is not opened");
     fs::set_permissions(&keys, PermissionsExt::from_mode(0o700)).unwrap();
-    vault(&root, &["import"], "OTHER=value\n");
+    vault(&root, "OTHER=value\n");
     keyless("the vault lacks the variable, whatever a shell file or the environment holds");
-    vault(&root, &["import"], &format!("GATE_KEY={KEY} # note\n"));
+    vault(&root, &format!("GATE_KEY={KEY} # note\n"));
     assert_eq!(row(&root, |_| {})["account"], account);
-    vault(&root, &["delete"], "");
+    assert!(
+        ac(&root, &["vault", "delete", "ac", "worker-codex"])
+            .status()
+            .unwrap()
+            .success()
+    );
     keyless("no vault entry");
     let source = tempfile::tempdir().unwrap();
-    vault(
-        source.path(),
-        &["import"],
-        &format!("GATE_KEY={KEY} # note\n"),
-    );
+    vault(source.path(), &format!("GATE_KEY={KEY} # note\n"));
     let delivered = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("HOME", source.path())
         .args(["vault", "deliver", "ac", "worker-codex", "--", "env"])
