@@ -10,10 +10,27 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::Path,
+    process::Command,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 pub(super) const LABEL: &str = "Internal review required after external silence";
+
+fn boot_id() -> Result<String> {
+    if cfg!(target_os = "linux") {
+        Ok(fs::read_to_string("/proc/sys/kernel/random/boot_id")?)
+    } else if cfg!(target_os = "macos") {
+        let out = Command::new("/usr/sbin/sysctl")
+            .args(["-n", "kern.bootsessionuuid"])
+            .output()?;
+        if !out.status.success() {
+            return Err("Could not read the boot identifier".into());
+        }
+        Ok(String::from_utf8(out.stdout)?)
+    } else {
+        Err("Boot identifier is not defined on this platform".into())
+    }
+}
 
 fn sample(git: &Path, task: &str) -> std::path::PathBuf {
     git.join(format!("ac-review-wait-{}", digest(task.as_bytes())))
@@ -54,7 +71,7 @@ pub(super) fn collect(
             break;
         }
     }
-    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    let boot = boot_id()?;
     if boot.trim().is_empty() {
         return Err("Missing controller boot identifier".into());
     }

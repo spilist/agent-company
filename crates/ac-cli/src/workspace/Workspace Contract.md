@@ -29,7 +29,16 @@ The controller holds it for its lifetime; `workspace admin-apply` and `journal a
 Both controller startup and administrative mutation refuse while another writer holds the lock.
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
-`ac workspace upgrade` times one full workspace snapshot after the units come back and appends `{rev, at, ms, build?, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock with a stable lock file).
+`ac workspace upgrade` times five consecutive full workspace snapshots after the units come back and appends `{rev, at, ms, first_ms?, build?, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock with a stable lock file).
+The installer retains the median elapsed time with the diagnostics of that same read.
+The private `first_ms` retains the first elapsed time through validation retries and is absent on older single reads.
+The incident baseline records whether it uses medians, and an active incident records whether a median opened it.
+New openings against a legacy baseline require confirmation by the median, and an incident opened that way recovers only when the median recovers.
+An incident opened on a single read, including every stored one without that record, keeps comparing first reads through recovery.
+A median baseline requires a median observation.
+The board still compares adjacent recorded times and omits `first_ms`.
+A failed read leaves the attempt pending.
+Two isolated delays cannot dominate the median, although sustained contention can still raise it.
 Elapsed `ms` covers the same read as `show()` through the return of the view, before dropping it, checking the origin or recording the append time `at`.
 The optional private `build` records the approximate start in Unix milliseconds and counts of conversation threads, comments and proposals.
 Each [phase](<../../../../docs/design/reviews/Installed Read Timing.md>) has elapsed and installer thread CPU times in microseconds.
@@ -348,7 +357,7 @@ A peer omits idle observations when its controller lacks the feature. Older cont
 Without either field the ordinary journal wait still applies.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
-A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the existing `worker/<actor>` branch tip from either the local branch or the origin worker ref; otherwise the report is refused.
+A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the tip of the task's handoff branch, from either the local branch or the origin worker ref; otherwise the report is refused. The handoff branch is `worker/<actor>@<task>`, or `worker/ac-handoff-<digest>` when that pair has an uppercase letter, Git cannot name it or it exceeds 200 bytes, and `take` returns it as `handoff`. While that branch does not exist the session-wide `worker/<actor>` stands in for it, so members sharing a session name never need each other's branch.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
 Other conversation routes change without inventing a task revision.
@@ -445,6 +454,9 @@ The [board](board/waiting.rs) projects `waiting` once for the page and the text 
 [Board work](../journal/spec/Board/Work.lean) selects a reported task's judge or the assigned session of a conditional wait for an open goal outside Decisions.
 The projection joins visible conversations to their tasks by ID and keeps missing assignments explicit. The first read carries the bounded `home` projection and each goal’s latest accepted result and up to four of its oldest turns; the home card shows the summary by default and folds those turns behind Work details. Where that goal is visible, Waiting omits rows already shown there (`pulsed`).
 The brief's `waiting_tasks` retains its journal phase meaning.
+`ac workspace waits ENDPOINT CREDENTIAL_FILE` reads one authenticated `show` snapshot and returns those tasks in brief order with their latest title and full wait report.
+The report's `summary` gives the reason and `resume_when` gives the observable condition, including for an uncertain outcome.
+A mismatch between the brief and journal fails the read. No notice, acknowledgement or assignment changes.
 
 Each question carries its `state` for the viewer: `answered`, `superseded`, `stale`, `waiting` or `yours`.
 Each message carries its `mark`: `uncovered` when the adopted knowledge has not read it, else `recent` when the latest interpretation has not, else `covered`.

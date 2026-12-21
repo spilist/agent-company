@@ -279,6 +279,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 expected: *expected,
             };
             let mut result = run("", claim)?;
+            result["handoff"] = super::report_commit::handoff_branch(&request.actor, task).into();
             if assigned.is_none() || main_pickup {
                 threads::route(db, task, Some(&request.actor))?;
             }

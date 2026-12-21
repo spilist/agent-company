@@ -1,5 +1,6 @@
 use super::*;
 pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
+    let macos_scope = include_str!("../../../../../../tools/verification_scope.txt").trim();
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -45,7 +46,7 @@ pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
             "worker-a",
             json!({"operation":"report","task":task,"expected":w.basis_for(&task),
             "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":if name=="first" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"Verified locally"}},
+            "gate":{"status":"pass","observation":if name=="first" {macos_scope} else {"Verified locally"}},
             "evidence":[{"reference":marker,"observation":mode}]}),
         );
     }

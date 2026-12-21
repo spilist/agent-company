@@ -60,3 +60,6 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 .shell .send-written { position: fixed; bottom: var(--g5); left: calc(var(--side-w, var(--width-sidebar)) + var(--g7)); z-index: 10; }
 .shell .detached-notice { position: fixed; bottom: var(--g3); left: var(--g5); right: var(--g5); z-index: 35; }
 @media (max-width: 650px) { .shell .send-written { display: none; } .shell .notice, .shell .connect { flex-wrap: wrap; } }
+.repo-heading { display: flex; gap: var(--g3); align-items: baseline; }
+.repo-heading a { color: inherit; font-size: var(--fs-ui); }
+.repo-heading h1 { margin: var(--g1) 0 var(--g3); font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
