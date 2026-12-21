@@ -100,13 +100,48 @@ impl Decision {
 }
 
 impl Receipt {
-    fn internal(&self) -> bool {
+    pub(super) fn internal(&self) -> bool {
         self.evidence["observation"]
             .as_str()
             .is_some_and(|s| s.starts_with(super::absence::LABEL))
     }
     pub fn matches(&self, row: &Value) -> bool {
         self.evidence == *row
+    }
+
+    pub(super) fn names_external(&self, head: &str, base: &str) -> bool {
+        let reference = self.evidence["reference"].as_str().unwrap_or_default();
+        let prefix = format!("https://github.com/{}/pull/", super::manual::REPO);
+        let reference_ok = reference
+            .strip_prefix(&prefix)
+            .and_then(|s| s.split_once("#issuecomment-"))
+            .is_some_and(|(pr, id)| {
+                pr.parse::<u64>().is_ok_and(|n| n > 0) && id.parse::<u64>().is_ok_and(|n| n > 0)
+            });
+        let prefix = format!("Reviewed head: {head}, Base: {base}, review SHA256 ");
+        let digest = |s: &str| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        };
+        reference_ok
+            && self.evidence["observation"]
+                .as_str()
+                .and_then(|s| s.strip_prefix(&prefix))
+                .and_then(|s| s.split_once(", discussion SHA256 "))
+                .is_some_and(|(review, discussion)| digest(review) && digest(discussion))
+    }
+
+    pub(super) fn undecided(&self, view: &Value, task: &str, report: &str) -> bool {
+        view["comments"].as_array().is_some_and(|rows| {
+            !rows.iter().any(|c| {
+                generated::review_slot(
+                    c["thread"] == task,
+                    c["report"] == report,
+                    c["landing_review"] == true && c["main_at_write"] == true,
+                )
+            })
+        })
     }
 
     pub fn verdict(&self, view: &Value, task: &str, report: &str) -> (String, String) {
