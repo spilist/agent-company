@@ -296,11 +296,18 @@ fn a_shared_transaction_ends_with_its_build_when_the_only_reader_has_hung_up() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         let db = rusqlite::Connection::open(root.path().join("journal.sqlite3")).unwrap();
-        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE after_read(x) STRICT;")
+        db.busy_timeout(Duration::ZERO).unwrap();
+        db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE after_read(x INTEGER) STRICT;")
             .unwrap();
-        let busy: i64 = db
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(busy, 0, "a read transaction still holds the log");
+        let held = || -> i64 {
+            db.execute("INSERT INTO after_read VALUES (1)", []).unwrap();
+            db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(held(), 0, "a read transaction still holds the log");
+        let open = TaskReads::open(root.path(), None).unwrap();
+        assert_eq!(held(), 1, "this check would not notice an open transaction");
+        drop(open);
+        assert_eq!(held(), 0);
     });
 }

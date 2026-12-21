@@ -65,7 +65,8 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
 
 /// The board carries no messages. A waiting task is stopped only when someone wrote since, so
 /// `task_view` reads the conversation of each waiting task this session owns, and of no other.
-/// A conversation that cannot be read is named beside the rest and holds back only its own task.
+/// A conversation that cannot be read is named beside the rest and holds back only its own task;
+/// after two such reads the controller is not answering, and the rest are named without waiting.
 pub(super) fn stopped(
     board: &Value,
     task_view: impl Fn(&str) -> Result<Value>,
@@ -103,7 +104,11 @@ pub(super) fn stopped(
                     .is_some_and(|seen| !seen.iter().any(|s| s == actor))
         };
         let resumes = phase == Some("running")
-            || match task_view(id) {
+            || match if unread_tasks.len() < 2 {
+                task_view(id)
+            } else {
+                Err("not read after two failed reads".into())
+            } {
                 Ok(view) => rows(&view["comments"]).iter().any(unread),
                 Err(error) => {
                     unread_tasks.push(format!("{id}: {error}"));
