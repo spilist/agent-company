@@ -49,6 +49,8 @@ pub struct HomeGoal {
     pub held: u64,
     pub queued: u64,
     pub more: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<crate::workspace::schedule::GoalCheck>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -294,6 +296,7 @@ pub fn home(
             held,
             queued,
             more: goal.pulse.more,
+            check: None,
         });
     }
     let mut promises: Vec<_> = promises

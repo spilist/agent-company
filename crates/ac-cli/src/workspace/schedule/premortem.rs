@@ -3,7 +3,7 @@
 use super::{Result, generated};
 use crate::journal::generated::Phase;
 use crate::workspace::{
-    board, conversation, duty, landing, repositories, retro, task_time, threads,
+    board, conversation, duty, landing, retro, task_time, threads,
     types::{QuestionView, Thread},
     worker::outcome::Episode,
 };
@@ -13,14 +13,57 @@ use std::path::Path;
 
 pub(super) const DEVICE: &str = "goal-premortem";
 
+pub(super) enum Latest {
+    Sample(Value),
+    Failed,
+    None,
+}
+
+pub(super) fn failure(error: &str) -> (String, String) {
+    (
+        format!("Premortem sample failed: {error}"),
+        json!({"failed":{"error":error}}).to_string(),
+    )
+}
+
+pub(super) fn latest_attempt(db: &Connection) -> Result<Latest> {
+    let result: Option<String> = db
+        .query_row(
+            "SELECT result FROM workspace_schedule_runs WHERE device=?1 AND finished_at IS NOT NULL ORDER BY due_at DESC LIMIT 1",
+            [DEVICE],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    let Some(value) = result.and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
+        return Ok(Latest::None);
+    };
+    if value["goals"].is_object() {
+        Ok(Latest::Sample(value))
+    } else if value["failed"].is_object() {
+        Ok(Latest::Failed)
+    } else {
+        Ok(Latest::None)
+    }
+}
+
 pub(super) fn latest(db: &Connection) -> Result<Option<Value>> {
-    let result: Option<String> = db.query_row(
-        "SELECT result FROM workspace_schedule_runs WHERE device=?1 AND finished_at IS NOT NULL ORDER BY due_at DESC LIMIT 1",
-        [DEVICE], |r|r.get(0)).optional()?.flatten();
-    // Older generic timer runs carried only a status word.
-    Ok(result
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .filter(|v| v["goals"].is_object()))
+    let mut statement = db.prepare(
+        "SELECT result FROM workspace_schedule_runs WHERE device=?1 AND finished_at IS NOT NULL ORDER BY due_at DESC",
+    )?;
+    let mut rows = statement.query([DEVICE])?;
+    while let Some(row) = rows.next()? {
+        let Some(result) = row.get::<_, Option<String>>(0)? else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&result) else {
+            continue;
+        };
+        if value["goals"].is_object() {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
 }
 
 fn pickup(task: &str, revision: u64, generation: u64) -> String {
@@ -80,7 +123,7 @@ fn pickup_age_counts_only_complete_seconds() {
     assert_eq!(pickup_age(since, "2026-01-01T03:00:00.501Z"), Some(10800));
 }
 
-fn pause<C>(
+pub(super) fn pause<C>(
     db: &Connection,
     threads: &[Thread<C>],
     questions: &[QuestionView],
@@ -100,30 +143,18 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     let journal = crate::workspace::store::read_journal(db, root)?;
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
-    let mains = crate::workspace::lifecycle::Mains::read(db)?;
-    let mut goals = board::goals(
-        &journal,
-        &threads,
-        &questions,
-        repositories::placement::current(db)?,
-        crate::workspace::worker::holdings::starts(root, &journal),
-        &mains,
-    );
-    let mut hints = json!({});
-    let records = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
-    let installed = crate::workspace::perf::installed_rev(root);
-    board::queue_steps(
+    let (goals, facts) = super::observed::work(
         db,
-        installed.as_deref(),
-        &records,
-        &mut goals,
-        Some(&mut hints),
+        &journal,
+        (&threads, &questions),
+        crate::workspace::worker::holdings::starts(root, &journal),
+        crate::workspace::perf::installed_rev(root).as_deref(),
     )?;
     let main = duty::ensure_main_conversation(db)?;
     let prior = latest(db)?.unwrap_or_default();
     let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"goals":{},"reports":{},"checks":{},"departures":{}});
     let mut risks = 0;
-    for mut goal in goals {
+    for goal in goals {
         let id = &goal.mission;
         let before = &prior["goals"][id]["accepted"];
         if !generated::include_goal(goal.closed, prior["goals"][id]["closed"] == false) {
@@ -145,14 +176,9 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
         let previous = &prior["goals"][id];
         let mut open = json!({});
         for task in tasks.filter(|t| !board::generated::finished(t.state.phase)) {
-            let route = threads.iter().find(|t| t.id == task.id);
-            let owner = task
-                .sorties
-                .iter()
-                .find(|s| Some(&s.id) == task.current_sortie.as_ref());
             let work = goal
                 .work
-                .iter_mut()
+                .iter()
                 .find(|w| w.task == task.id)
                 .ok_or("Missing goal work")?;
             let report_pause = if work.phase == Phase::Reported {
@@ -167,13 +193,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             } else {
                 None
             };
-            work.apply_hold(report_pause.is_some());
-            open[&task.id] = json!({
-                "phase":work.phase,"standing":work.standing,"step":work.step(),"revision":task.state.revision,
-                "generation":task.state.generation,
-                "session":route.and_then(|t|t.session.as_ref()),"owner":owner.map(|s|&s.owner),
-                "sortie":task.current_sortie,"judge":work.judge,"report":task.latest_report
-            });
+            open[&task.id] = super::observed::observation(task, work, &threads, &facts);
 
             // A rejection can return a new generation to the same revision.
             let ready = task.state.phase == Phase::Ready;
@@ -252,7 +272,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 main.is_some() && author.is_none(),
             );
             let judge = &work.judge;
-            let queue = &hints[report];
+            let queue = &facts.hints[report];
             let step = work.step().unwrap_or_default();
             let mut action = generated::follow_up(
                 paused.is_some(),
