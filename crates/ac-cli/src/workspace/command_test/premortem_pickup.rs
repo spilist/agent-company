@@ -173,6 +173,8 @@ fn a_sample_cannot_clear_later_work_or_cover_an_equal_size_replacement() {
         .unwrap()
         .to_owned();
     let replaced = goal_check(&w, &mission);
+    assert_eq!(replaced["items"][0]["task"], task);
+    assert_eq!(replaced["items"][0]["changed"], true);
     assert_eq!(
         (
             replaced["state"].as_str(),

@@ -297,8 +297,6 @@ pub(super) fn read_goal(
     Ok(check)
 }
 
-/// Whether the sample still covers the task: its stored observation equals the one rebuilt now
-/// and the sampled row's pause, when there is one, is still the current pause.
 fn matches(
     db: &Connection,
     threads: &[Thread],
@@ -326,8 +324,6 @@ fn matches(
     Ok(*sample == current)
 }
 
-/// Attaches each goal's reading of the last sample. `questions` are every question read for no
-/// viewer, as the sample read them; `starts` and `installed` are the snapshot's own reads.
 pub(in crate::workspace) fn read(
     db: &Connection,
     journal: &Journal,
@@ -361,7 +357,6 @@ pub(in crate::workspace) fn read(
         .iter()
         .flat_map(|g| g.work.iter().map(|w| (w.task.as_str(), w)))
         .collect();
-    // The first sampled row of each task: its pause and the queue evidence it recorded.
     let mut sampled: HashMap<&str, &Value> = HashMap::new();
     for bucket in ["checks", "reports"] {
         for row in sample[bucket]
@@ -389,8 +384,7 @@ pub(in crate::workspace) fn read(
                 .copied()
                 .filter(|t| t.mission == goal.mission)
                 .collect();
-            let mut matched = 0u64;
-            let mut moved = HashSet::new();
+            let mut held = HashSet::new();
             for (id, old) in open {
                 let Some(task) = active.get(id.as_str()).copied() else {
                     continue;
@@ -413,17 +407,13 @@ pub(in crate::workspace) fn read(
                     (work, &facts),
                     (pause, landing),
                 )? {
-                    matched += 1;
-                } else {
-                    moved.insert(id.as_str());
+                    held.insert(id.as_str());
                 }
             }
-            // A sampled row whose task is current but no longer as sampled gives past advice.
             for item in &mut check.items {
-                item.changed = moved.contains(item.task.as_str())
-                    || (!open.contains_key(&item.task)
-                        && current.iter().any(|t| t.id == item.task));
+                item.changed = !held.contains(item.task.as_str());
             }
+            let matched = held.len() as u64;
             let current_open = current.len() as u64;
             if matched != current_open || matched != open.len() as u64 {
                 check.changed_open = Some(current_open.saturating_sub(matched));

@@ -1,11 +1,6 @@
-//! Each sampled task's observation as the goal check compares it: a change to a fact the next
-//! action depends on marks the sampled advice as past until the next sample, and nothing else does.
 use super::pickup::goal_check;
 use super::*;
 use rusqlite::params;
-
-/// A queue change on the same report leaves phase, revision, judge and hold as they were, yet
-/// the sampled next names the old queue state: the check reads changed until the next sample.
 #[test]
 fn a_landing_change_on_the_same_report_marks_the_sampled_advice_historical() {
     let mut w = Workspace::new();
@@ -26,7 +21,6 @@ fn a_landing_change_on_the_same_report_marks_the_sampled_advice_historical() {
         json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
     );
     w.apply("report-own","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":"ws-take-own","summary":"Delivered.","commit":"1".repeat(40),"gate":{"status":"pass","observation":"Verified"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
-    // A neighbour in the same goal that nothing changes keeps its sampled advice current.
     let neighbour = w.apply("neighbour", "worker-a", work(&w, &main, &mission))["result"]["object"]
         .as_str()
         .unwrap()
@@ -73,9 +67,6 @@ fn a_landing_change_on_the_same_report_marks_the_sampled_advice_historical() {
     assert!(item["changed"].is_null());
     let next = item["next"].as_str().unwrap().to_owned();
     assert!(next.contains("saved head aaaaaaaa"), "{next}");
-
-    // A sample from the writer before landing and reviewer were observed still covers the same
-    // facts: its report row's evidence stands in for the missing key.
     let current = db
         .query_row(
             "SELECT result FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=?1",
@@ -101,8 +92,6 @@ fn a_landing_change_on_the_same_report_marks_the_sampled_advice_historical() {
     };
     store(&older);
     assert!(goal_check(&w, &mission)["changed_open"].is_null());
-
-    // The queue saved another head: only the evidence the advice names moved.
     saved('c', None);
     assert_eq!(goal_check(&w, &mission)["state"], "changed", "older sample");
     store(&serde_json::from_str(&current).unwrap());
@@ -134,8 +123,6 @@ fn a_landing_change_on_the_same_report_marks_the_sampled_advice_historical() {
             .unwrap()
             .contains("saved head cccccccc")
     );
-
-    // Landing parks the report: only the row's standing moves, its step stays empty.
     saved('c', Some("conflict with main"));
     let parked = goal_check(&w, &mission);
     assert_eq!(parked["state"], "changed");
@@ -149,9 +136,6 @@ fn a_landing_change_on_the_same_report_marks_the_sampled_advice_historical() {
     assert_eq!(reason["changed_open"], 1);
     assert_eq!(row(&reason, &task)["changed"], true);
 }
-
-/// Revoking the designated reviewer's assessment authority turns the live action into a hold while
-/// the named judge stays the same, so the sampled advice to assess is past advice.
 #[test]
 fn a_revoked_reviewer_marks_the_sampled_assessment_advice_historical() {
     let mut w = Workspace::new();
@@ -191,6 +175,26 @@ fn a_revoked_reviewer_marks_the_sampled_assessment_advice_historical() {
     let covered = goal_check(&w, &mission);
     assert!(covered["changed_open"].is_null(), "{covered}");
     assert!(covered["items"][0]["changed"].is_null());
+    db.execute(
+        "UPDATE workspace_schedule_runs SET result=json_remove(result,?1,?2) WHERE device='goal-premortem' AND due_at=10800",
+        params![
+            format!("$.goals.{mission}.open.{id}.reviewer"),
+            format!("$.goals.{mission}.open.{id}.landing")
+        ],
+    )
+    .unwrap();
+    let stored: Value = serde_json::from_str(
+        &db.query_row(
+            "SELECT result FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=10800",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let entry = stored["goals"][&mission]["open"][&id].as_object().unwrap();
+    assert!(entry.contains_key("phase") && !entry.contains_key("reviewer"));
+    assert!(goal_check(&w, &mission)["changed_open"].is_null());
     w.apply(
         "revoke",
         "commander",

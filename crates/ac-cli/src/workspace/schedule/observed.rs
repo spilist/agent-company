@@ -1,6 +1,3 @@
-//! The action-relevant facts of open work as the premortem samples them. The sample stores each
-//! task's observation and the goal check rebuilds it the same way; the sample covers the task only
-//! while the two are equal, so a fact that changes the next action needs adding here once.
 use super::Result;
 use crate::journal::{Journal, types::Task};
 use crate::workspace::{
@@ -11,11 +8,6 @@ use crate::workspace::{
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-
-/// The Board's rows for no viewer, with the landing queue's step and each report's recorded wait,
-/// so a respondent's own labels never differ from the sample, and the queue evidence by report.
-/// Collecting the evidence also reads the queue when serial landing is off, as the sample always has.
-/// The caller reads `starts` and `installed` once, so a snapshot's board and its check agree.
 pub(super) fn work(
     db: &Connection,
     journal: &Journal,
@@ -51,17 +43,10 @@ pub(super) fn work(
     }
     Ok((goals, Facts { hints, reviewers }))
 }
-
-/// What the rows alone do not say: the queue evidence by report, and each report's designated
-/// reviewer with current assessment authority, whose absence turns the next action into a hold.
 pub(super) struct Facts {
     pub hints: Value,
     reviewers: HashMap<String, String>,
 }
-
-/// One task's observation: who holds it, at which revision, what its row says to do next, the
-/// saved queue evidence its advice names and who may assess its report now. Every key is always
-/// written, so a missing key marks a sample written before that fact was observed.
 pub(super) fn observation(
     task: &Task,
     work: &board::GoalWork,
@@ -85,18 +70,18 @@ pub(super) fn observation(
         "landing":landing,"reviewer":facts.reviewers.get(&task.id)
     })
 }
-
-/// Whether a stored observation still holds. A key an older sample lacks is compared with what
-/// that sample recorded elsewhere (its report row's `landing`), or else left out: the sample never
-/// claimed it.
 pub(super) fn holds(stored: &Value, now: &Value, sampled_landing: Option<&Value>) -> bool {
     let (Some(stored), Some(now)) = (stored.as_object(), now.as_object()) else {
         return false;
     };
+    let reported = now.get("phase") == Some(&json!("reported"));
     stored.keys().all(|key| now.contains_key(key))
-        && now.iter().all(|(key, value)| match stored.get(key) {
-            Some(old) => old == value,
-            None if key == "landing" => sampled_landing.unwrap_or(&Value::Null) == value,
-            None => true,
-        })
+        && now
+            .iter()
+            .all(|(key, value)| match (stored.get(key), key.as_str()) {
+                (Some(old), _) => old == value,
+                (None, "landing") => sampled_landing.unwrap_or(&Value::Null) == value,
+                (None, "reviewer") => !(reported && value.is_null()),
+                (None, _) => false,
+            })
 }
