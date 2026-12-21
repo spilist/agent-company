@@ -121,6 +121,9 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
             .any(|question| question["body"] == "QUESTION-AFFECTING-THE-TASK")
     );
     let (mut brief, mut whole) = (focused["main_brief"].clone(), full["main_brief"].clone());
+    // A delivery tick may record the main receiver between the two reads; peer visibility is checked in inbox_board_test.
+    brief.as_object_mut().unwrap().remove("main_receiver");
+    whole.as_object_mut().unwrap().remove("main_receiver");
     let rows = |brief: &mut Value| brief["waiting_delivery"].take().as_array().unwrap().clone();
     let (narrow, wide) = (rows(&mut brief), rows(&mut whole));
     assert_eq!(brief, whole);
