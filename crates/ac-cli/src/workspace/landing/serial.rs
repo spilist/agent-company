@@ -207,10 +207,7 @@ fn publish(
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
     if moved && pr["state"] != "open" {
-        return Err(format!(
-            "Bound PR #{number} on {base} is not open after main moved. Reconcile it"
-        )
-        .into());
+        return Err(format!("Superseded PR #{number} on {base} is not open. Reconcile it").into());
     }
     if !confirmed && pr["state"] == "open" && (moved || pr["base"]["sha"] == base) {
         super::checks::confirm(
@@ -396,6 +393,7 @@ pub(super) fn advance(
     key: &Path,
     work: &Work,
     check: &Value,
+    rerun: Option<(Option<&str>, u64)>,
 ) -> Result<Value> {
     let repo = checkout()?;
     let gh = GitHub {
@@ -435,6 +433,7 @@ pub(super) fn advance(
     };
     loop {
         let merged = facts["merged_commit"].as_str();
+        let (failed, why) = super::rerun::failure(rerun, &facts);
         let action = generated::serial_action(
             held,
             merged.is_some(),
@@ -442,14 +441,17 @@ pub(super) fn advance(
             facts["conflict"] == true,
             facts["review"] == "blocker",
             !facts.is_null(),
-            &facts["ci"].as_str().map(str::to_owned),
+            failed,
         );
         match action {
             Action::Open => {
                 facts = observe(publish(root, &repo, &gh, actor, key, work, check));
                 held = pending.try_exists()?;
             }
-            Action::Wait | Action::Retry => {
+            Action::Wait | Action::Retry | Action::Rerun => {
+                if action == Action::Retry && failed == generated::Failure::Spent {
+                    facts["rerun"] = json!(why);
+                }
                 facts["queue"] = json!(held);
                 facts["action"] = json!(action);
                 return Ok(facts);

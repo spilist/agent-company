@@ -112,7 +112,10 @@ pub(super) fn request_gate_retry(
     let text = format!(
         "보고 {report}의 게이트가 실패했습니다: {observed} 같은 커밋 {commit}에서 전체 검증을 다시 실행하고 통과한 결과를 새 보고로 남겨 주세요. 자동 재검증은 이 커밋에 한 번만 시도합니다."
     );
-    repair::gate_retry(db, root, actor, &work, text)
+    let spent = format!(
+        "보고 {report}의 게이트가 같은 커밋 {commit}에서 다시 실패했습니다: {observed} 자동 재검증은 커밋마다 한 번이라 다시 요청하지 않습니다. 실패를 고친 새 커밋으로 보고하거나, 같은 실패가 되풀이되는 까닭을 메인에게 알려 주세요."
+    );
+    repair::gate_retry(db, root, actor, &work, text, spent)
 }
 
 fn arrival_block_reason(main: &Result<String>, block: &Value) -> Option<String> {
@@ -152,6 +155,13 @@ fn tick(
     let token = fs::read_to_string(key)?;
     let actor = credentials::authenticate(root, token.trim())
         .ok_or("Invalid landing supervisor credential")?;
+    let handoff = if checked.is_none() {
+        super::handoff::pass(root, provider, &actor, &|| {
+            crate::workspace::worker::resume::held_saved(root)
+        })
+    } else {
+        Vec::new()
+    };
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     if lifecycle::main_session(&tx)?.as_deref() != Some(&actor)
@@ -176,6 +186,8 @@ fn tick(
         CREATE TRIGGER IF NOT EXISTS landing_fence_grant_delete BEFORE DELETE ON workspace_grants WHEN OLD.session=(SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) AND EXISTS(SELECT 1 FROM landing_install_fence) BEGIN SELECT RAISE(ABORT,'Main authority is held while landing is in flight'); END;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_queue_attempt(task TEXT PRIMARY KEY, report TEXT NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL) STRICT;")?;
+    let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN run TEXT;");
+    let _ = tx.execute_batch("ALTER TABLE landing_rerun ADD COLUMN asked INTEGER;");
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
@@ -214,6 +226,26 @@ fn tick(
             let Some(commit) = item["commit"].as_str() else {
                 continue;
             };
+            let work = Work {
+                task: id.into(),
+                report: report.into(),
+                commit: commit.into(),
+            };
+            tx.execute_batch("SAVEPOINT reconcile_retry")?;
+            let status = match repair::progress(&tx, root, &actor, &work) {
+                Ok(status) => status,
+                Err(error) => {
+                    tx.execute_batch("ROLLBACK TO reconcile_retry; RELEASE reconcile_retry")?;
+                    untold.push(format!(
+                        "Landing progress for report {report} held. {error}"
+                    ));
+                    continue;
+                }
+            };
+            tx.execute_batch("RELEASE reconcile_retry")?;
+            if status.as_deref() == Some("retry") {
+                continue;
+            }
             if serial && !serial::eligible(&tx, item)? {
                 if request_gate_retry(&tx, root, &actor, id, report, commit, item)? {
                     untold.push(format!(
@@ -222,38 +254,19 @@ fn tick(
                 }
                 continue;
             }
-            let status: Option<String> = tx
-                .query_row(
-                    "SELECT status FROM landing_progress WHERE task=?1 AND report=?2",
-                    [id, report],
-                    |r| r.get(0),
-                )
-                .optional()?;
             if !pending(status.as_deref()) {
                 // Only the ac queue holds a report on the Board; elsewhere the judge's turn never changed.
-                if serial && status.as_deref() == Some("done") {
-                    let work = Work {
-                        task: id.into(),
-                        report: report.into(),
-                        commit: commit.into(),
-                    };
-                    if let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
-                    {
-                        untold.push(format!(
-                            "Assessment notice for report {report} not recorded. {error}"
-                        ));
-                    }
+                if serial
+                    && status.as_deref() == Some("done")
+                    && let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
+                {
+                    untold.push(format!(
+                        "Assessment notice for report {report} not recorded. {error}"
+                    ));
                 }
                 continue;
             }
-            candidates.push((
-                item["recorded_at"].as_str().unwrap_or("").to_owned(),
-                Work {
-                    task: id.into(),
-                    report: report.into(),
-                    commit: commit.into(),
-                },
-            ));
+            candidates.push((item["recorded_at"].as_str().unwrap_or("").to_owned(), work));
         }
     }
     candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.report.cmp(&b.1.report)));
@@ -280,24 +293,11 @@ fn tick(
             params![task, report],
             |r| r.get(0),
         )?;
-        if serial && tx.table_exists(None, "landing_checks")? {
-            let prior = Work {
-                task: task.clone(),
-                report: report.clone(),
-                commit: String::new(),
-            };
-            let check = checks::snapshot(&tx, &prior)?;
-            if !fenced && checks::unresolved(&check) {
-                candidates.retain(|(_, work)| work.task != task);
-                if checks::stale_unresolved(&tx, &prior)? {
-                    untold.push(format!(
-                        "Reconcile the stale publication of withdrawn report {report}"
-                    ));
-                } else {
-                    withdrawn.push((prior, check["binding"]["head"].clone()));
-                }
-                continue;
-            }
+        if serial
+            && !fenced
+            && checks::orphaned(&tx, &task, &report, &mut candidates, &mut withdrawn)?
+        {
+            continue;
         }
         if fenced || (!serial && root.join("landing-install.json").exists()) {
             tx.commit()?;
@@ -313,6 +313,7 @@ fn tick(
     }
     let mut pass = checks::Pass::default();
     pass.reasons.extend(untold);
+    pass.reasons.extend(handoff);
     if serial {
         checks::prepare(&tx)?;
         let checkout = serial::checkout()?;

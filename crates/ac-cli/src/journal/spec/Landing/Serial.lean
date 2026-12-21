@@ -35,4 +35,13 @@ theorem claims_stay_within_two_lanes (single reentry reentering : Bool) (held : 
 theorem one_failure_leaves_a_lane (reentering : Bool) :
     serialRoom false false reentering 1 = true := by cases reentering <;> decide
 
+/-- Only a completed, stable external review with no main decision may yield its lane. -/
+def serialReviewWait (external absent stable current mergeable noHold : Bool) : Bool :=
+  external && absent && stable && current && mergeable && noHold
+
+theorem serial_review_wait_requires_evidence (e a s c m h : Bool) :
+    serialReviewWait e a s c m h = true ↔
+      e = true ∧ a = true ∧ s = true ∧ c = true ∧ m = true ∧ h = true := by
+  cases e <;> cases a <;> cases s <;> cases c <;> cases m <;> cases h <;> decide
+
 end AcLanding

@@ -147,6 +147,14 @@ impl Queue {
             &json!({"jobs":[{"name":"rust","conclusion":"failure"}]}),
         );
         self.ci(lane, "completed", json!("failure"));
+        self.wait("one rerun", || {
+            self.lines("reruns").contains(&lane.run().to_string())
+        });
+        let file = format!("lanes/ci-{}", lane.head);
+        let mut runs: Value =
+            serde_json::from_slice(&fs::read(self.root.join(&file)).unwrap()).unwrap();
+        runs["workflow_runs"][0]["run_attempt"] = json!(2);
+        self.save(&file, &runs);
     }
 
     fn merge_of(&self, lane: &Lane) -> (String, String) {

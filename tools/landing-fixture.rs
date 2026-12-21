@@ -35,6 +35,10 @@ fn record_argc_then_nul_terminated_argv(args: &[&str]) {
     }
 }
 fn github(dir: &Path, args: &[&str]) {
+    if let ["run", "rerun", run, "--failed", ..] = args {
+        writeln!(append(&dir.join("reruns")), "{run}").unwrap();
+        return;
+    }
     let [
         "api",
         "--hostname",

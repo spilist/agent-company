@@ -37,7 +37,7 @@ pub(in crate::workspace) fn prepare(db: &Connection) -> Result<()> {
 mod lanes;
 #[path = "publication.rs"]
 mod publication;
-pub(super) use lanes::{select, single_lane, stop_withdrawn};
+pub(super) use lanes::{orphaned, select, single_lane, stop_withdrawn};
 pub(super) use publication::*;
 
 fn position(db: &Connection, work: &Work) -> Result<(u64, u64)> {
