@@ -28,6 +28,11 @@ fn one_pass(w: &Workspace) {
 fn silent_controller(peers: &[&str], more: &[&str]) -> Workspace {
     let mut w = controller(peers, more);
     w.stop();
+    let project = w.directory.path().join("controller-project");
+    fs::create_dir_all(&project).unwrap();
+    git(&project, &["init", "--quiet"]);
+    git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
+    fs::write(w.directory.path().join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
     fs::write(w.directory.path().join("silence-fast"), "").unwrap();
     w.start();
     roster(&w, peers);
@@ -44,20 +49,14 @@ fn said(view: &Value, id: &str) -> Vec<String> {
 
 #[test]
 fn a_silent_peer_loses_its_task_fenced_and_another_host_continues_from_its_pushed_commit() {
-    let mut w = silent_controller(&["fixture", "peer-c"], &[]);
+    let w = silent_controller(&["fixture", "peer-c"], &[]);
     let peer = Peer::new(&w);
     let root = w.directory.path().to_path_buf();
     let origin = root.join("origin.git");
     let project = root.join("controller-project");
     fs::create_dir_all(&origin).unwrap();
     git(&origin, &["init", "--quiet", "--bare"]);
-    fs::create_dir_all(&project).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
     git(&project, &["remote", "add", "origin", origin.to_str().unwrap()]);
-    fs::write(root.join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
-    restart(&mut w);
-    roster(&w, &["fixture", "peer-c"]);
     switch(&w, "on", true, &[], 0);
     peer.stand.set(vec![peer.shell()]);
     let start = peer.step(&w);
@@ -144,6 +143,8 @@ fn a_machine_heard_within_the_threshold_or_before_observation_keeps_its_work() {
     set(&w, "silence_alive_at", time() - MINUTE);
     until("the silent reservation to end", || ledger(&w).iter().any(|(n, _, s)| *n == name && s == "finished").then_some(()));
     assert_eq!(get_ms(&w, "silence_since"), Some(now - 120 * MINUTE));
+    let words = said(&w.show(), TASK);
+    assert!(words.len() == 1 && words[0].contains("Checkpoint unverified: origin could not be read"), "{words:?}");
     until("an outage to restart observation", || {
         set(&w, "silence_alive_at", time() - 10 * MINUTE);
         one_pass(&w);
