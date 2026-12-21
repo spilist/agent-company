@@ -82,6 +82,8 @@ pub(super) fn take(
         expected: *expected,
     };
     let mut result = run("", claim)?;
+    result["handoff"] =
+        crate::workspace::report_commit::handoff_branch(&request.actor, task).into();
     if route.reroute || route.resume {
         threads::route(db, task, Some(&request.actor))?;
     }

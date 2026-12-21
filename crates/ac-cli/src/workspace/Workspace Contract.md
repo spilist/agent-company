@@ -356,7 +356,7 @@ A released wait counts as ready for pickup on Home and in the pulse, and leaves 
 The [premortem](schedule/premortem.rs) raises a released wait that nobody takes, counted from its release.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
-A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the existing `worker/<actor>` branch tip from either the local branch or the origin worker ref; otherwise the report is refused.
+A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the tip of the task's handoff branch, from either the local branch or the origin worker ref; otherwise the report is refused. The handoff branch is `worker/<actor>@<task>`, or `worker/ac-handoff-<digest>` when that pair has an uppercase letter, Git cannot name it or it exceeds 200 bytes, and `take` returns it as `handoff`. While that branch does not exist the session-wide `worker/<actor>` stands in for it, so members sharing a session name never need each other's branch.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
 Other conversation routes change without inventing a task revision.
