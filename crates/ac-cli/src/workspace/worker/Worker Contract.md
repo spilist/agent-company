@@ -524,7 +524,7 @@ A machine heading opens its check time and missing executables, including CLIs a
 The API's `availability` names each of these states instead of one `Unavailable`.
 A status with a profile also shows its name and provider ID, and the reason when its usage cannot be read.
 **At limit** means a current quota check found no allowance left.
-Pi shows its OpenGateway balance and key state in the Pi row summary and each machine cell, with **Suspended**, **No credit**, **Credits failed** or **Stale** when applicable, and selecting the cell shows the current USD balance, credit line, available balance, applicable model credits and expiry, key status and spending limits with their separate spend and observation times; failures clear on a fresh successful survey and per-machine readings are never added together.
+Pi shows its OpenGateway balance and key state in the Pi row summary and each machine cell, with **Suspended**, **No credit**, **Limit exhausted**, **Credits failed** or **Stale** when applicable, and selecting the cell shows the current USD balance, credit line, available balance, applicable model credits and expiry, key status and spending limits with their separate spend and observation times; failures clear on a fresh successful survey and per-machine readings are never added together.
 A date below the status identifies the last real report, marked ↻ when it came from an automatic start.
 Select a status to read the reason, full timestamp, automatic pickup, tests and task links.
 The question mark beside Auto explains readiness, dates, the automatic mark and why peers stay unconfirmed.

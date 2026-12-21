@@ -972,6 +972,46 @@ test('Pi shows available credit from a fit machine and keeps skipped evidence se
   await expect(row).not.toContainText('Active');
 });
 
+test('an exhausted hard spending window shows Limit exhausted beside a positive balance, unlike a soft or reset one', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  const at = Date.now();
+  const spent = (resets: number) => ({ limit_micros: 1_500_000, spent_micros: 1_500_000, remaining_micros: 0, resets_at: resets });
+  const reading = (host: string, enforcement: string, resets: number) => ({
+    host, cli: 'pi', checked_at: at, ...piCredit(at, {
+      model_credits: [], spending_limit: { enforcement, daily: spent(resets), weekly: null, monthly: null, as_of: at - 30_000 },
+    }),
+  });
+  await connectPiCredits(page, route => route.fulfill({ json: {
+    updated_at: at, accounts: [], credits: [reading('local', 'hard', at + 3_600_000), reading('laptop', 'soft', at + 3_600_000), reading('server', 'hard', at - 60_000)],
+  } }), at);
+  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+  const panel = page.locator('.rail-panel');
+  const row = panel.locator('tbody tr').filter({ has: page.locator('[data-credit-cell="local:pi"]') });
+  const summary = row.locator('.brief');
+  const cell = (host: string) => row.locator(`[data-credit-cell="${host}:pi"]`);
+  await expect(summary).toContainText('$12.340000 · Limit exhausted');
+  await expect(summary).toHaveClass(/expired/);
+  await expect(summary).not.toContainText('Active');
+  await expect(cell('local')).toContainText('Limit exhausted');
+  await expect(cell('local')).toContainText('$12.340000');
+  await expect(cell('local')).toHaveClass(/warn/);
+  await expect(cell('local')).not.toContainText('Ready');
+  await cell('local').click();
+  const detail = page.getByRole('region', { name: 'CLI details' });
+  await expect(detail).toContainText('OpenGateway credits · Limit exhausted');
+  await expect(detail).toContainText('Balance $12.340000 USD');
+  await expect(detail).toContainText('$0.000000 remaining');
+  expect(await panel.evaluate(el => [...el.querySelectorAll('.grid, .credit, .brief, .sample')].every(child => child.scrollWidth <= child.clientWidth))).toBe(true);
+  for (const host of ['laptop', 'server']) {
+    await expect(cell(host)).toContainText('Ready');
+    await expect(cell(host)).not.toContainText('Limit exhausted');
+    await cell(host).click();
+    await expect(detail).toContainText('OpenGateway credits · Active');
+  }
+  await expect(summary).toContainText('+2 machines');
+  await expect(summary).not.toContainText('need check');
+});
+
 test('a newer Pi survey failure warns without displacing a fresh eligible snapshot', async ({ page }) => {
   await page.clock.install();
   const at = Date.now();

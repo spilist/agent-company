@@ -171,6 +171,7 @@ If all matching readings belong to ineligible machines, the summary shows **No e
 The summary and cells show available USD, labelled **Available** when it differs from the general balance.
 Selecting a cell shows that machine's general balance, credit line, available balance, applicable `deepseek/deepseek-v4.1-flash-eco` model credits with expiry, key status and reason, each spending window's limit, spent, remaining and reset time, the separate spend `as_of` time and local observation time.
 A fresh suspended or empty credit shows **Suspended** or **No credit**.
+An active key with credit whose hard spending window has nothing remaining before its reset shows **Limit exhausted** beside the unchanged balance; a soft limit or a window whose reset has passed does not.
 **Credits failed** and **Stale** clear on the next successful survey.
 The workspace uses stored machine surveys, preserves the existing allowlist admission rules and never sums machine values or converts them to percentages.
 

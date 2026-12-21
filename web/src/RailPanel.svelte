@@ -89,6 +89,7 @@
     if (credit.error) return ['Credits failed', 'OpenGateway credit check failed: ' + creditError(credit.error)];
     if (!credit.snapshot) return undefined;
     if (credit.snapshot.keyStatus === 'suspended') return ['Suspended', 'The OpenGateway key is suspended' + (credit.snapshot.suspensionReason === 'insufficient_balance' ? ': insufficient balance.' : '.') + ' Starts still follow this machine\'s account allowlist.'];
+    if (creditLabel(credit, now) === 'Limit exhausted') return ['Limit exhausted', 'The OpenGateway key has used up its hard spending limit until the window resets; the balance is shown separately. Starts still follow this machine\'s account allowlist.'];
     if (!creditUsable(credit, now)) return ['No credit', 'No available OpenGateway balance or usable model credit. Starts still follow this machine\'s account allowlist.'];
     return undefined;
   }

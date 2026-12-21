@@ -136,10 +136,20 @@ export function usableModelCredits(snapshot: CreditSnapshot, now: number) {
   return snapshot.modelCredits.filter(m => m.expiresAt > now && m.remainingMicros > 0);
 }
 
+function limitExhausted(snapshot: CreditSnapshot, now: number) {
+  const limit = snapshot.spendingLimit;
+  return limit?.enforcement === 'hard'
+    && [limit.daily, limit.weekly, limit.monthly].some(w => !!w && w.remainingMicros === 0 && w.resetsAt > now);
+}
+
+function hasCredit(snapshot: CreditSnapshot, now: number) {
+  return snapshot.availableMicros > 0 || usableModelCredits(snapshot, now).length > 0;
+}
+
 export function creditUsable(c: Credit, now: number, failed = false) {
   if (creditStale(c, now, failed) || c.error || !c.snapshot) return false;
   if (c.snapshot.keyStatus !== 'active') return false;
-  return c.snapshot.availableMicros > 0 || usableModelCredits(c.snapshot, now).length > 0;
+  return hasCredit(c.snapshot, now) && !limitExhausted(c.snapshot, now);
 }
 
 export function creditLabel(c: Credit, now: number, failed = false) {
@@ -147,7 +157,8 @@ export function creditLabel(c: Credit, now: number, failed = false) {
   if (c.error) return creditError(c.error);
   if (!c.snapshot) return 'No reading';
   if (c.snapshot.keyStatus === 'suspended') return 'Suspended';
-  return creditUsable(c, now, failed) ? 'Active' : 'No credit';
+  if (creditUsable(c, now, failed)) return 'Active';
+  return c.snapshot.keyStatus === 'active' && hasCredit(c.snapshot, now) ? 'Limit exhausted' : 'No credit';
 }
 
 export function availableCredit(snapshot: CreditSnapshot) {
