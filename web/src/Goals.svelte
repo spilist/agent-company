@@ -2,7 +2,7 @@
   import Squares from './Squares.svelte';
   import ConditionList from './ConditionList.svelte';
   import GoalPulse from './GoalPulse.svelte';
-  import { addressOf, isSettled, repositoryAddress, type Square, type Workspace } from './workspace.ts';
+  import { addressOf, goalOutcomeLabel, isSettled, repositoryAddress, type Square, type Workspace } from './workspace.ts';
   let { data, root, zoom, enter, open, repo = '' }: { data: Workspace; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const mine = $derived(data.goals.filter(g => !repo || g.repository === repo));
@@ -29,7 +29,7 @@
 
 {#if cards.length}
   <section class="goals board-section" aria-label="Goals" data-destination="goals">
-    <p class="head section-title"><strong>Goals</strong><span class="count">{live.length}{#if cards.length > live.length}{` open · ${cards.length - live.length} closed awaiting a decision`}{/if}</span>
+    <p class="head section-title"><strong>Goals</strong><span class="count">{live.length}{#if cards.length > live.length}{` open · ${cards.length - live.length} closed with open questions`}{/if}</span>
       <button class="jump" onclick={e => e.currentTarget.closest('main')?.querySelector('.waiting')?.scrollIntoView()}>Waiting ↓</button>
     </p>
     {#if built}<details class="build-details" data-build-details><summary>Installed build</summary><p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p></details>{/if}
@@ -41,7 +41,7 @@
         <div class="goal board-card" data-goal={goal.mission}>
           <p class="goal-head">
             <a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>
-            {#if goal.closed}<span class="repo closed" data-closed>Closed · awaiting a decision</span>{/if}
+            {#if goal.closed}<span class="repo closed" data-closed>{goalOutcomeLabel(goal.outcome)}</span>{:else if goal.awaiting_outcome}<span class="repo" data-awaiting-outcome>Awaiting goal outcome</span>{/if}
             {#if goal.repository}<span class="repo"><a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository!))}>{goal.repository}</a></span>{/if}
           </p>
           <div class="squares-row" class:whole={shown(detail, false)}><Squares squares={drawn(squares, shown(detail, false))} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>

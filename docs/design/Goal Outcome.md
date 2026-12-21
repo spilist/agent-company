@@ -1,0 +1,42 @@
+---
+profile: design
+---
+
+Finishing work leaves the goal visible for follow-up until a manager records achievement or an intentional stop. A stopped goal may have no tasks. Existing closed goals retain their historical status under the label `legacy`.
+
+## Existing practice
+
+[Goal Conditions](<Goal Conditions.md>) separates evidence of a result from the completion of work. The old board rule closed a goal whenever all tasks in a nonempty list were accepted or cancelled. Even a single cancellation could therefore remove an unmet goal from subsequent premortems.
+
+Existing task report acceptance, assessment and cancellation are the states that must remain distinct from a goal outcome, and questions/answers are generic conversation decisions, so neither existing mechanism identifies a goal result. Reuse the translator and sample comparison unchanged, the journal request/receipt discipline, workspace authority, the SQLite schema-migration ratchet, and the existing `includeGoal` premortem rule extended for a newly recorded outcome.
+
+## Comparison
+
+| Option | Capability and tradeoffs | Evidence |
+|---|---|---|
+| Proposal: a `mission_outcomes` record bound to a work fingerprint and a `conclude_goal` workspace operation, with `goalClosed outcome work` requiring an active matching outcome and every work item finished; migration marks pre-change closed goals `legacy`; an independent Lean concrete counterexample plus real workspace/premortem process test | Explicit achieved/stopped outcome with reason, evidence and judged work, preserved history and supersession, old records and old closed goals preserved, consumers see outcome labels, empty stopped goals close, no change to task acceptance semantics. Costs one schema version, one operation and small projections. | The process fixture reproduces the lost goal with one cancelled task. |
+| Alternative 1: reuse a question and answer on the mission conversation as the goal result | No new journal record, but a generic question answer has no outcome kind binding, any clarification question could close a goal, withdrawal/supersession and free-text choices make `achieved` versus `stopped` ambiguous, and no reason/evidence contract exists. | `wiki::Question`/`Answer` store free-form options; `Board.lean` goal rules do not read questions except to mark work undecided. |
+| Alternative 2: derive closure from an accepted task or a special final task, or only change the page/premortem to keep finished goals visible | Smallest page change, but still treats report acceptance as goal achievement (the counterexample) or leaves no way to intentionally close or stop a goal and no distinction between achieved, stopped and remaining goals. | `Board/Work.lean:19` is the current side effect; `board/mod.rs:462` and `schedule/premortem.rs:129` only consume `goal.closed`. |
+
+## Smaller alternative
+
+Considered changing only the page and premortem so a goal whose work is finished but has no outcome stays visible, without storing a goal outcome. Dropped because the consumer then cannot distinguish an intentionally achieved or stopped goal from an unfinished one, and a goal could never be intentionally closed except by adding more work. Considered reusing task assessment text as an outcome; dropped because it keeps the acceptance side effect the counterexample names and gives no structured outcome for the consumer. Considered an unbound outcome flag without a work fingerprint; dropped because a reopened or extended goal would silently reuse a stale judgement, including a `legacy` one, and the work was judged specifically to close that hole.
+
+## Rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| `goalClosed outcome work` is true exactly when an outcome is recorded and every work item is accepted or cancelled; an empty goal with a recorded stopped outcome closes, and no-outcome work never closes (`workFinished` is the shared all-finished predicate, `Board/Work.lean`, emitted to `board/generated.rs` and compared by the existing sample comparison) | Lean | The translated rule has one Lean source; the concrete intent counterexample is an independent theorem | `a_goal_closes_exactly_when_an_outcome_is_recorded_and_all_work_is_finished`, `finished_work_without_an_outcome_never_closes`, and concrete `example`s for `none` over empty/accepted/cancelled/mixed work and `stopped` over empty work; a changed definition fails the Lean build even when generated Rust is regenerated to match it |
+| A goal outcome is recorded only as `achieved` or `stopped` (never the migration-only `legacy`) by an actor with `manage` on `mission:<id>`, at the current mission revision and with the goal's exact current `work_key` (sorted task id, revision and phase), with nonblank reason and evidence, while every work item is finished; a changed work key refuses the stale judgement, and a new active outcome supersedes the prior active one. Closure uses an outcome only when its fingerprint equals the mission's current task set, so new or reopened work never reuses an old judgement, including legacy | Handwritten | SQLite transaction, task phases, work fingerprints and request history are outside the stored Lean transition model | Process tests exercise accept/cancel then outcome, stopped versus achieved, empty-work stopped, stale revision/missing evidence/non-manager refusal, accept → conclude → revise/reopen → re-accept remaining until a new outcome, and legacy plus new accepted work remaining until a new outcome |
+| Migration v28 creates `mission_outcomes` and records one `legacy` outcome with the current work fingerprint for each mission that had nonempty all-finished work at upgrade using the generated finished-work predicate; it does not rewrite mission or task documents. An unchanged legacy goal stays closed and labelled legacy; `conclude_goal` may supersede legacy, and new work makes its fingerprint stale so the goal is remaining until a new outcome | Handwritten | SQLite schema upgrade, stored document bytes and manual judgement of old goals cannot be modelled in Lean | Migration process test asserts old finished goals stay closed as `legacy`, unfinished and empty old goals stay open, original mission/task rows remain byte-equal, the generated finished-work predicate over all phases is reused, and superseding legacy with `conclude_goal` works |
+| Board, home, premortem sample and goal view expose the active applied outcome only for a closed goal and `awaiting_outcome` for an open goal whose work is all finished; page labels `Achieved`, `Stopped`, `Legacy closed` and `Awaiting goal outcome` apart from open remaining goals | Handwritten | JSON presentation and browser layout are outside the model | Existing goal/premortem tests updated to record outcomes; browser tests assert remaining finished goals stay and achieved/stopped/legacy labels show after `conclude_goal`, including an archived legacy goal |
+| `includeGoal closed previouslyOpen newlyOutcome` is true when a goal is open, was open in the preceding sample, or records an intentional outcome since that sample (`Schedule.lean`, emitted to `schedule/generated.rs`); the newly-outcome fact is computed from the durable outcome sequence cursor rather than wall time | Lean | | Existing sample comparison plus `a_goal_is_included_exactly_when_open_previously_open_or_newly_concluded`; process test covers a conclusion between samples with an older recorded timestamp; a `legacy` migration does not flood the premortem |
+| The premortem sample computes whether an outcome is newly recorded and keeps a remaining goal whose work is all finished in the sample until an outcome is recorded | Handwritten | Scheduler timing and store reads are outside the Lean scheduling model, covered by the process fixture | New premortem process test samples a goal created and concluded between samples, observes its one post-outcome sample, then its absence; it also checks a remaining finished goal stays in every sample |
+
+## Recommendation
+
+Use mission management authority to record an outcome against the exact work reviewed. See [Goal Conditions](<Goal Conditions.md>) and [Goal Premortem](<reviews/Goal Premortem.md>).
+
+## Acceptance
+
+Restore the old closure predicate in both Lean and Rust. The concrete examples and process test must fail even when the two predicates agree. With the repair, accepted and cancelled work alone leaves a goal visible in successive samples. Adding work to a legacy goal invalidates its prior judgement.

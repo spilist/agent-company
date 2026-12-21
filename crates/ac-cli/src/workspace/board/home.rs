@@ -37,6 +37,10 @@ pub struct HomeGoal {
     pub repository: String,
     pub title: String,
     pub closed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<crate::journal::GoalOutcome>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub awaiting_outcome: bool,
     pub met: u64,
     pub total: u64,
     pub last: Option<HomeResult>,
@@ -282,6 +286,8 @@ pub fn home(
             repository: goal.repository.clone(),
             title: goal.title.clone(),
             closed: goal.closed,
+            outcome: goal.outcome,
+            awaiting_outcome: goal.awaiting_outcome,
             met: goal.pulse.met,
             total: goal.pulse.total,
             last,

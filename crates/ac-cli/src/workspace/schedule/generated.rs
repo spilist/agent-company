@@ -56,8 +56,8 @@ pub fn follow_up(paused: bool, ready: bool, running: bool, step: &str) -> String
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn include_goal(closed: bool, previously_open: bool) -> bool {
-    !closed || previously_open
+pub fn include_goal(closed: bool, previously_open: bool, newly_outcome: bool) -> bool {
+    (!closed || previously_open) || newly_outcome
 }
 
 #[rustfmt::skip]
@@ -155,7 +155,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "dates_pickup" => dates_pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "risk" => risk(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "follow_up" => follow_up(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3])).show(),
-        "include_goal" => include_goal(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "include_goal" => include_goal(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "departure" => departure(Case::read(&args[0])).show(),
         "due" => due(Case::read(&args[0]), Case::read(&args[1])).show(),
         "should_start" => should_start(Case::read(&args[0]), Case::read(&args[1])).show(),

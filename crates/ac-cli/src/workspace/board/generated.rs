@@ -1,5 +1,6 @@
 // Generated from journal/spec/Board.lean.
 use crate::journal::generated::Phase;
+use crate::journal::types::GoalOutcome;
 use crate::workspace::types::{Attention, Level};
 
 /// Work that no longer changes: accepted by its consumer or cancelled.
@@ -40,11 +41,16 @@ pub fn decision_push(enabled: bool, decision: bool, newer: bool) -> bool {
     (enabled && decision) && newer
 }
 
-/// A goal is closed once it has work and all of it is finished.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn goal_closed(work: &[Phase]) -> bool {
-    !work.is_empty() && work.iter().all(|&a| finished(a))
+pub fn work_finished(work: &[Phase]) -> bool {
+    work.iter().all(|&a| finished(a))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn goal_closed(outcome: Option<GoalOutcome>, work: &[Phase]) -> bool {
+    outcome.is_some() && work_finished(work)
 }
 
 /// Whether a new goal may open below the open-goal WIP limit: only while the open count is
@@ -1009,6 +1015,26 @@ impl crate::test_lean::Case for Level {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for GoalOutcome {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Achieved" => Self::Achieved,
+            "Stopped" => Self::Stopped,
+            "Legacy" => Self::Legacy,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Achieved => serde_json::json!(["Achieved"]),
+            Self::Stopped => serde_json::json!(["Stopped"]),
+            Self::Legacy => serde_json::json!(["Legacy"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Work {
     fn read(value: &serde_json::Value) -> Self {
         Self { task: crate::test_lean::Case::read(&value[0]), mission: crate::test_lean::Case::read(&value[1]) }
@@ -1325,7 +1351,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "finished_phases" => finished_phases().show(),
         "decision_enabled" => decision_enabled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "decision_push" => decision_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
+        "work_finished" => work_finished(&<Vec<Phase>>::read(&args[0])).show(),
+        "goal_closed" => goal_closed(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retro_interval" => retro_interval(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

@@ -236,7 +236,18 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .into_iter()
         .flatten()
         .map(|g| {
-            let mut row = only(g, &["mission", "repository", "title", "closed"]);
+            let mut row = only(
+                g,
+                &[
+                    "mission",
+                    "repository",
+                    "title",
+                    "closed",
+                    "outcome",
+                    "awaiting_outcome",
+                    "work_key",
+                ],
+            );
             let asked = g["work"]
                 .as_array()
                 .is_some_and(|w| w.iter().any(|w| w["undecided"] == true));

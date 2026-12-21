@@ -59,7 +59,6 @@ fn work(w: &Workspace, id: &str, mission: &str) -> Value {
 fn question(w: &Workspace, id: &str, respondent: &str) -> Value {
     json!({"operation":"question","thread":id,"basis":thread(w,id)["basis"],"body":"Which boundary should this observation cover?","options":["Installation","Whole first use"],"respondent":respondent,"affects":[],"supersedes":null})
 }
-
 fn create_work(w: &Workspace, main: &str) -> (String, String) {
     let mission = w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
         .as_str()
@@ -325,7 +324,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     goals[0]["pulse"]["turns"][0]["since"] = Value::Null;
     assert_eq!(
         goals,
-        json!([{"mission":mission,"repository":"ac","title":"First use works","closed":false,"met":0,"dropped":0,"untouched":true,"pulse":{"met":0,"total":1,"latest_known":true,"last":null,"more":0,"turns":[{"task":task,"title":"Repair the observed journey","repository":"ac","thread":task,"turn":"pickup","who":null,"main":false,"former":false,"next":"take","why":null,"since":null,"dated_by":"reopened"}]},"work":[{"task":task,"repository":"ac","title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"since":null,"conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
+        json!([{"mission":mission,"repository":"ac","title":"First use works","closed":false,"work_key":format!("{task}:1:Ready"),"met":0,"dropped":0,"untouched":true,"pulse":{"met":0,"total":1,"latest_known":true,"last":null,"more":0,"turns":[{"task":task,"title":"Repair the observed journey","repository":"ac","thread":task,"turn":"pickup","who":null,"main":false,"former":false,"next":"take","why":null,"since":null,"dated_by":"reopened"}]},"work":[{"task":task,"repository":"ac","title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"since":null,"conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
     );
     w.apply(
         "more",
@@ -358,6 +357,7 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     assert_eq!(look(), true);
     let before = thread(&w, &main);
     cancel(&w, "cancel", &task);
+    w.apply("conclude-goal", "commander", json!({"operation":"conclude_goal","mission":mission,"mission_revision":1,"work_key":found(&w.show(),"goals","mission",&mission)["work_key"].clone(),"outcome":"stopped","reason":"The work was intentionally stopped.","evidence":[{"reference":"fixture","observation":"No further work is needed."}]}));
     let after = thread(&w, &main);
     assert_eq!(after["basis"], before["basis"]);
     assert_eq!(

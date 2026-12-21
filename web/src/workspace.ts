@@ -43,7 +43,11 @@ export interface Pulse {
   last: { task: string; title: string; thread: string | null; at: string | null; by: string | null } | null;
   turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take' | 'queue' | 'hold'; step?: string; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
 }
-export interface Goal { mission: string; repository: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
+export type GoalOutcome = 'achieved' | 'stopped' | 'legacy';
+export function goalOutcomeLabel(outcome?: GoalOutcome | null): string {
+  return outcome === 'achieved' ? 'Achieved' : outcome === 'stopped' ? 'Stopped' : outcome === 'legacy' ? 'Legacy closed' : 'Closed';
+}
+export interface Goal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; work_key?: string; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
 /** The installed build of this store, stated apart from acceptance; `confirmed` when its measured start matches it. */
 export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
@@ -111,7 +115,7 @@ type BoardJournal = Omit<Journal, 'entries' | 'missions'> & {
 
 export interface HomePromise { id: string; thread: string; actor: string; body: string; deadline: string; overdue: boolean }
 export interface HomeResult { mission: string; task: string; title: string; thread: string | null; at: string | null; by: string | null }
-export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; working: number; ready: number; reported: number; waiting: number; held: number; queued: number; more: number }
+export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; working: number; ready: number; reported: number; waiting: number; held: number; queued: number; more: number }
 export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'verify_failed' | 'queue_blocked'; reason: string; who: string | null; main: boolean; former: boolean; since: string | null }
 export interface HomeMainReceiver { session: string; receiver: string; label: string; detail: string; action: string; pending: number; observed_at: string }
 export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null }
@@ -152,7 +156,7 @@ export interface Listing {
   sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
   /** Every goal by name; a goal still on the goal overview also carries its pulse. */
-  goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed'> & { pulse?: Pulse })[];
+  goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed' | 'outcome' | 'awaiting_outcome' | 'work_key'> & { pulse?: Pulse })[];
   installed?: Installed | null;
   boards: Workspace['boards']; repositories: Repository[];
   frames: Pick<Frame, 'id' | 'title'>[];

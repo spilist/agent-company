@@ -127,7 +127,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         | Command::WithdrawQuestion { .. }
         | Command::Interpret { .. }
         | Command::Work { .. }
-        | Command::Reconcile { .. } => super::conversation::execute(db, root, request, at),
+        | Command::Reconcile { .. }
+        | Command::ConcludeGoal { .. } => super::conversation::execute(db, root, request, at),
         Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),
         Command::Propose { .. }
         | Command::Review { .. }

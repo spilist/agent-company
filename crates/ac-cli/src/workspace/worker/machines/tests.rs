@@ -19,6 +19,7 @@ fn reports(records: &[(&str, &str, &str)]) -> (Journal, [Session; 1]) {
         store: String::new(),
         observed_at: String::new(),
         missions: vec![],
+        outcomes: vec![],
         entries: vec![],
         tasks: records
             .iter()

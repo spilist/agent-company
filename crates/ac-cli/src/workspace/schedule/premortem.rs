@@ -121,12 +121,28 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     )?;
     let main = duty::ensure_main_conversation(db)?;
     let prior = latest(db)?.unwrap_or_default();
-    let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"goals":{},"reports":{},"checks":{},"departures":{}});
+    let prior_cursor = prior["outcome_cursor"].as_i64().unwrap_or(0);
+    let cursor = journal
+        .outcomes
+        .iter()
+        .map(|row| row.seq)
+        .max()
+        .unwrap_or(0);
+    let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"outcome_cursor":cursor,"goals":{},"reports":{},"checks":{},"departures":{}});
+    let applied = crate::journal::outcomes::grouped(&journal.outcomes, &journal.tasks);
     let mut risks = 0;
     for mut goal in goals {
         let id = &goal.mission;
         let before = &prior["goals"][id]["accepted"];
-        if !generated::include_goal(goal.closed, prior["goals"][id]["closed"] == false) {
+        let outcome = applied.get(id.as_str()).copied().flatten();
+        let new_outcome = outcome.is_some_and(|row| {
+            !matches!(row.outcome, crate::journal::GoalOutcome::Legacy) && row.seq > prior_cursor
+        });
+        if !generated::include_goal(
+            goal.closed,
+            prior["goals"][id]["closed"] == false,
+            new_outcome,
+        ) {
             continue;
         }
         let tasks = journal.tasks.iter().filter(|t| t.mission == *id);
@@ -317,6 +333,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
         }
         sample["goals"][id] = json!({
             "source":mission.source,"revision":mission.revision,"closed":goal.closed,
+            "outcome":goal.outcome,"outcome_at":outcome.map(|row| &row.recorded_at),"outcome_seq":outcome.map(|row| row.seq),
             "previous":before,"accepted":goal.met,"latest_acceptance":accepted,
             "previous_acceptance":previous["latest_acceptance"],
             "previous_open":previous["open"],"open":open,
