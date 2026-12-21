@@ -109,7 +109,7 @@
           {#each [...one.reports].reverse() as card (card.id)}
             {@const state = preview(card.commit)}
             {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
-            <article class="report-card" aria-label={`Report: ${card.id}`}>
+            <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
               <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
               <p class="prose"><LinkedText text={card.summary} links={references} {data} {root} repo={taskRepo} /></p>
               {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
@@ -122,7 +122,7 @@
               {:else}<p class="preview">No preview</p>{/if}
               {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
                 {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} load={loadImage} />{:else}
-                <p class="reply"><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br /><LinkedText text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
+                <p class="reply" data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br /><LinkedText text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
                 {@render receipt(reply)}{/if}
               {/each}
               <Composer context={`thread.${thread.id}.report.${card.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label={`Reply on report ${card.id}`} placeholder="Reply on this report…" report={card.id} sendLabel="Send reply" />

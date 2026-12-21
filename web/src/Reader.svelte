@@ -19,12 +19,14 @@
       last = index;
     }
     let caller: WeakRef<HTMLElement> | undefined;
-    // A refresh can redraw or reuse the clicked link while it is hidden: find the same link in the same message again.
-    let place: { entry?: string; href: string } | undefined;
+    // A refresh can redraw or reuse the clicked link while it is hidden: find the same link in the same message, report or reply again.
+    let place: { scope?: string; href: string } | undefined;
     let source = $state<'Links' | 'Back'>();
     function open(href: string, from: HTMLElement, label?: 'Links' | 'Back') {
       caller = new WeakRef(from);
-      place = { entry: from.closest('[data-entry]')?.getAttribute('data-entry') ?? undefined, href: from.getAttribute('href') ?? '' };
+      const scope = from.closest<HTMLElement>('[data-entry], [data-reference-scope]');
+      const [name, value] = scope?.dataset.entry != null ? ['data-entry', scope.dataset.entry] : ['data-reference-scope', scope?.dataset.referenceScope];
+      place = { scope: value != null ? `[${name}="${CSS.escape(value)}"]` : undefined, href: from.getAttribute('href') ?? '' };
       source = label;
       push(href, 0);
       active = true;
@@ -32,11 +34,11 @@
     function returned() {
       const link = caller?.deref();
       if (link?.isConnected && link.getAttribute('href') === place?.href) return link.focus();
-      if (!place?.entry) return link?.focus();
-      const entry = document.querySelector<HTMLElement>(`[data-entry="${CSS.escape(place.entry)}"]`);
-      const again = entry?.querySelector<HTMLElement>(`a[href="${CSS.escape(place.href)}"]`);
+      // Never focus a reused link that now leads elsewhere.
+      const scope = place?.scope ? document.querySelector<HTMLElement>(place.scope) : null;
+      const again = scope?.querySelector<HTMLElement>(`a[href="${CSS.escape(place!.href)}"]`);
       if (again) again.focus();
-      else entry?.scrollIntoView({ block: 'center' });
+      else scope?.scrollIntoView({ block: 'center' });
     }
     return {
       push,

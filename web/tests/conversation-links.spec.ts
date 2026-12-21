@@ -145,8 +145,9 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       // Its report is also shown in the goal's own conversation, which belongs to ac.
       const expected = async () => (await f.state()).threads.find(t => t.id === work)!.basis.task!.expected;
       const take = await f.apply('fixture-codex', { operation: 'take', task, expected: await expected() });
-      await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie: take.result.key, summary: 'Reported against docs/Development.md.',
+      const reported = await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie: take.result.key, summary: 'Reported against docs/Development.md.',
         evidence: [{ reference: 'docs/Development.md:1', observation: 'Read the notes.' }] });
+      const reply = (await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Reply: docs/Development.md', report: reported.result.key })).result.comment as string;
       await f.apply('fixture-codex', { operation: 'comment', thread: work, body: 'Read docs/Development.md and docs/Panes.md here.' });
       const proposal = await f.apply('fixture-codex', { operation: 'propose', thread: work, basis: (await f.thread(work)).basis,
         title: 'Terminal guide', markdown: 'Open the pane.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
@@ -165,11 +166,19 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       await expect(file).toContainText('Checkout · overlord / docs/Panes.md');
       await page.goBack();
 
+      // A report reply corrected while it is read: Back focuses the same link in that reply, never a reused one leading elsewhere.
+      await pane.locator('.reply').filter({ hasText: 'Reply: docs/Development.md' }).getByRole('link', { name: 'docs/Development.md', exact: true }).click();
+      await expect(file).toContainText('Checkout · overlord / docs/Development.md');
+      await f.apply('fixture-codex', { operation: 'amend', thread: work, comment: reply, body: 'Reply: docs/Panes.md, then docs/Development.md' });
+      await expect(page.locator('.reply').filter({ hasText: 'docs/Panes.md, then' })).toHaveCount(1);
+      await page.goBack();
+      await expect(pane.locator('.reply').filter({ hasText: 'docs/Panes.md, then' }).getByRole('link', { name: 'docs/Development.md', exact: true })).toBeFocused();
+
       // From the goal's conversation, the overlord report's summary and evidence still open overlord's file.
       await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${thread}`);
       const card = pane.getByRole('article', { name: /^Report: / });
       // The summary and the evidence both name it.
-      const named = card.getByRole('link', { name: 'docs/Development.md', exact: true });
+      const named = card.locator('.prose, .evidence').getByRole('link', { name: 'docs/Development.md', exact: true });
       await expect(named).toHaveCount(2);
       for (const index of [0, 1]) {
         await named.nth(index).click();
@@ -204,7 +213,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       await pane.getByRole('link', { name: 'Terminal guide', exact: true }).click();
       await article.getByRole('button', { name: 'Copy Markdown' }).click();
       await page.goBack();
-      await pane.getByRole('link', { name: 'docs/Panes.md', exact: true }).click();
+      await said.getByRole('link', { name: 'docs/Panes.md', exact: true }).click();
       await file.getByRole('button', { name: 'Copy Markdown' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
       const panes = await page.evaluate(() => navigator.clipboard.readText());
