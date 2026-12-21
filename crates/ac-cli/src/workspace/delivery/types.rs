@@ -1,7 +1,7 @@
 use super::generated::{Receiver, Refusal};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub struct Message {
     pub id: String,
     pub digest: String,
@@ -10,7 +10,7 @@ pub struct Message {
     pub corrects: Option<u64>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Delivery {
     pub id: String,
     pub session: String,
@@ -28,7 +28,7 @@ pub struct Delivery {
     pub messages: Vec<Message>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Attempt {
     #[serde(flatten)]
     pub delivery: Delivery,
@@ -38,7 +38,7 @@ pub struct Attempt {
     pub problem: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Observation {
     pub session: String,
     pub receiver: Receiver,
@@ -56,7 +56,7 @@ pub struct Observation {
     pub refusal: Option<Refusal>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct PendingMessage {
     pub id: String,
     pub actor: String,
@@ -67,7 +67,7 @@ pub struct PendingMessage {
     pub amended_at: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Pending {
     pub thread: String,
     pub session: String,

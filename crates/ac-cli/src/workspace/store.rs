@@ -10,7 +10,7 @@ mod replay;
 mod seat_view;
 mod snapshot;
 pub use snapshot::show;
-pub(super) use snapshot::{Selection, SnapshotKind, conditional_snapshot, snapshot};
+pub(super) use snapshot::{Selection, SnapshotKind, TaskReads, conditional_snapshot, snapshot};
 #[path = "store_task.rs"]
 mod task_view;
 pub(super) use comments::{comments_for, read_comments};

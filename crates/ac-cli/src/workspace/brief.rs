@@ -360,19 +360,8 @@ pub fn project(
         None
     };
     let waiting_delivery = if let Some(main) = main_session.as_deref() {
-        // Only another session's inbox lacks the main receiver's pending rows.
-        let main_only = session
-            .filter(|id| *id != main)
-            .map(|_| delivery::project(db, Some(main), every, detail))
-            .transpose()?;
         let mut rows = Vec::new();
-        for pending in main_only
-            .as_ref()
-            .unwrap_or(delivery)
-            .pending
-            .iter()
-            .filter(|p| p.session == main)
-        {
+        for pending in delivery.pending.iter().filter(|p| p.session == main) {
             rows.push(if detail {
                 serde_json::to_value(pending)?
             } else {

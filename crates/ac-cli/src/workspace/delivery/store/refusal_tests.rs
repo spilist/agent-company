@@ -124,7 +124,18 @@ fn pass_on(
     serve(&mut db, root, &hosts, ("worker-a", None)).unwrap();
     serving.join().unwrap();
     let threads = workspace::threads::all(&db).unwrap();
-    project(&db, Some("worker-a"), &threads, true).unwrap()
+    let own = project(&db, Some("worker-a"), &threads, true).unwrap();
+    // A session's rows come from one selection for everyone, and are what its own selection gives.
+    let whole = project(&db, None, &threads, true).unwrap();
+    for id in ["worker-a", "worker-b"] {
+        let taken = super::of_session(&db, &whole, id).unwrap();
+        let selected = project(&db, Some(id), &threads, true).unwrap();
+        assert_eq!(
+            serde_json::to_value(taken).unwrap(),
+            serde_json::to_value(selected).unwrap()
+        );
+    }
+    own
 }
 
 fn pass(root: &Path, answers: Vec<Answer>) -> workspace::delivery::Projection {

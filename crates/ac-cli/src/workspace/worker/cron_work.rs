@@ -49,7 +49,7 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
     let mission = &board["uncovered"]["mission"];
     match super::next_create::open(endpoint, key, board) {
         Ok(None) => (Value::Null, None),
-        Ok(Some(task)) => match client::json_call(endpoint, key, "state", None) {
+        Ok(Some(task)) => match client::board_call(endpoint, key) {
             Ok(after) => (json!({"task": task, "mission": mission}), Some(after)),
             Err(error) => (
                 json!({"task": task, "mission": mission, "board": error.to_string()}),
@@ -63,55 +63,49 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
     }
 }
 
-pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
+/// The board carries no messages. A waiting task is stopped only when someone wrote since, so
+/// `task` reads the conversation of each waiting task this session owns, and of no other.
+pub(super) fn stopped(
+    board: &Value,
+    task_view: impl Fn(&str) -> Result<Value>,
+) -> Result<Vec<(String, String)>> {
     let Some(actor) = board["actor"].as_str() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    board["journal"]["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|task| {
-            let phase = task["state"]["phase"].as_str()?;
-            if phase != "running" && phase != "waiting" {
-                return None;
-            }
-            let id = task["id"].as_str()?;
-            let sortie = task["current_sortie"].as_str()?;
-            if !task["sorties"]
-                .as_array()?
-                .iter()
-                .any(|s| s["id"] == sortie && s["owner"] == actor)
-            {
-                return None;
-            }
-            let threads: Vec<&str> = board["threads"]
-                .as_array()?
-                .iter()
-                .filter(|t| {
-                    t["target"]["kind"] == "task"
-                        && t["target"]["id"] == id
-                        && t["session"] == actor
-                })
-                .filter_map(|t| t["id"].as_str())
-                .collect();
-            if threads.is_empty() {
-                return None;
-            }
-            if phase == "waiting"
-                && !board["comments"].as_array()?.iter().any(|c| {
-                    c["thread"].as_str().is_some_and(|t| threads.contains(&t))
-                        && c["actor"] != actor
-                        && c["acknowledged_by"]
-                            .as_array()
-                            .is_some_and(|seen| !seen.iter().any(|s| s == actor))
-                })
-            {
-                return None;
-            }
-            Some((id.to_owned(), sortie.to_owned()))
-        })
-        .collect()
+    let rows = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let mut found = Vec::new();
+    for task in rows(&board["journal"]["tasks"]) {
+        let phase = task["state"]["phase"].as_str();
+        let (Some(id), Some(sortie), Some("running" | "waiting")) =
+            (task["id"].as_str(), task["current_sortie"].as_str(), phase)
+        else {
+            continue;
+        };
+        let owned = rows(&task["sorties"])
+            .iter()
+            .any(|s| s["id"] == sortie && s["owner"] == actor);
+        let threads: Vec<Value> = rows(&board["threads"])
+            .into_iter()
+            .filter(|t| {
+                t["target"]["kind"] == "task" && t["target"]["id"] == id && t["session"] == actor
+            })
+            .map(|t| t["id"].clone())
+            .collect();
+        if !owned || threads.is_empty() {
+            continue;
+        }
+        let unread = |c: &Value| {
+            threads.contains(&c["thread"])
+                && c["actor"] != actor
+                && c["acknowledged_by"]
+                    .as_array()
+                    .is_some_and(|seen| !seen.iter().any(|s| s == actor))
+        };
+        if phase == Some("running") || rows(&task_view(id)?["comments"]).iter().any(unread) {
+            found.push((id.to_owned(), sortie.to_owned()));
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -139,18 +133,26 @@ mod tests {
 
     #[test]
     fn only_owned_current_running_or_newly_corrected_waiting_work_resumes() {
+        let read = |board: &Value| {
+            let messages = board["comments"].clone();
+            stopped(board, |id| {
+                assert_eq!(id, "w", "only an owned waiting conversation is read");
+                Ok(json!({"comments": messages}))
+            })
+            .unwrap()
+        };
         let mut b = json!({"actor":"cron","journal":{"tasks":[
             {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]},
             {"id":"w","state":{"phase":"waiting"},"current_sortie":"t","sorties":[{"id":"t","owner":"cron"}]},
             {"id":"other","state":{"phase":"running"},"current_sortie":"u","sorties":[{"id":"u","owner":"other"}]}
         ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"tw","target":{"kind":"task","id":"w"},"session":"cron"}],"comments":[{"thread":"tw","actor":"main","acknowledged_by":["cron"]}]});
-        assert_eq!(stopped(&b), [("r".into(), "s".into())]);
+        assert_eq!(read(&b), [("r".into(), "s".into())]);
         b["comments"][0]["acknowledged_by"] = json!([]);
         assert_eq!(
-            stopped(&b),
+            read(&b),
             [("r".into(), "s".into()), ("w".into(), "t".into())]
         );
         b["threads"][0]["session"] = json!("other");
-        assert_eq!(stopped(&b), [("w".into(), "t".into())]);
+        assert_eq!(read(&b), [("w".into(), "t".into())]);
     }
 }

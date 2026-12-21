@@ -24,7 +24,7 @@ pub use overlord::host;
 pub(super) use panes::facts;
 pub use panes::{Watch, chosen};
 pub(super) use store::{check_report, hosts::reach::reach, main_history};
-pub use store::{held, project, tick};
+pub use store::{held, of_session, project, tick};
 pub use types::Projection;
 pub const RULES: &str = generated::RULES;
 

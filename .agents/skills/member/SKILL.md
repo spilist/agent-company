@@ -10,6 +10,9 @@ Read the [standing decisions](<../../../docs/Standing Decisions.md>) before plan
 
 ## Orient
 
+When the starting line lists ready tasks instead of naming `TASK`, choose from that list and run the `task` read below for each candidate.
+Never use `workspace show` to choose or to start: it sends the whole history of every conversation, and many members waking at once would each make the controller build it.
+
 ```sh
 AC workspace task ENDPOINT KEY TASK > .worker/task.json
 # A worker reads the task view and keeps the full human board out of its loop. Screen work:

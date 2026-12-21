@@ -37,6 +37,7 @@ mod push;
 use clock::every;
 mod reading;
 mod repo_files;
+mod share;
 mod sidebar;
 mod state;
 mod terminal;
@@ -56,6 +57,7 @@ pub(super) struct App {
     push_lock: Arc<std::sync::Mutex<()>>,
     push_generation: std::sync::atomic::AtomicU64,
     direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
+    share: Arc<share::Share>,
 }
 
 #[derive(Clone)]
@@ -122,6 +124,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_lock: Arc::new(std::sync::Mutex::new(())),
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
+        share: Default::default(),
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
@@ -407,25 +410,25 @@ async fn source_observation(
     }).await
 }
 
+pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Value) {
+    let busy = matches!(
+        e.downcast_ref::<rusqlite::Error>()
+            .and_then(rusqlite::Error::sqlite_error_code),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    );
+    let status = if busy || e.is::<store::ReceiptUncertain>() {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        StatusCode::CONFLICT
+    };
+    (status, json!({"error":e.to_string()}))
+}
+
 pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
     tokio::task::spawn_blocking(move || {
         action().map(Json).map_err(|e| {
-            (
-                if e.is::<store::ReceiptUncertain>()
-                    || matches!(
-                        e.downcast_ref::<rusqlite::Error>()
-                            .and_then(rusqlite::Error::sqlite_error_code),
-                        Some(
-                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-                        )
-                    )
-                {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    StatusCode::CONFLICT
-                },
-                Json(json!({"error":e.to_string()})),
-            )
+            let (status, body) = failure(e.as_ref());
+            (status, Json(body))
         })
     })
     .await

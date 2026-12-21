@@ -67,6 +67,10 @@ pub fn project(
         seen.label = generated::receiver_label(seen.receiver);
     }
     let pending = pending_for(db, session, every, false, detail, |thread, id| {
+        // Without a hold nothing is due later, so the oldest message need not be selected.
+        if threads::held(db, thread)? == 0 {
+            return Ok(None);
+        }
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
     for seen in &mut receivers {
@@ -74,7 +78,20 @@ pub fn project(
         seen.action = generated::receiver_action_for(seen.receiver, refusal);
         seen.blocked = generated::receiver_blocked(seen.receiver, refusal);
     }
-    let prior_main = db
+    let prior_main = prior_main(db, session)?;
+    Ok(Projection {
+        attempts,
+        receivers,
+        pending,
+        prior_main,
+    })
+}
+
+fn prior_main(
+    db: &Connection,
+    session: Option<&str>,
+) -> Result<std::collections::BTreeMap<String, PriorMain>> {
+    Ok(db
         .prepare(
             "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
          JOIN delivery_posts c ON c.id=p.comment WHERE c.actor='commander'
@@ -90,17 +107,29 @@ pub fn project(
                 },
             ))
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// What `project` answers for one session, taken from the whole projection of the same
+/// transaction instead of selecting every conversation's unread messages again.
+pub fn of_session(db: &Connection, whole: &Projection, session: &str) -> Result<Projection> {
+    fn own<T: Clone>(rows: &[T], is: impl Fn(&T) -> bool) -> Vec<T> {
+        rows.iter().filter(|row| is(row)).cloned().collect()
+    }
     Ok(Projection {
-        attempts,
-        receivers,
-        pending,
-        prior_main,
+        attempts: own(&whole.attempts, |row| row.delivery.session == session),
+        receivers: own(&whole.receivers, |row| row.session == session),
+        pending: own(&whole.pending, |row| row.session == session),
+        prior_main: prior_main(db, Some(session))?,
     })
 }
 
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
-    let mut found = db.prepare(&format!(
+    // Preparing this selection costs about a millisecond, and most receivers refused nothing.
+    if seen.refused.is_empty() {
+        return Ok(Refusal::Absent);
+    }
+    let mut found = db.prepare_cached(&format!(
         "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
     ))?;
     for message in &seen.refused {

@@ -49,7 +49,7 @@ pub(in crate::workspace) fn snapshot(
         measured(Phase::Open);
         let observed = Observation::read(tx, root)?;
         measured(Phase::Inputs);
-        project(tx, root, selection, observed, measured)
+        project(tx, root, (selection, None), observed, measured)
     })
 }
 pub(in crate::workspace) fn conditional_snapshot(
@@ -60,15 +60,80 @@ pub(in crate::workspace) fn conditional_snapshot(
     matches: impl FnOnce(&str) -> bool,
 ) -> Result<(String, Option<View>)> {
     read(root, |tx| {
-        let observed = Observation::read(tx, root)?;
-        let tag = format!("\"{}\"", tag(tx, root, view, revision, &observed)?);
-        let body = if matches(&tag) {
-            None
-        } else {
-            Some(project(tx, root, selection, observed, &mut |_| {})?)
-        };
-        Ok((tag, body))
+        tagged(tx, root, selection, view, revision, None, matches)
     })
+}
+
+/// One open read transaction with what every task read needs from the whole workspace. Task
+/// reads that wait together are projected from it in turn, all from the same snapshot.
+pub(in crate::workspace) struct TaskReads {
+    db: Connection,
+    revision: Option<i64>,
+    common: Common,
+}
+
+struct Common {
+    every: Vec<Thread>,
+    delivery: delivery::Projection,
+}
+
+impl TaskReads {
+    /// `revision` is observed before the transaction, so a commit between them can only make a
+    /// later conditional read miss.
+    pub fn open(root: &Path, revision: Option<i64>) -> Result<Self> {
+        let db = storage::read_database(&root.join("journal.sqlite3"))?;
+        db.execute_batch("BEGIN")?;
+        super::schema(&db)?;
+        let every = threads::all(&db)?;
+        let delivery = delivery::project(&db, None, &every, false)?;
+        let common = Common { every, delivery };
+        Ok(Self {
+            db,
+            revision,
+            common,
+        })
+    }
+
+    pub fn read(
+        &self,
+        root: &Path,
+        selection: Selection<'_>,
+        view: &str,
+    ) -> Result<(String, Option<View>)> {
+        if selection.task.is_none() || selection.session.is_none() || selection.detail {
+            return Err("Only a session's task read shares this transaction".into());
+        }
+        let common = Some(&self.common);
+        tagged(
+            &self.db,
+            root,
+            selection,
+            view,
+            self.revision,
+            common,
+            |_| false,
+        )
+    }
+}
+
+fn tagged(
+    tx: &Connection,
+    root: &Path,
+    selection: Selection<'_>,
+    view: &str,
+    revision: Option<i64>,
+    common: Option<&Common>,
+    matches: impl FnOnce(&str) -> bool,
+) -> Result<(String, Option<View>)> {
+    let observed = Observation::read(tx, root)?;
+    let tag = format!("\"{}\"", tag(tx, root, view, revision, &observed)?);
+    let body = if matches(&tag) {
+        None
+    } else {
+        let selected = (selection, common);
+        Some(project(tx, root, selected, observed, &mut |_| {})?)
+    };
+    Ok((tag, body))
 }
 
 struct Observation {
@@ -101,13 +166,16 @@ fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Resul
 fn project(
     tx: &Connection,
     root: &Path,
-    Selection {
-        session,
-        viewer,
-        task,
-        kind,
-        detail,
-    }: Selection<'_>,
+    (
+        Selection {
+            session,
+            viewer,
+            task,
+            kind,
+            detail,
+        },
+        common,
+    ): (Selection<'_>, Option<&Common>),
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
@@ -128,7 +196,10 @@ fn project(
     };
     measured(Phase::Journal);
     let sessions = sessions(tx)?;
-    let every = threads::all(tx)?;
+    let every = match common {
+        Some(common) => common.every.clone(),
+        None => threads::all(tx)?,
+    };
     if let Some(task) = task
         && !every
             .iter()
@@ -225,24 +296,36 @@ fn project(
         }
     };
     measured(Phase::History);
-    let mut delivery = delivery::project(tx, session, &every, detail)?;
+    // Selecting unread messages is the costliest step. The brief needs main's rows whoever
+    // reads, so the whole projection is made once and a session's rows are taken from it.
+    let made = match common {
+        Some(_) => None,
+        None => Some(delivery::project(tx, None, &every, detail)?),
+    };
+    let whole = made
+        .as_ref()
+        .or(common.map(|common| &common.delivery))
+        .ok_or("Missing delivery projection")?;
+    let mut own = session
+        .map(|session| delivery::of_session(tx, whole, session))
+        .transpose()?;
     let task_brief = if task.is_some() {
-        let complete = delivery::project(tx, None, &every, detail)?;
         Some(brief::project(
             tx,
             &journal,
             possible_answers.clone(),
             session,
-            &complete,
+            whole,
             &every,
             detail,
         )?)
     } else {
         None
     };
-    if task.is_some() {
-        task_view::delivery(&mut delivery, task_threads.as_deref().unwrap());
+    if let (Some(own), Some(ids)) = (own.as_mut(), task_threads.as_deref()) {
+        task_view::delivery(own, ids);
     }
+    let delivery = own.as_ref().unwrap_or(whole);
     measured(Phase::Delivery);
     board::mark(&mut comments, &frames, &wiki);
     let look_receipts;
@@ -266,7 +349,7 @@ fn project(
             questions: &questions,
             comments: &comments,
             wiki: &wiki,
-            delivery: &delivery,
+            delivery,
         },
     )?;
     if kind == SnapshotKind::Full
@@ -312,7 +395,7 @@ fn project(
             &journal,
             possible_answers,
             session,
-            &delivery,
+            whole,
             &every,
             detail,
         )?,
@@ -409,7 +492,7 @@ fn project(
         threads,
         comments,
         wiki,
-        delivery,
+        delivery: own.or(made).ok_or("Missing delivery projection")?,
         drafts: drafts::all(tx, viewer)?,
         conditions,
         own_report_sequence,

@@ -3,7 +3,7 @@ use super::*;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so read the board, take one ready task (or continue one that stopped), carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
+const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so take one ready task listed below (or continue one that stopped), reading each candidate with `ac workspace task` and never the whole workspace with `show`, carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
 
 pub(super) struct Limits {
     pub wall: Duration,
@@ -113,18 +113,20 @@ pub(super) fn run_bounded(
 pub(super) fn continuable(
     recovery: &super::cron_recovery::Recovery,
     board: &Value,
-) -> Vec<(String, String, String)> {
+    task_view: impl Fn(&str) -> Result<Value>,
+) -> Result<Vec<(String, String, String)>> {
     if !recovery.quiet() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let actor = board["actor"].as_str().unwrap_or_default();
-    super::cron_work::stopped(board)
+    let stopped = super::cron_work::stopped(board, task_view)?;
+    Ok(stopped
         .into_iter()
         .map(|(task, sortie)| {
             let handoff = super::super::report_commit::handoff_branch(actor, &task);
             (task, sortie, handoff)
         })
-        .collect()
+        .collect())
 }
 
 pub(super) struct Turn<'a> {
@@ -190,14 +192,16 @@ pub(super) fn tick(
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
     let recovery = super::cron_recovery::recover()?;
-    let board = client::json_call(endpoint, key, "state", None)?;
+    let board = client::board_call(endpoint, key)?;
     let early = super::cron_work::give_back(endpoint, key, &board);
     let early = match early {
         Ok((_, refused)) => refused,
         Err(error) => vec![error.to_string()],
     };
     let mut tasks = ready(&board);
-    let stopped = continuable(&recovery, &board);
+    let stopped = continuable(&recovery, &board, |task| {
+        client::task_call(endpoint, key, task)
+    })?;
     let mut opened = Value::Null;
     if tasks.len() + stopped.len() <= recovery.pending {
         let after;
@@ -288,7 +292,7 @@ pub(super) fn tick(
     guard.take();
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = client::json_call(endpoint, &key, "state", None)
+    let returned = client::board_call(endpoint, &key)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "ready": tasks.len(), "log": log, "opened": opened,
@@ -346,16 +350,19 @@ mod tests {
             unknown,
             pending: 0,
         };
+        let next = |recovery: &super::super::cron_recovery::Recovery| {
+            continuable(recovery, &board, |_| panic!("running work needs no read")).unwrap()
+        };
         assert_eq!(
-            continuable(&recovery(0, 0), &board),
+            next(&recovery(0, 0)),
             [(
                 "r".to_owned(),
                 "s".to_owned(),
                 super::super::super::report_commit::handoff_branch("cron", "r")
             )]
         );
-        assert!(continuable(&recovery(1, 0), &board).is_empty());
-        assert!(continuable(&recovery(0, 1), &board).is_empty());
+        assert!(next(&recovery(1, 0)).is_empty());
+        assert!(next(&recovery(0, 1)).is_empty());
     }
 
     #[test]
