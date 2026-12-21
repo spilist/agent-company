@@ -6,24 +6,76 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(super) fn fixture_environment_for(os: &str, chromium: bool) -> String {
+    let chromium = if chromium {
+        "d".repeat(64)
+    } else {
+        "missing".into()
+    };
+    format!(
+        "os={os};arch=x86_64;rustc=1.100.1;cargo=1.100.1;node=26.14.0;npm=11.21.3;lake=4.36.0;playwright=1.65.2;awiki=0.8.0;shear=1.14.1;deny=0.22.3;elan=4.5.0;tlc=936a262061c91469;nose=bbbbbbbbbbbbbbbb;env=cccccccccccccccc;bwrap=0.6.1;strace=5.16;java=17.0.21.1;chromium={chromium}"
+    )
+}
+
+pub(super) fn fixture_environment() -> String {
+    if cfg!(target_os = "macos") {
+        fixture_environment_for("macos", false)
+    } else {
+        fixture_environment_for("linux", true)
+    }
+}
+
+pub(super) fn fixture_scope() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "full"
+    }
+}
+
+pub(super) fn write_pins(repo: &Path) {
+    fs::write(
+        repo.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.100.1\"\n",
+    )
+    .unwrap();
+    fs::write(repo.join("lean-toolchain"), "leanprover/lean4:v4.36.0\n").unwrap();
+    fs::write(repo.join(".node-version"), "26.14.0\n").unwrap();
+    fs::create_dir_all(repo.join("tools/xtask")).unwrap();
+    fs::write(
+        repo.join("tools/xtask/pins.rs"),
+        "pub const AWIKI: &str = \"0.8.0\";\npub const SHEAR: &str = \"1.14.1\";\npub const DENY: &str = \"0.22.3\";\npub const ELAN: &str = \"4.5.0\";\npub const TLC: &str = \"1.7.4\";\nconst TLC_SHA: &str = \"936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88\";\n",
+    )
+    .unwrap();
+}
+
 pub(super) fn mark_verified(repo: &Path, commit: &str) {
     let tree = run(repo, &["rev-parse", &format!("{commit}^{{tree}}")]);
     let dir = repo.join(".git/ac-verify/receipts");
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join(&tree),
-        format!("{tree}\n{}\n123\n", "a".repeat(64)),
+        format!(
+            "{tree}\n123\n{}\n{}\n",
+            fixture_scope(),
+            fixture_environment()
+        ),
     )
     .unwrap();
 }
 
-fn base_repo(root: &Path) -> std::path::PathBuf {
+pub(super) fn base_repo(root: &Path) -> std::path::PathBuf {
     let repo = root.join("builtin-checkout");
     let bin = root.join("builtin-bin");
     fs::create_dir_all(repo.join("tools")).unwrap();
     fs::create_dir_all(repo.join("web")).unwrap();
     fs::write(repo.join("web/playwright.config.ts"), "").unwrap();
-    fs::write(repo.join("web/package.json"), "{}").unwrap();
+    fs::write(
+        repo.join("web/package.json"),
+        "{\"devDependencies\":{\"@playwright/test\":\"1.65.2\"}}",
+    )
+    .unwrap();
+    write_pins(&repo);
     fs::write(root.join("arrival-fixture"), "none").unwrap();
     fs::create_dir(&bin).unwrap();
     for file in [
@@ -62,7 +114,7 @@ fn serial_controls(root: &Path, repo: &Path) {
     }
 }
 
-fn open_task(w: &Workspace, name: &str) -> String {
+pub(super) fn open_task(w: &Workspace, name: &str) -> String {
     let task = format!("ws-{name}-task");
     w.apply(
         name,
@@ -77,10 +129,10 @@ fn open_task(w: &Workspace, name: &str) -> String {
     task
 }
 
-fn report_request(task: &str, name: &str, commit: &str, expected: Value) -> Value {
+pub(super) fn report_request(task: &str, name: &str, commit: &str, expected: Value) -> Value {
     json!({"operation":"report","task":task,"expected":expected,
         "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-        "gate":{"status":"pass","observation":"Verified locally"},
+        "gate":{"status":"pass","observation":"Verified locally","environment":fixture_environment()},
         "evidence":[{"reference":"ac:queue","observation":"routine"}]})
 }
 
@@ -143,7 +195,11 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
         if name == "remote" {
             let tree = git(&["rev-parse", &format!("{commit}^{{tree}}")]);
             let blob = {
-                let text = format!("{tree}\n{}\n123\n", "a".repeat(64));
+                let text = format!(
+                    "{tree}\n123\n{}\n{}\n",
+                    fixture_scope(),
+                    fixture_environment()
+                );
                 let file = repo.join("carried-receipt");
                 fs::write(&file, text).unwrap();
                 let blob = git(&["hash-object", "-w", "carried-receipt"]);
@@ -171,7 +227,7 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
             "worker-a",
             json!({"operation":"report","task":task,"expected":w.basis_for(&task),
             "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":if name == "remote" {"cargo xtask verify passed in another clone"} else if name == "normal" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"focused tests only, no full verify"}},
+            "gate":{"status":"pass","observation":if name == "remote" {"cargo xtask verify passed in another clone"} else if name == "normal" {"macOS verification scope passed: Rust format, documentation, structural and web checks; Linux-only Lean/TLA+/isolated Rust/Playwright NOT run"} else {"focused tests only, no full verify"},"environment":fixture_environment()},
             "evidence":[{"reference":"ac:queue","observation":"routine"}]}),
         );
     }
@@ -241,26 +297,24 @@ fn a_paused_store_report_lookup_lets_an_unrelated_journal_write_commit() {
     serial_controls(&root, &repo);
     w.stop();
     w.start();
-    let report = w
-        .command(
-            "store-pause-report",
-            "worker-a",
-            report_request(&task, "store-pause", &commit, expected),
-        )
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let credential = w.credential("worker-a");
+    let token = fs::read_to_string(credential).unwrap();
+    let http = w.http.clone();
+    let url = format!("{}/api/commands", w.endpoint);
+    let body = json!({"key":"store-pause-report","command":report_request(&task, "store-pause", &commit, expected)});
+    let report = std::thread::spawn(move || {
+        let response = http
+            .post(&url)
+            .header("Authorization", &format!("Bearer {}", token.trim()))
+            .send_json(body)
+            .unwrap();
+        assert!(response.status().is_success(), "{}", response.status());
+    });
     wait(&root, "store carried lookup paused", || {
         root.join("carried-paused").exists()
     });
     let committed = unrelated_write_while_paused(&w, &root, "unrelated-store-pause");
-    let output = report.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    report.join().unwrap();
     wait(&root, "store report refusal recorded", || {
         receipt_has(&root, "ws-store-pause-report", &commit, false)
     });
@@ -284,7 +338,11 @@ fn a_paused_supervisor_lookup_lets_an_unrelated_journal_write_commit() {
     let tree = git(&["rev-parse", &format!("{commit}^{{tree}}")]);
     git(&["switch", "-q", "main"]);
     {
-        let text = format!("{tree}\n{}\n123\n", "a".repeat(64));
+        let text = format!(
+            "{tree}\n123\n{}\n{}\n",
+            fixture_scope(),
+            fixture_environment()
+        );
         let file = repo.join("carried-receipt");
         fs::write(&file, text).unwrap();
         let blob = git(&["hash-object", "-w", "carried-receipt"]);

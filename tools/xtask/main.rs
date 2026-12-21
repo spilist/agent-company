@@ -15,6 +15,8 @@ mod platform;
 mod prepare;
 mod reuse;
 mod verify;
+#[path = "../../crates/ac-cli/src/workspace/verify_environment.rs"]
+mod verify_environment;
 mod verify_run;
 mod web;
 

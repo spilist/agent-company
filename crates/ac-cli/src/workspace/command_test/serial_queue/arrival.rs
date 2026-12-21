@@ -8,7 +8,12 @@ pub(super) fn setup(root: &Path, repo: &Path) {
     fs::create_dir_all(repo.join("tools")).unwrap();
     fs::create_dir(repo.join("web")).unwrap();
     fs::write(repo.join("web/playwright.config.ts"), "").unwrap();
-    fs::write(repo.join("web/package.json"), "{}").unwrap();
+    fs::write(
+        repo.join("web/package.json"),
+        "{\"devDependencies\":{\"@playwright/test\":\"1.65.2\"}}",
+    )
+    .unwrap();
+    super::receipt_admission::write_pins(repo);
     fs::create_dir(&bin).unwrap();
     for file in [
         "builtin-bin/git",
@@ -84,7 +89,7 @@ fn pending(file: &str) -> Workspace {
         json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
     );
     w.apply("arrival-report","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),
-        "sortie":"ws-take","summary":"Land the change","commit":commit,"gate":{"status":"pass","observation":"passed"},
+        "sortie":"ws-take","summary":"Land the change","commit":commit,"gate":{"status":"pass","observation":"passed","environment":super::receipt_admission::fixture_environment()},
         "evidence":[{"reference":"ac:queue","observation":"routine"}]}));
     fs::write(
         root.join("repositories.json"),
@@ -284,7 +289,7 @@ fn block_recheck_allows_writes_and_discards_replaced_reports_or_owners() {
             );
             let commit = run(&root.join("builtin-checkout"), &["rev-parse", "worker"]);
             w.apply("replaced","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),
-                "sortie":"ws-take2","summary":"Replacement","commit":commit,"gate":{"status":"pass","observation":"passed"},
+                "sortie":"ws-take2","summary":"Replacement","commit":commit,"gate":{"status":"pass","observation":"passed","environment":super::receipt_admission::fixture_environment()},
                 "evidence":[{"reference":"ac:queue","observation":"routine"}]}));
         }
         fs::write(root.join("resume-fetch"), "").unwrap();

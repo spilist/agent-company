@@ -33,7 +33,7 @@ pub(super) fn record_marker(
     tree: &Option<String>,
     slot: bool,
     elapsed: u128,
-    before: Option<String>,
+    before: Option<super::reuse::Before>,
     scope: &str,
 ) -> Result {
     if let Some(tree) = tree
@@ -49,7 +49,7 @@ pub(super) fn documents_pass(tree: &Option<String>, slot: bool, files: &[String]
     let start = Instant::now();
     let before = tree
         .as_ref()
-        .and_then(|_| super::reuse::fingerprint_for(slot, super::docscope::DOCS_SCOPE));
+        .and_then(|_| super::reuse::before(slot, super::docscope::DOCS_SCOPE));
     super::docscope::verify_docs_only()?;
     if let Some(tree) = tree
         && clean_tree().as_ref() != Some(tree)

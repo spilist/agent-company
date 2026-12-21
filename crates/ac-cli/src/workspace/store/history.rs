@@ -132,6 +132,7 @@ fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<()> {
                         }
                     },
                     observation: observation.clone(),
+                    environment: None,
                 });
             }
         }

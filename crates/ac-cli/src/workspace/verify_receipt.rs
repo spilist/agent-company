@@ -1,3 +1,4 @@
+use super::verify_environment::{self, EnvironmentFields, Pins, Scope};
 use std::{
     fs,
     io::ErrorKind,
@@ -9,8 +10,9 @@ use std::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Receipt {
     pub tree: String,
-    pub fingerprint: String,
     pub millis: u64,
+    pub scope: String,
+    pub environment: String,
 }
 
 #[derive(Debug, Clone)]
@@ -63,13 +65,13 @@ impl Receipt {
                 self.tree
             ));
         }
-        if self.fingerprint.len() != 64 || !is_oid(&self.fingerprint) {
-            return Err(
-                "verification receipt environment fingerprint is not a 64-hex SHA-256".into(),
-            );
-        }
         if self.millis == 0 || self.millis > i64::MAX as u64 {
             return Err("verification receipt elapsed milliseconds must be positive".into());
+        }
+        Scope::parse(&self.scope)?;
+        let fields = EnvironmentFields::parse(&self.environment)?;
+        if fields.canonical() != self.environment {
+            return Err("verification receipt environment descriptor is not canonical".into());
         }
         Ok(())
     }
@@ -84,6 +86,12 @@ impl Receipt {
             ));
         }
         Ok(())
+    }
+
+    pub(crate) fn fields(&self) -> Result<(Scope, EnvironmentFields), String> {
+        let scope = Scope::parse(&self.scope)?;
+        let fields = EnvironmentFields::parse(&self.environment)?;
+        Ok((scope, fields))
     }
 }
 
@@ -144,22 +152,25 @@ pub(crate) fn marker(checkout: &Path, tree: &str) -> Marker {
 }
 
 fn parse(text: &str) -> Marker {
-    let mut lines = text.lines();
-    let (Some(tree_line), Some(fingerprint), Some(millis)) =
-        (lines.next(), lines.next(), lines.next())
-    else {
-        return Marker::Invalid("verification marker is incomplete".into());
-    };
-    if lines.next().is_some() {
-        return Marker::Invalid("verification marker has extra lines".into());
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() == 3 {
+        return Marker::Invalid(
+            "verification receipt uses the old 3-line fingerprint format; rerun `cargo xtask verify` to write the environment descriptor".into(),
+        );
     }
-    let Ok(millis) = millis.trim().parse::<u64>() else {
-        return Marker::Invalid("verification marker elapsed milliseconds are invalid".into());
+    if lines.len() != 4 {
+        return Marker::Invalid(
+            "verification receipt must have four lines: tree, millis, scope, environment".into(),
+        );
+    }
+    let Ok(millis) = lines[1].trim().parse::<u64>() else {
+        return Marker::Invalid("verification receipt elapsed milliseconds are invalid".into());
     };
     let receipt = Receipt {
-        tree: tree_line.trim().to_owned(),
-        fingerprint: fingerprint.trim().to_owned(),
+        tree: lines[0].trim().to_owned(),
         millis,
+        scope: lines[2].trim().to_owned(),
+        environment: lines[3].trim().to_owned(),
     };
     if let Err(error) = receipt.validate() {
         return Marker::Invalid(error);
@@ -217,9 +228,45 @@ fn carried(checkout: &Path, tree: &str) -> Marker {
     }
 }
 
-pub(crate) fn admission(checkout: &Path, commit: Option<&str>) -> Admission {
+pub(crate) fn pins_for_tree(checkout: &Path, tree: &str) -> Result<Pins, String> {
+    let file = |path: &str| {
+        git_output(checkout, &["show", &format!("{tree}:{path}")]).ok_or_else(|| {
+            format!("report tree is missing {path} to establish the expected environment")
+        })
+    };
+    verify_environment::parse_pins(
+        &file("rust-toolchain.toml")?,
+        &file("lean-toolchain")?,
+        &file(".node-version")?,
+        &file("web/package.json")?,
+        &file("tools/xtask/pins.rs")?,
+    )
+}
+
+pub(crate) fn admission(
+    checkout: &Path,
+    commit: Option<&str>,
+    expected_environment: Option<&str>,
+) -> Admission {
     let Some(commit) = commit else {
         return Admission::rejected(None, "report has no commit".into());
+    };
+    let expected = match expected_environment {
+        Some(text) => match EnvironmentFields::parse(text) {
+            Ok(fields) => fields,
+            Err(error) => {
+                return Admission::rejected(
+                    None,
+                    format!("report's expected verification environment is invalid: {error}"),
+                );
+            }
+        },
+        None => {
+            return Admission::rejected(
+                None,
+                "report has no expected verification environment; report again with the current ac CLI or include gate.environment".into(),
+            );
+        }
     };
     let tree = match tree_for(checkout, commit) {
         Ok(tree) => tree,
@@ -231,7 +278,26 @@ pub(crate) fn admission(checkout: &Path, commit: Option<&str>) -> Admission {
     };
     match found {
         Marker::Found(receipt) => match receipt.matches(&tree) {
-            Ok(()) => Admission::accepted(tree, receipt),
+            Ok(()) => {
+                let (scope, fields) = match receipt.fields() {
+                    Ok(parsed) => parsed,
+                    Err(error) => return Admission::rejected(Some(tree), error),
+                };
+                if !fields.same_for(&expected, scope) {
+                    return Admission::rejected(
+                        Some(tree),
+                        "verification receipt environment does not match the report's expected environment; rerun `cargo xtask verify` in the current environment and submit a new report".into(),
+                    );
+                }
+                let pins = match pins_for_tree(checkout, &tree) {
+                    Ok(pins) => pins,
+                    Err(error) => return Admission::rejected(Some(tree), error),
+                };
+                if let Err(error) = fields.validate_pins(scope, &pins) {
+                    return Admission::rejected(Some(tree), error);
+                }
+                Admission::accepted(tree, receipt)
+            }
             Err(error) => Admission::rejected(Some(tree), error),
         },
         Marker::Absent => Admission::rejected(
@@ -246,167 +312,5 @@ pub(crate) fn admission(checkout: &Path, commit: Option<&str>) -> Admission {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn git(repo: &Path, args: &[&str]) -> String {
-        let output = Command::new("git")
-            .current_dir(repo)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{args:?}: {output:?}");
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    }
-
-    fn fixture() -> (tempfile::TempDir, String, String) {
-        let dir = tempfile::tempdir().unwrap();
-        let repo = dir.path();
-        git(repo, &["init", "-qb", "main"]);
-        git(repo, &["config", "user.name", "Worker"]);
-        git(
-            repo,
-            &["config", "user.email", concat!("worker@", "example.test")],
-        );
-        fs::write(repo.join("file"), "base").unwrap();
-        git(repo, &["add", "file"]);
-        git(repo, &["commit", "-qm", "base"]);
-        let commit = git(repo, &["rev-parse", "HEAD"]);
-        let tree = git(repo, &["rev-parse", "HEAD^{tree}"]);
-        (dir, commit, tree)
-    }
-
-    fn write_marker(repo: &Path, path_tree: &str, tree: &str, fingerprint: &str, millis: u64) {
-        let dir = repo.join(".git/ac-verify/receipts");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join(path_tree),
-            format!("{tree}\n{fingerprint}\n{millis}\n"),
-        )
-        .unwrap();
-    }
-
-    fn receipt(tree: &str, fingerprint: &str, millis: u64) -> Receipt {
-        Receipt {
-            tree: tree.into(),
-            fingerprint: fingerprint.into(),
-            millis,
-        }
-    }
-
-    #[test]
-    fn marker_must_match_tree_and_carry_a_valid_environment_key() {
-        let (dir, commit, tree) = fixture();
-        let other = "b".repeat(40);
-        let fingerprint = "a".repeat(64);
-        let repo = dir.path();
-        assert_eq!(tree_for(repo, &commit).unwrap(), tree);
-        assert!(matches!(marker(repo, &tree), Marker::Absent));
-        write_marker(repo, &tree, &tree, &fingerprint, 123);
-        let Marker::Found(found) = marker(repo, &tree) else {
-            panic!("marker should be found");
-        };
-        assert_eq!(found, receipt(&tree, &fingerprint, 123));
-        assert!(found.matches(&tree).is_ok());
-        assert!(found.matches(&other).is_err());
-        assert!(receipt(&tree, "xyz", 123).validate().is_err());
-        assert!(receipt(&tree, &fingerprint, 0).validate().is_err());
-        assert!(receipt("short", &fingerprint, 123).validate().is_err());
-        let accepted = admission(repo, Some(&commit));
-        assert!(accepted.receipt.is_some() && accepted.reason.is_none());
-        write_marker(repo, &tree, &other, &fingerprint, 123);
-        let wrong = admission(repo, Some(&commit));
-        assert!(wrong.receipt.is_none());
-        assert!(wrong.reason.unwrap().contains("does not match report tree"));
-        write_marker(repo, &tree, &tree, &fingerprint, 0);
-        assert!(matches!(marker(repo, &tree), Marker::Invalid(_)));
-        fs::remove_file(repo.join(".git/ac-verify/receipts").join(&tree)).unwrap();
-        let absent = admission(repo, Some(&commit));
-        assert!(
-            absent
-                .reason
-                .unwrap()
-                .contains("no verification marker for tree")
-        );
-    }
-
-    fn publish(worker: &Path, tree: &str, text: &str) {
-        let blob = Command::new("git")
-            .current_dir(worker)
-            .args(["hash-object", "-w", "--stdin"])
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .and_then(|mut child| {
-                use std::io::Write;
-                child.stdin.take().unwrap().write_all(text.as_bytes())?;
-                child.wait_with_output()
-            })
-            .unwrap();
-        let blob = String::from_utf8(blob.stdout).unwrap().trim().to_owned();
-        let name = format!("refs/ac-verify/{tree}");
-        git(worker, &["update-ref", &name, &blob]);
-        git(
-            worker,
-            &["push", "-q", "-f", "origin", &format!("{name}:{name}")],
-        );
-    }
-
-    #[test]
-    fn a_receipt_pushed_from_another_clone_admits_only_its_own_tree() {
-        let (hq, commit, tree) = fixture();
-        let origin = tempfile::tempdir().unwrap();
-        let bare = origin.path().join("origin.git");
-        git(
-            hq.path(),
-            &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
-        );
-        git(
-            hq.path(),
-            &["remote", "add", "origin", bare.to_str().unwrap()],
-        );
-        let work = tempfile::tempdir().unwrap();
-        let worker = work.path().join("worker");
-        git(
-            work.path(),
-            &[
-                "clone",
-                "-q",
-                bare.to_str().unwrap(),
-                worker.to_str().unwrap(),
-            ],
-        );
-        let fingerprint = "a".repeat(64);
-        let absent = admission(hq.path(), Some(&commit));
-        assert!(absent.receipt.is_none());
-        assert!(
-            absent
-                .reason
-                .unwrap()
-                .contains(&format!("refs/ac-verify/{tree}"))
-        );
-        let other = "b".repeat(40);
-        publish(&worker, &tree, &format!("{other}\n{fingerprint}\n9\n"));
-        let forged = admission(hq.path(), Some(&commit));
-        assert!(forged.receipt.is_none());
-        assert!(
-            forged
-                .reason
-                .unwrap()
-                .contains("does not match report tree")
-        );
-        publish(&worker, &tree, "not a receipt");
-        assert!(admission(hq.path(), Some(&commit)).receipt.is_none());
-        publish(&worker, &tree, &"x".repeat(600));
-        let big = admission(hq.path(), Some(&commit));
-        assert!(big.reason.unwrap().contains("unexpected size"));
-        publish(&worker, &tree, &format!("{tree}\n{fingerprint}\n123\n"));
-        let carried = admission(hq.path(), Some(&commit));
-        assert_eq!(carried.receipt, Some(receipt(&tree, &fingerprint, 123)));
-        assert!(carried.reason.is_none());
-        assert!(
-            !hq.path().join(".git/ac-verify/receipts").exists(),
-            "a carried receipt must not be copied into the checkout's own receipts"
-        );
-    }
-}
+#[path = "verify_receipt_tests.rs"]
+mod tests;

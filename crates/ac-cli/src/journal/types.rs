@@ -190,6 +190,8 @@ pub enum GateStatus {
 pub struct Gate {
     pub status: GateStatus,
     pub observation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
 }
 
 /// The shape every malformed gate is refused with, in one message.
@@ -205,12 +207,21 @@ impl<'de> Deserialize<'de> for Gate {
         let value = serde_json::Value::deserialize(deserializer).map_err(|error| {
             serde::de::Error::custom(format!("gate needs {GATE_SHAPE} Got {error}."))
         })?;
-        let (status, observation) = match &value {
+        let (status, observation, environment) = match &value {
             serde_json::Value::Object(map) => {
                 let status = map.get("status").and_then(|v| v.as_str());
                 let observation = map.get("observation").and_then(|v| v.as_str());
+                let environment = match map.get("environment") {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(serde_json::Value::String(text)) => Some(text.clone()),
+                    Some(_) => {
+                        return Err(serde::de::Error::custom(format!(
+                            "gate needs {GATE_SHAPE} Got {value}."
+                        )));
+                    }
+                };
                 match (status, observation) {
-                    (Some(status), Some(observation)) => (status, observation),
+                    (Some(status), Some(observation)) => (status, observation, environment),
                     _ => {
                         return Err(serde::de::Error::custom(format!(
                             "gate needs {GATE_SHAPE} Got {value}."
@@ -231,6 +242,7 @@ impl<'de> Deserialize<'de> for Gate {
         Ok(Gate {
             status: parsed,
             observation: observation.to_owned(),
+            environment,
         })
     }
 }

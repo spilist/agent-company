@@ -136,7 +136,7 @@ fn prepare(tx: &Connection) -> Result<()> {
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_rerun(task TEXT PRIMARY KEY, report TEXT NOT NULL, head TEXT NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_conflict_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_review_rounds(task TEXT PRIMARY KEY, rounds INTEGER NOT NULL) STRICT;")?;
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_gate_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT; CREATE TABLE IF NOT EXISTS landing_receipt_retry(task TEXT NOT NULL, commit_oid TEXT NOT NULL, attempts INTEGER NOT NULL, PRIMARY KEY(task,commit_oid)) STRICT;")?;
     Ok(())
 }
 
@@ -183,8 +183,9 @@ fn tick(
     };
     let mut lookups = HashMap::new();
     if let Some(checkout) = checkout.as_deref() {
-        for (report, commit) in targets {
-            let lookup = super::admission::observe(checkout, &report, Some(&commit));
+        for (report, commit, expected) in targets {
+            let lookup =
+                super::admission::observe(checkout, &report, Some(&commit), expected.as_deref());
             lookups.insert((report, commit), lookup);
         }
     }
@@ -259,7 +260,9 @@ fn tick(
                     && serial::mode(item).is_some()
                     && let Some(reason) = super::admission::receipt_reason(&tx, report, commit)?
                 {
-                    untold.push(format!("Report {report} not queued. {reason}"));
+                    untold.push(repair::receipt_repair_message(
+                        &tx, root, &actor, id, report, commit, &reason,
+                    )?);
                 }
                 continue;
             }

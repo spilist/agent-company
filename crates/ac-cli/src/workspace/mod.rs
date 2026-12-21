@@ -38,6 +38,7 @@ mod reply_config;
 mod report_commit;
 mod repository_rules;
 pub(crate) use repository_rules::return_rules;
+mod report_environment;
 mod repositories;
 mod retro;
 mod schedule;
@@ -57,6 +58,7 @@ mod types;
 mod upgrade;
 pub mod vault;
 mod verdict_delivery;
+mod verify_environment;
 mod verify_receipt;
 mod watch;
 mod wiki;
@@ -268,7 +270,8 @@ pub fn run(args: &[String]) -> Result<()> {
             credentials::key(Path::new(root), tail.first().copied())?
         ),
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
-            let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
+            let mut request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
+            report_environment::fill(&mut request)?;
             let request = serde_json::to_value(request)?;
             print(&client::acting_call(
                 endpoint,
