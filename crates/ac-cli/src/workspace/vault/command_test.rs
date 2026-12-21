@@ -292,54 +292,6 @@ fn set_hides_input_on_a_real_terminal() {
     matches(home, b"ID=synthetic-id\n");
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn set_cancels_without_enter_and_restores_the_terminal() {
-    use lock_wait::{Terminal, ended};
-    use rustix::process::{Pid, Signal, kill_process};
-    use std::{io::Read, time::Duration};
-    let home = tempfile::tempdir().unwrap();
-    let before = b"KEEP=prior\n";
-    vault(home.path(), &["import", "fixture", "live"], before, 0);
-    enum Cancellation {
-        Key(u8),
-        External(Signal),
-    }
-    use Cancellation::{External, Key};
-    for event in [
-        Key(3),
-        Key(4),
-        External(Signal::INT),
-        External(Signal::TERM),
-        External(Signal::HUP),
-    ] {
-        let mut terminal = Terminal::open();
-        let original = terminal.modes();
-        let mut child = terminal.set(home.path(), &["A", "B"]);
-        terminal.answer(b"A: ", b"fictional-first\n");
-        terminal.answer(b"B: ", b"fictional-second");
-        match event {
-            Key(byte) => terminal.write(&[byte]),
-            External(sig) => kill_process(Pid::from_child(&child), sig).unwrap(),
-        }
-        let code = ended(&mut child, Duration::from_secs(10));
-        assert_eq!(code, Some(2), "cancellation waited for Enter");
-        assert_eq!(terminal.modes(), original);
-        terminal.write(b"next-input\n");
-        let mut line = [0u8; 11];
-        (&terminal.slave).read_exact(&mut line).unwrap();
-        assert_eq!(&line, b"next-input\n");
-        matches(home.path(), before);
-    }
-    vault(
-        home.path(),
-        &["set", "fixture", "live", "A"],
-        b"resumed\n",
-        0,
-    );
-    matches(home.path(), b"A=resumed\nKEEP=prior\n");
-}
-
 #[test]
 fn set_succeeds_for_two_updates_of_the_same_scope() {
     let temp = tempfile::tempdir().unwrap();

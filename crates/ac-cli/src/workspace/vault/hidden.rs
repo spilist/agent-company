@@ -1,6 +1,8 @@
 use super::Result;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::termios::{LocalModes, OptionalActions, Termios, tcgetattr, tcsetattr};
+use rustix::termios::{
+    InputModes, LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcsetattr,
+};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -63,12 +65,10 @@ impl Prompt {
             .open(OsStr::from_bytes(path.as_bytes()))?;
         let saved = tcgetattr(&tty)?;
         let mut hidden = saved.clone();
-        hidden
-            .local_modes
-            .remove(LocalModes::ECHO | LocalModes::ECHONL);
-        hidden
-            .local_modes
-            .insert(LocalModes::ICANON | LocalModes::ISIG);
+        hidden.input_modes = InputModes::empty();
+        hidden.local_modes = LocalModes::ISIG;
+        hidden.special_codes[SpecialCodeIndex::VMIN] = 1;
+        hidden.special_codes[SpecialCodeIndex::VTIME] = 0;
         let watch = Some(Watch {
             runtime,
             signals,
@@ -111,43 +111,64 @@ impl Prompt {
         if self.terminal.is_some() {
             write!(io::stderr(), "{name}: ")?;
             io::stderr().flush()?;
-            let step = Timespec::try_from(STEP)?;
-            let ready = loop {
-                let tty = &self.terminal.as_ref().ok_or(CANCELLED)?.tty;
-                let mut events = [PollFd::new(tty, PollFlags::IN)];
-                let status = poll(&mut events, Some(&step));
-                if self.cancelled(Duration::ZERO) {
-                    break false;
-                }
-                match status {
-                    Ok(0) | Err(rustix::io::Errno::INTR) => (),
-                    Ok(_) => break true,
-                    Err(error) => return Err(error.into()),
-                }
-            };
+            let answer = self.answer();
             writeln!(io::stderr())?;
-            if !ready {
-                return Err(CANCELLED.into());
-            }
-            let tty = &mut self.terminal.as_mut().ok_or(CANCELLED)?.tty;
-            let mut input = vec![0u8; super::LIMIT + 1];
-            let count = tty.read(&mut input)?;
-            if !input[..count].ends_with(b"\n") {
-                return Err(CANCELLED.into());
-            }
-            line.push_str(std::str::from_utf8(&input[..count]).map_err(|_| "Value must be UTF-8")?);
-        } else {
-            if io::stdin().read_line(&mut line)? == 0 {
-                return Err(format!("No value for {name}; nothing changed").into());
-            }
-            if !line.ends_with('\n') {
-                return Err(CANCELLED.into());
-            }
+            return answer;
+        }
+        if io::stdin().read_line(&mut line)? == 0 {
+            return Err(format!("No value for {name}; nothing changed").into());
+        }
+        if !line.ends_with('\n') {
+            return Err(CANCELLED.into());
         }
         if line.contains(['\u{3}', '\u{4}', '\0']) {
             return Err(CANCELLED.into());
         }
         Ok(line.trim_end_matches(['\n', '\r']).to_owned())
+    }
+
+    fn answer(&mut self) -> Result<String> {
+        let step = Timespec::try_from(STEP)?;
+        let mut line = Vec::new();
+        let mut chunk = [0; 4096];
+        loop {
+            let tty = &self.terminal.as_ref().ok_or(CANCELLED)?.tty;
+            let mut events = [PollFd::new(tty, PollFlags::IN)];
+            let status = poll(&mut events, Some(&step));
+            if self.cancelled(Duration::ZERO) {
+                return Err(CANCELLED.into());
+            }
+            match status {
+                Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+                Err(error) => return Err(error.into()),
+                Ok(_) => (),
+            }
+            let count = self
+                .terminal
+                .as_mut()
+                .ok_or(CANCELLED)?
+                .tty
+                .read(&mut chunk)?;
+            if count == 0 {
+                return Err(CANCELLED.into());
+            }
+            for (index, &byte) in chunk[..count].iter().enumerate() {
+                match byte {
+                    3 | 4 => return Err(CANCELLED.into()),
+                    b'\r' | b'\n' => {
+                        if index + 1 != count
+                            || line.len() > super::LIMIT
+                            || line.iter().any(u8::is_ascii_control)
+                        {
+                            return Err("Expected one value up to 1 MiB without control characters; nothing changed".into());
+                        }
+                        return String::from_utf8(line).map_err(|_| "Value must be UTF-8".into());
+                    }
+                    _ if line.len() <= super::LIMIT => line.push(byte),
+                    _ => (),
+                }
+            }
+        }
     }
 
     pub fn restore(&mut self) -> Result<()> {
