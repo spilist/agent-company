@@ -21,7 +21,6 @@ fn live(tree: &Path, agent: &str, session: &str, pid: u64, state: &str, finished
 #[test]
 fn two_seats_start_work_and_return_within_one_host_capacity() {
     let w = controller(&["fixture"], &["second", "third"]);
-    // A standing permission to take any ready task does not reserve the queue.
     w.apply("other-worker", "commander", json!({"operation":"register","session":"other","engine":"codex","provider_session":"other","label":"Other"}));
     assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace","key"]).arg(&w.store).arg("other").output().unwrap().status.success());
     let source = w.show()["comments"][0]["source"].clone();

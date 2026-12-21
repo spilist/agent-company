@@ -273,3 +273,24 @@ fn dropped_reserve_then_seat_off() {
 
 #[path = "peer_registration.rs"]
 mod registration;
+
+#[test]
+fn lost_reserve_replays_before_an_unmapped_offer() {
+    let w = controller(&["fixture"], &[]);
+    switch(&w, "enabled", true, &["opencode"], 0);
+    let p = Peer::new(&w);
+    p.capacity.set("2");
+    p.stand.set(vec![p.shell()]);
+    let q = with_held(&[], 2);
+    let list = answer(&w, "fixture", q.clone());
+    let lost = answer(&w, "fixture", nominate(q, &list["offers"][0]));
+    assert_eq!(lost["act"], "reserved");
+    w.apply("repo","commander",json!({"operation":"repository","slug":"other-repo","reason":"No checkout here"}));
+    w.apply("third","commander",json!({"operation":"open","title":"Missing checkout","body":"Other work","requirements":"Done","consumer":"commander","repository":"other-repo"}));
+    let tick = completed(&p, &w);
+    assert_eq!(tick["reserve"]["act"], "started", "{tick}");
+    assert_eq!(tick["reserve"]["name"], lost["name"]);
+    completed(&p, &w);
+    assert_eq!(p.stand.posts(201).len(), 1);
+    assert_eq!(ledger(&w).len(), 1);
+}

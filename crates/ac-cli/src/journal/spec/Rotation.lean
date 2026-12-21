@@ -299,12 +299,12 @@ inductive PeerReserve where
 
 def peerReserve (replayable free fresh nominated : Bool) : PeerReserve :=
   if nominated then (if fresh then .fresh else .stale)
-  else if fresh then .fresh
   else if free && replayable then .replay
+  else if fresh then .fresh
   else .full
 
-theorem discovery_recovers_a_reserved_row :
-    peerReserve true true false false = .replay := rfl
+theorem discovery_recovers_a_reserved_row (fresh : Bool) :
+    peerReserve true true fresh false = .replay := rfl
 
 theorem a_nomination_never_replays (replayable free fresh : Bool) :
     peerReserve replayable free fresh true ≠ .replay := by

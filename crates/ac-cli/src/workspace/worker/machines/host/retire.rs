@@ -248,8 +248,6 @@ pub(in crate::workspace::worker::machines) fn live_work(
     task: &str,
 ) -> Result<bool> {
     let target = format!("task:{task}");
-    // Standing company permission is not a claim on every ready task.
-    // check_take serializes competing workers with the reservation.
     let scoped = |scope: &Scope| matches!(scope, Scope::Target { key } if key == &target);
     let grants = authority::grants(db)?;
     if grants.iter().any(|grant| {

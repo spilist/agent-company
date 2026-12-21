@@ -274,25 +274,21 @@ impl Controller<'_> {
             Ok((!start)
                 .then(|| json!({"act":"idle","reason":"ineligible","current":current,"fit":fit})))
         };
-        let replay = |row: &Reservation| -> Result<Value> {
-            let (ready, landing) = seat::available(&self.view, &self.main, journal)?;
-            if !ready.contains(&row.task)
-                || policy(self.root)?.tasks.contains_key(&row.task)
-                || !named(&self.view["journal"]["tasks"], "id", &json!(row.task))
+        let (candidates, landing) = seat::available(&self.view, &self.main, journal)?;
+        let pulled = policy(self.root)?;
+        let replay = unknown.into_iter().find(|row| {
+            candidates.contains(&row.task)
+                && !pulled.tasks.contains_key(&row.task)
+                && named(&self.view["journal"]["tasks"], "id", &json!(row.task))
                     .is_some_and(|task| survey.platform_fits(task))
-            {
-                return Ok(json!({"act":"idle","reason":"ineligible"}));
-            }
-            if let Some(wait) = admission(landing, true)? {
-                return Ok(wait);
-            }
-            self.reserved(row, survey)
-        };
-        match rules::peer_reserve(!unknown.is_empty(), free > 0, fresh, nomination.is_some()) {
+        });
+        match rules::peer_reserve(replay.is_some(), free > 0, fresh, nomination.is_some()) {
             rules::PeerReserve::Stale => return Ok(json!({"act":"idle","reason":"stale"})),
             rules::PeerReserve::Replay => {
-                let row = unknown.first().copied().ok_or("No reserved row")?;
-                return replay(row);
+                if let Some(wait) = admission(landing, true)? {
+                    return Ok(wait);
+                }
+                return self.reserved(replay.ok_or("No reserved row")?, survey);
             }
             rules::PeerReserve::Full => {
                 let holdings = self.holdings(&db, &held, &peers, peer_held)?;
@@ -301,9 +297,7 @@ impl Controller<'_> {
             }
             rules::PeerReserve::Fresh => {}
         }
-        let (candidates, landing) = seat::available(&self.view, &self.main, journal)?;
         let mut offers = Vec::new();
-        let pulled = policy(self.root)?;
         let (mut backoff, mut exhausted, mut manual) = (false, false, false);
         for task in candidates {
             if nomination.is_some_and(|(c, _)| c["task"] != task) {
@@ -377,11 +371,6 @@ impl Controller<'_> {
         }
         if nomination.is_some() {
             return Ok(json!({"act":"idle","reason":"stale"}));
-        }
-        if offers.is_empty()
-            && let Some(row) = unknown.first().copied()
-        {
-            return replay(row);
         }
         let holdings = self.holdings(&db, &held, &peers, peer_held)?;
         if generated::seat_act(self.settings.enabled, landing, free > 0, !offers.is_empty())

@@ -48,4 +48,4 @@ Implement the chosen option. The most likely assumption to change is the old `he
 
 - A peer counts earlier high-numbered claims after a capacity reduction. The local seat and ordinary claims keep their configured prefix. A contradictory total above the slot protocol maximum cannot reserve work. The local slot claim settles races after nomination.
 - Independent provider sessions may share one login. Two open reservations on the same host cannot use the same engine and provider session. Unconfirmed registration stays reserved and visible until the existing registration or host finish recovers it.
-- Replaying a nomination respects current admission. A lost finish reply cannot release a slot occupied by another observed pane, including a shell in a checkout subdirectory.
+- Replaying a nomination respects current admission. Discovery recovers an eligible lost reservation before offering fresh work because the peer may have no checkout for any fresh offer. A lost finish reply cannot release a slot occupied by another observed pane, including a shell in a checkout subdirectory.

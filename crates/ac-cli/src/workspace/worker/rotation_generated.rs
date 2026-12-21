@@ -213,10 +213,10 @@ pub fn peer_reserve(replayable: bool, free: bool, fresh: bool, nominated: bool) 
         } else {
             PeerReserve::Stale
         }
-    } else if fresh {
-        PeerReserve::Fresh
     } else if free && replayable {
         PeerReserve::Replay
+    } else if fresh {
+        PeerReserve::Fresh
     } else {
         PeerReserve::Full
     }

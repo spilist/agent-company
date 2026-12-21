@@ -346,7 +346,10 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     )
 }
 
-/// Follow every local worker once. A failure specific to one worker never keeps
+/// One tick of the peer service. With TARGET as the pane beside which windows open.
+///
+/// Every worker this peer started is followed, each on its own: one worker's failure, or a worker
+/// that waits because its CLI's input cannot be read, is reported in its own entry and never keeps
 /// the others or a new reservation from progressing. A failure every worker shares (Overlord's
 /// session list) stops the tick before anything is reserved. The tick fails, after the reserve
 /// step, when any worker needs a person, so a held worker stays visible on every tick.
