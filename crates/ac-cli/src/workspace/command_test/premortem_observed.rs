@@ -212,3 +212,132 @@ fn a_revoked_reviewer_marks_the_sampled_assessment_advice_historical() {
     grant(&w, "reviewer-1-again", "reviewer-1", "assess");
     assert_eq!(goal_check(&w, &mission)["state"], "changed");
 }
+#[test]
+fn a_failed_sample_is_recorded_and_marks_the_goal_uncertain_until_the_next_sample() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task = w.apply("work-task", "worker-a", work(&w, &main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    until("premortem registration", || {
+        db.prepare("SELECT 1 FROM workspace_schedules WHERE device='goal-premortem'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+            .then_some(())
+    });
+    sample(&mut w, 1);
+    let before = goal_check(&w, &mission);
+    assert_ne!(before["state"], "uncertain");
+    assert!(before["at"].is_string());
+    w.stop();
+    db.execute(
+        "INSERT INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES ('retro-isolated',60,unixepoch('now')-100)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE tasks SET document=json_set(document,'$.state.phase','reported','$.latest_report',json('null')) WHERE id=?1",
+        [&task],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_schedules SET next_due_at=?1 WHERE device='goal-premortem'",
+        [2 * 10800],
+    )
+    .unwrap();
+    w.start();
+    until("failed sample run", || {
+        db.prepare("SELECT 1 FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=?1 AND finished_at IS NOT NULL")
+            .unwrap()
+            .exists([2 * 10800])
+            .unwrap()
+            .then_some(())
+    });
+    until("isolated due device", || {
+        db.prepare("SELECT 1 FROM workspace_schedule_runs WHERE device='retro-isolated' AND finished_at IS NOT NULL")
+            .unwrap()
+            .exists([])
+            .unwrap()
+            .then_some(())
+    });
+    let (result, finished, last_result, open): (String, i64, String, i64) = db
+        .query_row(
+            "SELECT r.result, r.finished_at, s.last_result, (SELECT count(*) FROM workspace_schedule_runs WHERE device='goal-premortem' AND finished_at IS NULL) FROM workspace_schedule_runs r JOIN workspace_schedules s ON s.device=r.device WHERE r.device='goal-premortem' AND r.due_at=?1",
+            [2 * 10800],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert!(result.contains("\"failed\""), "{result}");
+    assert!(finished > 0);
+    assert!(
+        last_result.contains("Premortem sample failed"),
+        "{last_result}"
+    );
+    assert_eq!(open, 0);
+    let isolated: String = db
+        .query_row(
+            "SELECT result FROM workspace_schedule_runs WHERE device='retro-isolated'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(isolated, "ok");
+    let failed = goal_check(&w, &mission);
+    assert_eq!(failed["state"], "uncertain");
+    assert!(failed["at"].is_null(), "{failed}");
+    assert_eq!(failed["items"], json!([]));
+    let first = w.show_in_view("commander", "first")["home"]["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == mission)
+        .unwrap()["check"]
+        .clone();
+    assert_eq!(first["state"], "uncertain");
+    assert!(first["at"].is_null());
+    let schedule = w.show()["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["device"] == "goal-premortem")
+        .unwrap()
+        .clone();
+    assert_eq!(schedule["status"], "uncertain");
+    assert!(schedule["premortem"].is_null());
+    assert!(
+        schedule["last_result"]
+            .as_str()
+            .unwrap()
+            .contains("Premortem sample failed")
+    );
+    db.execute_batch("DELETE FROM workspace_schedule_runs WHERE device='retro-isolated'; DELETE FROM workspace_schedules WHERE device='retro-isolated';").unwrap();
+    w.stop();
+    db.execute(
+        "UPDATE tasks SET document=json_set(document,'$.state.phase','ready') WHERE id=?1",
+        [&task],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_schedules SET next_due_at=?1 WHERE device='goal-premortem'",
+        [3 * 10800],
+    )
+    .unwrap();
+    w.start();
+    until("next successful sample", || {
+        db.prepare("SELECT 1 FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=?1 AND finished_at IS NOT NULL")
+            .unwrap()
+            .exists([3 * 10800])
+            .unwrap()
+            .then_some(())
+    });
+    let recovered = goal_check(&w, &mission);
+    assert_ne!(recovered["state"], "uncertain", "{recovered}");
+    assert!(recovered["at"].is_string());
+}

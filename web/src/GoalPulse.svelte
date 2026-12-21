@@ -40,7 +40,7 @@
   const check = $derived(summary && !summary.closed ? summary.check ?? null : null);
   const otherChecks = $derived(check?.items?.filter(item => !pulse.turns.some(turn => turn.task === item.task)) ?? []);
   let showChecks = $state(false);
-  const sampled = (c: NonNullable<typeof check>) => c.at ? `sampled ${elapsed(c.at, clock)} ago` : 'no sample';
+  const sampled = (c: NonNullable<typeof check>) => c.at ? `sampled ${elapsed(c.at, clock)} ago` : c.state === 'uncertain' ? 'no completed sample' : 'no sample';
   const checkText = (c: NonNullable<typeof check>) => {
     const parts = [
       c.unrouted ? `${c.unrouted} with no main to notify` : '',
@@ -52,7 +52,7 @@
       c.recovered ? `${c.recovered} recovered by accepted assessment` : '',
     ].filter(Boolean).join(' · ');
     const update = c.changed_open === undefined ? '' : c.changed_open ? ` · ${c.changed_open} current task${c.changed_open === 1 ? '' : 's'} not covered` : ' · previously open work closed';
-    const lead = c.state === 'changed' ? 'Work changed since check' : c.state === 'uncertain' ? 'Last check run unfinished' : c.state === 'unobserved' ? 'Not checked yet' : c.state === 'stale' ? 'Check is late' : c.state === 'clear' ? 'Nothing unfinished' : c.state === 'stalled' ? 'Follow-up needed' : c.state === 'unconfirmed' ? 'Unconfirmed' : c.state === 'watching' ? 'Watching' : c.state === 'paused' ? 'Paused' : c.state === 'waiting' ? 'Waiting' : 'Recovered';
+    const lead = c.state === 'changed' ? 'Work changed since check' : c.state === 'uncertain' ? 'Last check failed or unfinished' : c.state === 'unobserved' ? 'Not checked yet' : c.state === 'stale' ? 'Check is late' : c.state === 'clear' ? 'Nothing unfinished' : c.state === 'stalled' ? 'Follow-up needed' : c.state === 'unconfirmed' ? 'Unconfirmed' : c.state === 'watching' ? 'Watching' : c.state === 'paused' ? 'Paused' : c.state === 'waiting' ? 'Waiting' : 'Recovered';
     return { lead, update, parts, sample: sampled(c) };
   };
   const holdText = (h: NonNullable<NonNullable<GoalCheck>['items'][number]['hold']>) => {

@@ -1,4 +1,7 @@
-use super::{Result, dangling, generated, observed, premortem};
+use super::{
+    Result, dangling, generated, observed,
+    premortem::{self, Latest},
+};
 use crate::journal::Journal;
 use crate::workspace::{
     board,
@@ -332,8 +335,24 @@ pub(in crate::workspace) fn read(
     starts: HashMap<String, board::StartHold>,
     installed: Option<&str>,
 ) -> Result<()> {
-    let sample = premortem::latest(db)?;
-    let uncertain = dangling(db, premortem::DEVICE)?;
+    let attempt = premortem::latest_attempt(db)?;
+    let uncertain = dangling(db, premortem::DEVICE)? || matches!(attempt, Latest::Failed);
+    if uncertain {
+        for goal in goals {
+            goal.check = Some(read_goal(
+                db,
+                None,
+                &goal.mission,
+                &journal.observed_at,
+                true,
+            )?);
+        }
+        return Ok(());
+    }
+    let sample = match attempt {
+        Latest::Sample(sample) => Some(sample),
+        _ => None,
+    };
     let Some(sample) = sample else {
         for goal in goals {
             goal.check = Some(read_goal(
@@ -341,7 +360,7 @@ pub(in crate::workspace) fn read(
                 None,
                 &goal.mission,
                 &journal.observed_at,
-                uncertain,
+                false,
             )?);
         }
         return Ok(());
@@ -376,7 +395,7 @@ pub(in crate::workspace) fn read(
             Some(&sample),
             &goal.mission,
             &journal.observed_at,
-            uncertain,
+            false,
         )?;
         if let Some(open) = sample["goals"][&goal.mission]["open"].as_object() {
             let current: Vec<&crate::journal::types::Task> = active
@@ -429,6 +448,9 @@ pub(in crate::workspace) fn read(
 
 pub(in crate::workspace) fn reading_tag(db: &Connection) -> Result<String> {
     let now = time::OffsetDateTime::now_utc();
+    let Ok(attempt) = premortem::latest_attempt(db) else {
+        return Ok(String::new());
+    };
     let Ok(sample) = premortem::latest(db) else {
         return Ok(String::new());
     };
@@ -439,10 +461,9 @@ pub(in crate::workspace) fn reading_tag(db: &Connection) -> Result<String> {
             Ok(age) => age > generated::period() + LATE_AFTER,
             Err(_) => true,
         });
-    Ok(format!(
-        "{late}{}",
-        dangling(db, premortem::DEVICE).unwrap_or(false)
-    ))
+    let uncertain =
+        matches!(attempt, Latest::Failed) || dangling(db, premortem::DEVICE).unwrap_or(false);
+    Ok(format!("{late}{uncertain}"))
 }
 
 #[cfg(test)]

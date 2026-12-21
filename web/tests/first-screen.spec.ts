@@ -786,6 +786,44 @@ test('a goal whose checked work changed shows both states and the sampled hold r
   } finally { await f.close(); }
 });
 
+test('a failed scheduled check reads as uncertain without the previous sample on phone and desktop', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Track the release readiness.', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const source = (await f.state()).comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
+    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Release readiness', intent: 'Track readiness.', source, reason: 'Readiness check.' })).result.object as string;
+    await f.stop();
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const at = new Date(now * 1000).toISOString();
+      db.exec("DELETE FROM workspace_schedule_runs WHERE device='goal-premortem'; DELETE FROM workspace_schedules WHERE device='goal-premortem'");
+      db.prepare("INSERT INTO workspace_schedules VALUES ('goal-premortem',10800,?,?,?,?)").run(now + 10800, now, now, 'Premortem sample failed: Missing report');
+      const sample = { at, goals: { [mission]: { open: {} } }, checks: {}, reports: {}, departures: {} };
+      db.prepare("INSERT INTO workspace_schedule_runs VALUES('goal-premortem',?,?,?,?)").run(now - 10, now - 10, now - 10, JSON.stringify(sample));
+      db.prepare("INSERT INTO workspace_schedule_runs VALUES('goal-premortem',?,?,?,?)").run(now - 5, now - 5, now, JSON.stringify({ failed: { error: 'Missing report' } }));
+    } finally { db.close(); }
+    await f.restart();
+    await f.connect(page);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      await page.goto(`${f.origin}/agent-company/`);
+      const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+      const card = goals.locator(`[data-goal="${mission}"]`);
+      const check = card.locator('[data-check]');
+      await expect(check).toHaveAttribute('data-check', 'uncertain');
+      await expect(check).toContainText('Last check failed or unfinished');
+      await expect(check).toContainText('no completed sample');
+      await expect(check).not.toContainText('Nothing unfinished');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  } finally { await f.close(); }
+});
+
 test('the last check keeps every hold accessible without calling a progress check a stall', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();

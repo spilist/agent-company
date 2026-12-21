@@ -59,9 +59,14 @@ fn starts(db: &Connection, now: u64, device: &str, next: i64) -> Result<bool> {
     Ok(generated::act(due, due && dangling(db, device)?) == generated::Action::Start)
 }
 
-/// Fires every due device without a dangling run, once per due time. A dangling run is
-/// never refired; a duplicate record of an already-recorded due creates no second run.
-fn run_due(db: &Connection, root: &Path, now: u64) -> Result<()> {
+struct Started {
+    device: String,
+    due_at: i64,
+    interval: u64,
+}
+
+fn start_due(db: &Connection, now: u64) -> Result<Vec<Started>> {
+    let mut started = Vec::new();
     for (device, interval, next) in rows(db)? {
         if !starts(db, now, &device, next)? {
             continue;
@@ -91,21 +96,59 @@ fn run_due(db: &Connection, root: &Path, now: u64) -> Result<()> {
             }
             continue;
         }
-        let advance = generated::next_due(now, interval);
-        let (summary, result) = if device == DEVICE {
-            premortem::sample(db, root, now)?
-        } else {
-            ("ok".to_owned(), "ok".to_owned())
-        };
         db.execute(
-            "UPDATE workspace_schedules SET last_started_at=?2,next_due_at=?3,last_finished_at=?2,last_result=?4 WHERE device=?1",
-            params![device, i64::try_from(now)?, i64::try_from(advance)?, summary],
+            "UPDATE workspace_schedules SET last_started_at=?2 WHERE device=?1",
+            params![device, i64::try_from(now)?],
         )?;
-        db.execute(
-            "UPDATE workspace_schedule_runs SET finished_at=?3,result=?4 WHERE device=?1 AND due_at=?2",
-            params![device, next, i64::try_from(now)?,result],
-        )?;
+        started.push(Started {
+            device,
+            due_at: next,
+            interval,
+        });
     }
+    Ok(started)
+}
+
+fn finish_due(
+    db: &Connection,
+    root: &Path,
+    now: u64,
+    started: &Started,
+    failure: &mut Option<String>,
+) -> Result<()> {
+    let (summary, result) = if started.device == DEVICE {
+        db.execute_batch("SAVEPOINT premortem_sample")?;
+        match premortem::sample(db, root, now) {
+            Ok(sample) => {
+                db.execute_batch("RELEASE premortem_sample")?;
+                sample
+            }
+            Err(error) => {
+                db.execute_batch("ROLLBACK TO premortem_sample; RELEASE premortem_sample")?;
+                let message = error.to_string();
+                if failure.is_none() {
+                    *failure = Some(message.clone());
+                }
+                premortem::failure(&message)
+            }
+        }
+    } else {
+        ("ok".to_owned(), "ok".to_owned())
+    };
+    let advance = generated::next_due(now, started.interval);
+    db.execute(
+        "UPDATE workspace_schedules SET next_due_at=?2,last_finished_at=?3,last_result=?4 WHERE device=?1",
+        params![
+            started.device,
+            i64::try_from(advance)?,
+            i64::try_from(now)?,
+            summary
+        ],
+    )?;
+    db.execute(
+        "UPDATE workspace_schedule_runs SET finished_at=?3,result=?4 WHERE device=?1 AND due_at=?2",
+        params![started.device, started.due_at, i64::try_from(now)?, result],
+    )?;
     Ok(())
 }
 
@@ -162,43 +205,60 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         }
     }
     let mut db = crate::storage::database(&path)?;
-    let tx = crate::journal::store::begin(&mut db)?;
-    let at: i64 = tx.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
-    tx.execute(
-        "INSERT OR IGNORE INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES(?1,?2,?3+?2)",
-        params![DEVICE, i64::try_from(generated::period())?, at],
-    )?;
-    let now = seconds(at);
-    run_due(&tx, root, now)?;
-    if let Some((id, deadline)) = next_promise(&tx)?
-        && super::promise_generated::promise_overdue(true, deadline, now)
-    {
-        let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
-            r.get(0)
-        })?;
-        // Use the permanent comment sequence for revalidation. A random suffix
-        // prevents an unrelated request key from blocking the schedule transaction.
-        let notice: Option<(String, String)> = tx
-            .query_row(
-                "SELECT c.thread,'promise-due-'||c.sequence||'-'||hex(randomblob(16))
-             FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
-             WHERE c.id=?1 AND json_extract(c.source,'$.record.main')=1 AND t.target_key='main'",
-                [&id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        if let Some((thread, key)) = notice {
-            let body = format!(
-                "Promise {id} is overdue. Check the original request and any corrections. Link remaining work or resolve the promise with evidence."
-            );
-            super::retro::post(&tx, &key, &thread, &body, &at)?;
-        }
+    let (now, started) = {
+        let tx = crate::journal::store::begin(&mut db)?;
+        let at: i64 = tx.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
         tx.execute(
-            "UPDATE workspace_promises SET notified_at=?1 WHERE id=?2",
-            params![at, id],
+            "INSERT OR IGNORE INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES(?1,?2,?3+?2)",
+            params![DEVICE, i64::try_from(generated::period())?, at],
         )?;
+        let now = seconds(at);
+        let started = start_due(&tx, now)?;
+        tx.commit()?;
+        (now, started)
+    };
+    let mut failure = None;
+    for started in &started {
+        let tx = crate::journal::store::begin(&mut db)?;
+        finish_due(&tx, root, now, started, &mut failure)?;
+        tx.commit()?;
     }
-    tx.commit()?;
+    {
+        let tx = crate::journal::store::begin(&mut db)?;
+        if let Some((id, deadline)) = next_promise(&tx)?
+            && super::promise_generated::promise_overdue(true, deadline, now)
+        {
+            let at: String =
+                tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+                    r.get(0)
+                })?;
+            // Use the permanent comment sequence for revalidation. A random suffix
+            // prevents an unrelated request key from blocking the schedule transaction.
+            let notice: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT c.thread,'promise-due-'||c.sequence||'-'||hex(randomblob(16))
+                 FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
+                 WHERE c.id=?1 AND json_extract(c.source,'$.record.main')=1 AND t.target_key='main'",
+                    [&id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((thread, key)) = notice {
+                let body = format!(
+                    "Promise {id} is overdue. Check the original request and any corrections. Link remaining work or resolve the promise with evidence."
+                );
+                super::retro::post(&tx, &key, &thread, &body, &at)?;
+            }
+            tx.execute(
+                "UPDATE workspace_promises SET notified_at=?1 WHERE id=?2",
+                params![at, id],
+            )?;
+        }
+        tx.commit()?;
+    }
+    if let Some(error) = failure {
+        return Err(error.into());
+    }
     Ok(None)
 }
 
@@ -224,10 +284,22 @@ pub fn project(db: &Connection, show_premortem: bool) -> Result<Vec<ScheduleView
             })
         })?
         .collect::<rusqlite::Result<Vec<ScheduleView>>>()?;
-    if show_premortem && let Some(view) = views.iter_mut().find(|v| v.device == DEVICE) {
-        view.premortem = premortem::latest(db)?;
-        if view.premortem.is_none() && view.last_result.is_some() {
-            view.last_result = Some("No goal evidence".into());
+    if let Some(view) = views.iter_mut().find(|v| v.device == DEVICE) {
+        match premortem::latest_attempt(db)? {
+            premortem::Latest::Failed => view.status = "uncertain",
+            premortem::Latest::Sample(sample) => {
+                if show_premortem {
+                    view.premortem = Some(sample);
+                }
+            }
+            premortem::Latest::None => {
+                if show_premortem {
+                    view.premortem = None;
+                    if view.last_result.is_some() {
+                        view.last_result = Some("No goal evidence".into());
+                    }
+                }
+            }
         }
     }
     Ok(views)
