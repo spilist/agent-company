@@ -90,7 +90,17 @@ pub fn fresh_input(inputs: u64, reads: u64) -> u64 {
     inputs.saturating_sub(reads)
 }
 
-/// Each automatic start boundary takes a new reading. Only macOS requires native path facts.
+/// Whether a machine can carry itself to another network. Power is no input: a laptop on its
+/// charger still moves. Neither is a declared server role, which says how the machine is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mobility {
+    Portable,
+    Fixed,
+    Unknown,
+}
+
+/// Each automatic start boundary takes a new reading. Portable peers and macOS require positive clearance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PeerNetwork {
@@ -104,13 +114,15 @@ pub enum PeerNetwork {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_network(restricted: bool, native: bool, observed: bool, satisfied: bool, expensive: bool, constrained: bool) -> PeerNetwork {
+pub fn peer_network(restricted: bool, native: bool, mobility: Mobility, observed: bool, satisfied: bool, expensive: bool, constrained: bool) -> PeerNetwork {
     if restricted {
         PeerNetwork::Manual
-    } else if !native {
-        PeerNetwork::Allow
     } else if !observed {
-        PeerNetwork::Unreadable
+        if native || (mobility == Mobility::Portable) {
+            PeerNetwork::Unreadable
+        } else {
+            PeerNetwork::Allow
+        }
     } else if !satisfied {
         PeerNetwork::Unavailable
     } else if expensive {
@@ -547,16 +559,6 @@ pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String>
         } }))
 }
 
-/// Whether a machine can carry itself to another network. Power is no input: a laptop on its
-/// charger still moves. Neither is a declared server role, which says how the machine is used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Mobility {
-    Portable,
-    Fixed,
-    Unknown,
-}
-
 /// SMBIOS chassis type. An unlisted code gives no evidence that the machine is fixed.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -611,6 +613,26 @@ impl crate::test_lean::Case for UsageRole {
             Self::Main => serde_json::json!(["Main"]),
             Self::Worker => serde_json::json!(["Worker"]),
             Self::Subagent => serde_json::json!(["Subagent"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Mobility {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Portable" => Self::Portable,
+            "Fixed" => Self::Fixed,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Portable => serde_json::json!(["Portable"]),
+            Self::Fixed => serde_json::json!(["Fixed"]),
             Self::Unknown => serde_json::json!(["Unknown"]),
         }
     }
@@ -761,26 +783,6 @@ impl crate::test_lean::Case for Walk {
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for Mobility {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Portable" => Self::Portable,
-            "Fixed" => Self::Fixed,
-            "Unknown" => Self::Unknown,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Portable => serde_json::json!(["Portable"]),
-            Self::Fixed => serde_json::json!(["Fixed"]),
-            Self::Unknown => serde_json::json!(["Unknown"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -794,7 +796,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "comparable_week" => comparable_week(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "token_delta" => token_delta(Case::read(&args[0]), Case::read(&args[1])).show(),
         "fresh_input" => fresh_input(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "peer_network" => peer_network(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "peer_network" => peer_network(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

@@ -404,24 +404,26 @@ theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = fal
 theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
   simp [peerFinish]
 
-/-- Each automatic start boundary takes a new reading. Only macOS requires native path facts. -/
+/-- Each automatic start boundary takes a new reading. Portable peers and macOS require positive clearance. -/
 inductive PeerNetwork where
   | manual | unreadable | unavailable | expensive | constrained | allow
   deriving Repr, DecidableEq
 
-def peerNetwork (restricted native observed satisfied expensive constrained : Bool) : PeerNetwork :=
+def peerNetwork (restricted native : Bool) (mobility : Mobility)
+    (observed satisfied expensive constrained : Bool) : PeerNetwork :=
   if restricted then .manual
-  else if !native then .allow
-  else if !observed then .unreadable
+  else if !observed then
+    if native || mobility == .portable then .unreadable else .allow
   else if !satisfied then .unavailable
   else if expensive then .expensive
   else if constrained then .constrained
   else .allow
 
-theorem native_admission (r o s e c : Bool) :
-    peerNetwork r true o s e c = .allow ↔
-      r = false ∧ o = true ∧ s = true ∧ e = false ∧ c = false := by
-  cases r <;> cases o <;> cases s <;> cases e <;> cases c <;> decide
+theorem peer_admission (r n o s e c : Bool) (m : Mobility) :
+    peerNetwork r n m o s e c = .allow ↔
+      r = false ∧ ((o = false ∧ n = false ∧ m ≠ .portable) ∨
+        (o = true ∧ s = true ∧ e = false ∧ c = false)) := by
+  cases m <;> cases r <;> cases n <;> cases o <;> cases s <;> cases e <;> cases c <;> decide
 
 rust_module rules where
   emit_fn comparableCounter
@@ -435,6 +437,7 @@ rust_module rules where
   emit_fn comparableWeek
   emit_fn tokenDelta
   emit_fn freshInput
+  emit_type Mobility "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type PeerNetwork "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerNetwork
   emit_fn offerCurrent
@@ -483,7 +486,6 @@ rust_module rules where
   emit_type Walk
   emit_fn finish
   emit_fn choose
-  emit_type Mobility "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn chassisMobility
   emit_fn observedMobility
   emit_fn observeAfter
