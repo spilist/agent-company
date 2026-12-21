@@ -2,6 +2,112 @@ use super::*;
 use std::process::Command;
 
 #[test]
+fn unbound_install_shows_unavailable_and_refuses_invented_rows() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let view = w.show();
+    let task_thread = view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|thread| thread["id"] == task)
+        .unwrap();
+    assert_eq!(task_thread["target"], json!({"kind":"task","id":task}));
+    let heads = w.install_repository();
+    let mut ask = question(&w, &task, "commander");
+    ask["options"] = json!([format!("Install {}", heads[0]), "Hold"]);
+    w.apply("checked-no-change", "worker-a", ask.clone());
+    let shown = w.show();
+    let first = shown["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|question| question["id"] == "checked-no-change")
+        .unwrap();
+    assert!(
+        first["rule_changes"]
+            .as_str()
+            .unwrap()
+            .contains("자료가 없습니다")
+    );
+
+    ask["rule_changes"] =
+        json!("| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n| fabricated | case | old | new |");
+    ask["basis"] = thread(&w, &task)["basis"].clone();
+    let refused = w
+        .command("fabricated-install", "worker-a", ask)
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&refused.stderr);
+    let output = String::from_utf8_lossy(&refused.stdout);
+    assert!(
+        !refused.status.success(),
+        "stderr: {error}\nstdout: {output}"
+    );
+    assert!(error.contains("do not match the offered commit"), "{error}");
+}
+
+#[test]
+fn an_unbound_rule_change_does_not_start_a_build() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let heads = w.install_repository();
+    let repo = w.directory.path().join("install-repository");
+    let file = repo.join("crates/ac-cli/src/journal/spec/Workspace/Unprepared.lean");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "-- an uncompiled changed rule fixture\n").unwrap();
+    for args in [
+        vec!["add", file.to_str().unwrap()],
+        vec![
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "Change a rule file",
+        ],
+    ] {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let head = String::from_utf8(
+        Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert_ne!(head.trim(), heads[0]);
+
+    let mut ask = question(&w, &task, "commander");
+    ask["options"] = json!([format!("Install {}", head.trim()), "Hold"]);
+    w.apply("unprepared", "worker-a", ask);
+    let view = w.show();
+    assert!(view["questions"].as_array().unwrap().iter().any(|q| {
+        q["id"] == "unprepared"
+            && q["rule_changes"]
+                .as_str()
+                .unwrap()
+                .contains("자료가 없습니다")
+    }));
+    let response = w
+        .http
+        .post(format!("{}/api/rule-changes", w.endpoint))
+        .send_json(json!({"thread":task,"options":[format!("Install {}",head.trim()),"Hold"]}))
+        .unwrap();
+    assert!(response.status().is_client_error());
+}
+
+#[test]
 fn grounds_render_safe_and_bad_images_are_refused() {
     let w = Workspace::new();
     let main = start(&w);
@@ -10,6 +116,9 @@ fn grounds_render_safe_and_bad_images_are_refused() {
         "**Tailnet** move.\n\n| col | row |\n|---|---|\n| a | b |\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))"
     );
     ask["images"] = json!([]);
+    ask["rule_changes"] = json!(
+        "| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n| 평가자 자리 | 현재 메인 | 평가 불가 | 평가 가능 |"
+    );
     w.apply("grounded", "worker-a", ask);
     let shown = w.show();
     let viewed = shown["questions"]
@@ -30,6 +139,12 @@ fn grounds_render_safe_and_bad_images_are_refused() {
         "grounds keep formatting: {html}"
     );
     assert!(html.contains("<table"), "grounds keep tables: {html}");
+    assert!(
+        viewed["rule_changes_html"]
+            .as_str()
+            .unwrap()
+            .contains("<table")
+    );
     assert!(!html.contains("<script"), "grounds drop scripts: {html}");
     assert!(
         !html.contains("javascript:"),

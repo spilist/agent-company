@@ -30,6 +30,7 @@ impl Question {
             supersedes,
             recorded_at,
             grounds: String::new(),
+            rule_changes: String::new(),
             images: Vec::new(),
             evidence_html: String::new(),
             withdrawal: None,
