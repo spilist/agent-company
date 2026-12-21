@@ -1,6 +1,86 @@
 use super::*;
-pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
+
+fn deliver(
+    w: &mut Workspace,
+    repo: &std::path::Path,
+    name: &str,
+    from: &str,
+    files: &[&str],
+) -> String {
     let macos_scope = include_str!("../../../../../../tools/verification_scope.txt").trim();
+    let git = |args: &[&str]| run(repo, args);
+    let tree = repo.with_file_name(format!("deliver-{name}"));
+    let path = tree.to_str().unwrap();
+    git(&["worktree", "add", "-qb", name, path, from]);
+    for &file in files {
+        fs::write(tree.join(file), name).unwrap();
+        run(&tree, &["add", file]);
+    }
+    run(&tree, &["commit", "-qm", name]);
+    let commit = run(&tree, &["rev-parse", "HEAD"]);
+    git(&["worktree", "remove", path]);
+    let task = if name == "manual" {
+        "ws-request-task".to_owned()
+    } else {
+        w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}));
+        format!("ws-{name}-task")
+    };
+    w.apply(
+        &format!("{name}-take"),
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    let marker = if name == "manual" {
+        "fixture"
+    } else {
+        "ac:queue"
+    };
+    let mode = if name.starts_with("decision") {
+        "decision"
+    } else {
+        "routine"
+    };
+    w.apply(
+        &format!("{name}-report"),
+        "worker-a",
+        json!({"operation":"report","task":task,"expected":w.basis_for(&task),
+        "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
+        "gate":{"status":"pass","observation":if name=="first" {macos_scope} else {"Verified locally"}},
+        "evidence":[{"reference":marker,"observation":mode}]}),
+    );
+    commit
+}
+
+/// Deliver a blocked, a conflicting and a clean report while another report owns the queue.
+fn reviewed_off_lane(w: &mut Workspace) {
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    let posts = fs::read(root.join("created")).unwrap();
+    deliver(w, &repo, "blocked", "main", &["reject-arrival", "caller"]);
+    deliver(w, &repo, "clash", "main^", &["clash"]);
+    deliver(w, &repo, "clean", "main", &["clean"]);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let exists = |sql: String| db.prepare(&sql).unwrap().exists([]).unwrap();
+    for name in ["blocked", "clash"] {
+        wait(&root, "repair off the lane", || {
+            exists(format!(
+                "SELECT 1 FROM landing_progress WHERE report='ws-{name}-report' AND status='retry'"
+            )) && exists(format!(
+                "SELECT 1 FROM workspace_comments WHERE thread='ws-{name}-task'"
+            ))
+        });
+    }
+    wait(&root, "clean arrival review off the lane", || {
+        fs::read_dir(&w.store).unwrap().any(|entry| {
+            let path = entry.unwrap().path();
+            fs::read_to_string(path)
+                .is_ok_and(|text| text.contains("ws-clean-report") && text.contains("\"pass\""))
+        })
+    });
+    assert_eq!(fs::read(root.join("created")).unwrap(), posts);
+}
+
+pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -12,45 +92,17 @@ pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
         "commander",
         json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
     );
+    fs::write(repo.join("clash"), "main").unwrap();
+    git(&["add", "clash"]);
+    git(&["commit", "-qm", "clash"]);
+    git(&["push", "-q", "origin", "main"]);
     for &name in names {
-        git(&["switch", "-qc", name, "main"]);
         let file = if name == "second" { "web/second" } else { name };
-        fs::write(repo.join(file), name).unwrap();
-        git(&["add", file]);
-        git(&["commit", "-qm", name]);
-        let commit = git(&["rev-parse", "HEAD"]);
-        let task = if name == "manual" {
-            "ws-request-task".to_owned()
-        } else {
-            w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}));
-            reports.push(commit.clone());
-            format!("ws-{name}-task")
-        };
-        w.apply(
-            &format!("{name}-take"),
-            "worker-a",
-            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
-        );
-        let marker = if name == "manual" {
-            "fixture"
-        } else {
-            "ac:queue"
-        };
-        let mode = if name.starts_with("decision") {
-            "decision"
-        } else {
-            "routine"
-        };
-        w.apply(
-            &format!("{name}-report"),
-            "worker-a",
-            json!({"operation":"report","task":task,"expected":w.basis_for(&task),
-            "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":if name=="first" {macos_scope} else {"Verified locally"}},
-            "evidence":[{"reference":marker,"observation":mode}]}),
-        );
+        let commit = deliver(&mut w, &repo, name, "main", &[file]);
+        if name != "manual" {
+            reports.push(commit);
+        }
     }
-    git(&["switch", "-q", "main"]);
     let save = |file: &str, data: Value| {
         let tmp = root.join("staging");
         fs::write(&tmp, data.to_string()).unwrap();
@@ -68,6 +120,11 @@ pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
 #[test]
 fn review_wait_survives_restart_and_sends_next_report_to_repair() {
     exercise("wait");
+}
+
+#[test]
+fn other_reports_are_reviewed_while_one_holds_the_publication_lane() {
+    exercise("off-lane");
 }
 
 #[test]
@@ -243,6 +300,14 @@ fn exercise(mode: &str) {
         assert_eq!(pushes.lines().count(), 3);
         return;
     }
+    if mode == "off-lane" {
+        reviewed_off_lane(&mut w);
+        assert!(exists(
+            "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.publishing')=1"
+        ));
+        assert!(!sent.exists() && !hold.exists());
+        return;
+    }
     if mode == "cancel" {
         w.apply(
             "cancel-first",
@@ -319,4 +384,9 @@ fn exercise(mode: &str) {
         serde_json::from_slice::<Value>(&fs::read(sent).unwrap()).unwrap()["sha"],
         head
     );
+    // The merge and its fence now own the queue, and other reports are still reviewed.
+    reviewed_off_lane(&mut w);
+    assert!(exists(
+        "SELECT 1 FROM landing_install_fence WHERE report='ws-first-report'"
+    ));
 }
