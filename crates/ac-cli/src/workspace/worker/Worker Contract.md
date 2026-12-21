@@ -776,6 +776,13 @@ A tick follows every worker the peer started, then reserves:
   OpenCode also receives up to two recent limit notice IDs.
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) check that another task’s comments leave the response unchanged.
 - With a free slot, the peer checks `peerNetwork` before discovery, again before nominating a task, before launching any fresh or replayed reply, before claiming a slot, creating a window, sending the entry command and spawning the CLI and around registration before delivering the key. Any entry at `$STORE/network-hold` or failure to check it blocks starts on that peer. On macOS each check also waits up to three seconds for a new Network.framework default path. A missing, unsatisfied, expensive or constrained path blocks work. The peer reads a single Network.framework snapshot via macstate-sys.
+  Linux [matches default routes](machines/network.rs#network_manager) from the IPv4 and IPv6 main tables to a fresh NetworkManager GetManagedObjects snapshot without starting a missing daemon.
+  A system battery or portable chassis requires every default to use the activated primary connection with global connectivity and explicit unmetered status, even on AC or under a declared server role.
+  Missing tools, ambiguous coverage and guessed unmetered status hold these peers.
+  Fixed and unidentified machines can start without a reading, including when another service owns the only default.
+  A managed default reporting metering, including guessed metering, or disconnection blocks all peers even alongside an unmanaged route.
+  With no default route, a known disconnected or limited state still blocks.
+  The check stores no path or connection names and cannot account for custom policy routing or changes after the observation.
   A blocked step returns `network_hold` with `reason` and `resume`. Remove the marker when safe. Before window creation the peer releases the clean slot and can replay the reservation. A shell held before entry or spawn records an exit for normal checked retirement. The next eligible tick can start again. Exit and release continue. The default path cannot identify every hotspot or limit traffic from running CLIs.
   When allowed the peer sends `discover` with its survey and free slot count.
   A free host sees the common seat order with task, goal and repository IDs, task basis, route and seat versions and the last attempt number.
