@@ -93,7 +93,9 @@ pub(super) fn render_changes(before: &Value, after: &Value) -> Result<Option<Str
         {
             continue;
         }
-        if name.starts_with("generated-output::consumers::consumer_") {
+        if name.starts_with("generated-output::consumers::consumer_")
+            || name == "generated-output::company::consumer_source"
+        {
             changed_callers += 1;
         }
         validate_output_source(&before, &after, name)?;

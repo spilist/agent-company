@@ -1,5 +1,7 @@
 pub(super) fn covered(changed_names: &[String], suite: &str, specific: &str) -> Option<bool> {
-    if suite == "consumers" && specific.starts_with("consumer_") {
+    if (suite == "consumers" && specific.starts_with("consumer_"))
+        || (suite == "company" && specific == "consumer_source")
+    {
         return Some(
             changed_names
                 .iter()
@@ -35,9 +37,6 @@ pub(super) fn covered(changed_names: &[String], suite: &str, specific: &str) -> 
                             .any(|changed| changed == "workspace-manual::command_descriptions")
                 }),
         );
-    }
-    if suite == "company" && specific == "consumer_source" {
-        return Some(false);
     }
     let module = rust_module(suite, specific)?;
     if specific == "assembled" {

@@ -317,7 +317,7 @@ fn an_assembly_cannot_add_production_code_around_its_changed_fragment() {
 }
 
 #[test]
-fn a_handwritten_consumer_change_is_refused() {
+fn a_handwritten_company_consumer_change_is_disclosed_with_changed_rule() {
     let before = json!([
         [
             "generated-output::company::consumer_source",
@@ -332,8 +332,21 @@ fn a_handwritten_consumer_change_is_refused() {
         ],
         ["company::visible", [[false]]]
     ]);
+    let table = render_changes(&before, &after).unwrap().unwrap();
+    assert!(table.contains("| company::visible |"), "{table}");
     assert!(
-        render_changes(&before, &after)
+        table.contains("※ 호출 코드 1곳도 바뀜(표에 없음)"),
+        "{table}"
+    );
+    let caller_only = json!([
+        [
+            "generated-output::company::consumer_source",
+            [["changed caller"]]
+        ],
+        ["company::visible", [[true]]]
+    ]);
+    assert!(
+        render_changes(&before, &caller_only)
             .unwrap_err()
             .to_string()
             .contains("changed without a changed sampled rule for company")
