@@ -15,6 +15,7 @@ use crate::tmux;
 
 mod bindings;
 mod prompt;
+mod refusal;
 mod shortcut;
 const PREFIX_TTL: Duration = Duration::from_secs(3);
 
@@ -121,7 +122,7 @@ pub(super) fn idle_refusal(sessions: &[Session], pane: &str) -> Option<&'static 
 pub(super) fn input_refusal(clear: Option<bool>) -> Option<&'static str> {
     match clear {
         Some(true) => None,
-        Some(false) => Some("agent input is not clear"),
+        Some(false) => Some(refusal::INPUT_NOT_CLEAR),
         None => Some("agent does not report whether its input is clear"),
     }
 }

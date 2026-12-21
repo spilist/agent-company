@@ -93,14 +93,14 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
     for program in ["bin/uname", "bin/tailscale", "cli & tools%v/codex"] {
         fixture_link(&root.join(program));
     }
+    symlink("/usr/bin/true", root.join("package/overlord")).unwrap();
     for program in [
-        "package/overlord",
         "bin/systemctl",
         "bin/loginctl",
         "bin/launchctl",
         "runtime/fixture-runtime",
     ] {
-        symlink("/bin/true", root.join(program)).unwrap();
+        crate::process_support::fixture(&root.join(program), "unit-ok");
     }
     fs::write(
         root.join(".codex/auth.json"),

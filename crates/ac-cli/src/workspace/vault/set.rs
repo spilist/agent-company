@@ -76,7 +76,7 @@ pub(super) fn run(slug: &str, destination: &str, wanted: &[String]) -> Result<bo
     writeln!(
         io::stdout().lock(),
         "{}",
-        json!({"slug":slug,"destination":destination,"settings":names(&bytes)?})
+        json!({"slug":slug,"destination":destination,"settings":names(&bytes, false)?})
     )?;
     Ok(true)
 }

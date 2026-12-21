@@ -8,7 +8,7 @@ pub(in crate::workspace::delivery) fn pending(
     session: Option<&str>,
 ) -> Result<Vec<Pending>> {
     let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, session, &routes, false, |_, _| Ok(None))
+    pending_for(db, session, &routes, false, false, |_, _| Ok(None))
 }
 
 pub(in crate::workspace::delivery) fn marker_rows(
@@ -21,7 +21,7 @@ pub(in crate::workspace::delivery) fn marker_rows(
     // Refresh writes the main marker unconditionally. Only commander input can
     // require a worker marker (refresh_preserves_the_hook).
     let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, None, &routes, true, |_, _| Ok(None))
+    pending_for(db, None, &routes, true, false, |_, _| Ok(None))
 }
 
 // An answer to a question that a session asked while it was bound main, for the current main.
