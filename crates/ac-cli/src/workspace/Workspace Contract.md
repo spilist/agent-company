@@ -410,7 +410,7 @@ The full snapshot grows with the visible record set because its comments, publis
 Each candidate must be ready with no blockers, an open, main or owned route and consistent goal and priority fields.
 The owned slice must tie each comment to a unique thread and each active task to its latest sortie.
 A malformed wake record makes the whole selection unreadable.
-The [wake checks](<../../../docs/design/reviews/Cron Selection Evidence.md>) cover both selection and continuation.
+The [wake checks](<../../../../docs/design/reviews/Cron Selection Evidence.md>) cover both selection and continuation.
 The task and look reads use two bounded attempts of 30 seconds, with a short jittered pause between them, when a read times out or its body cannot be decoded. A successful retry adds `read.attempts` and `read.failures`, and the text look prints the recovered read; an explicit refusal or a response over the size limit is not retried, and two failures name both attempts instead of leaving the worker without an observable failure. `task-sources` carries the same `read` field when its task read recovered.
 One read transaction builds the complete thread list once. A session inbox shows its assigned threads and filters `owed_replies` by receiver. Main retains its peer requests even when another session owns the thread. Delivery selection, main instructions, main waiting deliveries and board decisions use the complete list. Open work and waiting tasks follow the visible journal.
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
