@@ -143,8 +143,10 @@ export function readerLinks(data: Workspace | null, root: string) {
     return result;
   }
   function prose(text: string, repo?: string | null): { title: string; link?: Link }[] {
+    // An address that was not accepted stays whole text; a title inside it is not a mention.
     return parts(text, repo ? { repo, path: '' } : undefined, true).flatMap(part => part.link || !data ? [part]
-      : mentions(data, root, part.title).map(({ title, href }) => href ? { title, link: { href, title } } : { title }));
+      : part.title.split(/(https?:\/\/[^\s<>"']+)/).flatMap((piece, i) => i % 2 || !piece ? [{ title: piece }]
+        : mentions(data, root, piece).map(({ title, href }) => href ? { title, link: { href, title } } : { title })).filter(p => p.title));
   }
   function decisionLinks(q: Question) {
     if (data && q.about) return subjects(data, root, q);

@@ -685,9 +685,13 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
     const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
       title: 'Reading guide', markdown: 'Read this guide. See [development](docs/Development.md).', critique: { required: 0, reason: 'Routine fixture', exception: null } });
     const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+    // A published title inside another site's address is not a mention of that page.
+    const architecture = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
+      title: 'Architecture', markdown: 'How it fits together.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+    await f.apply('fixture-codex', { operation: 'publish', thread, proposal: architecture.key, digest: architecture.result.digest });
     const said = await f.apply('fixture-codex', { operation: 'comment', thread,
       body: `See docs/Development.md, docs/Missing.md and the Reading guide. Development stays a word, as does ${thread}. ` +
-        'Then docs/Roadmap.md를 읽고 (https://github.com/spilist/agent-company/blob/main/docs/Landing.md). https://example.com/docs/Other.md stays text.' });
+        'Then docs/Roadmap.md를 읽고 (https://github.com/spilist/agent-company/blob/main/docs/Landing.md). https://example.com/docs/Other.md and https://example.com/Architecture stay text.' });
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     const message = pane.locator('.message').filter({ hasText: 'See docs/' });
     await expect(message.getByRole('link', { name: 'Reading guide', exact: true })).toBeVisible();
