@@ -5,11 +5,11 @@ inductive Phase where
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Action where
-  | claim | report | wait | accept | reject | cancel | revise
+  | claim | report | wait | accept | reject | cancel | revise | resume
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Guard where
-  | mission | owner | consumer | report | evidence | counterexample
+  | mission | owner | consumer | report | evidence | counterexample | released
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 def addressed (observed : List String) (wrong : String) : Bool :=
@@ -22,6 +22,15 @@ theorem each_counterexample_is_addressed (required observed : List String)
     (covered : counterexamplesCovered required observed = true) :
     observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by
   simpa [counterexamplesCovered, addressed, List.all_eq_true] using covered
+
+/-- A wait names the tasks it depends on. It is released exactly when it names at least one and each
+named task is accepted now: a later revision, rejection or cancellation of one withdraws the release. -/
+def prerequisitesMet (accepted : List Bool) : Bool :=
+  !accepted.isEmpty && accepted.all (· == true)
+
+theorem prerequisites_met_iff (accepted : List Bool) :
+    prerequisitesMet accepted = true ↔ accepted ≠ [] ∧ ∀ a ∈ accepted, a = true := by
+  cases accepted <;> simp [prerequisitesMet, List.all_eq_true]
 
 structure Rule where
   action : Action
@@ -40,8 +49,9 @@ def Action.rule : Action → Rule
   | .reject => ⟨.reject, [.reported], .ready, [.mission, .consumer, .report, .evidence], false, false, true⟩
   | .cancel => ⟨.cancel, [.ready, .running, .waiting, .reported], .cancelled, [.mission], false, false, true⟩
   | .revise => ⟨.revise, [.ready, .running, .waiting, .reported, .accepted, .cancelled], .ready, [.mission], true, false, true⟩
+  | .resume => ⟨.resume, [.waiting], .running, [.mission, .released], false, true, false⟩
 
-def actions : List Action := [.claim, .report, .wait, .accept, .reject, .cancel, .revise]
+def actions : List Action := [.claim, .report, .wait, .accept, .reject, .cancel, .revise, .resume]
 def phases : List Phase := [.ready, .running, .waiting, .reported, .accepted, .cancelled]
 def rules := actions.map Action.rule
 
@@ -141,6 +151,29 @@ theorem two_claims_cannot_share_a_generation (revision generation : Nat) (facts 
     (step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩).bind
       (fun s => step s ⟨.claim, revision, generation, facts⟩) = none := by
   rw [claim_progress _ _ _ mission room]
+  simp [step, allowed, tokensMatch]
+
+theorem resume_needs_release (revision generation : Nat) (facts : Guard → Bool)
+    (unreleased : facts .released = false) :
+    step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ = none := by
+  simp [step, allowed, Action.rule, unreleased]
+
+theorem only_waiting_work_resumes (s : State) (facts : Guard → Bool) (h : s.phase ≠ .waiting) :
+    step s ⟨.resume, s.revision, s.generation, facts⟩ = none := by
+  cases s with
+  | mk phase revision generation => cases phase <;> simp_all [step, allowed, Action.rule]
+
+theorem resume_progress (revision generation : Nat) (facts : Guard → Bool)
+    (mission : facts .mission = true) (released : facts .released = true) (room : generation < limit) :
+    step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ =
+      some ⟨.running, revision, generation + 1⟩ := by
+  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, released, room]
+
+theorem two_resumes_cannot_share_a_generation (revision generation : Nat) (facts : Guard → Bool)
+    (mission : facts .mission = true) (released : facts .released = true) (room : generation < limit) :
+    (step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩).bind
+      (fun s => step s ⟨.resume, revision, generation, facts⟩) = none := by
+  rw [resume_progress _ _ _ mission released room]
   simp [step, allowed, tokensMatch]
 
 theorem revision_reopens (s : State) (facts : Guard → Bool) (mission : facts .mission = true)

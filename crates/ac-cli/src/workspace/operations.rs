@@ -60,6 +60,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Ok((commander || session) && found.is_some())
     };
     let main_pickup = support::company_main_pickup(db, request, assigned.as_deref())?;
+    let resume_pickup = support::waiting_take(db, request)?
+        .map(|_| support::resume_routed(db, request, assigned.as_deref()))
+        .transpose()?;
     let route_return = support::company_route_return(db, request, assigned.as_deref())?;
     let mut facts = Facts {
         authenticated: administrator || session,
@@ -72,7 +75,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         manage: has(Capability::Manage)? || route_return,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
-        routed: assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup,
+        routed: resume_pickup.unwrap_or_else(|| {
+            assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup
+        }),
         ..Facts::default()
     };
     wiki::authority(db, request, &mut facts)?;
@@ -278,8 +283,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 task: task.clone(),
                 expected: *expected,
             };
+            if resume_pickup.is_some() {
+                support::refuse_undecided(db, task)?;
+            }
             let mut result = run("", claim)?;
-            if assigned.is_none() || main_pickup {
+            if assigned.is_none() || main_pickup || resume_pickup.is_some() {
                 threads::route(db, task, Some(&request.actor))?;
             }
             super::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;
@@ -350,6 +358,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             resume_when,
             uncertain,
             commit,
+            after,
         } => run(
             "",
             JournalCommand::Wait {
@@ -360,6 +369,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 resume_when: resume_when.clone(),
                 uncertain: *uncertain,
                 commit: commit.clone(),
+                after: after.clone(),
             },
         ),
         Command::Assess {
@@ -458,6 +468,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                             return Err(
                                 "Waiting report or restart trigger changed; read it again".into()
                             );
+                        }
+                        if journal::prerequisites::current_wait(&task)
+                            .is_some_and(|wait| !wait.after.is_empty())
+                        {
+                            return Err("This wait names prerequisite tasks, so a message cannot restart it; a member takes it once they are accepted, or main reassigns it".into());
                         }
                     }
                     (None, None) => (),

@@ -325,7 +325,13 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             let Some(generation) = task["state"]["generation"].as_u64() else {
                 continue;
             };
-            let waiting = task["state"]["phase"] == "waiting";
+            // A wait naming prerequisites resumes by a take once they are accepted, not by a message.
+            let waiting = task["state"]["phase"] == "waiting"
+                && !task["reports"].as_array().is_some_and(|reports| {
+                    reports.iter().any(|r| {
+                        r["id"] == report && r["after"].as_array().is_some_and(|a| !a.is_empty())
+                    })
+                });
             let repair = task["state"]["phase"] == "reported";
             let commit = task["reports"]
                 .as_array()

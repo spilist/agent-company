@@ -8,11 +8,12 @@ def Phase.name : Phase → String
 
 def Action.name : Action → String
   | .claim => "Claim" | .report => "Report" | .wait => "Wait" | .accept => "Accept"
-  | .reject => "Reject" | .cancel => "Cancel" | .revise => "Revise"
+  | .reject => "Reject" | .cancel => "Cancel" | .revise => "Revise" | .resume => "Resume"
 
 def Guard.name : Guard → String
   | .mission => "mission" | .owner => "owner" | .consumer => "consumer"
   | .report => "report" | .evidence => "evidence" | .counterexample => "counterexample"
+  | .released => "released"
 
 def Guard.meaning : Guard → String
   | .mission => "The expected mission revision must match the current mission."
@@ -21,8 +22,9 @@ def Guard.meaning : Guard → String
   | .report => "The assessment must name the latest delivered report for this sortie and both current revisions."
   | .evidence => "Evidence must contain at least one nonblank reference and observation."
   | .counterexample => "Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified."
+  | .released => "A waiting task resumes only when its latest wait names prerequisite tasks in after and each is accepted now; otherwise its owner continues it, or main reassigns it."
 
-def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample]
+def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample, .released]
 
 def readable : String :=
   "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n" ++
@@ -39,7 +41,7 @@ def readable : String :=
 /-- The word a refusal names an action by. -/
 def Action.word : Action → String
   | .claim => "claim" | .report => "report" | .wait => "wait" | .accept => "accept"
-  | .reject => "reject" | .cancel => "cancel" | .revise => "revise"
+  | .reject => "reject" | .cancel => "cancel" | .revise => "revise" | .resume => "resume"
 
 #guard actions.all fun action => action.word == action.name.toLower
 
@@ -59,6 +61,7 @@ rust_module translated where
   emit_facts Guard
   emit_fn addressed
   emit_fn counterexamplesCovered
+  emit_fn prerequisitesMet
   emit_type Rule
   emit_fn Action.rule
   emit_type State "#[derive(Copy, serde::Serialize, serde::Deserialize)]\n#[serde(deny_unknown_fields)]"

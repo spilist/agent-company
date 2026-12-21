@@ -1,7 +1,7 @@
 //! One durable sample per due run. A notice key belongs to a journal event across
 //! samples, including temporary holds and changes of main.
 use super::{Result, generated};
-use crate::journal::generated::Phase;
+use crate::journal::{generated::Phase, prerequisites};
 use crate::workspace::{
     board, conversation, duty, landing, repositories, retro, task_time, threads,
     types::{QuestionView, Thread},
@@ -52,6 +52,57 @@ pub(in crate::workspace) fn manual_pickup(db: &Connection, task: &str, at: &str)
         "Main must take or delegate {task}. Automatic pickup is disabled for installation incidents. Check current measurements before judging recovery."
     );
     retro::post(db, &key, task, &body, at)
+}
+
+/// A released wait's own check: one per wait report, so a replaced wait is a new event.
+fn resume(wait: &str) -> String {
+    format!("resume-{}", crate::storage::digest(wait.as_bytes()))
+}
+
+/// When a released wait became takeable: the later of the wait and its prerequisites' latest
+/// acceptance, so time it was legitimately blocked is not charged as pickup delay.
+fn release_since<'a>(
+    wait: &'a crate::journal::types::Report,
+    tasks: &'a [crate::journal::types::Task],
+) -> &'a str {
+    wait.after
+        .iter()
+        .filter_map(|p| tasks.iter().find(|t| t.id == p.task))
+        .filter_map(|t| t.assessments.last().map(|a| a.recorded_at.as_str()))
+        .fold(wait.recorded_at.as_str(), |latest, at| {
+            if task_time::timestamp(at) > task_time::timestamp(latest) {
+                at
+            } else {
+                latest
+            }
+        })
+}
+
+/// Whether a waiting task is released now, read from the store in the caller's transaction.
+fn released_now(db: &Connection, task: &crate::journal::types::Task) -> Result<bool> {
+    let mut current = std::collections::HashMap::new();
+    if let Some(wait) = prerequisites::current_wait(task) {
+        for p in &wait.after {
+            let found: Option<(String, i64)> = db
+                .query_row(
+                    "SELECT json_extract(document,'$.state.phase'),json_extract(document,'$.state.revision') FROM tasks WHERE id=?1",
+                    [&p.task],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let state = match found {
+                Some((phase, revision)) => Some((
+                    serde_json::from_value::<Phase>(json!(phase))?,
+                    u64::try_from(revision)?,
+                )),
+                None => None,
+            };
+            current.insert(p.task.clone(), state);
+        }
+    }
+    Ok(prerequisites::released(task, |id| {
+        current.get(id).copied().flatten()
+    }))
 }
 
 fn pickup_since(task: &crate::journal::types::Task) -> &str {
@@ -176,9 +227,38 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             });
 
             // A rejection can return a new generation to the same revision.
-            let ready = task.state.phase == Phase::Ready;
+            let wait = prerequisites::current_wait(task).filter(|_| {
+                prerequisites::released(task, |id| {
+                    journal
+                        .tasks
+                        .iter()
+                        .find(|t| t.id == id)
+                        .map(|t| (t.state.phase, t.state.revision))
+                })
+            });
+            let ready = task.state.phase == Phase::Ready || wait.is_some();
             let pickup_id;
             let (bucket, event, since, report) = match task.state.phase {
+                Phase::Waiting => {
+                    let Some(wait) = wait else { continue };
+                    pickup_id = resume(&wait.id);
+                    let old = &previous["open"][&task.id];
+                    if !generated::same_observation(
+                        old["phase"] == open[&task.id]["phase"],
+                        old["report"] == open[&task.id]["report"],
+                    ) {
+                        continue;
+                    }
+                    if prior["at"].as_str().is_none() {
+                        continue;
+                    }
+                    (
+                        "checks",
+                        pickup_id.as_str(),
+                        release_since(wait, &journal.tasks),
+                        "",
+                    )
+                }
                 Phase::Reported => {
                     let r = task.reports.last().ok_or("Reported task lacks a report")?;
                     (
@@ -274,7 +354,11 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 let previous = before
                     .as_u64()
                     .map_or_else(|| "unknown".into(), |n| n.to_string());
-                let observation = if let Some(start) = work.start.as_ref().filter(|_| ready) {
+                let observation = if wait.is_some() {
+                    format!(
+                        "is released by its accepted prerequisites without a take since {since}"
+                    )
+                } else if let Some(start) = work.start.as_ref().filter(|_| ready) {
                     format!(
                         "is ready but held by an earlier start ({}), ready since {since}",
                         start.grounds
@@ -308,7 +392,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 )
                 .optional()?;
             sample[bucket][event] = json!({
-                "pickup":ready,
+                "pickup":ready, "resumable":wait.map(|w| &w.id),
                 "goal":id, "task":task.id, "judge":judge, "since":since,
                 "age_seconds":age, "state":state, "pause":paused,
                 "notice":idle.or_else(||(told||state=="outstanding").then_some(key)),
@@ -398,6 +482,40 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
             let Some(view) = current.as_ref() else {
                 continue;
             };
+            if let Some(wait) = view["checks"][event]["resumable"].as_str() {
+                // Live only while the same wait still holds the task and is still released.
+                let Some(task) = view["checks"][event]["task"].as_str() else {
+                    continue;
+                };
+                let found: Vec<crate::journal::types::Task> = crate::journal::store::query(
+                    db,
+                    "SELECT document FROM tasks WHERE id=?1",
+                    [task],
+                )?;
+                let Some(work) = found.first() else { continue };
+                if work.latest_report.as_deref() != Some(wait)
+                    || resume(wait) != event
+                    || !released_now(db, work)?
+                {
+                    continue;
+                }
+                if questions.is_none() {
+                    questions = Some(conversation::questions(db, threads, None)?);
+                }
+                if pause(
+                    db,
+                    threads,
+                    questions.as_deref().unwrap_or_default(),
+                    task,
+                    "",
+                    true,
+                )?
+                .is_none()
+                {
+                    db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
+                }
+                continue;
+            }
             let (bucket, phase, field, report) = if view["checks"][event].is_object() {
                 ("checks", "running", "$.current_sortie", "")
             } else {

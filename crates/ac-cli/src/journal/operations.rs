@@ -64,14 +64,28 @@ fn checkpoint(commit: &Option<String>) -> Result<()> {
     Ok(())
 }
 
+/// What a task mutation reads from other tasks in the committing transaction.
+#[derive(Default)]
+pub struct Related {
+    /// A waiting task's current wait is released by its accepted prerequisites.
+    pub released: bool,
+    /// A new wait's named tasks at their current revisions.
+    pub after: Vec<Prerequisite>,
+}
+
 pub fn change(
     task: &mut Task,
     mission: &Mission,
     request: &Request,
     judges: Option<bool>,
+    related: Related,
     at: &str,
 ) -> Result<()> {
     let (action, expected) = match &request.command {
+        // A take of waiting work resumes it, only once its wait is released.
+        Command::Claim { expected, .. } if task.state.phase == generated::Phase::Waiting => {
+            (Action::Resume, expected)
+        }
         Command::Claim { expected, .. } => (Action::Claim, expected),
         Command::Report { expected, .. } => (Action::Report, expected),
         Command::Wait { expected, .. } => (Action::Wait, expected),
@@ -123,6 +137,7 @@ pub fn change(
                 && same_basis(r.basis, *expected)
         }),
         evidence: has_evidence,
+        released: related.released,
         counterexample: match &request.command {
             Command::Assess {
                 verdict: Verdict::Accept,
@@ -175,6 +190,7 @@ pub fn change(
                 evidence: evidence.clone(),
                 commit: commit.clone(),
                 gate: None,
+                after: Vec::new(),
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
@@ -205,6 +221,7 @@ pub fn change(
                 evidence: vec![],
                 commit: commit.clone(),
                 gate: None,
+                after: related.after,
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());

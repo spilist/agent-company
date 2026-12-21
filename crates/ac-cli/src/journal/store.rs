@@ -1,4 +1,4 @@
-use super::{Result, operations, types::*};
+use super::{Result, generated::Phase, operations, prerequisites, types::*};
 use crate::storage;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
@@ -223,7 +223,33 @@ fn execute(
                 "SELECT document FROM missions WHERE id = ?1",
                 &task.mission,
             )?;
-            operations::change(&mut task, &mission, request, judges, at)?;
+            let current = |id: &str| -> Result<Option<Task>> {
+                let found: Vec<Task> = query(db, "SELECT document FROM tasks WHERE id = ?1", [id])?;
+                Ok(found.into_iter().next())
+            };
+            let mut related = operations::Related::default();
+            match command {
+                Command::Claim { .. } if task.state.phase == Phase::Waiting => {
+                    let mut phases = std::collections::HashMap::new();
+                    if let Some(wait) = prerequisites::current_wait(&task) {
+                        for p in &wait.after {
+                            phases.insert(
+                                p.task.clone(),
+                                current(&p.task)?.map(|t| (t.state.phase, t.state.revision)),
+                            );
+                        }
+                    }
+                    related.released =
+                        prerequisites::released(&task, |id| phases.get(id).copied().flatten());
+                }
+                Command::Wait {
+                    after: Some(named),
+                    uncertain,
+                    ..
+                } => related.after = prerequisites::record(&task, named, *uncertain, current)?,
+                _ => {}
+            }
+            operations::change(&mut task, &mission, request, judges, related, at)?;
             save_task(db, &task)?;
             Ok(receipt(
                 request,

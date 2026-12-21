@@ -10,13 +10,16 @@ pub(super) struct Limits {
     pub stall: Duration,
 }
 
+/// Ready work and waits their accepted prerequisites released: any member may take either.
 pub(super) fn ready(board: &Value) -> Vec<String> {
+    let released = super::cron_work::released(board);
     board["journal"]["tasks"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|task| task["state"]["phase"] == "ready")
-        .filter_map(|task| task["id"].as_str().map(str::to_owned))
+        .filter_map(|task| task["id"].as_str().map(|id| (task, id)))
+        .filter(|(task, id)| task["state"]["phase"] == "ready" || released.contains(*id))
+        .map(|(_, id)| id.to_owned())
         .collect()
 }
 

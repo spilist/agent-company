@@ -135,6 +135,9 @@ The journal checks coverage and wording, while the consumer judges whether the o
 `verdict: reject` needs ordinary evidence and releases the sortie for another claim while preserving the assessment.
 A `wait` command names the task, expected basis and sortie, with `reason`, `resume_when` and an `uncertain` boolean.
 It preserves a waiting or uncertain report; a later delivered report must supply evidence before assessment.
+A plain `wait` may also name up to eight other tasks in `after`. The journal records each at its current revision and refuses an uncertain wait, its own task, a missing, repeated or cancelled task, and a name that would make waits hold each other in a cycle.
+A [prerequisite](prerequisites.rs) wait is released when every named task is accepted at the recorded revision. A later revision, rejection or cancellation of a named task withdraws the release.
+A `claim` of a waiting task is a `resume`: it succeeds only while the current wait is released, reads the named tasks in its own transaction, and opens a new sortie generation, so the old sortie can no longer report.
 `cancel` takes the task, expected basis and a reason.
 `revise` takes the task, expected basis, title, requirements, consumer, authority and reason; it creates a new requirement revision and releases the current sortie.
 `revise_mission` takes the mission ID, expected mission revision, title, intent and a preserved source; it atomically reopens every associated task with a new revision.
@@ -169,7 +172,7 @@ The journal itself has no automatic failover or external-effect executor.
 
 | Layer | Guarantee and qualification |
 |---|---|
-| [Lean](spec/Contract.lean) | Successful steps require current task tokens and every declared guard; waiting and cancelled work cannot be accepted; claiming advances generation; revision reopens work; intended claiming and acceptance can progress. |
+| [Lean](spec/Contract.lean) | Successful steps require current task tokens and every declared guard; waiting and cancelled work cannot be accepted; claiming advances generation; revision reopens work; intended claiming and acceptance can progress; only a released waiting task resumes, and two resumes cannot share a generation. |
 | [Translated rules](spec/Emit.lean) | The rule table, the refusal and its message, and the next state are translated from their Lean definitions and compared with them over every phase, action and guard combination and at the largest stored numbers by the workspace's single rule comparison. |
 | [TLA+](spec/Journal.tla) | Two actors retain stale observations while operations commit atomically; the bounded model checks one grant per current generation and acceptance against current mission, task and report basis. |
 | [CLI and SQLite](command_test.rs) | Independent processes exercise competing claims, identity and revision facts, latest-report checks, waiting and cancellation, history preservation, lost output, interrupted writers and rollback when receipt insertion fails. |

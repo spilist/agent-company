@@ -4,6 +4,8 @@ use super::*;
 mod install;
 #[path = "premortem_pickup.rs"]
 mod pickup;
+#[path = "premortem_resume.rs"]
+mod resume;
 
 pub(super) fn sample(w: &mut Workspace, cycle: i64) -> Value {
     w.stop();

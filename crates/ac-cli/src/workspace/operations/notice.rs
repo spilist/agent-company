@@ -181,6 +181,7 @@ pub(super) fn observation(
         resume_when,
         uncertain,
         commit,
+        after,
     } = &request.command
     else {
         return Err("Missing worker observation".into());
@@ -204,7 +205,12 @@ pub(super) fn observation(
                 && s.owner == request.actor
         })
         .ok_or("Worker observation requires the current take")?;
-    if !reason.is_empty() || !resume_when.is_empty() || !uncertain || commit.is_some() {
+    if !reason.is_empty()
+        || !resume_when.is_empty()
+        || !uncertain
+        || commit.is_some()
+        || after.is_some()
+    {
         return Err("Worker observation cannot include a separate wait".into());
     }
     let dated = |ms: u64| -> super::Result<String> {

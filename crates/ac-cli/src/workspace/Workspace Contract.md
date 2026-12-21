@@ -346,6 +346,12 @@ An idle alert requires a prior observation of the same completion that is still 
 The supervisor observes the provider locally, so the controller relies on the worker for that evidence.
 A peer omits idle observations when its controller lacks the feature. Older controllers reject the unknown field.
 Without either field the ordinary journal wait still applies.
+A plain `wait` may name prerequisite tasks in `after` under the [journal rule](<../journal/Journal Contract.md>).
+Once they are accepted, the route holder or a session with a company `work` grant can `take` the waiting task. The route moves to the taker in the same transaction.
+A task-scoped grant on another session's route, an empty route, or a current question about the waiting task refuses that take.
+A message cannot restart such a wait through automatic `assign`, and `ac worker cron` lists it as ready work instead of continuing the old sortie.
+The board names the next step and who takes it: a released wait is any member's, an open prerequisite waits on that task's own row, and a revised, cancelled or missing prerequisite, an uncertain wait, or a wait with no `after` is main's to decide.
+The [premortem](schedule/premortem.rs) raises a released wait that nobody takes, counted from its release.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
 A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the existing `worker/<actor>` branch tip from either the local branch or the origin worker ref; otherwise the report is refused.

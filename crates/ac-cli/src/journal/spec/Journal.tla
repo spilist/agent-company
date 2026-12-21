@@ -20,25 +20,27 @@ Facts(a) == [mission |-> views[a].basis.mission = mission,
              owner |-> owner = a,
              consumer |-> a = "two",
              report |-> report > 0 /\ views[a].report = report /\ reportBasis = Basis,
-             evidence |-> TRUE, counterexample |-> TRUE]
+             evidence |-> TRUE, counterexample |-> TRUE,
+             \* Another task's acceptance can release a wait at any moment; only the take fences it.
+             released |-> TRUE]
 Allowed(a, op) == /\ views[a].basis.revision = revision
                   /\ views[a].basis.generation = generation
                   /\ phase \in Rules[op].phases
                   /\ \A g \in Rules[op].guards : Facts(a)[g]
 Commit(a, op) ==
     /\ Allowed(a, op)
-    /\ (op = "claim" => a \in Workers)
+    /\ (op \in {"claim", "resume"} => a \in Workers)
     /\ (Rules[op].revision => revision < Limit)
     /\ (Rules[op].generation => generation < Limit)
     /\ (op = "report" => report < Limit)
     /\ phase' = Rules[op].phase
     /\ revision' = revision + (IF Rules[op].revision THEN 1 ELSE 0)
     /\ generation' = generation + (IF Rules[op].generation THEN 1 ELSE 0)
-    /\ owner' = IF Rules[op].clearOwner THEN "" ELSE IF op = "claim" THEN a ELSE owner
+    /\ owner' = IF Rules[op].clearOwner THEN "" ELSE IF op \in {"claim", "resume"} THEN a ELSE owner
     /\ report' = IF op = "report" THEN report + 1 ELSE report
     /\ reportBasis' = IF op = "report" THEN Basis ELSE reportBasis
     /\ assessed' = IF op = "accept" THEN reportBasis ELSE assessed
-    /\ grants' = IF op = "claim" THEN grants \cup {[actor |-> a, revision |-> revision, generation |-> generation']}
+    /\ grants' = IF op \in {"claim", "resume"} THEN grants \cup {[actor |-> a, revision |-> revision, generation |-> generation']}
                  ELSE grants
     /\ UNCHANGED <<mission, views>>
 RecoverReceipt == UNCHANGED vars

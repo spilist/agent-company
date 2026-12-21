@@ -45,6 +45,37 @@ pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(us
     Ok((threads.len() - refused.len(), refused))
 }
 
+/// Waiting tasks whose wait names prerequisites that are all accepted at the recorded revision,
+/// read with the journal's own rule from the board snapshot. The take checks it again.
+pub(super) fn released(board: &Value) -> std::collections::HashSet<String> {
+    use crate::journal::{generated::Phase, prerequisites, types::Task};
+    let tasks = board["journal"]["tasks"].as_array();
+    let current = |id: &str| -> Option<(Phase, u64)> {
+        let task = tasks?.iter().find(|t| t["id"] == id)?;
+        Some((
+            serde_json::from_value(task["state"]["phase"].clone()).ok()?,
+            task["state"]["revision"].as_u64()?,
+        ))
+    };
+    tasks
+        .into_iter()
+        .flatten()
+        .filter(|task| task["state"]["phase"] == "waiting")
+        .filter_map(|task| serde_json::from_value::<Task>(task.clone()).ok())
+        .filter(|task| prerequisites::released(task, current))
+        .map(|task| task.id)
+        .collect()
+}
+
+/// A wait naming prerequisites: its owner continues it only through a take once released.
+fn names_prerequisites(task: &Value) -> bool {
+    task["reports"].as_array().is_some_and(|reports| {
+        reports.iter().any(|r| {
+            r["id"] == task["latest_report"] && r["after"].as_array().is_some_and(|a| !a.is_empty())
+        })
+    })
+}
+
 pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();
@@ -56,6 +87,9 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
         .filter_map(|task| {
             let phase = task["state"]["phase"].as_str()?;
             if phase != "running" && phase != "waiting" {
+                return None;
+            }
+            if phase == "waiting" && names_prerequisites(task) {
                 return None;
             }
             let id = task["id"].as_str()?;
@@ -134,5 +168,32 @@ mod tests {
         );
         b["threads"][0]["session"] = json!("other");
         assert_eq!(stopped(&b), [("w".into(), "t".into())]);
+        // A wait naming prerequisites is never continued on its old sortie, even with unread input.
+        b["journal"]["tasks"][1]["latest_report"] = json!("ws-wait");
+        b["journal"]["tasks"][1]["reports"] =
+            json!([{"id":"ws-wait","after":[{"task":"r","revision":1}]}]);
+        assert!(stopped(&b).is_empty());
+    }
+
+    fn task(id: &str, phase: &str, revision: u64) -> Value {
+        json!({"id":id,"mission":"m","state":{"phase":phase,"revision":revision,"generation":1},
+            "current_sortie":null,"latest_report":null,"reference":null,
+            "revisions":[],"sorties":[],"reports":[],"assessments":[]})
+    }
+
+    #[test]
+    fn a_wait_is_ready_for_any_member_exactly_when_its_prerequisites_are_accepted_as_recorded() {
+        let mut waiter = task("w", "waiting", 1);
+        waiter["latest_report"] = json!("ws-wait");
+        waiter["reports"] = json!([{"id":"ws-wait","sortie":"s","basis":{"mission_revision":1,"revision":1,"generation":1},
+            "actor":"gone","outcome":"waiting","summary":"r","resume_when":"p accepted","evidence":[],
+            "after":[{"task":"p","revision":2}],"recorded_at":"2026-12-21T00:00:00Z"}]);
+        let board = |w: &Value, p: Value| json!({"journal":{"tasks":[w.clone(), p, task("r", "ready", 1)]}});
+        let ready = |w: &Value, p| super::super::cron::ready(&board(w, p));
+        assert_eq!(ready(&waiter, task("p", "reported", 2)), ["r"]);
+        assert_eq!(ready(&waiter, task("p", "accepted", 2)), ["w", "r"]);
+        assert_eq!(ready(&waiter, task("p", "accepted", 3)), ["r"]);
+        waiter["reports"][0]["outcome"] = json!("uncertain");
+        assert_eq!(ready(&waiter, task("p", "accepted", 2)), ["r"]);
     }
 }
