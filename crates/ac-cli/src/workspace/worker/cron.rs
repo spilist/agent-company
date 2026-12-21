@@ -10,7 +10,6 @@ pub(super) struct Limits {
     pub stall: Duration,
 }
 
-/// Ready work and waits their accepted prerequisites released: any member may take either.
 pub(super) fn ready(board: &Value) -> Vec<String> {
     let released = super::cron_work::released(board);
     board["journal"]["tasks"]

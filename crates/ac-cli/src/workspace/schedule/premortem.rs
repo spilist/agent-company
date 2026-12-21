@@ -1,7 +1,7 @@
 //! One durable sample per due run. A notice key belongs to a journal event across
 //! samples, including temporary holds and changes of main.
 use super::{Result, generated};
-use crate::journal::{generated::Phase, prerequisites};
+use crate::journal::generated::Phase;
 use crate::workspace::{
     board, conversation, duty, landing, repositories, retro, task_time, threads,
     types::{QuestionView, Thread},
@@ -10,6 +10,9 @@ use crate::workspace::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
+
+#[path = "premortem_resumable.rs"]
+mod resumable;
 
 pub(super) const DEVICE: &str = "goal-premortem";
 
@@ -52,57 +55,6 @@ pub(in crate::workspace) fn manual_pickup(db: &Connection, task: &str, at: &str)
         "Main must take or delegate {task}. Automatic pickup is disabled for installation incidents. Check current measurements before judging recovery."
     );
     retro::post(db, &key, task, &body, at)
-}
-
-/// A released wait's own check: one per wait report, so a replaced wait is a new event.
-fn resume(wait: &str) -> String {
-    format!("resume-{}", crate::storage::digest(wait.as_bytes()))
-}
-
-/// When a released wait became takeable: the later of the wait and its prerequisites' latest
-/// acceptance, so time it was legitimately blocked is not charged as pickup delay.
-fn release_since<'a>(
-    wait: &'a crate::journal::types::Report,
-    tasks: &'a [crate::journal::types::Task],
-) -> &'a str {
-    wait.after
-        .iter()
-        .filter_map(|p| tasks.iter().find(|t| t.id == p.task))
-        .filter_map(|t| t.assessments.last().map(|a| a.recorded_at.as_str()))
-        .fold(wait.recorded_at.as_str(), |latest, at| {
-            if task_time::timestamp(at) > task_time::timestamp(latest) {
-                at
-            } else {
-                latest
-            }
-        })
-}
-
-/// Whether a waiting task is released now, read from the store in the caller's transaction.
-fn released_now(db: &Connection, task: &crate::journal::types::Task) -> Result<bool> {
-    let mut current = std::collections::HashMap::new();
-    if let Some(wait) = prerequisites::current_wait(task) {
-        for p in &wait.after {
-            let found: Option<(String, i64)> = db
-                .query_row(
-                    "SELECT json_extract(document,'$.state.phase'),json_extract(document,'$.state.revision') FROM tasks WHERE id=?1",
-                    [&p.task],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-            let state = match found {
-                Some((phase, revision)) => Some((
-                    serde_json::from_value::<Phase>(json!(phase))?,
-                    u64::try_from(revision)?,
-                )),
-                None => None,
-            };
-            current.insert(p.task.clone(), state);
-        }
-    }
-    Ok(prerequisites::released(task, |id| {
-        current.get(id).copied().flatten()
-    }))
 }
 
 fn pickup_since(task: &crate::journal::types::Task) -> &str {
@@ -227,37 +179,20 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             });
 
             // A rejection can return a new generation to the same revision.
-            let wait = prerequisites::current_wait(task).filter(|_| {
-                prerequisites::released(task, |id| {
-                    journal
-                        .tasks
-                        .iter()
-                        .find(|t| t.id == id)
-                        .map(|t| (t.state.phase, t.state.revision))
-                })
-            });
+            let wait = resumable::released(task, &journal.tasks);
             let ready = task.state.phase == Phase::Ready || wait.is_some();
             let pickup_id;
             let (bucket, event, since, report) = match task.state.phase {
                 Phase::Waiting => {
-                    let Some(wait) = wait else { continue };
-                    pickup_id = resume(&wait.id);
-                    let old = &previous["open"][&task.id];
-                    if !generated::same_observation(
-                        old["phase"] == open[&task.id]["phase"],
-                        old["report"] == open[&task.id]["report"],
-                    ) {
+                    let (Some(wait), Some(_)) = (wait, prior["at"].as_str()) else {
+                        continue;
+                    };
+                    if !resumable::unchanged(&previous["open"][&task.id], &open[&task.id]) {
                         continue;
                     }
-                    if prior["at"].as_str().is_none() {
-                        continue;
-                    }
-                    (
-                        "checks",
-                        pickup_id.as_str(),
-                        release_since(wait, &journal.tasks),
-                        "",
-                    )
+                    pickup_id = resumable::event(&wait.id);
+                    let since = resumable::since(wait, &journal.tasks);
+                    ("checks", pickup_id.as_str(), since, "")
                 }
                 Phase::Reported => {
                     let r = task.reports.last().ok_or("Reported task lacks a report")?;
@@ -355,9 +290,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                     .as_u64()
                     .map_or_else(|| "unknown".into(), |n| n.to_string());
                 let observation = if wait.is_some() {
-                    format!(
-                        "is released by its accepted prerequisites without a take since {since}"
-                    )
+                    format!("is released by accepted prerequisites, untaken since {since}")
                 } else if let Some(start) = work.start.as_ref().filter(|_| ready) {
                     format!(
                         "is ready but held by an earlier start ({}), ready since {since}",
@@ -483,36 +416,13 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
                 continue;
             };
             if let Some(wait) = view["checks"][event]["resumable"].as_str() {
-                // Live only while the same wait still holds the task and is still released.
-                let Some(task) = view["checks"][event]["task"].as_str() else {
-                    continue;
-                };
-                let found: Vec<crate::journal::types::Task> = crate::journal::store::query(
-                    db,
-                    "SELECT document FROM tasks WHERE id=?1",
-                    [task],
-                )?;
-                let Some(work) = found.first() else { continue };
-                if work.latest_report.as_deref() != Some(wait)
-                    || resume(wait) != event
-                    || !released_now(db, work)?
-                {
-                    continue;
-                }
-                if questions.is_none() {
-                    questions = Some(conversation::questions(db, threads, None)?);
-                }
-                if pause(
-                    db,
-                    threads,
-                    questions.as_deref().unwrap_or_default(),
-                    task,
-                    "",
-                    true,
-                )?
-                .is_none()
-                {
-                    db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
+                if resumable::live(db, &view["checks"][event], wait, event)? {
+                    questions.get_or_insert(conversation::questions(db, threads, None)?);
+                    let asked = questions.as_deref().unwrap_or_default();
+                    let task = view["checks"][event]["task"].as_str().unwrap_or_default();
+                    if pause(db, threads, asked, task, "", true)?.is_none() {
+                        db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
+                    }
                 }
                 continue;
             }

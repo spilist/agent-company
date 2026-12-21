@@ -437,11 +437,6 @@ pub fn goals<C>(
     mains: &crate::workspace::lifecycle::Mains,
 ) -> Vec<Goal> {
     let asks = asks(threads, questions);
-    let current: HashMap<&str, _> = journal
-        .tasks
-        .iter()
-        .map(|t| (t.id.as_str(), (t.state.phase, t.state.revision)))
-        .collect();
     let mut by_mission: HashMap<&str, Vec<_>> = HashMap::new();
     for task in &journal.tasks {
         by_mission
@@ -466,14 +461,7 @@ pub fn goals<C>(
                         starts.remove(&task.id),
                         mains,
                     );
-                    // A wait says whose move releases it; an open question already names its decider.
-                    if !row.undecided
-                        && let Some(step) = crate::journal::prerequisites::next_step(task, |id| {
-                            current.get(id).copied()
-                        })
-                    {
-                        row.standing = step;
-                    }
+                    row.apply_wait_step(task, journal);
                     row
                 })
                 .collect();

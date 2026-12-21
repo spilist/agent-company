@@ -1,5 +1,6 @@
 mod notice;
 mod support;
+mod take;
 use super::{
     Result, authority,
     generated::{self, Facts},
@@ -60,9 +61,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Ok((commander || session) && found.is_some())
     };
     let main_pickup = support::company_main_pickup(db, request, assigned.as_deref())?;
-    let resume_pickup = support::waiting_take(db, request)?
-        .map(|_| support::resume_routed(db, request, assigned.as_deref()))
-        .transpose()?;
+    let resume_pickup = take::resume_pickup(db, request, assigned.as_deref())?;
     let route_return = support::company_route_return(db, request, assigned.as_deref())?;
     let mut facts = Facts {
         authenticated: administrator || session,
@@ -75,9 +74,8 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         manage: has(Capability::Manage)? || route_return,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
-        routed: resume_pickup.unwrap_or_else(|| {
-            assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup
-        }),
+        routed: resume_pickup
+            .unwrap_or(assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup),
         ..Facts::default()
     };
     wiki::authority(db, request, &mut facts)?;
@@ -277,21 +275,10 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=excluded.amendment",params![request.actor,comment,at,holds])?;
             Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
-        Command::Take { task, expected } => {
-            super::worker::machines::retire::check_take(db, root, &request.actor)?;
-            let claim = JournalCommand::Claim {
-                task: task.clone(),
-                expected: *expected,
-            };
-            if resume_pickup.is_some() {
-                support::refuse_undecided(db, task)?;
-            }
-            let mut result = run("", claim)?;
-            if assigned.is_none() || main_pickup || resume_pickup.is_some() {
-                threads::route(db, task, Some(&request.actor))?;
-            }
-            super::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;
-            Ok(result)
+        Command::Take { .. } => {
+            let reroute = assigned.is_none() || main_pickup;
+            let resume = resume_pickup.is_some();
+            take::take(db, root, request, take::Route { reroute, resume }, at, &run)
         }
         Command::Report {
             task,
@@ -468,11 +455,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                             return Err(
                                 "Waiting report or restart trigger changed; read it again".into()
                             );
-                        }
-                        if journal::prerequisites::current_wait(&task)
-                            .is_some_and(|wait| !wait.after.is_empty())
-                        {
-                            return Err("This wait names prerequisite tasks, so a message cannot restart it; a member takes it once they are accepted, or main reassigns it".into());
                         }
                     }
                     (None, None) => (),

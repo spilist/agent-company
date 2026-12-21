@@ -1,16 +1,11 @@
-//! A wait's named prerequisite tasks: how the journal records them, whether they release the wait
-//! to any member, and what still holds it. The take, cron's ready list, the board and the
-//! premortem all read the release here, so they cannot disagree.
 use super::{
     Result,
     generated::{self, Phase},
     types::{Outcome, Prerequisite, Report, Task},
 };
 
-/// The most tasks one wait may name.
 pub const LIMIT: usize = 8;
 
-/// The current wait of a waiting task: its latest report, when that is a plain wait.
 pub fn current_wait(task: &Task) -> Option<&Report> {
     (task.state.phase == Phase::Waiting)
         .then(|| task.latest_report.as_deref())
@@ -18,17 +13,12 @@ pub fn current_wait(task: &Task) -> Option<&Report> {
         .and_then(|id| task.reports.iter().find(|r| r.id == id))
 }
 
-/// How one named task stands against the revision the wait recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
-    /// Accepted at the recorded revision.
     Met,
-    /// Still open at the recorded revision: its phase says who moves next.
     Open(Phase),
-    /// Revised since the wait, so its acceptance no longer confirms what the wait needed.
     Revised,
     Cancelled,
-    /// No longer in the journal.
     Missing,
 }
 
@@ -42,9 +32,6 @@ pub fn standing(prerequisite: &Prerequisite, current: Option<(Phase, u64)>) -> S
     }
 }
 
-/// Whether a waiting task's current wait is released: it is a plain wait that names at least
-/// one task and each is accepted at the recorded revision (Lean `prerequisitesMet`). `lookup`
-/// gives a task's current phase and revision.
 pub fn released(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> bool {
     current_wait(task).is_some_and(|wait| {
         wait.outcome == Outcome::Waiting
@@ -58,8 +45,6 @@ pub fn released(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> b
     })
 }
 
-/// Resolve the tasks a new wait names into recorded prerequisites, refusing what could never
-/// release or would hold forever. `load` reads a task in the committing transaction.
 pub fn record(
     waiter: &Task,
     named: &[String],
@@ -102,7 +87,6 @@ pub fn record(
     Ok(recorded)
 }
 
-/// A path from the waiter back to itself through the current waits' prerequisites, if any.
 fn cycle(
     waiter: &str,
     after: &[Prerequisite],
@@ -133,8 +117,6 @@ fn cycle(
     Ok(None)
 }
 
-/// What a waiting task's board row says next, and who acts: a released wait is any member's
-/// to take, an open prerequisite is its own row's, and anything else is main's to decide.
 pub fn next_step(task: &Task, lookup: impl Fn(&str) -> Option<(Phase, u64)>) -> Option<String> {
     let wait = current_wait(task)?;
     if wait.after.is_empty() {

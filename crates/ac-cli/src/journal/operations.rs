@@ -64,12 +64,9 @@ fn checkpoint(commit: &Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// What a task mutation reads from other tasks in the committing transaction.
 #[derive(Default)]
 pub struct Related {
-    /// A waiting task's current wait is released by its accepted prerequisites.
     pub released: bool,
-    /// A new wait's named tasks at their current revisions.
     pub after: Vec<Prerequisite>,
 }
 
@@ -82,7 +79,6 @@ pub fn change(
     at: &str,
 ) -> Result<()> {
     let (action, expected) = match &request.command {
-        // A take of waiting work resumes it, only once its wait is released.
         Command::Claim { expected, .. } if task.state.phase == generated::Phase::Waiting => {
             (Action::Resume, expected)
         }

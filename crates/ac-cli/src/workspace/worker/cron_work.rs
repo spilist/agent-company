@@ -45,8 +45,6 @@ pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(us
     Ok((threads.len() - refused.len(), refused))
 }
 
-/// Waiting tasks whose wait names prerequisites that are all accepted at the recorded revision,
-/// read with the journal's own rule from the board snapshot. The take checks it again.
 pub(super) fn released(board: &Value) -> std::collections::HashSet<String> {
     use crate::journal::{generated::Phase, prerequisites, types::Task};
     let tasks = board["journal"]["tasks"].as_array();
@@ -67,7 +65,6 @@ pub(super) fn released(board: &Value) -> std::collections::HashSet<String> {
         .collect()
 }
 
-/// A wait naming prerequisites: its owner continues it only through a take once released.
 fn names_prerequisites(task: &Value) -> bool {
     task["reports"].as_array().is_some_and(|reports| {
         reports.iter().any(|r| {
@@ -168,7 +165,6 @@ mod tests {
         );
         b["threads"][0]["session"] = json!("other");
         assert_eq!(stopped(&b), [("w".into(), "t".into())]);
-        // A wait naming prerequisites is never continued on its old sortie, even with unread input.
         b["journal"]["tasks"][1]["latest_report"] = json!("ws-wait");
         b["journal"]["tasks"][1]["reports"] =
             json!([{"id":"ws-wait","after":[{"task":"r","revision":1}]}]);

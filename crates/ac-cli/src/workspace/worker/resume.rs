@@ -244,7 +244,7 @@ pub(crate) fn valid_trigger(
     };
     let repair = trigger == repair_key(task, report);
     let operation = if repair { "report" } else { "wait" };
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main, operation], |r| r.get(0))?)
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence AND (?5='report' OR json_array_length(w.request,'$.command.after') IS NULL OR json_array_length(w.request,'$.command.after')=0))", params![key, trigger, task, main, operation], |r| r.get(0))?)
 }
 
 /// Runs one bounded pass. A lock also serializes manual invocations against the server clock.
@@ -325,7 +325,6 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             let Some(generation) = task["state"]["generation"].as_u64() else {
                 continue;
             };
-            // A wait naming prerequisites resumes by a take once they are accepted, not by a message.
             let waiting = task["state"]["phase"] == "waiting"
                 && !task["reports"].as_array().is_some_and(|reports| {
                     reports.iter().any(|r| {

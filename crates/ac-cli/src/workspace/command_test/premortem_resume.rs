@@ -1,5 +1,3 @@
-//! The goal check follows a waiting task: no risk while its prerequisite is open, one notice once
-//! the prerequisite's acceptance releases it and no member takes it, retired by the take.
 use super::super::resume_after::{accept, pair, wait};
 use super::*;
 
@@ -20,7 +18,6 @@ fn premortem_flags_a_released_wait_nobody_takes_and_retires_it_on_take() {
         "worker-a",
         wait(&w, &p.draft, &p.draft_sortie, json!([p.composer]), false),
     );
-    // Blocked for hours on an open prerequisite: the prerequisite's own row carries the risk.
     db.execute("UPDATE tasks SET document=json_set(document,'$.reports[#-1].recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-5 hours')) WHERE id=?1", [&p.draft]).unwrap();
     let blocked = sample(&mut w, 1);
     let open = &blocked["goals"]
@@ -44,7 +41,6 @@ fn premortem_flags_a_released_wait_nobody_takes_and_retires_it_on_take() {
     };
     assert!(resumable(&blocked).is_empty());
     accept(&w, &p.composer, &p.composer_sortie, "composer-done");
-    // Released just now: the hours it was blocked are not pickup delay.
     let fresh = sample(&mut w, 2);
     let rows = resumable(&fresh);
     assert_eq!(rows.len(), 1, "{fresh}");
@@ -68,7 +64,7 @@ fn premortem_flags_a_released_wait_nobody_takes_and_retires_it_on_take() {
         notice["body"]
             .as_str()
             .unwrap()
-            .contains("released by its accepted prerequisites"),
+            .contains("released by accepted prerequisites"),
         "{notice}"
     );
     w.apply("standing-b","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work"],"source":w.show()["comments"][0]["source"],"reason":"Standing member may take ready work."}));

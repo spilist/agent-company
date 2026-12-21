@@ -69,7 +69,6 @@ pub enum Command {
         resume_when: String,
         uncertain: bool,
         commit: Option<String>,
-        /// Tasks whose acceptance at their current revision releases this wait to any member.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<Vec<String>>,
     },
@@ -252,13 +251,11 @@ pub struct Report {
     pub commit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<Gate>,
-    /// A wait's prerequisite tasks at the revision they had when it was recorded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<Prerequisite>,
     pub recorded_at: String,
 }
 
-/// A task a wait depends on, at the revision it had when the wait was recorded.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Prerequisite {

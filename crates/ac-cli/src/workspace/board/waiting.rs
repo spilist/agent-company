@@ -111,6 +111,22 @@ impl super::GoalWork {
         }
     }
 
+    pub(in crate::workspace) fn apply_wait_step(
+        &mut self,
+        task: &crate::journal::types::Task,
+        journal: &Journal,
+    ) {
+        let current = |id: &str| {
+            let found = journal.tasks.iter().find(|t| t.id == id)?;
+            Some((found.state.phase, found.state.revision))
+        };
+        if !self.undecided
+            && let Some(step) = crate::journal::prerequisites::next_step(task, current)
+        {
+            self.standing = step;
+        }
+    }
+
     /// Holds a decided report on its recorded wait, as the pulse and the installed-report notice read it.
     pub(in crate::workspace) fn hold_report(
         &mut self,

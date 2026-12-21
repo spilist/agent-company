@@ -4,7 +4,7 @@ use crate::workspace::{
     types::{Command, Request},
 };
 use crate::{conversations::Event, journal::Source, storage};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 pub(crate) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
@@ -249,7 +249,7 @@ pub(super) fn company_main_pickup(
         }))
 }
 
-fn company_worker(db: &rusqlite::Connection, session: &str) -> super::super::Result<bool> {
+pub(super) fn company_worker(db: &rusqlite::Connection, session: &str) -> Result<bool> {
     use super::super::{
         authority,
         types::{Capability, Scope},
@@ -260,52 +260,6 @@ fn company_worker(db: &rusqlite::Connection, session: &str) -> super::super::Res
             && matches!(g.grant.scope, Scope::Company)
             && g.grant.capabilities.contains(&Capability::Work)
     }))
-}
-
-/// The task a take names when that task is waiting: its take resumes the work once released.
-pub(super) fn waiting_take(
-    db: &rusqlite::Connection,
-    request: &super::super::types::Request,
-) -> super::super::Result<Option<String>> {
-    let super::super::types::Command::Take { task, .. } = &request.command else {
-        return Ok(None);
-    };
-    let phase: Option<String> = db
-        .query_row(
-            "SELECT json_extract(document,'$.state.phase') FROM tasks WHERE id=?1",
-            [task],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok((phase.as_deref() == Some("waiting")).then(|| task.clone()))
-}
-
-/// A released wait passes to its route holder or a standing company member, never to a session
-/// whose grant names only this task while another holds its route, nor through an empty route.
-pub(super) fn resume_routed(
-    db: &rusqlite::Connection,
-    request: &super::super::types::Request,
-    assigned: Option<&str>,
-) -> super::super::Result<bool> {
-    Ok(assigned == Some(request.actor.as_str()) || company_worker(db, &request.actor)?)
-}
-
-/// A current question about the waiting task is a decision the take must not skip.
-pub(super) fn refuse_undecided(db: &rusqlite::Connection, task: &str) -> super::super::Result<()> {
-    let threads = super::super::threads::all(db)?;
-    let questions = super::super::conversation::questions(db, &threads, None)?;
-    let undecided = super::super::board::row::asks(&threads, &questions)
-        .iter()
-        .any(|(target, affects, state)| {
-            super::super::board::generated::undecided(task, target, affects, *state)
-        });
-    if undecided {
-        return Err(format!(
-            "A current question about {task} needs its answer before the wait resumes"
-        )
-        .into());
-    }
-    Ok(())
 }
 
 pub(super) fn company_route_return(
