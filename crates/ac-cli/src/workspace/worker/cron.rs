@@ -142,8 +142,15 @@ pub(super) fn tick(
         Err(error) => vec![error.to_string()],
     };
     let tasks = ready(&board);
-    let stopped = if recovery.live == 0 {
+    let stopped: Vec<(String, String, String)> = if recovery.live == 0 {
+        let actor = board["actor"].as_str().unwrap_or_default();
         super::cron_work::stopped(&board)
+            .into_iter()
+            .map(|(task, sortie)| {
+                let handoff = super::super::report_commit::handoff_branch(actor, &task);
+                (task, sortie, handoff)
+            })
+            .collect()
     } else {
         Vec::new()
     };
@@ -193,7 +200,7 @@ pub(super) fn tick(
     super::cron_recovery::starting(Path::new(&tree), &token, &owner)?;
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let prompt = format!(
-        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task and sortie first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Ready now (first {} of {}): {}.",
+        "{LINE}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}. Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
         ac.display(),
         key.display(),
         tasks.len().min(8),
