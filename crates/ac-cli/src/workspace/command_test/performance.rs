@@ -11,6 +11,11 @@ use std::{
 };
 
 fn install(w: &Workspace, delayed_reads: usize, origin: &str) -> String {
+    let delays = vec![Duration::from_millis(850); delayed_reads];
+    install_with_delays(w, &delays, origin)
+}
+
+fn install_with_delays(w: &Workspace, delays: &[Duration], origin: &str) -> String {
     static NEXT_BUILD: AtomicU64 = AtomicU64::new(1);
     let build = NEXT_BUILD.fetch_add(1, Ordering::Relaxed);
     let root = w.directory.path();
@@ -24,7 +29,7 @@ fn install(w: &Workspace, delayed_reads: usize, origin: &str) -> String {
     db.query_row("PRAGMA schema_version", [], |row| row.get::<_, i64>(0))
         .unwrap();
     let marker = w.store.join("runtime/upgrade-pending");
-    if delayed_reads > 0 {
+    if !delays.is_empty() {
         fs::create_dir_all(marker.parent().unwrap()).unwrap();
         delay::prepare(&marker);
     }
@@ -42,8 +47,8 @@ fn install(w: &Workspace, delayed_reads: usize, origin: &str) -> String {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    if delayed_reads > 0 {
-        delay::snapshots(&marker, &mut process, delayed_reads);
+    if !delays.is_empty() {
+        delay::snapshots(&marker, &mut process, delays);
     }
     let out = process.wait_with_output().unwrap();
     assert!(

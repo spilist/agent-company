@@ -76,15 +76,15 @@ struct Row {
 }
 
 impl Row {
-    fn incident_ms(&self, median: bool, baseline: f64, active: bool) -> Option<f64> {
+    fn incident_ms(&self, median: bool, active: bool) -> Option<f64> {
         if median {
             return self.first_ms.map(|_| self.ms);
         }
-        let first = self.first_ms.unwrap_or(self.ms);
-        if !active && slow(ratio(first, baseline)) && !slow(ratio(self.ms, baseline)) {
-            return None;
-        }
-        Some(first)
+        Some(if active {
+            self.first_ms.unwrap_or(self.ms)
+        } else {
+            self.ms
+        })
     }
 }
 

@@ -97,3 +97,7 @@ The median is fast but the first read still exceeds the original threshold.
 Using that median for the old incident would send a false recovery.
 The recorder selects the compatible elapsed time before invoking the existing incident decision and retains that time in the event.
 The installation check requires a persistence comment, then a single recovery after an undelayed install.
+
+A legacy baseline also uses the current median for a new opening: with a 550 ms legacy baseline and first and median readings of 800 ms and 950 ms, the first read is 1.45× while the median is 1.73×.
+The opening records the 950 ms median instead of silently making it the next baseline and hiding the sustained slowdown.
+The incident unit check covers that decision directly, and the variable-delay installation fixture reproduces it through an install whose first read is held 500 ms and remaining four reads 1000 ms, asserting that the recorded median opens and delivers work against the legacy baseline.

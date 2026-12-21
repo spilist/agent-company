@@ -256,7 +256,7 @@ impl State {
             }),
         };
         let Some(base) = baseline else { return };
-        let Some(ms) = current.incident_ms(base.median, base.ms, self.active.is_some()) else {
+        let Some(ms) = current.incident_ms(base.median, self.active.is_some()) else {
             return;
         };
         let ratio = ratio(ms, base.ms);
