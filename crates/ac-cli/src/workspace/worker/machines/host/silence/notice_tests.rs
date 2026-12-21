@@ -402,3 +402,17 @@ fn a_peer_fenced_by_an_interrupted_pass_loses_its_task_even_once_heard_again() {
         );
     }
 }
+
+#[test]
+fn only_a_complete_exact_handoff_tip_can_reach_the_notice() {
+    let wanted = "refs/heads/worker/member@task";
+    let oid = "a".repeat(40);
+    for output in [
+        format!("private-token\t{wanted}\n"),
+        format!("{oid}\t{wanted}-other\n"),
+        format!("{oid}\t{wanted}"),
+        format!("{oid}\t{wanted}\nextra\n"),
+    ] {
+        assert_eq!(notice::exact_tip(output.as_bytes(), wanted), None);
+    }
+}

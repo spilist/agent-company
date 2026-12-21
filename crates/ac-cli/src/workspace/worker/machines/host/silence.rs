@@ -2,9 +2,7 @@ use super::{super::now, Reservation, Result, ledger, named_row, open, rules};
 use crate::{
     storage,
     workspace::{
-        client, credentials, lifecycle,
-        report_commit::handoff_branch,
-        repositories,
+        client, credentials, lifecycle, repositories,
         worker::{cron_work, reclaim, resume},
     },
 };
@@ -253,11 +251,10 @@ impl Main<'_> {
         });
         let mut returned = false;
         if let Some(sortie) = lost.as_ref().and_then(Value::as_str) {
-            let branches = [handoff_branch(name, &row.task), format!("worker/{name}")];
             let body = format!(
                 "{} has been silent since {heard}, so worker {name} lost this task: its grant is revoked, the task is ready again and its conversation goes back to main. {}",
                 row.host,
-                notice::checkpoint(self.checkout, &view, &row.task, &branches)
+                notice::checkpoint(self.checkout, &view, &row.task, name)
             );
             let hold = |request: &Value| notice::hold(self.root, request, &body).map(|_| true);
             returned = reclaim::return_to_ready(
@@ -298,12 +295,7 @@ impl Main<'_> {
         for (task, sortie) in cron_work::stopped(&view) {
             let body = format!(
                 "{session} has been silent since {heard}, so its turn on this task ended: the task is ready again and its conversation goes back to main. {}",
-                notice::checkpoint(
-                    self.checkout,
-                    &view,
-                    &task,
-                    &[handoff_branch(session, &task)]
-                )
+                notice::checkpoint(self.checkout, &view, &task, session)
             );
             let hold = |request: &Value| {
                 if silent()?.is_none() {

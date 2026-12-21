@@ -153,6 +153,7 @@ fn a_machine_heard_within_the_threshold_or_before_observation_keeps_its_work() {
     peer.stand.set(vec![super::pane("%5", "codex", "native-a", "running", json!({"pid":123,"started":6,"cwd":peer.slot(),"task":{"finished_at":1}}))]);
     assert_eq!(peer.follow(&w)["act"], "register");
     w.apply("take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    let unrelated = push_checkpoint(w.directory.path(), &format!("worker/{name}"));
     let (host, session) = ("heard_host_fixture".to_owned(), format!("heard_session_{name}"));
     let kept = |why: &str| {
         one_pass(&w);
@@ -175,7 +176,9 @@ fn a_machine_heard_within_the_threshold_or_before_observation_keeps_its_work() {
     until("the silent reservation to end", || ledger(&w).iter().any(|(n, _, s)| *n == name && s == "finished").then_some(()));
     assert_eq!(get_ms(&w, "silence_since"), Some(now - 120 * MINUTE));
     let words = said(&w.show(), TASK);
-    assert!(words.len() == 1 && words[0].contains("Checkpoint unverified: origin could not be read"), "{words:?}");
+    assert_eq!(words.len(), 1);
+    assert!(words[0].contains(&format!("Checkpoint unverified: origin has no worker/{name}@{TASK}")), "{words:?}");
+    assert!(!words[0].contains(unrelated.trim()) && !words[0].contains("Continue from"), "{words:?}");
     until("an outage to restart observation", || {
         set(&w, "silence_alive_at", time() - 10 * MINUTE);
         one_pass(&w);
@@ -259,14 +262,17 @@ fn a_short_configured_threshold_keeps_a_live_cron_turn_and_still_expires_silence
     assert_eq!(task(&view, TASK)["state"]["phase"], "running", "a live standing turn under a configured 120s threshold keeps its task");
     assert_eq!(thread(&view, TASK)["session"], "cron-far");
     assert!(said(&view, TASK).is_empty(), "{:?}", said(&view, TASK));
+    git(&w.directory.path().join("controller-project"), &["remote", "add", "origin", "./missing-private-token"]);
     set(&w, "heard_session_cron-far", now - 22 * MINUTE);
     until("the silent standing turn and its route to return", || {
         let view = w.show();
-        (task(&view, TASK)["state"]["phase"] == "ready" && thread(&view, TASK)["session"] == MAIN).then_some(())
+        (task(&view, TASK)["state"]["phase"] == "ready" && thread(&view, TASK)["session"] == MAIN && !said(&view, TASK).is_empty()).then_some(())
     });
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], MAIN);
-    assert!(said(&view, TASK)[0].contains("cron-far has been silent"), "{:?}", said(&view, TASK));
+    let words = said(&view, TASK);
+    assert!(words[0].contains("cron-far has been silent"), "{words:?}");
+    assert!(words[0].ends_with(&format!("Checkpoint unverified: origin could not be read. Check locally on the controller with `git ls-remote origin refs/heads/worker/cron-far@{TASK}`.")), "{words:?}");
 }
 
 #[test]

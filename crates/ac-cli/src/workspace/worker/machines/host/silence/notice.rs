@@ -1,4 +1,5 @@
 use super::{Main, Result, reclaim, state};
+use crate::workspace::{landing, report_commit::handoff_branch};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{path::Path, process::Command, time::Duration};
@@ -77,7 +78,7 @@ pub(super) fn checkpoint(
     checkout: fn(&str) -> Option<std::path::PathBuf>,
     view: &Value,
     task: &str,
-    branches: &[String],
+    session: &str,
 ) -> String {
     let unverified = |why: String| format!("Checkpoint unverified: {why}.");
     let slug = match reclaim::repository(view, &json!(task)) {
@@ -87,32 +88,31 @@ pub(super) fn checkpoint(
     let Some(path) = checkout(&slug) else {
         return unverified(format!("this controller has no checkout of {slug}"));
     };
+    let name = handoff_branch(session, task);
+    let wanted = format!("refs/heads/{name}");
     let mut command = Command::new("git");
     command
-        .current_dir(&path)
+        .current_dir(path)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["ls-remote", "origin"])
-        .args(branches.iter().map(|name| format!("refs/heads/{name}")));
-    let names = branches.join(" or ");
-    match crate::workspace::landing::bounded_for(command, &[], Duration::from_secs(30)) {
-        Ok(out) => {
-            let out = String::from_utf8_lossy(&out);
-            let found = branches.iter().find_map(|name| {
-                let wanted = format!("refs/heads/{name}");
-                out.lines().find_map(|line| {
-                    let (commit, reference) = line.split_once('\t')?;
-                    (reference == wanted).then(|| (name, commit.to_owned()))
-                })
-            });
-            match found {
-                Some((name, commit)) => {
-                    format!("Continue from origin {name} at {commit} (`git fetch origin {name}`).")
-                }
-                None => format!(
-                    "No pushed checkpoint: origin has no {names}, so work after the last report stays on the silent machine."
-                ),
-            }
-        }
-        Err(error) => unverified(format!("origin could not be read: {error}")),
+        .args(["ls-remote", "origin", &wanted]);
+    let output = landing::bounded_for(command, &[], Duration::from_secs(30));
+    if let Ok(bytes) = &output
+        && let Some(commit) = exact_tip(bytes, &wanted)
+    {
+        return format!("Continue from origin {name} at {commit} (`git fetch origin {name}`).");
     }
+    let reason = if matches!(output.as_deref(), Ok([])) {
+        format!("origin has no {name}")
+    } else {
+        "origin could not be read".to_owned()
+    };
+    unverified(format!(
+        "{reason}. Check locally on the controller with `git ls-remote origin {wanted}`"
+    ))
+}
+
+pub(super) fn exact_tip<'a>(bytes: &'a [u8], wanted: &str) -> Option<&'a str> {
+    let line = std::str::from_utf8(bytes).ok()?.strip_suffix('\n')?;
+    let (commit, reference) = line.split_once('\t')?;
+    (reference == wanted && landing::oid(commit)).then_some(commit)
 }
