@@ -154,14 +154,15 @@ def concepts : List Concept := [
     state := [⟨"source", "AC keeps the original words and their provenance. A dedicated relay identifies the conversation, event and opaque revision. A session quote remains unverified and grants no authority."⟩,
       ⟨"request", "The intended shared view keeps the latest interpretation, expected effect and remaining difference beside the original and links the result to evidence."⟩,
       ⟨"receiver", "For local amendment 1, what the receiver holds determines what is due. " ++ deliveryExamples ++ "."⟩]
-    actions := [⟨"relay", "The dedicated Grok Bot bridge requests a reply from main on the connected main thread. An edit names the current previous revision of the same event."⟩,
-      ⟨"correct", "Link a web correction to the request. Keep the original when its author amends it. A follow-up from another author is a separate message."⟩,
+    actions := [⟨"relay", "The dedicated Grok Bot bridge requests a reply from main on the connected main thread. Only the original relay session can amend that event, naming its current revision as the predecessor."⟩,
+      ⟨"correct", "On the web, authors can amend their own messages. A web correction to a relay authored by another session is a separate follow-up."⟩,
       ⟨"deliver", "Select the latest outstanding text for the receiver. Delivery alone cannot show that a member read it or changed the result."⟩,
-      ⟨"return", "Show which edition was delivered and link its evidence back to the original request."⟩]
-    principle := "When the requested edition changes, the successor should see the correction before reporting and the requester should be able to check the edition received. The live round trip and shared view remain unverified."
+      ⟨"return", "The dedicated evidence query returns the session’s relays in the configured conversation and outcomes for each current digest. A separate web follow-up does not revise the relay or automatically appear as its outcome."⟩]
+    principle := "When the requested edition changes, the successor should see the correction before reporting and the requester should be able to check the edition received. The link from a separate web correction to the original relay and its corrected result in Grok Bot is missing. The live round trip remains unverified."
     evidence := [.lean ``AcDelivery.outstanding, .lean ``AcDelivery.correction,
       .lean ``AcDelivery.a_correction_stays_owed_after_acknowledging_an_earlier_text,
-      .code "crates/ac-cli/src/workspace/mcp.rs", .code "crates/ac-cli/src/workspace/owed_messages.rs",
+      .code "web/src/Conversation.svelte", .code "crates/ac-cli/src/workspace/mcp.rs",
+      .code "crates/ac-cli/src/workspace/owed_messages.rs",
       .code "crates/ac-cli/src/workspace/delivery/store/selection.rs",
       .code "crates/ac-cli/src/workspace/delivery/unread.rs", .design "docs/Roadmap.md"] },
   { id := "replay", name := "Request replay", alias := "workspace_requests, replay", vocabulary := none,
@@ -225,6 +226,12 @@ def syncs : List Sync := [
   ⟨"relay-enters-thread", "memory.relay", "conversation.comment",
     "A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations.",
     .file "crates/ac-cli/src/workspace/owed_messages.rs"⟩,
+  ⟨"web-follow-up", "memory.correct", "conversation.comment",
+    "A different author posts a new message because only the author can amend the original.",
+    .lean ``AcWorkspace.only_its_author_amends_a_message⟩,
+  ⟨"missing-return-link", "memory.correct", "memory.return",
+    "AC still needs to connect the web follow-up to the original relay so Grok Bot can retrieve the corrected result.",
+    .unverified⟩,
   ⟨"amendment-reaches-receiver", "conversation.amend", "memory.deliver",
     "A receiver holding older text is due a correction. A receiver holding nothing is due the latest text as its first delivery.",
     .lean ``AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text⟩,
