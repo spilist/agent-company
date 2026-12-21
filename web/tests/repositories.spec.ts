@@ -954,3 +954,35 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
     } finally { await f.closeRouted(page); }
   });
 });
+
+test('cancelled work stays with its product when the company and product exchange places', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.apply('commander', { operation: 'repository', slug: 'slides', remote: null, reason: 'Presentation editor' });
+    await writeFile(join(f.directory, 'overlord', 'docs', 'Areas.yaml'), 'areas: [');
+    await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Unreadable areas' });
+    for (const repository of ['slides', 'overlord', 'ac']) {
+      const task = (await f.apply('commander', { operation: 'open', title: 'Restore draft', body: 'Restore a draft.', requirements: '1. Keep edits.', session: null, consumer: 'commander', repository })).result.object;
+      if (repository !== 'ac') await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'Deferred.' });
+    }
+    const mission = (await f.state()).goals.find(g => g.repository === 'slides')!.mission;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    const malformed = page.getByRole('region', { name: 'overlord repository' });
+    await expect(malformed).toContainText('Areas unknown');
+    await malformed.locator('summary').click();
+    await expect(malformed.locator('[data-history]')).toContainText('Areas unknown · 0 accepted · 1 cancelled');
+    const slides = page.getByRole('region', { name: 'slides repository' });
+    await expect(slides).toContainText('Areas unknown');
+    await expect(slides.locator('summary')).toContainText('1 closed goal');
+    await slides.getByRole('link', { name: 'slides', exact: true }).click();
+    await slides.locator('summary').click();
+    const history = slides.locator(`[data-history="${mission}"]`);
+    await expect(history).toContainText('Areas unknown · 0 accepted · 1 cancelled');
+    await expect(page.locator('[data-goal]')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Company', exact: true }).click();
+    await expect(page.locator('[data-goal]')).toHaveCount(1);
+    await expect(page.locator('[data-history]')).toHaveCount(2);
+  } finally { await f.close(); }
+});

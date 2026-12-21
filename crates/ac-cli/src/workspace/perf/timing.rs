@@ -87,6 +87,7 @@ pub(super) fn measure(root: &Path) -> Result<(f64, Build)> {
             viewer: None,
             task: None,
             kind: store::SnapshotKind::Full,
+            detail: true,
         },
         &mut measured,
     )?;
