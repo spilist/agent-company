@@ -4,12 +4,14 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 mod cache;
 pub mod generated;
+pub(crate) mod git;
 mod trust;
+
+use git::git;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -86,27 +88,6 @@ fn count() -> Result<usize> {
     }
     Ok(usize::try_from(count)?)
 }
-fn git(directory: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(directory)
-        .args(args)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .output()?;
-    if !output.status.success() {
-        return Err(format!(
-            "git {} in {}: {}",
-            args.join(" "),
-            directory.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        )
-        .into());
-    }
-    Ok(output.stdout)
-}
-
 pub(crate) fn line(directory: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(git(directory, args)?)?.trim().to_owned())
 }
@@ -156,6 +137,9 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
 
 pub(crate) fn uncommitted(tree: &Path) -> Result<String> {
     line(tree, &["status", "--porcelain", "--untracked-files=normal"])
+}
+pub(crate) fn uncommitted_count(tree: &Path) -> Result<usize> {
+    Ok(uncommitted(tree)?.lines().count())
 }
 
 pub(crate) fn unreferenced(tree: &Path) -> Result<bool> {

@@ -27,7 +27,7 @@ pub(crate) mod next;
 mod next_create;
 pub(super) mod outcome;
 mod pi_setup;
-mod reclaim;
+pub(crate) mod reclaim;
 mod shortcut;
 mod sweep;
 use launch::{KEPT, begin, entry_config, record_fallback};

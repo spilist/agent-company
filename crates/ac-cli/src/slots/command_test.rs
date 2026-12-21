@@ -67,6 +67,7 @@ impl Fixture {
             .arg("slot")
             .args(args)
             .env("AC_SLOTS", self.slots())
+            .env("XDG_STATE_HOME", self.root.path().join("state"))
             .env("AC_SLOT_COUNT", "2")
             .env("AC_SLOT_MEGABYTES", "2")
             .output()
@@ -328,6 +329,7 @@ fn a_damaged_worktree_or_a_failed_claim_does_not_block_its_slot() {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["slot", "claim", other.to_str().unwrap(), owner])
             .env("AC_SLOTS", fixture.slots())
+            .env("XDG_STATE_HOME", fixture.root.path().join("state"))
             .env("AC_SLOT_COUNT", count)
             .output()
             .unwrap()
@@ -372,6 +374,7 @@ fn simultaneous_claims_never_share_a_slot() {
                     &format!("worker {number}"),
                 ])
                 .env("AC_SLOTS", fixture.slots())
+                .env("XDG_STATE_HOME", fixture.root.path().join("state"))
                 .env("AC_SLOT_COUNT", "2")
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::null())
