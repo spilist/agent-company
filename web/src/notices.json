@@ -179,6 +179,12 @@
     "where": "CopyMarkdown.svelte: Copied",
     "disappears": "2.5 seconds after copying"
   },
+  "copy-markdown-unavailable": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "CopyMarkdown.svelte: the source could not be read on demand",
+    "disappears": "Cause: a later copy reads the source or the document changes or closes"
+  },
   "copy-markdown-failed": {
     "role": "status",
     "lifetime": { "kind": "cause" },

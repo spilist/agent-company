@@ -13,9 +13,14 @@
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
+  import LinkedText from './LinkedText.svelte';
+  import { readerLinks } from './readerLinks.ts';
+  import { productOfThread } from './products.ts';
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
+  const references = $derived(readerLinks(data, root));
+  const repo = $derived(productOfThread(data, thread.id));
   let reader: ReturnType<typeof followConversation>;
   let live = $state(true);
   let unread = $state(false);
@@ -108,17 +113,18 @@
     {#if mode === 'conversation'}
       <div use:track={reading}>
       {#each tasks as one (one.id)}
+        {@const taskRepo = data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.repository ?? repo}
         <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
           {#if !one.reports.length}<p class="muted">No report yet.</p>{/if}
           {#each [...one.reports].reverse() as card (card.id)}
             {@const state = preview(card.commit)}
             {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
-            <article class="report-card" aria-label={`Report: ${card.id}`}>
+            <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
               <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
-              <p class="prose">{card.summary}</p>
+              <p class="prose"><LinkedText text={card.summary} links={references} {data} {root} repo={taskRepo} /></p>
               {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
-              {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{#if fileLink(data, evidence.reference, here)}<a href={fileLink(data, evidence.reference, here)}>{evidence.reference}</a>{:else}<code>{evidence.reference}</code>{/if}</p>{/each}
+              {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{#if references.prose(evidence.reference, taskRepo).some(part => part.link)}<code><LinkedText text={evidence.reference} links={references} {data} {root} repo={taskRepo} /></code>{:else if fileLink(data, evidence.reference, here)}<a href={fileLink(data, evidence.reference, here)}>{evidence.reference}</a>{:else}<code>{evidence.reference}</code>{/if}</p>{/each}
               {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
               <p class="review-status">{reviewLine(data, card)}</p>
               {#if state.kind === 'ready'}<p class="preview"><a href={state.url}>Open preview</a></p>
@@ -126,7 +132,7 @@
               {:else}<p class="preview">No preview</p>{/if}
               {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
                 {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} load={loadImage} />{:else}
-                <p class="reply"><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br />{reply.body}{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
+                <p class="reply" data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br /><LinkedText text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
                 {@render receipt(reply)}{/if}
               {/each}
               <Composer context={`thread.${thread.id}.report.${card.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label={`Reply on report ${card.id}`} placeholder="Reply on this report…" report={card.id} sendLabel="Send reply" />
@@ -138,10 +144,10 @@
             {/each}
           {/each}</section>
       {/each}
-      {#if thread.target.kind === 'document'}<p class="work-line">Document · {#if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if} · version {thread.target.version}</p>{/if}
+      {#if thread.target.kind === 'document'}<p class="work-line">Document · {#if references.prose(thread.target.reference, repo).some(part => part.link)}<code><LinkedText text={thread.target.reference} links={references} {data} {root} {repo} /></code>{:else if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:earlier={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <details class="work-line" class:empty={!hasDelivery}><summary>Delivery</summary>{#if hasDelivery}<Delivery {data} {thread} />{/if}</details>
-      <Conversation {root} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
+      <Conversation {root} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
       {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       </div>
     {:else if mode === 'knowledge'}<WikiPanel {root} {data} {thread} {disabled} {download} {send} {open} />

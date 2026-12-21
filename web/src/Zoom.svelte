@@ -32,7 +32,7 @@
     {/each}
     {#if products.length}
       <h2 class="secondary">Recent</h2>
-      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.kind === 'Wiki'}<a data-sveltekit-reload href={wikiAddress(root, product.id)}>{product.title}</a>{:else if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span title={product.text}>{firstLine(product.text)}</span></li>{/each}</ul>
+      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.kind === 'Wiki'}<a data-sveltekit-reload data-reader href={wikiAddress(root, product.id)}>{product.title}</a>{:else if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span title={product.text}>{firstLine(product.text)}</span></li>{/each}</ul>
     {/if}
     {#if data.wiki.owed.some(o => board.threads.includes(o.thread))}
       <h2>Wiki owed</h2>

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { mentions } from './wikiLinks.ts';
+  import type { readerLinks } from './readerLinks.ts';
+  import LinkedText from './LinkedText.svelte';
   import AnswerInput from './AnswerInput.svelte';
   import QuestionCard from './QuestionCard.svelte';
   import MessageImage from './MessageImage.svelte';
@@ -8,7 +9,7 @@
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
   import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { root, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
@@ -71,8 +72,8 @@
     {@const partition = partitionFor(message)}
       {@render controls(message)}
       {#if editing !== message.id}
-      {#if !message.amended && question?.body_html}<div class="prose body-html">{@html question.body_html}</div>
-      {:else}<p class="prose">{#each mentions(data, root, message.body) as part}{#if part.href}<a data-sveltekit-reload href={part.href}>{part.title}</a>{:else}{part.title}{/if}{/each}</p>{/if}
+      {#if !message.amended && question?.body_html}<div class="prose body-html" data-sveltekit-reload>{@html links ? links.render(question.body_html, repo ? { repo, path: '' } : undefined, true).html : question.body_html}</div>
+      {:else}<p class="prose"><LinkedText text={message.body} {links} {data} {root} {repo} /></p>{/if}
       {/if}
       {@render receipt?.(message)}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
