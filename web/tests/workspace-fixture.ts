@@ -184,10 +184,6 @@ export class Fixture {
     return JSON.parse(execFileSync(binary, ['workspace', 'admin-apply', this.store, path], { encoding: 'utf8' }));
   }
   inbox(session: string): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'inbox', this.origin + '/agent-company', join(this.store, 'commander.key'), session], { encoding: 'utf8' })); }
-  prepareRuleChanges(actor: string, thread: string, options: string[]) {
-    const credential = join(this.store, actor === 'commander' ? 'commander.key' : `credentials/${actor}.key`);
-    return JSON.parse(execFileSync(binary, ['workspace', 'rule-changes', `${this.origin}/agent-company`, credential, thread, ...options.flatMap(option => ['--option', option])], { encoding: 'utf8', stdio: 'pipe' }));
-  }
   look(): string { return execFileSync(binary, ['workspace', 'look', this.origin + '/agent-company', join(this.store, 'commander.key')], { encoding: 'utf8' }); }
   async state(): Promise<Workspace & { journal: Journal }> {
     return this.request('commander', 'state');

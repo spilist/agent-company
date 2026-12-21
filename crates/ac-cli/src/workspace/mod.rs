@@ -96,7 +96,6 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace rule-evidence BASE REPORT_COMMIT
-       ac workspace rule-changes ENDPOINT CREDENTIAL_FILE THREAD --option TEXT [--option TEXT]...
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace waits ENDPOINT CREDENTIAL_FILE
@@ -297,9 +296,6 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["rule-evidence", base, commit] => {
             print(&rule_changes::evidence(Path::new("."), base, commit)?)?
-        }
-        ["rule-changes", endpoint, credential, thread, tail @ ..] => {
-            ask_command::rule_changes(endpoint, credential, thread, tail)?
         }
         ["ask", ..] => {
             return Err(HELP.into());

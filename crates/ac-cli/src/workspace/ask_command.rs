@@ -27,22 +27,6 @@ fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> 
     context(endpoint, credential, thread).is_ok_and(|v| v["id"] == id && v["state"] == "stale")
 }
 
-pub(super) fn prepare(
-    endpoint: &str,
-    credential: &Path,
-    thread: &str,
-    options: &[String],
-) -> Result<Option<String>> {
-    let response = client::json_call_timed(
-        endpoint,
-        credential,
-        "rule-changes",
-        Some(&serde_json::json!({"thread": thread, "options": options})),
-        420,
-    )?;
-    Ok(response["rule_changes"].as_str().map(str::to_owned))
-}
-
 pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut options: Vec<String> = Vec::new();
     let mut images: Vec<String> = Vec::new();
@@ -160,9 +144,6 @@ fn send(
 ) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
     let (endpoint, credential) = reply_config::read(thread)?;
-    if super::rule_decision::has_install_option(options) {
-        prepare(&endpoint, Path::new(&credential), thread, options)?;
-    }
     let mut image_ids: Vec<String> = Vec::new();
     for id in images {
         image_ids.push(id.clone());
@@ -265,23 +246,4 @@ fn send(
         );
     }
     Ok(())
-}
-
-pub(super) fn rule_changes(
-    endpoint: &str,
-    credential: &str,
-    thread: &str,
-    tail: &[&str],
-) -> super::Result<()> {
-    crate::journal::store::validate_key(thread)?;
-    let (pairs, rest) = tail.as_chunks::<2>();
-    if !rest.is_empty() || pairs.iter().any(|pair| pair[0] != "--option") {
-        return Err("usage: ac workspace rule-changes ENDPOINT CREDENTIAL_FILE THREAD --option TEXT [--option TEXT]...".into());
-    }
-    let options = pairs
-        .iter()
-        .map(|pair| pair[1].to_owned())
-        .collect::<Vec<_>>();
-    let response = prepare(endpoint, std::path::Path::new(credential), thread, &options)?;
-    super::print(&serde_json::json!({"rule_changes": response}))
 }

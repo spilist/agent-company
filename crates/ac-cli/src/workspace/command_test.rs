@@ -605,7 +605,6 @@ mod landing_parallel;
 mod migration;
 #[path = "command_test/reporter_end.rs"]
 mod reporter_end;
-mod rule_prepare;
 #[path = "command_test/schedule.rs"]
 mod schedule;
 #[path = "command_test/serve.rs"]

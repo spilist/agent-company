@@ -697,7 +697,6 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect(page.locator('.side')).toContainText('화이트보드');
     const reported = tasks[1]!;
-    f.prepareRuleChanges('fixture-codex', reported, [`Install ${head}`, 'Hold']);
     const asked = await f.apply('fixture-codex', { operation: 'question', thread: reported, basis: (await f.thread(reported)).basis, body: 'Install or hold this report?', options: [`Install ${head}`, 'Hold'], respondent: 'commander', affects: [], supersedes: null });
     await f.apply('commander', { operation: 'answer', thread: reported, question: asked.key, basis: asked.result.response_basis, body: 'Hold' });
     await page.reload();

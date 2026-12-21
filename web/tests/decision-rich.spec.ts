@@ -320,7 +320,6 @@ test('an installation decision shows only the changed judge-seat rows on one pho
       db.prepare("INSERT INTO landing_progress(task,report,status) VALUES(?,?,'active')").run(thread, report.result.key);
       db.prepare('INSERT INTO landing_checks VALUES(?,?)').run(report.result.key, JSON.stringify({ head, base, ready: false }));
     } finally { db.close(); }
-    f.prepareRuleChanges('fixture-codex', thread, [`Install ${head}`, 'Hold']);
     const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Install this change?', options: [`Install ${head}`, 'Hold'], respondent: 'commander', affects: [], supersedes: null });
     const question = (asked as { key: string }).key;
     await page.goto(`${f.origin}/agent-company/ac/mission:${goal.result.object}/${thread}?decision=${question}`);

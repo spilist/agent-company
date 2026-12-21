@@ -99,12 +99,16 @@ fn an_unbound_rule_change_does_not_start_a_build() {
                 .unwrap()
                 .contains("자료가 없습니다")
     }));
+    // No lookup outside the permission-checked question transaction: an authenticated
+    // session gets no route that returns an unpublished report's comparison body.
+    let credential = std::fs::read_to_string(w.credential("worker-a")).unwrap();
     let response = w
         .http
         .post(format!("{}/api/rule-changes", w.endpoint))
+        .header("Authorization", format!("Bearer {}", credential.trim()))
         .send_json(json!({"thread":task,"options":[format!("Install {}",head.trim()),"Hold"]}))
         .unwrap();
-    assert!(response.status().is_client_error());
+    assert_eq!(response.status(), 404);
 }
 
 #[test]

@@ -1,13 +1,6 @@
 use super::landing::oid as valid_commit;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
-pub(super) fn has_install_option(options: &[String]) -> bool {
-    options
-        .iter()
-        .filter_map(|option| option.strip_prefix("Install "))
-        .any(valid_commit)
-}
-
 pub(super) fn install_commit(options: &[String]) -> super::Result<Option<&str>> {
     let mut found = options
         .iter()
@@ -142,14 +135,7 @@ mod tests {
             .split("#[cfg(test)]")
             .next()
             .unwrap();
-        let server = include_str!("server.rs")
-            .split("async fn prepare_rule_changes(")
-            .nth(1)
-            .unwrap()
-            .split("async fn source_observation")
-            .next()
-            .unwrap();
-        for source in [decision, server, include_str!("conversation.rs")] {
+        for source in [decision, include_str!("conversation.rs")] {
             for forbidden in [
                 "rule_changes::",
                 "Command::new",
