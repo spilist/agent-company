@@ -268,6 +268,7 @@ The current title and intent must match the tool schema and the proposal key mus
 A proposal links to its conversation and adds no commander question. Other session comments, including a `suggest_answer`, stay ordinary.
 The responsible session answers an owed commander or peer message with a comment carrying `in_reply_to` and `reply_digest`, or records a reason with `resolve_reply`.
 A peer reply requires the exact pending version and refuses a stale digest.
+A peer decline with that exact digest and a nonblank reason records `declined` with its reason and settles that version like an answer.
 A commander reply names any stored text version of that message.
 A stale version is recorded as linked to that read version and leaves the current version owed, while the exact current digest settles it.
 A decline carries `outcome: declined`, a nonblank `reason` and the same `reply_digest`.

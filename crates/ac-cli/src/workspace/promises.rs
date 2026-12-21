@@ -413,11 +413,22 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     else {
         return Err("A comment is required".into());
     };
-    if outcome.is_some() && in_reply_to.is_none() {
-        return Err("A response outcome needs its commander message".into());
+    if (outcome.is_some() || reason.is_some()) && in_reply_to.is_none() {
+        return Err("A response outcome needs its request message".into());
+    }
+    if reason.is_some() && outcome.is_none() {
+        return Err("A reply reason requires an outcome".into());
     }
     if !promise_generated::reply_kind(outcome.as_deref().unwrap_or("answered")) {
         return Err("A reply outcome must be answered or declined".into());
+    }
+    if let Some(kind) = outcome
+        && !promise_generated::outcome_reason(
+            kind == "declined",
+            reason.as_deref().is_some_and(|s| !s.trim().is_empty()),
+        )
+    {
+        return Err("A declined outcome requires a nonblank reason".into());
     }
     let anchor = report_anchor(db, thread, report)?;
     operations::append_anchored(
@@ -456,6 +467,8 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             } else {
                 super::owed::answer(db, request, thread, source, digest)?;
             }
+        } else if let Some(kind) = outcome {
+            super::owed::peer_reply(db, request, thread, source, digest, kind, reason.as_deref())?;
         } else {
             super::owed::answer(db, request, thread, source, digest)?;
         }

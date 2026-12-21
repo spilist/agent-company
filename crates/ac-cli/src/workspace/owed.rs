@@ -63,12 +63,11 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     };
     if opinion_only == &Some(true)
         || (!commander_source && report.is_some())
-        || (!commander_source && (outcome.is_some() || reason.is_some()))
         || (asking && (in_reply_to.is_some() || reply_digest.is_some()))
     {
         return Err("A peer request or reply must stand alone".into());
     }
-    if commander_source && reason.is_some() && outcome.is_none() {
+    if reason.is_some() && outcome.is_none() {
         return Err("A reply reason requires an outcome".into());
     }
     if asking {
@@ -277,7 +276,7 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
         let (reply, resolution) = if peer {
             let reply: i64 = db.prepare_cached(
                 "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
-                 WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered'
+                 WHERE o.thread=?1 AND o.source=?2 AND o.kind IN ('answered','declined')
                  AND reply_matches(?2,?3,o.source,COALESCE(json_extract(r.request,'$.command.reply_digest'),''))")?
                 .query_row(params![thread, comment, digest], |r| r.get(0))?;
             let reply = u64::try_from(reply)?;
@@ -382,6 +381,34 @@ pub fn answer(
         current(db, request, thread, source, digest)?;
     }
     db.execute("INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference) VALUES (?1,?2,?3,'answered',?1)", params![request.key,thread,source])?;
+    Ok(())
+}
+
+pub fn peer_reply(
+    db: &Connection,
+    request: &Request,
+    thread: &str,
+    source: &str,
+    digest: &str,
+    kind: &str,
+    reason: Option<&str>,
+) -> Result<()> {
+    if !super::promise_generated::reply_kind(kind)
+        || !super::promise_generated::outcome_reason(
+            kind == "declined",
+            reason.is_some_and(|s| !s.trim().is_empty()),
+        )
+    {
+        return Err(
+            "A reply outcome must be answered or declined with a nonblank reason when declined"
+                .into(),
+        );
+    }
+    current(db, request, thread, source, digest)?;
+    db.execute(
+        "INSERT INTO workspace_message_outcomes(id,thread,source,kind,reference,reason) VALUES (?1,?2,?3,?4,?1,?5)",
+        params![request.key, thread, source, kind, reason],
+    )?;
     Ok(())
 }
 
