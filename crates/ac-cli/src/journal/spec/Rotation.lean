@@ -1,5 +1,6 @@
 import Rotation.Usage
 import Rotation.Admission
+import Rotation.Silence
 import Lean
 import Translate
 
@@ -457,6 +458,8 @@ rust_module rules where
   emit_fn peerHold
   emit_fn peerRegister
   emit_fn peerFinish
+  emit_fn observingSince
+  emit_fn holderSilent
   emit_type Delivery
   emit_fn attributed
   emit_fn testMarked

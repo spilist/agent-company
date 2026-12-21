@@ -319,6 +319,27 @@ pub fn peer_finish(owned: bool, gone: bool) -> bool {
     owned && gone
 }
 
+/// The controller counts silence only while it was itself up. A pass that finds its previous
+/// pass more than `gapMs` ago starts observing again now; a short restart keeps the running
+/// observation, so frequent installs never postpone it. A first pass reads its previous pass as 0.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn observing_since(alive_ms: u64, since_ms: u64, now_ms: u64, gap_ms: u64) -> u64 {
+    if now_ms.saturating_sub(alive_ms) <= gap_ms {
+        since_ms
+    } else {
+        now_ms
+    }
+}
+
+/// A holder of work is silent only when the controller heard nothing from it for the whole
+/// threshold and observed for at least that long.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn holder_silent(heard_ms: u64, since_ms: u64, now_ms: u64, threshold_ms: u64) -> bool {
+    (threshold_ms <= now_ms.saturating_sub(heard_ms)) && (threshold_ms <= now_ms.saturating_sub(since_ms))
+}
+
 /// A start or a later assignment alone is never evidence of completed work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivery {
@@ -791,6 +812,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_hold" => peer_hold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "observing_since" => observing_since(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "holder_silent" => holder_silent(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),
         "test_marked" => test_marked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "automatic_delivery" => automatic_delivery(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

@@ -6,16 +6,17 @@ use crate::{
     slots,
     workspace::{
         repositories,
-        server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
 };
-use axum::extract::{Extension, Query, State};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
-use std::{fs, path::Path, sync::Arc};
+use std::{fs, path::Path};
 
 mod key;
+mod lost_finish;
+mod silent;
+pub(in crate::workspace) use silent::serve_facts;
 mod transport;
 use key::{keep, key_path};
 use transport::ask;
@@ -113,6 +114,9 @@ fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Va
         "phase": task.as_ref().map(|t| &t.state.phase),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
+    if silent::fenced(&tx, root, session)? {
+        facts["silent_fenced"] = json!(true);
+    }
     if rules::peer_silent(cancelled, authority == Some(true))
         || (facts["reported"] == true && retire::active(&tx, session)?)
     {
@@ -145,40 +149,6 @@ fn own_facts(root: &Path, session: &str, task: &str, release: bool) -> Result<Va
     Ok(facts)
 }
 
-#[derive(serde::Deserialize)]
-pub(in crate::workspace) struct Observed {
-    task: String,
-    retirement: Option<bool>,
-    release: Option<bool>,
-}
-
-/// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
-pub(in crate::workspace) async fn serve_facts(
-    State(app): State<Arc<App>>,
-    Extension(Actor(actor)): Extension<Actor>,
-    Query(Observed {
-        task,
-        retirement,
-        release,
-    }): Query<Observed>,
-) -> ApiResult {
-    blocking(move || {
-        crate::journal::store::validate_key(&task)?;
-        let facts = own_facts(&app.root, &actor, &task, release == Some(true))?;
-        // Older peers might type exit into an idle cancelled worker, or
-        // release its slot on a missed listing. They still run discovery.
-        if facts["retiring"] == true && retirement != Some(true) {
-            let problem = "Update the peer before cleaning up this cancelled worker";
-            if let Some(host) = super::host::starter(&app.root, &actor) {
-                super::host::note(&app.root, &host, "refusal", Some(problem), None);
-            }
-            return Err(problem.into());
-        }
-        Ok(facts)
-    })
-    .await
-}
-
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
     let (status, marked, child) = window::markers(&token, &files)?;
@@ -190,15 +160,27 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let panes = overlord::sessions(base)?;
     let key = key_path(store, name)?;
     let read = |release| transport::facts(endpoint, &key, &record["task"], release);
-    let seen = read(false)?;
+    let seen = match read(false) {
+        Ok(seen) => seen,
+        Err(error) => {
+            let gone = (status.is_some() || marked) && !panes.iter().any(|p| ours(&p));
+            let slot = (name, tree.as_path(), &record);
+            return lost_finish::release(error, gone, slot, base, || {
+                finish(store, command, name, &token)
+            });
+        }
+    };
     let recheck = |release| transport::recheck(read(release)?, &seen, release);
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
     let dirty = !slots::uncommitted(&tree)?.is_empty();
+    let silent_fenced = seen["silent_fenced"] == true;
     let facts = generated::Facts {
         gone: pane.is_none(),
-        matching: pane.as_ref().is_some_and(here),
+        matching: pane
+            .as_ref()
+            .is_some_and(|p| here(p) && silent::matching(p, &seen, &record, silent_fenced)),
         marked,
         registered: key.exists() && seen["grant"] == true,
         certain: certain.is_some(),
@@ -210,7 +192,11 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         assigned: seen["assigned"] == true,
         alive: agent.is_some(),
     };
-    let standing = generated::peer_stand(&facts, seen["retiring"] == true);
+    let standing = if silent_fenced {
+        generated::silent_peer_stand(&facts, true)
+    } else {
+        generated::peer_stand(&facts, seen["retiring"] == true)
+    };
     let (pre_take, pre_limit) =
         super::super::limit_peer::peer_pre_take(&seen, key.exists(), facts.rested, agent);
     let mut act = generated::standing_act(standing);
@@ -308,11 +294,20 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             }
         }
         (generated::Act::Close, Some(pane_id), _) => {
-            if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
+            if !overlord::sessions(base)?
+                .iter()
+                .any(|p| here(&p) && silent::matching(p, &seen, &record, silent_fenced))
+            {
                 return Err("The pane changed; nothing was closed".into());
             }
             recheck(false)?;
+            if silent_fenced && !slots::uncommitted(&tree)?.is_empty() {
+                return Err("The slot changed before cleanup; preserving its work".into());
+            }
             overlord::close(base, pane_id)?;
+            if silent_fenced {
+                window::write(&token, files.join("exit"), "")?;
+            }
         }
         (generated::Act::Release, ..) => {
             let cwd = record["cwd"].as_str().unwrap_or_default();
