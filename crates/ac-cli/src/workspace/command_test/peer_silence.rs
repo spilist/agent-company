@@ -243,7 +243,10 @@ fn a_short_configured_threshold_keeps_a_live_cron_turn_and_still_expires_silence
     assert_eq!(thread(&view, TASK)["session"], "cron-far");
     assert!(said(&view, TASK).is_empty(), "{:?}", said(&view, TASK));
     set(&w, "heard_session_cron-far", now - 17 * MINUTE);
-    until("the silent standing turn to return", || (task(&w.show(), TASK)["state"]["phase"] == "ready").then_some(()));
+    until("the silent standing turn and its route to return", || {
+        let view = w.show();
+        (task(&view, TASK)["state"]["phase"] == "ready" && thread(&view, TASK)["session"] == MAIN).then_some(())
+    });
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], MAIN);
     assert!(said(&view, TASK)[0].contains("cron-far has been silent"), "{:?}", said(&view, TASK));
