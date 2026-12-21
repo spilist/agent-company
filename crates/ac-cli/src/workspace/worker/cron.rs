@@ -421,7 +421,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("busy");
         let mut busy = Command::new("timeout");
-        busy.args(["30", "timeout", "30", "sha256sum", "/dev/zero"]);
+        busy.args([
+            "--foreground",
+            "30",
+            "timeout",
+            "--foreground",
+            "30",
+            "sha256sum",
+            "/dev/zero",
+        ]);
         let ended =
             run_bounded(busy, &log, &limits(4, 1), || (), evidence_stop(&log, 1000)).unwrap();
         assert_eq!(
@@ -436,7 +444,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let log = dir.path().join("wait");
         let mut waiting = Command::new("timeout");
-        waiting.args(["30", "timeout", "30", "sleep", "30"]);
+        waiting.args([
+            "--foreground",
+            "30",
+            "timeout",
+            "--foreground",
+            "30",
+            "sleep",
+            "30",
+        ]);
         let ended = run_bounded(
             waiting,
             &log,
