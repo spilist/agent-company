@@ -58,6 +58,24 @@ pub(super) fn stop_limit(session: &str, identity: &str) -> bool {
 }
 
 pub(super) fn settle(session: &str, stop: bool, kind: &str, details: &[String]) -> Vec<String> {
+    record(session, stop, kind, details, None)
+}
+
+pub(super) fn settle_held(session: &str, stop: bool, held: &[String], tell: bool) -> Vec<String> {
+    record(session, stop, "route", held, Some(tell))
+}
+
+fn record(
+    session: &str,
+    stop: bool,
+    kind: &str,
+    details: &[String],
+    snapshot: Option<bool>,
+) -> Vec<String> {
+    let unsaved = || match snapshot {
+        Some(false) => Vec::new(),
+        _ => details.to_vec(),
+    };
     let channel = if stop { "stop" } else { "tool" };
     let held = folder("reply-fault")
         .map(|dir| dir.join(session))
@@ -66,11 +84,11 @@ pub(super) fn settle(session: &str, stop: bool, kind: &str, details: &[String]) 
         return Vec::new();
     }
     let Some(mut file) = reply_file("reply-fault", session) else {
-        return details.to_vec();
+        return unsaved();
     };
     let mut old = String::new();
     if file.lock().is_err() || file.read_to_string(&mut old).is_err() {
-        return details.to_vec();
+        return unsaved();
     }
     let one_line = |text: &str| text.replace('\n', " ");
     let entry = |channel: &str, detail: &str| format!("{channel} {kind} {}", one_line(detail));
@@ -78,16 +96,16 @@ pub(super) fn settle(session: &str, stop: bool, kind: &str, details: &[String]) 
         let mut words = line.splitn(3, ' ');
         let (line_channel, line_kind, detail) =
             (words.next(), words.next(), words.next().unwrap_or(""));
-        if details.is_empty() {
-            return line_kind != Some(kind);
+        let current = details.iter().any(|d| one_line(d) == detail);
+        if details.is_empty() || snapshot.is_some() {
+            return line_kind != Some(kind) || current;
         }
-        line_channel != Some(channel)
-            || line_kind != Some(kind)
-            || details.iter().any(|d| one_line(d) == detail)
+        line_channel != Some(channel) || line_kind != Some(kind) || current
     };
     let mut lines: Vec<&str> = old.lines().filter(keeps).collect();
     let fresh: Vec<String> = details
         .iter()
+        .filter(|_| snapshot != Some(false))
         .filter(|detail| !old.lines().any(|line| line == entry(channel, detail)))
         .cloned()
         .collect();
@@ -99,7 +117,7 @@ pub(super) fn settle(session: &str, stop: bool, kind: &str, details: &[String]) 
             || file.write_all(text.as_bytes()).is_err()
             || file.set_len(text.len() as u64).is_err())
     {
-        return details.to_vec();
+        return unsaved();
     }
     fresh
 }

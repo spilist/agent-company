@@ -1,7 +1,7 @@
 use super::{OWN, age_reply, begun, bind_main, handed, hook_in, pane, said, sql};
 use serde_json::{Value, json};
 
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+pub(super) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
@@ -9,7 +9,7 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-fn told(output: &str) -> Option<String> {
+pub(super) fn told(output: &str) -> Option<String> {
     let value: Value = serde_json::from_str(output).ok()?;
     value["systemMessage"].as_str().map(str::to_owned)
 }

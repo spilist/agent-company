@@ -206,6 +206,7 @@ This includes a matched pending event whose context hook is missing, unverified,
 A continuation carries the failure stage and a request to check delivery without resending uncertain work.
 The reply limit itself never asks for another continuation.
 Each hook fault has per-session change memory, so a persisting fault is told once per channel and a changed or recurring fault is told again. The tool and Stop channels are remembered separately because an agent may hear only one of them.
+Each check sees the whole held list, so a held thread found routed or no longer owed on either channel, including during a Stop continuation that tells nothing, is cleared from both and its next hold is told again.
 A Claude main usually receives a reply-check failure first at PreToolUse, which carries no context, so its model learns of it at the next first Stop.
 A failure of a launch hook without a matched pending event, at SessionStart or UserPromptSubmit, or of a pending hook whose event cannot be read, still reaches only the operator.
 Context-fault notices are keyed by the hook event's session_id, provider and checkout; a missing session identity is not recorded as told, so it warns each time instead of sharing another session's silence.

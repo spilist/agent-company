@@ -1,6 +1,6 @@
 use super::{
     Mark,
-    fault::{remember, reply_file, settle, stop_limit, with_notice},
+    fault::{remember, reply_file, settle, settle_held, stop_limit, with_notice},
     generated, store as attempts,
     types::Channel,
 };
@@ -319,11 +319,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .collect();
         held.sort();
         held.dedup();
-        let fresh = if silent_stop && !held.is_empty() {
-            Vec::new()
-        } else {
-            settle(&hook.session, heard_at_stop, "route", &held)
-        };
+        let fresh = settle_held(&hook.session, heard_at_stop, &held, !silent_stop);
         let notice = (!fresh.is_empty()).then(|| {
             format!(
                 "Workspace reply gate disabled for {}: a reply route is missing, ambiguous, or points elsewhere. Those messages are held, not answered from here; other replies are unaffected.",

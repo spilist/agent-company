@@ -479,6 +479,8 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
 
 #[path = "hook_fault.rs"]
 mod hook_fault;
+#[path = "hook_route_recovery.rs"]
+mod hook_route_recovery;
 #[path = "peer_request.rs"]
 mod peer_request;
 #[path = "reply_shell.rs"]
