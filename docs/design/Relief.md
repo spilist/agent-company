@@ -71,7 +71,7 @@ Replay uncertain requests and repeat the invocation as the holder without replac
 
 On an enabled queue, a temporary fence must leave authority intact until the controller releases it.
 Verify the successor credential after the service reload.
-With an approximate receiver, report the pending messages and explain how to restore delivery while preserving new input and corrections.
+With an approximate receiver, report the pending messages and explain how to restore delivery while preserving new input and corrections; `delivery.pending[].messages` and `main_brief.waiting_delivery` name each pending ID with its latest text and digest, `delivery.receivers[].action` and `home.stalled.main_receiver` state the reason and needed action, and manual `acknowledge` of the latest digest verifies recovery without typing into the approximate pane or bulk-acknowledging history.
 
 ## Coordinate an existing session
 

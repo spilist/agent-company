@@ -145,6 +145,7 @@ pub(super) fn build(
             session,
             viewer: Some(&actor.0),
             task: selection.task.as_deref(),
+            detail: kind == "full" && selection.task.is_none(),
             kind: match kind {
                 "first" => store::SnapshotKind::First,
                 "look" => store::SnapshotKind::Look,
@@ -163,6 +164,16 @@ pub(super) fn build(
     let Some(mut shown) = shown else {
         return Ok(Prepared::NotModified { tag });
     };
+    if board {
+        for pending in &mut shown.delivery.pending {
+            pending.messages.clear();
+        }
+        for waiting in &mut shown.main_brief.waiting_delivery {
+            if let Some(row) = waiting.as_object_mut() {
+                row.remove("messages");
+            }
+        }
+    }
     if use_screen {
         let mut value = store::screen_value(shown, selected.as_deref())?;
         if let Some(scope) = scope.as_deref() {
@@ -246,7 +257,7 @@ pub(super) fn build(
             return Ok(Prepared::Json {
                 tag,
                 value: json!({"status":{
-                    "thread":thread,"frames":frames,"interpretations":interpretations,"board":board
+                    "thread":thread,"frames":frames,"interpretations":interpretations,"board":board,"viewer":shown.actor
                 }}),
             });
         }

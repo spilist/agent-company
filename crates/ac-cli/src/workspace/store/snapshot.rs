@@ -23,6 +23,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             task: None,
             kind: SnapshotKind::Full,
             screen: None,
+            detail: true,
         },
         &mut |_| {},
     )
@@ -47,6 +48,7 @@ pub(in crate::workspace) struct Selection<'a> {
     pub task: Option<&'a str>,
     pub kind: SnapshotKind,
     pub screen: Option<Screen<'a>>,
+    pub detail: bool,
 }
 pub(in crate::workspace) fn snapshot(
     root: &Path,
@@ -115,6 +117,7 @@ fn project(
         task,
         kind,
         screen,
+        detail,
     }: Selection<'_>,
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
@@ -253,9 +256,9 @@ fn project(
         }
     };
     measured(Phase::History);
-    let mut delivery = delivery::project(tx, session, &every)?;
+    let mut delivery = delivery::project(tx, session, &every, detail)?;
     let task_brief = if task.is_some() {
-        let complete = delivery::project(tx, None, &every)?;
+        let complete = delivery::project(tx, None, &every, detail)?;
         Some(brief::project(
             tx,
             &journal,
@@ -263,6 +266,7 @@ fn project(
             session,
             &complete,
             &every,
+            detail,
         )?)
     } else {
         None
@@ -333,17 +337,37 @@ fn project(
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
-        None if screen.is_some() => brief::Brief {
+        None if screen.is_some() => {
+            let main_session = lifecycle::main_session(tx)?;
+            let (main_receiver, waiting_delivery) = brief::main_reach(
+                tx,
+                main_session.as_deref(),
+                session,
+                &delivery,
+                &every,
+                detail,
+            )?;
+            brief::Brief {
+                possible_answers,
+                main_session,
+                instructions: vec![],
+                superseded_texts: vec![],
+                open_work: vec![],
+                open_promises: vec![],
+                waiting_delivery,
+                waiting_tasks: vec![],
+                main_receiver,
+            }
+        }
+        None => brief::project(
+            tx,
+            &journal,
             possible_answers,
-            main_session: lifecycle::main_session(tx)?,
-            instructions: vec![],
-            superseded_texts: vec![],
-            open_work: vec![],
-            open_promises: vec![],
-            waiting_delivery: vec![],
-            waiting_tasks: vec![],
-        },
-        None => brief::project(tx, &journal, possible_answers, session, &delivery, &every)?,
+            session,
+            &delivery,
+            &every,
+            detail,
+        )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let repositories = observed.repositories.shown();

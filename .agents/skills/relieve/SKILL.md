@@ -100,13 +100,13 @@ Preserve an existing positive hold and verify the result.
   For the standard service run `systemctl --user restart agent-company-workspace.service`, reload the settings, verify service health and repeat the authenticated board and routing checks.
   Inspect the service journal after a queue tick for credential errors.
   Report any unresolved queue problem separately and keep manual landings paused.
-- Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`.
-  Report receiver readiness separately from authority and distinguish sent from seen.
+- Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`, and `main_brief.main_receiver` and `main_brief.waiting_delivery`.
+  Report receiver readiness separately from authority and distinguish sent from seen; `delivery.receivers[].action` names the action now needed and `main_brief.waiting_delivery[].messages` carries main's pending IDs, latest text, latest digest and amendment time at handoff.
   A missing observation is unknown and `approximate` cannot receive typed input.
   For exact pane identification this version of Overlord needs both `--no-daemon` and the [configured title](../../../web/Workspace.md#deliver-input-through-overlord).
   Changing only the title cannot qualify a default launch.
-  While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read pending commander messages and corrections.
-  For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, `comment` (its ID) and `digest` (`amended.digest` if present, otherwise `source.snapshot` from that same read).
+  While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read `delivery.pending[].messages` (each pending ID, actor, latest original text, latest digest and `amended_at`) and `main_brief`; the board's home status and `ac workspace look` repeat the main receiver reason and action for a person.
+  For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, the row's `id` and latest `digest` from that same `delivery.pending[].messages` row (a stale digest leaves the latest correction pending).
   Recheck for corrections and handle owed replies with `in_reply_to`.
   Never bulk-acknowledge history or discard messages by age.
   Do not post a test comment.
@@ -179,6 +179,8 @@ Check reports still naming a previous judge and the evidence for each requiremen
 A change of main does not transfer a judgement or establish acceptance.
 The [judging seat](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) of a former main is yours: `assess` such a report on its current basis from your own observation, without `revise`.
 Review `open_work`, `open_promises`, `waiting_delivery`, `waiting_tasks`, current unanswered questions and non-OK conditions.
+Run `ac workspace waits ENDPOINT KEY` to read each waiting task's latest report even when the outgoing main received its only notice.
+Check `summary`, `outcome` and `resume_when` against the current conversation before acting. A failed read leaves the waits unknown.
 Check [landing and recovery](../../../docs/Landing.md) before continuing worker operations.
 
 Act as operations officer by the [core operating principles](<../../../docs/Core Operating Principles.md>), the [company decision](<../../../docs/adr/Company and Conversations.md>) and the [roadmap](../../../docs/Roadmap.md#smallest-company).
