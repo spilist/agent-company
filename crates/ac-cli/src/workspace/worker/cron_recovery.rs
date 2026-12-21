@@ -196,7 +196,6 @@ fn releasable(
         Some(group) if same_boot => observe.group_live(group)?,
         _ => false,
     };
-    // A live group already vetoes release. Preserve that observation even if the tree is unreadable.
     let tree_busy = !group_busy && observe.tree_busy(tree, if same_boot { start } else { 0 })?;
     Ok(super::generated::cron_release(group_busy, tree_busy))
 }

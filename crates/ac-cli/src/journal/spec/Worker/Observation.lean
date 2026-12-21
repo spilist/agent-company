@@ -2,6 +2,13 @@ import Lean
 
 namespace AcWorker
 
+def loadAdmits (loadPerMille : Nat) : Bool := loadPerMille ≤ 2000
+theorem load_admits_iff (loadPerMille : Nat) :
+    loadAdmits loadPerMille = true ↔ loadPerMille ≤ 2000 := by simp [loadAdmits]
+def loadFresh (ageMs aheadMs : Nat) : Bool := ageMs ≤ 60000 && aheadMs ≤ 120000
+theorem load_fresh_iff (ageMs aheadMs : Nat) :
+    loadFresh ageMs aheadMs = true ↔ ageMs ≤ 60000 ∧ aheadMs ≤ 120000 := by simp [loadFresh]
+
 def cronQuiet (live unknown : Bool) : Bool := !live && !unknown
 
 theorem cron_quiet_exact (live unknown : Bool) :
