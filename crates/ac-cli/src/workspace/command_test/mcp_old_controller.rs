@@ -75,7 +75,7 @@ fn old_look_while_running_or_before_binding() {
     let good =
         json!({"status":{"thread":{"id":main},"frames":[],"interpretations":[],"board":["known"]}})
             .to_string();
-    let (address, server) = scripted(vec![old, good.clone(), good]);
+    let (address, server) = scripted(vec![old.clone(), old, good.clone(), good.clone(), good]);
     let endpoint = format!("http://{address}/agent-company");
     let real = std::mem::replace(&mut w.endpoint, endpoint.clone());
     let served = serve(&w, &token, &main, "read");
@@ -93,6 +93,13 @@ fn old_look_while_running_or_before_binding() {
         json!({"unexpected": true}),
     );
     assert!(failed && invalid.contains("Expected exactly"), "{invalid}");
+    for tool in ["evidence", "decisions"] {
+        let (failed, message) = call(&served.url, bearer.trim(), tool, json!({}));
+        assert!(
+            failed && message.contains("upgrade the workspace controller"),
+            "{message}"
+        );
+    }
     let (failed, denied) = call(&served.url, bearer.trim(), "record_statement", json!({}));
     assert!(failed && denied.contains("Unknown tool"), "{denied}");
     let (_, malformed) = send("POST", &served.url, Some(bearer.trim()), "not json");
@@ -123,11 +130,15 @@ fn old_look_while_running_or_before_binding() {
     assert_eq!(result["level"], "ok", "{result}");
     drop(recovered);
     let heads = server.join().unwrap();
-    assert_eq!(heads.len(), 3);
-    for head in heads {
+    assert_eq!(heads.len(), 5);
+    for (head, read) in heads
+        .iter()
+        .zip(["summary", "evidence", "decisions", "summary", "summary"])
+    {
+        let head = head.as_str();
         assert_eq!(
             head,
-            format!("GET /agent-company/api/state?status={main} HTTP/1.1 look")
+            format!("GET /agent-company/api/state?status={main}&read={read} HTTP/1.1 look")
         );
     }
     eprintln!("mixed startup exposes upgrade instruction and uses compact requests");

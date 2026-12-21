@@ -20,7 +20,7 @@ mod pending;
 mod prior;
 mod selection;
 pub(super) use pending::Waiting;
-pub(super) use pending::pending_for;
+pub(in crate::workspace) use pending::pending_for;
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
 pub(super) use selection::{marker_rows, pending};

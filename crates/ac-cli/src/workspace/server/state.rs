@@ -11,6 +11,7 @@ pub(super) struct Selection {
     seat: Option<bool>,
     task: Option<String>,
     status: Option<String>,
+    read: Option<String>,
 }
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
@@ -47,6 +48,16 @@ pub(super) async fn snapshot(
         (_, Some("stats")) => "stats",
         _ => "full",
     };
+    if kind == "look"
+        && let Some(id) = selection.status.clone()
+        && let Some(tool) = selection
+            .read
+            .filter(|s| matches!(s.as_str(), "summary" | "evidence" | "decisions"))
+    {
+        return blocking(move || store::connected::read(&app.root, &actor.0, &id, &tool))
+            .await
+            .map(IntoResponse::into_response);
+    }
     let board = kind != "full";
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
