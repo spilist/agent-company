@@ -47,6 +47,17 @@ fn legacy_baseline_opening_uses_the_median_after_a_fast_first_read() {
     assert_eq!(pending[0]["baseline"]["ms"], 550.0, "{row}");
     assert_eq!(pending[0]["recovered"], false, "{row}");
     assert!(row["state"]["active"].is_object(), "{row}");
+    assert_eq!(row["state"]["active"]["opened_by_median"], true, "{row}");
+    for (index, delays, recovered) in [(1, &delays[..], false), (2, &[][..], true)] {
+        super::install_with_delays(&w, delays, &origin);
+        let next = super::latest(&series);
+        let pending = next["state"]["pending"].as_array().unwrap();
+        assert_eq!(pending.len(), index + 1, "{next}");
+        assert_eq!(pending[index]["ms"], next["ms"], "{next}");
+        assert_eq!(pending[index]["baseline"]["id"], row["id"], "{next}");
+        assert_eq!(pending[index]["recovered"], recovered, "{next}");
+        assert_eq!(next["state"]["active"].is_null(), recovered, "{next}");
+    }
     w.start();
     crate::delivery::until("legacy transition regression opens work", || {
         (super::latest(&series)["state"]["pending"] == serde_json::json!([])).then_some(())
@@ -60,4 +71,13 @@ fn legacy_baseline_opening_uses_the_median_after_a_fast_first_read() {
         .find(|t| t["id"] == task)
         .unwrap();
     assert_eq!(work["reference"], format!("ac:thread:{origin}"));
+    for label in ["Regression persists", "Recovery measurement"] {
+        let count = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["thread"] == task && c["body"].as_str().unwrap().starts_with(label))
+            .count();
+        assert_eq!(count, 1, "{label}");
+    }
 }

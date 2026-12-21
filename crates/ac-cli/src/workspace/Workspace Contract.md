@@ -32,8 +32,9 @@ Both controller startup and administrative mutation refuse while another writer 
 `ac workspace upgrade` times five consecutive full workspace snapshots after the units come back and appends `{rev, at, ms, first_ms?, build?, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock with a stable lock file).
 The installer retains the median elapsed time with the diagnostics of that same read.
 The private `first_ms` retains the first elapsed time through validation retries and is absent on older single reads.
-The incident baseline records whether it uses medians.
-A legacy baseline keeps comparing first reads through recovery, with new openings also requiring confirmation by the median.
+The incident baseline records whether it uses medians, and an active incident records whether a median opened it.
+New openings against a legacy baseline require confirmation by the median, and an incident opened that way recovers only when the median recovers.
+An incident opened on a single read, including every stored one without that record, keeps comparing first reads through recovery.
 A median baseline requires a median observation.
 The board still compares adjacent recorded times and omits `first_ms`.
 A failed read leaves the attempt pending.

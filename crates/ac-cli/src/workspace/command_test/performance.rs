@@ -109,10 +109,9 @@ fn check_installation(key: &str, legacy: bool) {
     let mut replay = slow.clone();
     if legacy {
         slow.as_object_mut().unwrap().remove("build");
-        replay["state"]["active"]
-            .as_object_mut()
-            .unwrap()
-            .remove("median");
+        let active = replay["state"]["active"].as_object_mut().unwrap();
+        active.remove("median");
+        active.remove("opened_by_median");
         // An older uncommitted opening and its dependent comment precede real work.
         let pending = slow["state"]["pending"].as_array_mut().unwrap();
         let mut orphan = pending[0].clone();

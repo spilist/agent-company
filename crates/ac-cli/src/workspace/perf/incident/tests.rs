@@ -58,6 +58,78 @@ fn legacy_baseline_opening_uses_the_median() {
 }
 
 #[test]
+fn median_opening_recovers_only_by_the_median() {
+    let row = |id: &str, first_ms: Option<f64>, ms: f64| Row {
+        id: id.into(),
+        state: None,
+        local_ms: None,
+        ci: None,
+        build: None,
+        first_ms,
+        rev: id.into(),
+        at: now_secs(),
+        ms,
+    };
+    let mut state = State::default();
+    let installs = [
+        row("legacy", None, 550.),
+        row("opening", Some(500.), 1000.),
+        row("persisting", Some(500.), 1000.),
+        row("recovered", Some(500.), 520.),
+    ];
+    for pair in installs.windows(2) {
+        state.record(Some("origin"), Some(&pair[0]), &pair[1], true, false, false);
+    }
+    let events: Vec<_> = state
+        .pending
+        .iter()
+        .map(|e| (e.id.as_str(), e.ms, e.recovered, e.baseline.id.as_str()))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            ("opening", 1000., false, "opening"),
+            ("persisting", 1000., false, "opening"),
+            ("recovered", 520., true, "opening"),
+        ]
+    );
+    assert!(state.active.is_none());
+    let opened = &state.pending[0].baseline;
+    assert!(!opened.median && opened.opened_by_median);
+}
+
+#[test]
+fn stored_single_read_incident_still_recovers_by_the_first_read() {
+    let mut state: State = serde_json::from_value(json!({"active":
+        {"origin":"origin","id":"stored","rev":"legacy","ms":550.0,"at":now_secs()},"pending":[]}))
+    .unwrap();
+    let install = |id: &str, first_ms: f64, ms: f64| Row {
+        id: id.into(),
+        state: None,
+        local_ms: None,
+        ci: None,
+        build: None,
+        first_ms: Some(first_ms),
+        rev: id.into(),
+        at: now_secs(),
+        ms,
+    };
+    for current in [
+        install("slow-first", 900., 500.),
+        install("fast-first", 500., 900.),
+    ] {
+        state.record(Some("origin"), None, &current, true, false, false);
+    }
+    let events: Vec<_> = state
+        .pending
+        .iter()
+        .map(|e| (e.ms, e.recovered, e.baseline.id.as_str()))
+        .collect();
+    assert_eq!(events, [(900., false, "stored"), (500., true, "stored")]);
+    assert!(state.active.is_none());
+}
+
+#[test]
 fn transient_validation_failure_does_not_pause_pending_work() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

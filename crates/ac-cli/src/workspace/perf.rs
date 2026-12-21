@@ -76,11 +76,11 @@ struct Row {
 }
 
 impl Row {
-    fn incident_ms(&self, median: bool, active: bool) -> Option<f64> {
+    fn incident_ms(&self, median: bool, first_read: bool) -> Option<f64> {
         if median {
             return self.first_ms.map(|_| self.ms);
         }
-        Some(if active {
+        Some(if first_read {
             self.first_ms.unwrap_or(self.ms)
         } else {
             self.ms
