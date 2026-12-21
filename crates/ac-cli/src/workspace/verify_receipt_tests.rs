@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 use super::super::verify_receipt::*;
-use crate::workspace::verify_environment::EnvironmentFields;
+use crate::workspace::verify_environment::{EnvironmentFields, Scope};
 use std::fs;
 
 fn git(repo: &Path, args: &[&str]) -> String {
@@ -73,7 +73,8 @@ fn fixture() -> (tempfile::TempDir, String, String) {
 }
 
 fn receipt_text(tree: &str, fields: &EnvironmentFields, scope: &str, millis: u64) -> String {
-    format!("{tree}\n{millis}\n{scope}\n{}\n", fields.canonical())
+    let scope = Scope::parse(scope).unwrap();
+    format!("{tree}\n{}\n{millis}\n", fields.scope_digest(scope))
 }
 
 fn write_receipt(repo: &Path, tree: &str, text: &str) {
@@ -97,16 +98,16 @@ fn marker_must_match_tree_and_environment_descriptor() {
     assert_eq!(found.millis, 123);
     assert!(found.matches(&tree).is_ok());
     assert!(found.matches(&other).is_err());
+    write_receipt(repo, &tree, &format!("{tree}\n{}\n123\n", "a".repeat(64)));
+    let arbitrary = admission(repo, Some(&commit), Some(&fields.canonical()));
+    assert!(arbitrary.receipt.is_none());
+    assert!(arbitrary.reason.unwrap().contains("expected environment"));
     write_receipt(
         repo,
         &tree,
-        &format!("{tree}\n123\nfull\n{}\n", "a".repeat(64)),
+        &format!("{tree}\n{}\n123\nextra\n", "a".repeat(64)),
     );
     assert!(matches!(marker(repo, &tree), Marker::Invalid(_)));
-    write_receipt(repo, &tree, &format!("{tree}\n{}\n123\n", "a".repeat(64)));
-    assert!(
-        matches!(marker(repo, &tree), Marker::Invalid(ref reason) if reason.contains("old 3-line"))
-    );
     write_receipt(repo, &tree, &receipt_text(&other, &fields, "full", 123));
     let wrong = admission(repo, Some(&commit), Some(&fields.canonical()));
     assert!(wrong.receipt.is_none());

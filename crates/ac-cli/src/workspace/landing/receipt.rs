@@ -26,7 +26,7 @@ fn has_commit_column(db: &Connection) -> Result<bool, String> {
 }
 
 fn stored_environment(receipt: &Receipt) -> String {
-    format!("{}\n{}", receipt.scope, receipt.environment)
+    format!("{}\n{}", receipt.scope, receipt.fingerprint)
 }
 
 pub(super) fn record(
@@ -57,11 +57,18 @@ pub(super) fn record(
     Ok(())
 }
 
-fn parse_stored(text: &str) -> Result<(Scope, EnvironmentFields), String> {
-    let (scope, environment) = text
+fn parse_stored(text: &str) -> Result<(Scope, &str), String> {
+    let (scope, fingerprint) = text
         .split_once('\n')
         .ok_or("stored verification receipt has no scope")?;
-    Ok((Scope::parse(scope)?, EnvironmentFields::parse(environment)?))
+    if fingerprint.len() != 64
+        || !fingerprint
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err("stored verification receipt digest is invalid".into());
+    }
+    Ok((Scope::parse(scope)?, fingerprint))
 }
 
 pub(super) fn verified(
@@ -103,8 +110,8 @@ pub(super) fn verified(
             let millis_ok = u64::try_from(millis).is_ok_and(|millis| millis > 0);
             if !tree_ok || !millis_ok {
                 false
-            } else if let Ok((scope, fields)) = parse_stored(&fingerprint) {
-                fields.same_for(&expected_fields, scope)
+            } else if let Ok((scope, digest)) = parse_stored(&fingerprint) {
+                digest == expected_fields.scope_digest(scope)
             } else {
                 false
             }
@@ -144,7 +151,7 @@ pub(super) fn reason(
             } else if tree.is_none_or(|tree| !super::super::verify_receipt::is_oid(&tree)) {
                 Some("verification receipt is invalid".into())
             } else if let Some(fingerprint) = fingerprint.as_deref()
-                && let Ok((scope, fields)) = parse_stored(fingerprint)
+                && let Ok((scope, digest)) = parse_stored(fingerprint)
             {
                 match expected {
                     None => Some(NO_ENVIRONMENT.into()),
@@ -152,7 +159,7 @@ pub(super) fn reason(
                         Err(error) => Some(format!(
                             "report's expected verification environment is invalid: {error}"
                         )),
-                        Ok(expected_fields) if !fields.same_for(&expected_fields, scope) => {
+                        Ok(expected_fields) if digest != expected_fields.scope_digest(scope) => {
                             Some(MISMATCH.into())
                         }
                         Ok(_) => None,
@@ -225,8 +232,8 @@ mod tests {
         let receipt = Receipt {
             tree: tree.clone(),
             millis: 123,
+            fingerprint: fields.scope_digest(Scope::Full),
             scope: "full".into(),
-            environment: expected.clone(),
         };
         let valid = Admission {
             tree: Some(tree.clone()),

@@ -150,11 +150,10 @@ fn read_marker(dir: &Path, tree: &str) -> Option<Marker> {
     lines.next().is_none().then_some(marker)
 }
 
-fn read_receipt(dir: &Path, tree: &str) -> Option<(String, String, String, String)> {
+fn read_receipt(dir: &Path, tree: &str) -> Option<(String, String, String)> {
     let text = fs::read_to_string(dir.join(tree)).ok()?;
     let mut lines = text.lines();
     let receipt = (
-        lines.next()?.to_owned(),
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
         lines.next()?.to_owned(),
@@ -162,14 +161,26 @@ fn read_receipt(dir: &Path, tree: &str) -> Option<(String, String, String, Strin
     lines.next().is_none().then_some(receipt)
 }
 
+fn receipt_text(tree: &str, environment: &str, scope: &str, millis: u128) -> Result<String> {
+    let token = scope_token(scope)?;
+    let fields = environment::EnvironmentFields::parse(environment)?;
+    Ok(format!(
+        "{tree}\n{}\n{millis}\n",
+        fields.scope_digest(token)
+    ))
+}
+
 fn matching_receipt(dir: &Path, tree: &str, marker: &Marker) -> bool {
     marker.millis.parse::<i64>().is_ok_and(|millis| millis > 0)
-        && read_receipt(dir, tree).is_some_and(|(saved_tree, millis, token, environment)| {
+        && receipt_text(tree, &marker.environment, &marker.scope, 0).is_ok()
+        && read_receipt(dir, tree).is_some_and(|(saved_tree, digest, millis)| {
             saved_tree == marker.tree
                 && millis == marker.millis
-                && environment::Scope::from_long(&marker.scope)
-                    .is_some_and(|scope| scope.token() == token)
-                && environment == marker.environment
+                && receipt_text(tree, &marker.environment, &marker.scope, 0).is_ok_and(|text| {
+                    text.lines()
+                        .nth(1)
+                        .is_some_and(|expected| expected == digest)
+                })
         })
 }
 
@@ -200,17 +211,16 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> 
     ) && marker.scope == scope
         && marker.environment == current.environment
     {
-        let token = scope_token(scope)?;
         eprintln!(
             "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
             scope, marker.millis
         );
-        let text = format!(
-            "{tree}\n{}\n{}\n{}\n",
-            marker.millis,
-            token.token(),
-            marker.environment
-        );
+        let text = receipt_text(
+            tree,
+            &marker.environment,
+            scope,
+            marker.millis.parse().unwrap_or(0),
+        )?;
         if let Err(error) = carry_in(Path::new("."), tree, &text) {
             eprintln!("Verification receipt not stored for hand-off: {error}");
         }
@@ -242,15 +252,10 @@ pub(super) fn record(
         scope,
         &before.environment,
     )?;
-    let token = scope_token(scope)?;
     if let Err(error) = carry_in(
         Path::new("."),
         tree,
-        &format!(
-            "{tree}\n{millis}\n{}\n{}\n",
-            token.token(),
-            before.environment
-        ),
+        &receipt_text(tree, &before.environment, scope, millis)?,
     ) {
         eprintln!("Verification receipt not stored for hand-off: {error}");
     }
@@ -291,11 +296,10 @@ fn record_in(
     scope: &str,
     environment: &str,
 ) -> Result<()> {
-    let token = scope_token(scope)?;
     write_marker(
         receipts,
         tree,
-        &format!("{tree}\n{millis}\n{}\n{environment}\n", token.token()),
+        &receipt_text(tree, environment, scope, millis)?,
     )?;
     write_marker(
         dir,
@@ -353,13 +357,17 @@ pub(super) fn cases() -> Result {
     assert!(!matching_receipt(&receipts, &tree, &saved));
     fs::write(receipts.join(&tree), "corrupt")?;
     assert!(!matching_receipt(&receipts, &tree, &saved));
-    fs::write(receipts.join(&tree), format!("{tree}\n124\nfull\n{env}\n"))?;
-    assert!(!matching_receipt(&receipts, &tree, &saved));
-    fs::write(receipts.join(&tree), format!("{tree}\n123\ndocs\n{env}\n"))?;
+    let digest = receipt_text(&tree, env, "full verification", 123)?;
+    fs::write(receipts.join(&tree), digest.replace("123", "124"))?;
     assert!(!matching_receipt(&receipts, &tree, &saved));
     fs::write(
         receipts.join(&tree),
-        format!("{tree}\n123\nfull\n{}\n", env.replace("linux", "macos")),
+        receipt_text(
+            &tree,
+            &env.replace("linux", "macos"),
+            "full verification",
+            123,
+        )?,
     )?;
     assert!(!matching_receipt(&receipts, &tree, &saved));
     record_in(
@@ -372,10 +380,7 @@ pub(super) fn cases() -> Result {
         env,
     )?;
     assert!(matching_receipt(&receipts, &tree, &saved));
-    assert_eq!(
-        fs::read_to_string(receipts.join(&tree))?,
-        format!("{tree}\n123\nfull\n{env}\n")
-    );
+    assert_eq!(fs::read_to_string(receipts.join(&tree))?, digest);
     assert_eq!(
         fs::read_to_string(&marker)?,
         format!("{tree}\nfp1\n123\nfull verification\n{env}\n")

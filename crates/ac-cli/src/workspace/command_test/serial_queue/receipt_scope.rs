@@ -110,7 +110,7 @@ fn an_arbitrary_hex_receipt_format_is_refused_and_not_queued() {
         "worker-a",
         report_request(&task, "hex", &commit, expected),
     );
-    wait(&root, "old hex receipt refusal", || {
+    wait(&root, "arbitrary hex receipt refusal", || {
         w.show()["home"]["blocked"]
             .as_array()
             .and_then(|rows| {
@@ -118,7 +118,7 @@ fn an_arbitrary_hex_receipt_format_is_refused_and_not_queued() {
                     .find(|row| row["task"] == "ws-hex-task" && row["state"] == "queue_blocked")
             })
             .and_then(|row| row["reason"].as_str().map(str::to_owned))
-            .is_some_and(|reason| reason.contains("old 3-line"))
+            .is_some_and(|reason| reason.contains("expected environment"))
     });
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let queued: bool = db

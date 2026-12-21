@@ -1,5 +1,6 @@
 #![allow(dead_code, unused_imports)]
 //! Portable verification environment model shared by xtask and workspace admission.
+use sha2::{Digest, Sha256};
 use verify_pins::version_at_least;
 
 #[path = "verify_environment_observe.rs"]
@@ -162,6 +163,67 @@ impl EnvironmentFields {
             .join(";")
     }
 
+    fn scoped_values(&self, scope: Scope) -> Vec<(&'static str, &str)> {
+        KEYS.iter()
+            .copied()
+            .zip([
+                self.os.as_str(),
+                self.arch.as_str(),
+                self.rustc.as_str(),
+                self.cargo.as_str(),
+                self.node.as_str(),
+                self.npm.as_str(),
+                self.lake.as_str(),
+                self.playwright.as_str(),
+                self.awiki.as_str(),
+                self.shear.as_str(),
+                self.deny.as_str(),
+                self.elan.as_str(),
+                self.tlc.as_str(),
+                self.nose.as_str(),
+                self.env.as_str(),
+                self.bwrap.as_str(),
+                self.strace.as_str(),
+                self.java.as_str(),
+                self.chromium.as_str(),
+            ])
+            .filter(|(key, _)| match scope {
+                Scope::Full => true,
+                Scope::Macos => matches!(
+                    *key,
+                    "os" | "arch"
+                        | "rustc"
+                        | "cargo"
+                        | "node"
+                        | "npm"
+                        | "awiki"
+                        | "shear"
+                        | "deny"
+                        | "env"
+                ),
+                Scope::Docs => matches!(
+                    *key,
+                    "os" | "arch" | "rustc" | "cargo" | "node" | "awiki" | "shear" | "deny" | "env"
+                ),
+            })
+            .collect()
+    }
+
+    pub(crate) fn scoped_canonical(&self, scope: Scope) -> String {
+        let fields = self
+            .scoped_values(scope)
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect::<Vec<_>>()
+            .join(";");
+        format!("{}\n{fields}", scope.token())
+    }
+
+    pub(crate) fn scope_digest(&self, scope: Scope) -> String {
+        let digest = Sha256::digest(self.scoped_canonical(scope).as_bytes());
+        digest.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
     pub(crate) fn parse(text: &str) -> Result<Self, String> {
         let parts: Vec<&str> = text.split(';').collect();
         if parts.len() != KEYS.len() {
@@ -246,52 +308,8 @@ impl EnvironmentFields {
         Ok(fields)
     }
 
-    fn relevant(&self, scope: Scope) -> Vec<&str> {
-        match scope {
-            Scope::Full => vec![
-                &self.os,
-                &self.arch,
-                &self.rustc,
-                &self.cargo,
-                &self.node,
-                &self.npm,
-                &self.lake,
-                &self.playwright,
-                &self.awiki,
-                &self.shear,
-                &self.deny,
-                &self.elan,
-                &self.tlc,
-                &self.env,
-                &self.bwrap,
-                &self.strace,
-                &self.java,
-                &self.chromium,
-            ],
-            Scope::Macos => vec![
-                &self.os,
-                &self.arch,
-                &self.rustc,
-                &self.cargo,
-                &self.node,
-                &self.npm,
-                &self.awiki,
-                &self.shear,
-                &self.deny,
-                &self.env,
-            ],
-            Scope::Docs => vec![
-                &self.os,
-                &self.arch,
-                &self.rustc,
-                &self.cargo,
-                &self.node,
-                &self.awiki,
-                &self.shear,
-                &self.deny,
-                &self.env,
-            ],
-        }
+    fn relevant(&self, scope: Scope) -> Vec<(&'static str, &str)> {
+        self.scoped_values(scope)
     }
 
     pub(crate) fn same_for(&self, other: &Self, scope: Scope) -> bool {

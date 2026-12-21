@@ -11,8 +11,8 @@ use std::{
 pub(crate) struct Receipt {
     pub tree: String,
     pub millis: u64,
+    pub fingerprint: String,
     pub scope: String,
-    pub environment: String,
 }
 
 #[derive(Debug, Clone)]
@@ -68,10 +68,13 @@ impl Receipt {
         if self.millis == 0 || self.millis > i64::MAX as u64 {
             return Err("verification receipt elapsed milliseconds must be positive".into());
         }
-        Scope::parse(&self.scope)?;
-        let fields = EnvironmentFields::parse(&self.environment)?;
-        if fields.canonical() != self.environment {
-            return Err("verification receipt environment descriptor is not canonical".into());
+        if self.fingerprint.len() != 64
+            || !self
+                .fingerprint
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err("verification receipt environment digest is not a 64-hex SHA-256".into());
         }
         Ok(())
     }
@@ -88,10 +91,8 @@ impl Receipt {
         Ok(())
     }
 
-    pub(crate) fn fields(&self) -> Result<(Scope, EnvironmentFields), String> {
-        let scope = Scope::parse(&self.scope)?;
-        let fields = EnvironmentFields::parse(&self.environment)?;
-        Ok((scope, fields))
+    pub(crate) fn matches_environment(&self, scope: Scope, fields: &EnvironmentFields) -> bool {
+        self.fingerprint == fields.scope_digest(scope)
     }
 }
 
@@ -153,24 +154,19 @@ pub(crate) fn marker(checkout: &Path, tree: &str) -> Marker {
 
 fn parse(text: &str) -> Marker {
     let lines: Vec<&str> = text.lines().collect();
-    if lines.len() == 3 {
+    if lines.len() != 3 {
         return Marker::Invalid(
-            "verification receipt uses the old 3-line fingerprint format; rerun `cargo xtask verify` to write the environment descriptor".into(),
+            "verification receipt must have three lines: tree, environment digest, millis".into(),
         );
     }
-    if lines.len() != 4 {
-        return Marker::Invalid(
-            "verification receipt must have four lines: tree, millis, scope, environment".into(),
-        );
-    }
-    let Ok(millis) = lines[1].trim().parse::<u64>() else {
+    let Ok(millis) = lines[2].trim().parse::<u64>() else {
         return Marker::Invalid("verification receipt elapsed milliseconds are invalid".into());
     };
     let receipt = Receipt {
         tree: lines[0].trim().to_owned(),
         millis,
-        scope: lines[2].trim().to_owned(),
-        environment: lines[3].trim().to_owned(),
+        fingerprint: lines[1].trim().to_owned(),
+        scope: String::new(),
     };
     if let Err(error) = receipt.validate() {
         return Marker::Invalid(error);
@@ -290,24 +286,29 @@ pub(crate) fn admission(
     match found {
         Marker::Found(receipt) => match receipt.matches(&tree) {
             Ok(()) => {
-                let (scope, fields) = match receipt.fields() {
-                    Ok(parsed) => parsed,
-                    Err(error) => return Admission::rejected(Some(tree), error),
-                };
-                if !fields.same_for(&expected, scope) {
+                let mut matched = None;
+                for scope in [Scope::Full, Scope::Macos, Scope::Docs] {
+                    if receipt.matches_environment(scope, &expected) {
+                        matched = Some(scope);
+                        break;
+                    }
+                }
+                let Some(scope) = matched else {
                     return Admission::rejected(
                         Some(tree),
-                        "verification receipt environment does not match the report's expected environment; rerun `cargo xtask verify` in the current environment and submit a new report".into(),
+                        "verification receipt environment does not match the report's expected environment or uses an outdated format; rerun `cargo xtask verify` in the current environment and submit a new report".into(),
                     );
-                }
+                };
                 let pins = match pins_for_tree(checkout, &tree, scope) {
                     Ok(pins) => pins,
                     Err(error) => return Admission::rejected(Some(tree), error),
                 };
-                if let Err(error) = fields.validate_pins(scope, &pins) {
+                if let Err(error) = expected.validate_pins(scope, &pins) {
                     return Admission::rejected(Some(tree), error);
                 }
-                Admission::accepted(tree, receipt)
+                let mut accepted = receipt;
+                accepted.scope = scope.token().to_owned();
+                Admission::accepted(tree, accepted)
             }
             Err(error) => Admission::rejected(Some(tree), error),
         },

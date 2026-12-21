@@ -1,5 +1,6 @@
 use super::*;
 use crate::upgrade_test::{fixture_link, installer};
+use sha2::{Digest, Sha256};
 use std::{
     path::Path,
     process::Stdio,
@@ -49,19 +50,63 @@ pub(super) fn write_pins(repo: &Path) {
     .unwrap();
 }
 
+pub(super) fn fixture_digest(environment: &str, scope: &str) -> String {
+    let keys: &[&str] = match scope {
+        "full" => &[
+            "os",
+            "arch",
+            "rustc",
+            "cargo",
+            "node",
+            "npm",
+            "lake",
+            "playwright",
+            "awiki",
+            "shear",
+            "deny",
+            "elan",
+            "tlc",
+            "nose",
+            "env",
+            "bwrap",
+            "strace",
+            "java",
+            "chromium",
+        ],
+        "macos" => &[
+            "os", "arch", "rustc", "cargo", "node", "npm", "awiki", "shear", "deny", "env",
+        ],
+        "docs" => &[
+            "os", "arch", "rustc", "cargo", "node", "awiki", "shear", "deny", "env",
+        ],
+        _ => &[],
+    };
+    let fields: Vec<(&str, &str)> = environment
+        .split(';')
+        .filter_map(|part| part.split_once('='))
+        .filter(|(key, _)| keys.contains(key))
+        .collect();
+    let body = fields
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join(";");
+    let digest = Sha256::digest(format!("{scope}\n{body}").as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub(super) fn fixture_receipt_text(tree: &str) -> String {
+    format!(
+        "{tree}\n{}\n123\n",
+        fixture_digest(&fixture_environment(), fixture_scope())
+    )
+}
+
 pub(super) fn mark_verified(repo: &Path, commit: &str) {
     let tree = run(repo, &["rev-parse", &format!("{commit}^{{tree}}")]);
     let dir = repo.join(".git/ac-verify/receipts");
     fs::create_dir_all(&dir).unwrap();
-    fs::write(
-        dir.join(&tree),
-        format!(
-            "{tree}\n123\n{}\n{}\n",
-            fixture_scope(),
-            fixture_environment()
-        ),
-    )
-    .unwrap();
+    fs::write(dir.join(&tree), fixture_receipt_text(&tree)).unwrap();
 }
 
 pub(super) fn base_repo(root: &Path) -> std::path::PathBuf {
@@ -195,11 +240,7 @@ fn a_gate_pass_without_a_tree_verification_receipt_stays_out_and_home_shows_why(
         if name == "remote" {
             let tree = git(&["rev-parse", &format!("{commit}^{{tree}}")]);
             let blob = {
-                let text = format!(
-                    "{tree}\n123\n{}\n{}\n",
-                    fixture_scope(),
-                    fixture_environment()
-                );
+                let text = fixture_receipt_text(&tree);
                 let file = repo.join("carried-receipt");
                 fs::write(&file, text).unwrap();
                 let blob = git(&["hash-object", "-w", "carried-receipt"]);
@@ -338,11 +379,7 @@ fn a_paused_supervisor_lookup_lets_an_unrelated_journal_write_commit() {
     let tree = git(&["rev-parse", &format!("{commit}^{{tree}}")]);
     git(&["switch", "-q", "main"]);
     {
-        let text = format!(
-            "{tree}\n123\n{}\n{}\n",
-            fixture_scope(),
-            fixture_environment()
-        );
+        let text = fixture_receipt_text(&tree);
         let file = repo.join("carried-receipt");
         fs::write(&file, text).unwrap();
         let blob = git(&["hash-object", "-w", "carried-receipt"]);

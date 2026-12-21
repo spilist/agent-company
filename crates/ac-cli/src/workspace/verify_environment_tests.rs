@@ -55,11 +55,10 @@ fn descriptor_worst_case_stays_within_the_carried_receipt_bound() {
         chromium: "f".repeat(64),
     };
     let receipt = format!(
-        "{}\n{}\n{}\n{}\n",
+        "{}\n{}\n{}\n",
         "1".repeat(64),
-        u64::MAX,
-        "macos",
-        fields.canonical()
+        fields.scope_digest(super::Scope::Macos),
+        u64::MAX
     );
     assert!(receipt.len() <= 512, "worst receipt is {}", receipt.len());
 }

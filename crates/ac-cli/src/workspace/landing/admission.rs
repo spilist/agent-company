@@ -311,9 +311,14 @@ mod tests {
     fn write_receipt(repo: &Path, tree: &str, expected: &str) {
         let receipts = repo.join(".git/ac-verify/receipts");
         fs::create_dir_all(&receipts).unwrap();
+        let fields = crate::workspace::verify_environment::EnvironmentFields::parse(expected)
+            .expect("valid fixture environment");
         fs::write(
             receipts.join(tree),
-            format!("{tree}\n123\nfull\n{expected}\n"),
+            format!(
+                "{tree}\n{}\n123\n",
+                fields.scope_digest(crate::workspace::verify_environment::Scope::Full)
+            ),
         )
         .unwrap();
     }
