@@ -39,7 +39,7 @@
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
-  let first = $state<First | null>(null), asked = $state(false), firstTag = '', firstStale = $state(false), rereading = false, rooted = false, queued: { actor: string; run: () => void; from?: string; need?: string } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; a control used outside them (not a notice), Back, Write, Send or another identity drops them
+  let first = $state<First | null>(null), asked = $state(false), firstTag = '', firstStale = $state(false), rooted = false, queued: { actor: string; run: () => void; from?: string; need?: string } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; a control used outside them (not a notice), Back, Write, Send or another identity drops them
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   const shown = $derived<First | Workspace | null>(data ?? first);
   let receipt = $state(false), restoring = $state(false);
@@ -79,7 +79,7 @@
   let seatSkip = $state(''), seatReason = $state(''), seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false, observation: AbortController | undefined; let scope = $state(''), intent: Intent = null, building = $state(false), again503: ReturnType<typeof setTimeout> | undefined;
-  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, refreshEpoch = 0, commitEpoch = 0;
+  let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0;
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
@@ -156,11 +156,11 @@
     if (first && !data && needsRecovery(first)) restoring = true;
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const wanted = intent, scoping = restoring ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = wanted?.kind === 'whole';
-    const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && !nextFull && tag;
+    const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
       const active = readingPage && data ? publication(data, new URLSearchParams(location.search).get('wiki') ?? '')?.thread ?? selected : selected;
-      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? scopeHeaders(scoping, data, scope, active, wanted) : !firstOnly && data && !scope && !nextFull ? screenHeaders(data, active) : {}) };
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? scopeHeaders(scoping, data, scope, active, wanted) : !firstOnly && data && !scope && !nextFull && !whole ? screenHeaders(data, active) : {}) }; nextFull = false;
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
@@ -170,22 +170,17 @@
       const unchanged = response.status === 304 && (firstOnly ? first : scoping ? scope === scoping && data : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
-      if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
+      if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; if (response.headers.get('AC-Stale') !== '1') staleReads = 0; else if (!staleReads++) refreshAfterCommit = true; else { clearTimeout(again503); again503 = setTimeout(() => void refresh(), 1000); } // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
         if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = false; pending = null; written = []; failures = {}; }
-        firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = '';
-        // An answer built before the latest change is drawn and marked, then read again: at once, and with a pause while the build still runs.
-        firstStale = response.headers.get('AC-Stale') === '1'; clearTimeout(again503);
-        if (firstStale) { if (rereading) again503 = setTimeout(() => void refresh(), 500); else refreshAfterCommit = true; }
-        rereading = firstStale;
-        return;
+        firstTag = response.headers.get('ETag') ?? ''; firstStale = staleReads > 0; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       if (wanted?.kind === 'scope' && intent !== wanted) return;
-      const screen = isScreen(answer), scoped = !!scoping && (!!unchanged || answer.scope === scoping); if (!screen && !scoping && !unchanged) nextFull = false;
+      const screen = isScreen(answer), scoped = !!scoping && (!!unchanged || answer.scope === scoping);
       if (!scoped && screen && (!data || !!scope || answer.actor !== data.actor)) { if (scoping) intent = { kind: 'whole' }; nextFull = true; refreshAfterCommit = true; return; } if (screen) screenApplied = true;
       const fresh = scoped && (!data || scope !== scoping || answer.actor !== data.actor);
       const snapshot = unchanged ? data! : screen && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch;
@@ -320,15 +315,14 @@
     observation?.abort(); refreshing = false; void refresh('speculative');
   }
   /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false, target = '', thread?: string) {
-    if (data && (!scope || (!!target && scope === target))) { if (intent) { intent = null; queued = undefined; if (refreshing) { observation?.abort(); refreshing = false; } } return action?.(); } if (!first && !data) return; const actor = (data ?? first)!.actor; if (!target) asked = true; if (!keep) carried = [];
+    if (data && (!scope || (!!target && scope === target))) { if (intent && intent.kind !== 'whole') { intent = null; queued = undefined; if (refreshing) { observation?.abort(); refreshing = false; } } return action?.(); } if (!first && !data) return; const actor = (data ?? first)!.actor; if (!target) asked = true; if (!keep) carried = [];
     if (action) queued = { actor, run: action, need: target || undefined }; else if (queued?.need !== (target || undefined)) queued = undefined; if (landing && !landing.length) landing = null;
     intent = target ? { kind: 'scope', key: target, thread } : data ? { kind: 'whole' } : null; supersede();
   }
-  /** Search and Recent ask for this when a refresh left messages out; every read asks for the whole board until one arrives. */ function readWhole() { if (!data || scope) return need(); if (nextFull) return; nextFull = true; if (refreshing) refreshAfterCommit = true; else void refresh(); }
   function supersede() { if (refreshing) { observation?.abort(); refreshing = false; } void refresh(); }
   const scopeFor = (key: string) => narrow() && !(data && !scope) ? key : ''; function openThere(id: string, decision?: string) { const key = shown ? scopeFor(boardKeyOf(shown, id) || 'other') : ''; need(() => open(id, decision), false, key, id); }
   const zoomThere = (key: string) => need(() => zoomTo(key), false, key ? scopeFor(key) : ''), visitThere = (destination: Target) => need(() => visit(destination), false, shown ? scopeFor(keyOfTarget(shown, destination)) : '');
-  function leaveScope() { if (!scope) { if (intent?.kind === 'scope') { intent = null; queued = undefined; supersede(); } return; } if (!first) building = true; else { firstStale = true; rereading = false; } data = null; scope = ''; tag = ''; intent = null; screenApplied = false; rooted = true; queued = undefined; if (location.pathname !== root || location.search) history.pushState(history.state, '', root); supersede(); }
+  function leaveScope() { if (!scope) { if (intent?.kind === 'scope') { intent = null; queued = undefined; supersede(); } return; } if (!first) building = true; else { firstStale = true; staleReads = 0; } data = null; scope = ''; tag = ''; intent = null; screenApplied = false; rooted = true; queued = undefined; if (location.pathname !== root || location.search) history.pushState(history.state, '', root); supersede(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
@@ -464,7 +458,7 @@
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
     <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
-    {#key sideKey}<Sidebar whole={readWhole} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} {send} disabled={blocked} visit={visitThere} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    {#key sideKey}<Sidebar whole={() => { if (!data || scope) need(); else if (intent?.kind !== 'whole') { intent = { kind: 'whole' }; supersede(); } }} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} {send} disabled={blocked} visit={visitThere} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />

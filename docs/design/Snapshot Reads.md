@@ -25,7 +25,6 @@ Measured on the installed service on 2026-12-19 at about 10:25 KST: the whole sn
 The `look` view is 11 MB.
 The whole snapshot took 4.6 s to read and parse in `show`.
 Its pretty size was 74.7 MB at 06:21 and 81.3 MB at 10:25, about 1.6 MB an hour, which is about 32 MiB a day encoded; that is two points, a rough pace and not a trend.
-At that pace the half-bound warning (128 MiB) comes in about two days and the 256 MiB bound in about six, which is how the 64 MiB bound raised on 2026-12-13 lasted six days.
 
 ## Comparison
 
@@ -33,7 +32,7 @@ At that pace the half-bound warning (128 MiB) comes in about two days and the 25
 |---|---|---|
 | Proposal: a SQL-built `workers` view for supervision, the board rows for growth and failing loops, `show --omit` | Supervisors stop depending on the record count and the server builds nothing for them. Human readers keep the same whole snapshot, bounded, with a way out. | `command_test/worker_view.rs` compares every field with the snapshot and shows the view survives a damaged comment that stops the snapshot. |
 | Alternative 1: send supervisors the existing `look` view plus grants | One change of header, no new projection. Cuts the client's read from 69 MB to about 11 MB. | The server still builds the whole snapshot for each read, so its memory and time do not shrink, and `look` lacks `own_report_sequence` and the missions that `reclaim` and `source` read. |
-| Alternative 2: retire or window settled history in the snapshot | Bounds the growth itself. | It changes what `show` means, hides or deletes records nobody asked to lose, touches the web, and its rule is the commander's to set; raised below, not built. |
+| Alternative 2: retire or window settled history in the snapshot | Bounds the growth itself. | It changes what `show` means, hides or deletes records nobody asked to lose, touches the web, and its rule was not this change's to set; not built. |
 
 ## Smaller alternative
 
@@ -133,26 +132,14 @@ Each state the change must never reach, and the check that rules it out.
 | A narrow thread read goes through the whole snapshot | `a_task_thread_is_read_narrowed_to_the_task_and_not_through_the_whole_snapshot` damages another conversation's comments and the bridge still answers |
 | `omit` is ignored beside another selection or collides with the whole read's tag | The omit test: refused beside `workers`, `seat` and `task`, its own tag |
 
-## Record growth
-
-The services no longer read the comments and wiki that make up 56% of the snapshot and most of its growth, so that growth costs people reading the whole record, not the company's work.
-What the `workers` view still reads grows with the tasks and conversations themselves: 11 MB of the 69 MB now, about a sixth of the whole, and read every two seconds by the resume tick.
-That remainder is the open part of the measure, and its owner is the commander's retention decision below.
-The warning gives them two days at the measured pace, `--omit comments,wiki` reads on past the bound, and the bound itself stays finite.
-Windowing or retiring settled history would bound the growth, but it changes what `show` returns or deletes records, and which records may go is a retention rule for the commander.
-The numbers for that decision are above: comments 29% of the snapshot, the published wiki 27% (its proposal reviews alone 19%), the journal 20%.
-That decision is raised on the task conversation as an open item for the commander, owned by main to turn into a task once chosen; at the measured pace `show` reaches its bound again about 2026-12-25, and the half-bound row appears about two days from the measure.
-
 ## Known limits
 
-- The `look`, `first`, the initial `board` read and whole reads still build the whole typed snapshot on the server, so server memory for them has not shrunk; supervisors and the board's later narrow refreshes no longer cause that build. A narrow refresh still carries the derived goals, boards and threads the screen draws plus the open conversation's bounded full-text delivery. New originals are delivered as a contiguous prefix in sequence order, corrections as an independent contiguous prefix in latest-amendment sequence order, and recent tail rows only from the remaining budget; all share one 64 KiB body budget with at least one whole row for any non-empty stream and the newest row always as full context. No selected comment row is truncated or marked preview; closed previews keep the 512-character preview form and `preview: true`. In the screen projection, answered/superseded historical question bodies and grounds longer than 512 characters are shortened and marked `body_preview`/`grounds_preview` (current waiting/yours/stale questions keep full grounds and HTML), and question/answer bodies in `wiki.decisions_made`, proposal and publication decisions are shortened with `question_body_preview`/`answer_body_preview`. Selected proposal `content`/`html` over 64 KiB are omitted and marked `content_omitted`/`html_omitted`; the browser merge keeps the previously held full row for the same digest and full same-version preview text, so no preview is presented as exact Markdown and no held full text disappears. The safe-limit boundary is 64 KiB plus at most three whole boundary rows; HTTP request bodies are capped at 256 KiB, so one comment plus its amendment is at most about 512 KiB (~0.5 s at 1 MB/s, inside the 10 s abort), and a single larger-than-budget row is returned whole alone to guarantee progress. The refresh omits unrelated older comment bodies, proposal reviews, task revision requirements, report evidence, cited source history or journal entries.
+- The `look`, `first`, the initial `board` read and whole reads still build the whole typed snapshot on the server, so server memory for them has not shrunk; supervisors and the board's later narrow refreshes no longer cause that build. The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md>) owns how a narrow refresh delivers new messages, corrections and previews. A request body is capped at 256 KiB, so one comment with its amendment is at most about 512 KiB, half a second at 1 MB/s and inside the browser's 10 s abort.
 - The periodic budget estimate sums stored record lengths without building a view; it omits derived projections (threads, boards, goals, links, history), rendered wiki HTML and file-backed publication content, and counts stored sources and amendments approximately. It is labelled as an estimate, never overrides a fresh exact reading, and uses one transaction and the same schema gate as the snapshot.
-- When the 14-day retention window lands, the estimate must apply that window too, or a live estimate will report bytes the snapshot would no longer include.
 - The manual `land` command still reads the whole snapshot, for the reason in the table; the relief receiver asks for it without comments and wiki.
 - A pass that hangs instead of failing never reports, because the board row follows failures; the loop's own timeouts are what bound a hang.
 - A server that predates `workers` answers with the whole snapshot; a client notes that once and continues.
 - The `workers` view still grows with the tasks' own records and with each thread's coverage read; slimming task rows to what the callers read is a follow-up that changes row shapes, so it needs its own differential check.
-- The growth pace comes from exact whole-response samples at most once per 30 minutes; the stored-record estimate row carries no pace or days left.
 
 ## Rule placement
 
@@ -169,16 +156,11 @@ The [large proposal delivery review](<reviews/Large Proposal Delivery.md>) recor
 
 ## Recommendation
 
-Adopt the `workers` view, the two board rows and `show --omit`, and leave retention to the commander.
-The assumption most likely to change it is the pace of growth: if records grow faster than 32 MiB a day the warning's two days shorten, and a windowed whole read should come before the next installation of a larger bound.
+Adopt the `workers` view, the two board rows and `show --omit`. Main chose a 14-day retention window on 2026-12-19; this change does not build it.
 The original requests are the task's requirements and the commander's 09:12 words as quoted by main, "메타패턴 핵심원칙 이용해 잘 고치자".
 Raising the bound to 256 MiB, installed as `6f42a154`, stays as the finite ceiling.
 
 ## Acceptance
 
-A result could still pass while violating the request if a caller kept reading the whole snapshot, if the narrow view dropped a field, if the warning fired only when someone ran `show`, or if a row never cleared.
-The table above names every caller and the reason each stays.
-The differential test fails when a field is dropped, reordered or changed; the damaged-comment test fails if the view reads comments; the board tests fail if a row stays after recovery or after a restart.
-The monitor never builds a snapshot to measure: exact bytes come from an already-encoded whole response and the fallback is one bounded SQL read. `the_monitor_never_builds_a_snapshot`, `exact_recording_never_reads_the_store` and the damaged-store service test fail if that regresses, and exact samples are checked against the raw identity response length rather than a parsed body.
-The checks this replaces: none; the `worker pass` comment lookup moved from a field of the whole snapshot to a store read, covered by the existing limit-notice tests.
-The unique fault of each new handwritten test is in the rule placement table; the two retained full-read tests for `show` and the response limit catch what none of them can, a whole read over its bound.
+The [forbidden states](#forbidden-states) and [rule placement](#rule-placement) tables name the check for each wrong result, and the caller table names every whole read that stays and why.
+No earlier check is replaced.
