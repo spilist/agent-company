@@ -24,6 +24,7 @@ struct Fixture {
     root: std::path::PathBuf,
     db: Connection,
     report: String,
+    commit: String,
 }
 
 impl Fixture {
@@ -34,6 +35,10 @@ impl Fixture {
     }
 
     fn new(consumer: &str) -> Self {
+        Self::reporting(consumer, COMMIT)
+    }
+
+    fn reporting(consumer: &str, commit: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_owned();
         std::fs::write(root.join("report-commit-fixture"), "").unwrap();
@@ -43,6 +48,7 @@ impl Fixture {
             root,
             db,
             report: String::new(),
+            commit: commit.into(),
         };
         for session in ["main", "worker-a", "worker-b"] {
             f.apply("commander", &format!("reg-{session}"), json!({"operation":"register","session":session,"engine":"codex","provider_session":session,"label":session})).unwrap();
@@ -74,7 +80,7 @@ impl Fixture {
             )
             .unwrap();
         let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
-        f.apply("worker-a", "report-a", json!({"operation":"report","task":TASK,"expected":expected(&task(&f.db)),"sortie":sortie,"summary":"Done","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":COMMIT})).unwrap();
+        f.apply("worker-a", "report-a", json!({"operation":"report","task":TASK,"expected":expected(&task(&f.db)),"sortie":sortie,"summary":"Done","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit})).unwrap();
         f.report = task(&f.db)["latest_report"].as_str().unwrap().to_owned();
         f.db.execute_batch(
             "CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL, review_commit TEXT, review_receipt TEXT) STRICT;
@@ -89,7 +95,7 @@ impl Fixture {
         Work {
             task: TASK.into(),
             report: self.report.clone(),
-            commit: COMMIT.into(),
+            commit: self.commit.clone(),
         }
     }
 
@@ -317,9 +323,10 @@ fn a_spent_conflict_bound_is_said_and_reopened_for_a_member() {
         "{summary}"
     );
     assert!(
-        summary.contains("git fetch origin worker/worker-a"),
+        summary.contains("`worker/worker-a@ws-open-task`"),
         "{summary}"
     );
+    assert!(!summary.contains("`worker/worker-a`"), "{summary}");
     assert!(summary.contains("5분 동안"), "{summary}");
 }
 
@@ -408,3 +415,6 @@ fn a_rotated_main_does_not_restate_a_spent_bound() {
             .collect();
     assert_eq!(bodies, ["first"]);
 }
+
+#[path = "handoff_ref_tests.rs"]
+mod refs;

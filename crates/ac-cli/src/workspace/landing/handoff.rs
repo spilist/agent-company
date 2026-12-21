@@ -198,9 +198,9 @@ fn hand_off(db: &Connection, root: &Path, main: &str, due: &Due) -> Result<()> {
         )?;
     }
     let summary = format!(
-        "착륙이 수리를 요청한 뒤 {wait} 동안 이어받은 대원이 없어 과업을 다시 엽니다. 체크포인트 커밋 {commit}에서 시작하세요 (보고한 대원의 인계 참조 `git fetch origin worker/{reporter}`, 또는 `git fetch origin {commit}`). 수리 요청: {body}",
+        "착륙이 수리를 요청한 뒤 {wait} 동안 이어받은 대원이 없어 과업을 다시 엽니다. 체크포인트 커밋 {commit}에서 시작하세요 (`git fetch origin {commit}`; 보고한 대원의 이 과업 인계 참조는 `{branch}`). 수리 요청: {body}",
         commit = work.commit,
-        reporter = due.reporter,
+        branch = crate::workspace::report_commit::handoff_branch(&due.reporter, &work.task),
         wait = if due.grace >= 3_600_000 {
             format!("{}시간", due.grace / 3_600_000)
         } else {
