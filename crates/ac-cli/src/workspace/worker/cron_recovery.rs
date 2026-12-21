@@ -106,7 +106,7 @@ pub(super) struct Recovery {
 
 impl Recovery {
     pub(super) fn quiet(&self) -> bool {
-        self.live == 0 && self.unknown == 0
+        super::generated::cron_quiet(self.live != 0, self.unknown != 0)
     }
 }
 
