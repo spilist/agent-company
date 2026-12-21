@@ -3,10 +3,10 @@
 1	workspace/delivery/hook/capability.rs	stdout compared with a fixed token into a bool in a host file
 2	workspace/landing/absence.rs	macOS boot id is only digested into evidence
 2	workspace/landing/arrival.rs	clone error stays in local hold output; provider JSON parsed, failure fixed
-4	workspace/landing/bounded.rs	the runners; errors pass runner_output_tests, stderr is discarded
+5	workspace/landing/bounded.rs	the runners; errors pass runner_output_tests, stderr is discarded
 3	workspace/landing/github_provider.rs	diff goes to the reviewer; git lines compared; launch errors are runner errors
 1	workspace/landing/github_publish.rs	runner error only, kept free of child output by runner_output_tests
-5	workspace/landing/github.rs	gh JSON parsed; errors are runner errors kept off shared text by runner_output_tests
+6	workspace/landing/github.rs	gh JSON parsed; errors are runner errors kept off shared text by runner_output_tests
 4	workspace/landing/installer.rs	install unit output stays in its journal; status parsed to a fixed value
 1	workspace/landing/mod.rs	landing provider JSON parsed; errors are runner errors
 1	workspace/landing/screens/capture.rs	runner error only; the build output never leaves the runner

@@ -6,7 +6,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const RUNNERS: [&str; 4] = ["bounded", "bounded_for", "bounded_nested", "bounded_mode"];
+const RUNNERS: [&str; 5] = [
+    "bounded",
+    "bounded_for",
+    "bounded_nested",
+    "bounded_nested_limit",
+    "bounded_mode",
+];
 const TOKEN: &str = "ghp_HostOutputSecret0123456789abcdefABCD";
 
 fn significant(source: &str) -> Vec<(TokenKind, &str)> {
