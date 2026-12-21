@@ -19,6 +19,7 @@ use std::{
 
 mod offers;
 pub(in crate::workspace) mod retire;
+pub(in crate::workspace) mod silence;
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;";
 
 #[derive(Deserialize)]
@@ -324,6 +325,10 @@ impl Controller<'_> {
         let row = named_row(&db, name)?.ok_or("No such reservation")?;
         let owned = row.host == self.host;
         if owned && row.state == "finished" {
+            let path = credentials::path(self.root, Some(name))?;
+            if path.exists() {
+                fs::remove_file(path)?;
+            }
             return Ok(json!({"act":"finished","name":name}));
         }
         if !rules::peer_finish(owned, gone) {
@@ -337,7 +342,7 @@ impl Controller<'_> {
                 json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The peer worker session ended"}),
             )?;
         }
-        reclaim::return_to_ready(self.endpoint, &self.key, name, &json!(row.task))?;
+        reclaim::return_to_ready(self.endpoint, &self.key, name, &json!(row.task), false)?;
         let path = credentials::path(self.root, Some(name))?;
         if path.exists() {
             fs::remove_file(path)?;
@@ -389,9 +394,13 @@ pub(in crate::workspace::worker) fn serve(
     key: &Path,
     host: &str,
 ) -> Result<Value> {
-    let reply = answer(root, endpoint, key, host);
     // Only a machine the controller's reading lists is kept, so a stray HOST leaves no row.
-    if super::readings(root).1.contains_key(host) {
+    let listed = super::readings(root).1.contains_key(host);
+    if listed {
+        silence::heard_host(root, host)?;
+    }
+    let reply = answer(root, endpoint, key, host);
+    if listed {
         let problem = reply.as_ref().err().map(|e| e.to_string());
         note(
             root,

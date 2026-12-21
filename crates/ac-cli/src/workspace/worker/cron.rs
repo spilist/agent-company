@@ -121,6 +121,23 @@ fn read_cursor(state: &Path) -> usize {
         .unwrap_or(0)
 }
 
+const HEARTBEAT: Duration = Duration::from_secs(300);
+
+fn heartbeat(
+    over: &std::sync::atomic::AtomicBool,
+    every: Duration,
+    mut ping: impl FnMut() -> Result<Value>,
+) {
+    let mut last = Instant::now();
+    while !over.load(std::sync::atomic::Ordering::Relaxed) {
+        if last.elapsed() >= every {
+            let _ = ping();
+            last = Instant::now();
+        }
+        std::thread::sleep(every.min(Duration::from_millis(200)));
+    }
+}
+
 pub(super) fn tick(
     state: &Path,
     endpoint: &str,
@@ -212,12 +229,22 @@ pub(super) fn tick(
         .args(&argv)
         .current_dir(&tree);
     let group = super::cron_recovery::group_file(Path::new(&tree))?;
-    let ended = run_bounded(command, &log, limits, || {
-        let waited = Instant::now();
-        while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        guard.take();
+    let turn_over = std::sync::atomic::AtomicBool::new(false);
+    let ended = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            heartbeat(&turn_over, HEARTBEAT, || {
+                client::json_call(endpoint, &key, "heard", None)
+            })
+        });
+        let ended = run_bounded(command, &log, limits, || {
+            let waited = Instant::now();
+            while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            guard.take();
+        });
+        turn_over.store(true, std::sync::atomic::Ordering::Relaxed);
+        ended
     });
     guard.take();
     let disposition =
@@ -264,6 +291,35 @@ mod tests {
             timer
                 .lines()
                 .any(|line| line == "Unit=agent-company-member@%i.service")
+        );
+    }
+
+    #[test]
+    fn a_running_turn_pings_until_it_is_over_and_a_failed_ping_does_not_stop_it() {
+        let over = std::sync::atomic::AtomicBool::new(false);
+        let pings = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                heartbeat(&over, Duration::from_millis(20), || {
+                    pings.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Err("unreachable controller".into())
+                })
+            });
+            while pings.load(std::sync::atomic::Ordering::Relaxed) < 3 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            over.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let after = pings.load(std::sync::atomic::Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            pings.load(std::sync::atomic::Ordering::Relaxed),
+            after,
+            "no ping after the turn"
+        );
+        assert!(
+            HEARTBEAT < Duration::from_secs(1800) / 3,
+            "three pings fit in the default threshold"
         );
     }
 

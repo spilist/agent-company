@@ -21,7 +21,7 @@ pub(in crate::workspace) use login::{LoginState, LoginWatch, watch as watch_logi
 mod history;
 pub(super) mod host;
 mod reading;
-pub(in crate::workspace) use host::retire;
+pub(in crate::workspace) use host::{retire, silence};
 pub(crate) mod limits;
 pub(super) mod network;
 mod settings;

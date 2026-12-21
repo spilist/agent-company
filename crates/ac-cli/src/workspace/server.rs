@@ -184,6 +184,17 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         super::tailscale::tick,
     );
     clock::landing(&state);
+    let silence_endpoint = local.clone();
+    let silence_seconds = std::env::var("AC_WORKER_SILENCE_TICK_SECONDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(30);
+    every(
+        silence_seconds,
+        state.clone(),
+        "return work of silent machines",
+        move |store| super::worker::machines::silence::tick(store, &silence_endpoint),
+    );
     every(
         2,
         state.clone(),
@@ -200,6 +211,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/quotas", get(sidebar::quotas))
         .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(super::worker::machines::serve_facts))
+        .route("/heard", get(heard))
         .route("/terminal-open", post(terminal::open))
         .route("/conversation-fold", put(fold::save))
         .route("/repo-files", get(repo_files::list))
@@ -271,8 +283,18 @@ async fn authenticate(
         )
             .into_response();
     }
+    if super::worker::machines::silence::heard_due(&actor) {
+        let (root, session) = (app.root.clone(), actor.clone());
+        tokio::task::spawn_blocking(move || {
+            super::worker::machines::silence::heard_session(&root, &session)
+        });
+    }
     request.extensions_mut().insert(Actor(actor));
     next.run(request).await
+}
+
+async fn heard(Extension(actor): Extension<Actor>) -> Json<Value> {
+    Json(json!({"session": actor.0}))
 }
 
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {

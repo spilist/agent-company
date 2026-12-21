@@ -449,7 +449,13 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     if displaced {
                         recheck()?;
                     } else {
-                        super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
+                        super::reclaim::return_to_ready(
+                            endpoint,
+                            starter,
+                            name,
+                            &record["task"],
+                            false,
+                        )?;
                         if let Some(pane_id) = record["pane"].as_str()
                             && overlord::sessions(&base)?.iter().any(|p| here(&p))
                         {
