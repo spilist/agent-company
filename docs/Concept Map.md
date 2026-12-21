@@ -49,6 +49,7 @@ stateDiagram-v2
     reported --> waiting : wait
     reported --> accepted : accept
     reported --> ready : reject
+    waiting --> running : resume
 ```
 
 Rules open from many phases are not drawn:
@@ -100,6 +101,7 @@ Status: cites Lean names that resolve.
 - Reject: The consumer returns the task to ready and clears the sortie.
 - Cancel: The task is withdrawn and the sortie cleared.
 - Revise: The requirements change; the revision advances and the task is ready again.
+- Resume: A worker takes a waiting task once all recorded prerequisites are accepted at the required revisions. The sortie generation advances.
 
 ### Operational principle
 

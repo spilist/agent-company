@@ -58,6 +58,7 @@ def phaseSays : Phase → String
 
 def actionSays : Action → String
   | .claim => "A worker takes a ready task; the sortie generation advances."
+  | .resume => "A worker takes a waiting task once all recorded prerequisites are accepted at the required revisions. The sortie generation advances."
   | .report => "The owner delivers evidence for each condition."
   | .wait => "The owner records what blocks it and what permits resuming."
   | .accept => "The consumer accepts, naming a ruled-out counterexample."
