@@ -10,7 +10,7 @@ fn fixture(root: &Path) {
     fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
     fs::write(
         root.join(".profile"),
-        "echo rc noise\nPATH=\"$HOME/node/v24/bin:$PATH\"\n",
+        "echo rc noise\nPATH=\"$HOME/node/v24/bin:$HOME/server-tools\"\n",
     )
     .unwrap();
     import_key(root, KEY);
@@ -52,7 +52,7 @@ fn ac(root: &Path, args: &[&str]) -> Command {
         .args(args)
         .env_clear()
         .env("HOME", root)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", crate::serve::server_tools(root))
         .env("SHELL", "/bin/sh")
         .env("CODEX_HOME", root.join("codex-home"))
         .env("AC_WORKER_PROFILE_CODEX", "og")

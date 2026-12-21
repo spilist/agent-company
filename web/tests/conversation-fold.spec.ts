@@ -297,3 +297,47 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     await f.close();
   }
 });
+
+test('a prepared update waits for a visible Conversation before folding finished work', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const { goal, task } = await finishedTask(f, page, 'Keep the finished thread safe while hidden.');
+    const view = await f.state();
+    const board = view.boards.list.find(b => b.threads.includes(task));
+    const path = '/agent-company/' + [...(board?.repository ? [board.repository] : []), board?.key ?? 'other', task].map(encodeURIComponent).join('/');
+    await page.goto(`${f.origin}/agent-company/ac/mission:${goal}`);
+    await page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    await expect(pane).toBeVisible();
+    await page.evaluate(async () => { await navigator.serviceWorker.register('/agent-company/sw.js', { scope: '/agent-company/' }); await navigator.serviceWorker.ready; });
+    let folds = 0;
+    page.on('request', request => { if (request.method() === 'PUT' && request.url().endsWith('/api/conversation-fold')) folds++; });
+    const prepare = async (body: string) => {
+      await f.apply('fixture-codex', { operation: 'comment', thread: task, body });
+      const read = page.waitForResponse(response => response.url().endsWith('/api/state') && response.status() === 200);
+      await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
+      await read;
+    };
+    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'Agent post while hidden' });
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); });
+    const read = page.waitForResponse(response => response.url().endsWith('/api/state') && response.status() === 200);
+    await page.evaluate(target => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'ac-push-prepare', url: target } })), f.origin + path);
+    await read; await new Promise(resolve => setTimeout(resolve, 100));
+    expect(folds).toBe(0);
+    expect((await f.thread(task)).done).toBe(false);
+    await page.evaluate(() => { Reflect.deleteProperty(document, 'hidden'); document.dispatchEvent(new Event('visibilitychange')); });
+    await expect.poll(() => folds).toBe(1);
+    await expect.poll(async () => (await f.thread(task)).done).toBe(true);
+    await pane.getByRole('button', { name: 'Knowledge', exact: true }).click();
+    await expect(pane.getByRole('region', { name: 'Wiki conclusions' })).toBeVisible();
+    await prepare('Agent post while reading Knowledge');
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(folds).toBe(1);
+    expect((await f.thread(task)).done).toBe(false);
+    const folded = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/api/conversation-fold'));
+    await pane.getByRole('button', { name: 'Conversation', exact: true }).click();
+    await folded;
+    await expect.poll(async () => (await f.thread(task)).done).toBe(true);
+  } finally { await f.close(); }
+});

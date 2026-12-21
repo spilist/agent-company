@@ -29,6 +29,7 @@
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { updateFavicon } from '../favicon';
+  import { pushTargetMatches, pushTargetMessage } from '../pushTargets';
   import { loadOverlordFonts } from '../fonts';
   import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
@@ -50,9 +51,7 @@
   const connectionAlert = $derived(connectionKind === 'read' || (disconnectedSince > 0 && clockNow - disconnectedSince >= staleAlertMs)); let loaded = $state(false);
   let error = $state(''), connectionError = $state(''), tag = '';
   let reading = $state<{ thread: string; id: string }>(), selected = $state('');
-  // The whiteboard zoomed into, by its key; empty is level 0.
   let zoomed = $state('');
-  // The repository zoomed into, by its slug; empty with no whiteboard zoomed is the company.
   let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
   snapshot({ id: 'links', capture: () => view === 'links', restore: links => { if (links) view = 'links'; } });
@@ -65,7 +64,6 @@
   let wide = $state(true);
   $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false), menu = $state(false);
-  // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
   let resolving = $state(true);
   let pending = $state<SavedSubmission | null>(null);
   let written = $state<Draft[]>([]);
@@ -73,23 +71,18 @@
   const holds = new Set<() => Promise<boolean>>();
   const settling = new Set<Promise<boolean>>();
   let reason = '';
-  // A change of what is written that is still on its way; a send waits for it, so a quick send leaves nothing behind.
   function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false);
   const root = resolve('/');
   const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => !!terminals.current, () => view, () => shown?.actor);
   onMount(() => release.watch());
   let connection = 0;
-  let departing = $state<Departing[]>([]), saved = $state<Submission[]>([]);
-  let failures = $state<Record<string, string>>({});
+  let departing = $state<Departing[]>([]), saved = $state<Submission[]>([]), failures = $state<Record<string, string>>({});
   const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, activeSubmission) : []);
   const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
   let refused = false;
   const readerNav = readerRoute(), readingPage = $derived(readerNav.active);
-  let landing = $state<string[] | null>(null);
-  let lost = $state(false);
-  let showCompany = $state(false);
-  let filesRepo = $state('');
+  let landing = $state<string[] | null>(null), lost = $state(false), showCompany = $state(false), filesRepo = $state('');
   let settings = $state<AppSettings>(loadLocalSettings());
   function updateSettings(next: AppSettings) { settings = next; saveLocalSettings(next); if (data?.overlord) void pushSettingsToHosts([data.overlord], next); }
   let wipLimit = $state<number>(), wipReason = $state('');
@@ -101,31 +94,24 @@
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false;
   let observation: AbortController | undefined;
-  let refreshing = false, refreshAfterCommit = false;
-  let refreshEpoch = 0;
+  let refreshing = false, refreshAfterCommit = false, refreshEpoch = 0;
+  type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative';
+  let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false);
   let commitEpoch = 0;
-  const imageUrls = new Set<string>();
-  const endpoint = `${root.replace(/\/$/, '')}/api`;
+  const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
-  // Match the company-wide decisions and additional conversations shown for this identity.
+  const conversationAvailable = $derived(!!selectedThread && !readingPage && !filesRepo && !showCompany && !terminals.current && !(menu && !wide) && !targetLoading && !needsLogin);
   const attentionCount = $derived(waiting + (shown?.threads.filter(t => t.status.also_needs_me).length ?? 0));
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   const boardPage = () => selected ? undefined : `${view}:${address}:${location.href}`;
   const showNotice = $derived(error || (connectionAlert && connectionError) || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
   const covered = $derived(!wide && (!!selectedThread || !!filesRepo || menu));
-  $effect(() => {
-    if (dock.current && (needsLogin || (covered && !dock.pane))) {
-      const { flush } = dock.current;
-      flush();
-      dock.release(flush);
-    }
-  });
+  $effect(() => { if (dock.current && (needsLogin || (covered && !dock.pane))) { const { flush } = dock.current; flush(); dock.release(flush); } });
   $effect(() => dock.measureBoard());
   const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
-  const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
-  const repository = $derived(data?.repositories.find(r => r.slug === repo));
+  const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed)), repository = $derived(data?.repositories.find(r => r.slug === repo));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
     get actor() { return shown!.actor; }, get connection() { return connection; },
@@ -157,8 +143,7 @@
   };
   const main = $derived(data?.commissions.find(c => c.role === 'main' && !c.revoked_at));
   const { loadPending, forget, draft } = draftStore(endpoint, () => token, () => connection, () => ++draftEpoch,
-    message => error = message, (message, reread) => { reason = message; if (reread) void refresh(); });
-  // One send for everything written, in the order written, after every open edit is saved; an edit that cannot be saved stops the send, and its input says so. A refused message stays written and the rest still leave.
+    message => error = message, (message, reread) => { reason = message; if (reread) void refresh('confirm'); });
   async function sendAll(prepare?: () => Promise<boolean>) {
     if (sending || blocked) return; carried = [];
     const epoch = connection;
@@ -180,13 +165,16 @@
         if (!await send(command, key, openFrom) && !refused) break;
         departing = departing.filter(item => item.key !== key);
       }
-    } finally { departing = []; sending = false; if (first) void refresh(); release.settled(!written.length && (!pending || !!pending.committed)); }
+    } finally { departing = []; sending = false; if (first) void refresh('confirm'); release.settled(!written.length && (!pending || !!pending.committed)); }
   }
-  async function refresh() {
-    if (!token || refreshing || (first && sending)) return;
+  async function refresh(kind: RefreshKind = 'normal') {
+    if (!token || (first && sending)) return;
+    if (refreshing) { if (kind === 'confirm') { queuedConfirm = true; refreshAfterCommit = true; } return; }
+    if (queuedConfirm && kind !== 'click') { kind = 'confirm'; queuedConfirm = false; }
+    const speculative = kind === 'speculative';
     const epoch = ++refreshEpoch;
     if (first && needsRecovery(first)) restoring = true;
-    refreshing = true; refreshAfterCommit = false;
+    refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
@@ -218,19 +206,22 @@
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
       const pendingLanding = landing;
-      restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
+      restoring = false; observedSpeculatively = speculative; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (pendingLanding) { landing = null; arrive(pendingLanding); }
       targetLoading = false;
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
-      if (controller.signal.aborted || epoch !== refreshEpoch) return; const network = cause instanceof TypeError && !answered;
-      if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
-      if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
-      connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false;
+      if (controller.signal.aborted || epoch !== refreshEpoch) return;
+      if (!speculative || rejected) { const network = cause instanceof TypeError && !answered;
+        if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
+        if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
+        connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false; }
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
-      if (refreshEpoch === epoch) {
-        refreshing = false; if (refreshAfterCommit) void refresh(); else { targetRefreshing = false; if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }
-      } }
+      if (refreshEpoch === epoch) { refreshing = false; activeRefreshKind = null;
+        if (queuedConfirm) { queuedConfirm = false; void refresh('confirm'); }
+        else if (refreshAfterCommit) void refresh(kind);
+        else { targetRefreshing = false; if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(kind); }
+        drainPreparedPush(); } }
     if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
   async function identify(): Promise<boolean> {
@@ -280,7 +271,7 @@
           pending = null;
           departing = departing.filter(item => item.key !== key);
           sendFailure(key, detail);
-          await refresh();
+          await refresh('confirm');
         }
         return false;
       }
@@ -295,7 +286,7 @@
       if (current()) {
         if (submission.input.command.operation === 'comment' && !data?.comments.some(c => c.id === submission.input.key)) saved.push(submission.input);
         pending = { ...submission }; ++commitEpoch; refreshAfterCommit = true;
-        await refresh();
+        await refresh('confirm');
       }
       return true;
     } catch (cause) {
@@ -316,11 +307,21 @@
     dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
   function openPushTarget() {
-    if (!token || readingPage) return;
+    if (!token || readingPage) return; queuedPrepare = '';
     if (shown && !needsLogin && !targetLoading) targetRefreshing = true; else targetLoading = true;
-    observation?.abort();
-    refreshing = false;
-    void refresh();
+    observation?.abort(); refreshing = false; activeRefreshKind = null; void refresh('click');
+  }
+  function preparePushTarget(href: string) {
+    if (!token || readingPage || !shown || needsLogin || targetLoading) return;
+    if (activeRefreshKind === 'click' || activeRefreshKind === 'confirm') { queuedPrepare = href; return; }
+    queuedPrepare = ''; observation?.abort(); refreshing = false; activeRefreshKind = null; void refresh('speculative');
+  }
+  function drainPreparedPush() {
+    if (!queuedPrepare || refreshing) return; const href = queuedPrepare; queuedPrepare = '';
+    if (!token || readingPage || !shown || needsLogin || targetLoading) return;
+    let target: URL; try { target = new URL(href, location.origin); } catch { return; }
+    if (!pushTargetMatches(target, root, location.origin, location.pathname, address)) return;
+    observation?.abort(); refreshing = false; void refresh('speculative');
   }
   /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false) { if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
@@ -345,7 +346,6 @@
   $effect(() => { if (shown && !shown.overlord) { if (sideMode !== 'boards') sideMode = 'boards'; terminals.current = null; } });
   function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
-  // An address names a repository first, or is one of the company's old board addresses; either way the page then replaces it with the address it draws.
   function arrive(parts: string[]) {
     dismissPanel();
     const known = segmentOf(data!, parts[0]) === 'repository';
@@ -372,11 +372,10 @@
     const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
     const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     const pushed = (event: MessageEvent) => {
-      const type = event.data?.type; if ((type !== 'ac-push-open' && type !== 'ac-push-match') || typeof event.data.url !== 'string') return;
-      let target: URL; try { target = new URL(event.data.url, location.origin); } catch { return; }
-      const path = (value: string) => { try { return JSON.stringify((value === root.slice(0, -1) ? root : value).split('/').map(decodeURIComponent)); } catch { return null; } };
-      const targetPath = path(target.pathname); const matches = !!token && !needsLogin && !readingPage && target.origin === location.origin && targetPath !== null && targetPath === path(location.pathname) && targetPath === path(address);
-      if (matches && type === 'ac-push-open') openPushTarget(); event.ports[0]?.postMessage(matches);
+      const message = pushTargetMessage(event); if (!message) return;
+      const matches = !!token && !needsLogin && !readingPage && pushTargetMatches(message.target, root, location.origin, location.pathname, address);
+      if (matches) { if (message.type === 'ac-push-open') openPushTarget(); else if (message.type === 'ac-push-prepare') preparePushTarget(message.target.href); }
+      event.ports[0]?.postMessage(matches);
     };
     if (navigator.serviceWorker?.addEventListener) navigator.serviceWorker.addEventListener('message', pushed);
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
@@ -412,12 +411,12 @@
     <Notice id="workspace-pending" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>
       {#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}
-      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}
+      {#if !connected && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => void refresh('confirm')}>Reconnect</button>{/if}
     </Notice>
   {:else if !connected && connectionAlert && (shown || (readingPage && token && !needsLogin))}
     <Notice id="workspace-disconnected" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{shown ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>
-      <button type="button" onclick={() => void refresh()}>Reconnect</button>
+      <button type="button" onclick={() => void refresh('confirm')}>Reconnect</button>
       {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
     </Notice>
   {:else if error || (connectionAlert && connectionError)}
@@ -489,7 +488,7 @@
       {/if}
     </main>
     {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles read={readerNav.open} {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}{#if terminals.current && shown.overlord}<TerminalPanel page={shown.overlord} target={terminals.current} here={location.origin + address} onclose={() => terminals.close()} />{/if}
-    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} /></div>{/key}{/if}
+    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={(speculative) => { refreshAfterCommit = true; return refresh(speculative ? 'speculative' : 'confirm'); }} {data} available={conversationAvailable} observedSpeculatively={observedSpeculatively} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} /></div>{/key}{/if}
     {#if showCompany && data}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} showTheme={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings"><h3>Client release</h3><code>{release.version}</code>{#if !wide}<ViewportReading />{/if}{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void release.saving(e.currentTarget, send({ operation: 'wip', limit: wipLimit, reason: wipReason })); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void release.saving(e.currentTarget, send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason })); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.unknown_skip?.length ? ` (${data.seat.unknown_skip.join(', ')} names no known machine and skips nothing)` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void release.saving(e.currentTarget, send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion })).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode@MACHINE" title="CLI skips it on every machine, CLI@MACHINE on that machine only" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
     {/key}
