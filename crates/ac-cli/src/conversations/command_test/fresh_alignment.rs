@@ -369,7 +369,12 @@ fn a_late_repetition_after_a_partly_overlapping_history_stays_unknown() {
     assert!(shown["freshness"]["captured_later"].is_null());
     assert_eq!(shown["freshness"]["captures"]["unmatched_ids"], json!([2]));
     assert_eq!(shown["freshness"]["captures"]["person"], 1);
-    let shown = observed_at(&rows, &[(1, "first"), (40, "again")]);
+    for second in [40, 28] {
+        let shown = observed_at(&rows, &[(1, "first"), (second, "again")]);
+        assert!(shown["freshness"]["captured_later"].is_null(), "{second}");
+        assert_eq!(shown["freshness"]["captures"]["unmatched_ids"], json!([2]));
+    }
+    let shown = observed_at(&rows, &[(1, "first"), (27, "again")]);
     assert_eq!(shown["freshness"]["captured_later"], 0);
     assert_eq!(shown["freshness"]["captures"]["unmatched_ids"], json!([]));
 }

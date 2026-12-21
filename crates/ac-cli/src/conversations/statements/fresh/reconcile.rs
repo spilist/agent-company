@@ -35,6 +35,7 @@ impl Captures {
 }
 
 const EVIDENCE_WINDOW: i64 = 60;
+const MATCH_WINDOW: u64 = 25;
 
 fn account(
     hooks: &HookData,
@@ -124,7 +125,7 @@ fn align(
             matches[index] = None;
             continue;
         }
-        if (at - time.unix_timestamp()).abs() > EVIDENCE_WINDOW {
+        if at.abs_diff(time.unix_timestamp()) > MATCH_WINDOW {
             matches[index] = None;
         }
     }
