@@ -89,7 +89,7 @@ It measures the checks inside xtask and excludes Cargo startup and building xtas
 These disposable timings can be removed without affecting verification or installation.
 Use `cargo xtask web-lint` for notices, rendered style tokens and web source lint.
 The web validation entry builds or obtains `ac` once and passes it to the consumers; local full verification passes along the executable it already used for documentation.
-A worker pushes its commit on the `worker/<session>` ref before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those refs when needed.
+A worker pushes its commit on its [handoff branch](<Landing.md#worker-publication>) (`worker/<session>@<task>`) before reporting so another machine can fetch and continue it; the queue and started workers fetch missing commits from those branches when needed.
 A passing run with stable inputs records a reuse marker under `ac-verify/reuse/` with the tree, elapsed milliseconds and a fingerprint of scope, OS, architecture, slot-vs-main mode, explicit thread setting and tool versions (rustc, cargo, node, npm, lake, bwrap, strace, java, Playwright).
 Both Linux and macOS require a successful, nonempty Playwright CLI version observation.
 On both Linux and macOS the key includes names, modes and contents of the installed Chromium headless shell selected by the Playwright manifest under the configured browser root (`PLAYWRIGHT_BROWSERS_PATH`, otherwise `~/.cache/ms-playwright` on Linux or `~/Library/Caches/ms-playwright` on macOS). Missing, unreadable or unsupported browser inputs prevent reuse. The observations before and after a run must agree to save a marker.

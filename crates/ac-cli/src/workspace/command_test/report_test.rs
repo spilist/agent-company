@@ -3,6 +3,9 @@ use super::*;
 #[path = "report_gate_test.rs"]
 mod report_gate_test;
 
+#[path = "report_handoff_test.rs"]
+mod report_handoff_test;
+
 #[test]
 fn report_records_full_commit_identity_and_rejects_abbreviations() {
     let w = Workspace::new();
