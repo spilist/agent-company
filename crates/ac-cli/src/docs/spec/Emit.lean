@@ -50,6 +50,10 @@ def rustSource : String :=
   "use super::{Violation, at_most, choice, known_keys, nonempty_text, read, suffix_free, texts};\n" ++
   "use serde_json::Value;\n\n" ++ String.intercalate "\n" (checkedProfiles.map Profile.rust) ++ "\n" ++ relationRust
 
+def manualRustParts : List (String × String) :=
+  checkedProfiles.map (fun profile => ("manual_profile_" ++ profile.name, profile.rust)) ++
+    [("manual_relation", relationRust)]
+
 def Shape.json : Shape → Json
   | .object => Json.mkObj [("op", toJson "object")]
   | .array => Json.mkObj [("op", toJson "array")]

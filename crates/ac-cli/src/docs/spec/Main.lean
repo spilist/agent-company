@@ -59,11 +59,57 @@ rust_module buildRules where
   emit_fn verifyReuse
   emit_fn pruneCache
 
+private def manualCases : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => checkedProfiles.flatMap (fun profile => [
+    ("profile_" ++ profile.name, pure (profile.checks.zipIdx.map fun (rule, index) =>
+      [toJson index, Rule.json rule])),
+    ("profile_source_" ++ profile.name, pure [[
+      toJson profile.name,
+      toJson [
+        match profile.required with | none => toJson "optional" | some rule => Rule.json rule,
+        toJson (profile.checks.map Rule.json)]]])
+  ]) ++ [
+    ("profile_required", pure (checkedProfiles.zipIdx.map fun (profile, index) =>
+      [toJson index, toJson profile.name,
+        match profile.required with | none => toJson "optional" | some rule => Rule.json rule])),
+    ("profile_rule", pure (checkedProfiles.zipIdx.flatMap fun (profile, index) =>
+      profile.checks.zipIdx.map fun (rule, ruleIndex) =>
+        [toJson index, toJson profile.name, toJson ruleIndex, Rule.json rule])),
+    ("relation_rule", pure (Relations.relationRules.zipIdx.map fun (rule, index) =>
+      [toJson index, Rule.json rule])),
+    ("vocabulary", pure (Relations.vocabulary.zipIdx.map fun (kind, index) =>
+      [toJson index, toJson kind.name, toJson kind.inverse, toJson kind.transitive,
+        toJson kind.acyclic, toJson kind.meaning]))
+  ]
+}
+
+private def docsOutputSource : String := generatedSource ++ "\n" ++ translated.rust
+
+private def buildOutputSource : String := buildRules.rust
+
+private def outputCases (generated : String) : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => ("assembled", pure [[toJson docsOutputSource]]) ::
+    ("artifact", pure [[toJson generated]]) ::
+    ("document", pure [[toJson formatDocument]]) ::
+    translated.rustCases ++ manualRustParts.map (fun (name, source) => (name, pure [[toJson source]]))
+}
+
+private def buildOutputCases (generated : String) : Translate.Module := {
+  source := ""
+  tests := ""
+  cases := fun () => ("assembled", pure [[toJson buildOutputSource]]) ::
+    ("artifact", pure [[toJson generated]]) :: buildRules.rustCases
+}
+
 def buildPath := "tools/xtask/generated.rs"
 
 def generatedPath := "crates/ac-cli/src/docs/generated.rs"
 
-def artifacts := [(buildPath, buildRules.rust), (generatedPath, generatedSource ++ "\n" ++ translated.rust)]
+def artifacts := [(buildPath, buildOutputSource), (generatedPath, docsOutputSource)]
 
 def main (args : List String) : IO UInt32 := do
   match args with
@@ -76,7 +122,18 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStr ir
     return 0
   | ["cases"] =>
-    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated), ("build", buildRules)])).compress
+    let cwd ← IO.currentDir
+    let here := cwd.toString
+    let generatedPath := if here.endsWith "/docs/spec" then "../generated.rs" else
+      if here.endsWith "/crates/ac-cli" then "src/docs/generated.rs" else "crates/ac-cli/src/docs/generated.rs"
+    let buildPath := if here.endsWith "/docs/spec" then "../../../../../tools/xtask/generated.rs" else
+      if here.endsWith "/crates/ac-cli" then "../../tools/xtask/generated.rs" else "tools/xtask/generated.rs"
+    let generated ← IO.FS.readFile generatedPath
+    let build ← IO.FS.readFile buildPath
+    (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson
+      [("docs", translated), ("build", buildRules), ("docs-manual", manualCases),
+       ("generated-output::docs", outputCases generated),
+       ("generated-output::docs-build", buildOutputCases build)])).compress
     return 0
   | ["eval"] =>
     let input ← (← IO.getStdin).readToEnd

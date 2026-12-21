@@ -437,32 +437,44 @@ theorem ordinary_text_is_not_hidden : hidden 0x41 = false ∧ hidden 0x20 = fals
 def readable : String :=
   "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per open occurrence. Without an owner it tells main only if the check opts in and is still at attention or unknown. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n"
 
-def rustSource : String :=
+def dutyKeyRust : String :=
   "/// The key of the one post about an occurrence: its number, then its author.\npub fn duty_key(number: u64, author: &str) -> String {\n    format!(" ++
-  (Lean.Json.str (String.ofList keyPrefix ++ "{number}-{author}")).compress ++ ")\n}\n\n" ++
+  (Lean.Json.str (String.ofList keyPrefix ++ "{number}-{author}")).compress ++ ")\n}\n\n"
+
+def keyAllowedRust : String :=
   "/// Whether an actor may use a request key: any key outside the reserved prefix, and inside it\n/// only the key of its own post.\npub fn key_allowed(actor: &str, key: &str) -> bool {\n" ++
   "    if !key.starts_with(" ++ (Lean.Json.str (String.ofList reservedPrefix)).compress ++ ") {\n        return true;\n    }\n" ++
   "    key.strip_prefix(" ++ (Lean.Json.str (String.ofList keyPrefix)).compress ++ ").is_some_and(|rest| {\n" ++
   "        let digits = rest.chars().take_while(char::is_ascii_digit).count();\n" ++
-  "        digits > 0 && rest[digits..].strip_prefix('-') == Some(actor)\n    })\n}\n\n" ++
+  "        digits > 0 && rest[digits..].strip_prefix('-') == Some(actor)\n    })\n}\n\n"
+
+def hiddenRust : String :=
   "/// Whether a character is not shown and can reorder or hide what follows.\n#[rustfmt::skip]\npub fn hidden(character: char) -> bool {\n    matches!(character as u32,\n" ++
   String.intercalate "\n" (hiddenRanges.map fun (low, high) => s!"        | {low}..={high}") ++ "\n    )\n}\n\n"
 
+def rustSource : String := dutyKeyRust ++ keyAllowedRust ++ hiddenRust
+
 def tlaBool (value : Bool) := if value then "TRUE" else "FALSE"
 
-def tlaSource : String :=
-  "---- MODULE DutyRules ----\n" ++
+def tlaChange : String :=
   "Change(active, seen, lasted, settled) == CASE\n" ++
   String.intercalate "\n  [] " (bools.flatMap fun a => seens.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     "    active = " ++ tlaBool a ++ " /\\ seen = \"" ++ s.name.toLower ++ "\" /\\ lasted = " ++ tlaBool l ++
-    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (change a s l d).tla ++ "\"") ++ "\n" ++
+    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (change a s l d).tla ++ "\"") ++ "\n"
+
+def tlaOutage : String :=
   "Outage(active, silent, lasted, settled) == CASE\n" ++
   String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     "    active = " ++ tlaBool a ++ " /\\ silent = " ++ tlaBool s ++ " /\\ lasted = " ++ tlaBool l ++
-    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (outage a s l d).tla ++ "\"") ++ "\n" ++
+    " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (outage a s l d).tla ++ "\"") ++ "\n"
+
+def tlaTell : String :=
   "Tell(active, told, owned, fallback) == CASE\n" ++
   String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun t => bools.flatMap fun o => bools.map fun f =>
     "    active = " ++ tlaBool a ++ " /\\ told = " ++ tlaBool t ++ " /\\ owned = " ++ tlaBool o ++
-    " /\\ fallback = " ++ tlaBool f ++ " -> \"" ++ (tell a t o f).name.toLower ++ "\"") ++ "\n====\n"
+    " /\\ fallback = " ++ tlaBool f ++ " -> \"" ++ (tell a t o f).name.toLower ++ "\"") ++ "\n"
+
+def tlaSource : String :=
+  "---- MODULE DutyRules ----\n" ++ tlaChange ++ tlaOutage ++ tlaTell ++ "====\n"
 
 end AcDuty

@@ -3,6 +3,28 @@ use sha2_10::{Digest, Sha256};
 use std::path::Path;
 
 #[test]
+fn mutation_list_skips_auxiliary_sample_namespaces() {
+    assert_eq!(
+        items::translated_rule("workspace::rule").unwrap(),
+        Some(("workspace", "rule"))
+    );
+    assert_eq!(
+        items::translated_rule("generated-output::docs::artifact").unwrap(),
+        None
+    );
+    assert_eq!(
+        items::translated_rule("docs-manual::profile_rule").unwrap(),
+        None
+    );
+    assert_eq!(items::translated_rule("duty::hidden_ranges").unwrap(), None);
+    assert_eq!(items::translated_rule("duty::key_allowed").unwrap(), None);
+    assert_eq!(
+        items::translated_rule("duty::check").unwrap(),
+        Some(("duty", "check"))
+    );
+}
+
+#[test]
 fn cargo_output_distinguishes_a_kill_from_a_missing_test_or_build_failure() {
     assert_eq!(verdict(false, "error: could not compile"), "error:build");
     assert_eq!(
