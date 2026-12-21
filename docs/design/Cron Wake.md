@@ -51,7 +51,7 @@ Dropped because it still starts a window and reads it, which is the cost the com
 |---|---|---|---|
 | Whether slot observations permit continuation (`AcWorker.cron_quiet_exact`) | Lean | `cronQuiet` generates the Rust predicate and the concept map condition | `cron.rs` checks the observation inputs and prompt |
 | Which sorties a live slot covers (`AcWorker.cron_covers_exact`) | Lean | `cronCovers` generates the Rust predicate | `cron_recovery` tests for the record it reads; `command_test::cron_orphan` for the next wake |
-| Reading a CLI's limit refusal | Handwritten | Parses another program's event stream | `cron_limit` tests for rejected, warning, quoted and unrelated events |
+| Reading a CLI's limit refusal | Handwritten | Parses another program's event stream | `ac_agents::limit` test for rejected, warning, quoted and unrelated events |
 | Which work is available, which CLI runs next and when a turn is stopped | Handwritten | Reads the clock, the PATH and child processes | `cron.rs` unit tests for ready selection, continuation behind a live or unknown slot, rotation, wall and stall limits and no surviving child |
 | A recorded cron slot not proven idle stays held as `unknown` and is never released or signalled | Handwritten | Its input is an operating-system process observation | `cron_recovery` test with an injected failing, partly failing and corrupt-marker observer, runnable on every host |
 | A wake with nothing to take opens one uncovered goal condition, once across machines | Handwritten | The wake reads the board over HTTP and calls the ordinary `work` request; coverage reads journal text no model holds | `next_create` unit tests for coverage and the request; `command_test::next_result` opening and taking it in an isolated store |
