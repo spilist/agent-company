@@ -53,41 +53,28 @@ fn mirror(store: &Path, skip: &[String], path: &Path) -> Result<()> {
         .as_deref()
         .map(|s| serde_json::from_str(s).unwrap_or_default())
         .unwrap_or_default();
-    let mut legacy_counts = HashMap::new();
-    for entry in list.iter() {
-        if let (Some(agent), Some(account)) = (entry["agent"].as_str(), entry["account"].as_str()) {
-            *legacy_counts
-                .entry((agent.to_owned(), account.to_owned()))
-                .or_insert(0usize) += 1;
-        }
-    }
     let mut next = HashMap::new();
     let mut staged = HashMap::new();
     let mut changed = false;
     for entry in list.iter_mut() {
         let agent = entry["agent"].as_str().ok_or("Missing worker agent")?;
         let account = entry["account"].as_str().ok_or("Missing worker account")?;
-        let worker_name = entry["name"].as_str().unwrap_or(agent);
-        let old_key = serde_json::to_string(&(&path, agent, account))?;
-        let scoped = entry.get("name").is_some() || entry.get("profile").is_some();
-        let key = if scoped {
-            let profile = entry["profile"].as_str().unwrap_or("");
-            serde_json::to_string(&(&path, worker_name, agent, profile, account))?
-        } else {
-            old_key.clone()
+        let name = entry["name"].as_str();
+        let profile = entry["profile"].as_str();
+        let ambient = match profile {
+            Some(_) => None,
+            None => ac_agents::account::profile_setting(agent)?,
         };
-        let legacy =
-            scoped && legacy_counts.get(&(agent.to_owned(), account.to_owned())) == Some(&1);
+        let key = serde_json::to_string(&(path, name, agent, profile, ambient, account))?;
         let enabled = entry["enabled"]
             .as_bool()
             .ok_or("Missing worker enablement")?;
-        let skipped = skip.iter().any(|name| name == agent || name == worker_name);
-        let original = prev
-            .get(&key)
-            .or_else(|| legacy.then(|| prev.get(&old_key)).flatten())
-            .copied()
-            .unwrap_or(enabled);
-        if skipped || prev.contains_key(&key) || (legacy && prev.contains_key(&old_key)) {
+        let skipped = skip
+            .iter()
+            .any(|item| item == agent || Some(item.as_str()) == name);
+        let saved = prev.get(&key);
+        let original = saved.copied().unwrap_or(enabled);
+        if skipped || saved.is_some() {
             staged.insert(key.clone(), original);
         }
         if skipped {
@@ -151,19 +138,94 @@ mod tests {
     fn unskip_never_enables_a_replacement_profile_on_the_same_account() {
         let store = tempfile::tempdir().unwrap();
         let file = store.path().join("worker-agents.json");
-        let install = |profile: &str, enabled: bool| {
-            fs::write(
-                &file,
-                serde_json::json!([{"agent":"fixture","profile":profile,"account":"same","enabled":enabled}])
-                    .to_string(),
+        let row = |name: Option<&str>, profile: Option<&str>, enabled: bool| {
+            let mut entry = serde_json::json!({"agent":"codex","account":"same","enabled":enabled});
+            if let Some(name) = name {
+                entry["name"] = name.into();
+            }
+            if let Some(profile) = profile {
+                entry["profile"] = profile.into();
+            }
+            entry
+        };
+        let work = Some("work");
+        let alt = Some("alt");
+        for (before, after, expected) in [
+            (row(None, None, true), row(None, alt, false), false),
+            (row(None, work, true), row(None, alt, false), false),
+            (row(None, work, true), row(None, None, false), false),
+            (
+                row(None, work, true),
+                row(Some("codex"), work, false),
+                false,
+            ),
+            (row(None, None, true), row(None, None, false), true),
+            (
+                row(Some("dev"), work, true),
+                row(Some("dev"), work, false),
+                true,
+            ),
+        ] {
+            fs::write(&file, serde_json::json!([before]).to_string()).unwrap();
+            mirror(store.path(), &["codex".into()], &file).unwrap();
+            fs::write(&file, serde_json::json!([after]).to_string()).unwrap();
+            mirror(store.path(), &[], &file).unwrap();
+            let entries: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            assert_eq!(entries[0]["enabled"], expected, "{before} -> {after}");
+        }
+    }
+
+    #[test]
+    fn old_skip_keys_cannot_prove_consent_even_after_a_retry() {
+        let store = tempfile::tempdir().unwrap();
+        let file = store.path().join("worker-agents.json");
+        let db = super::super::seat::reserved_db(store.path()).unwrap();
+        for state in ["skip", "skip_pending"] {
+            for profile in [None, Some(""), Some("alt")] {
+                let key = match profile {
+                    None => serde_json::json!([file, "codex", "same"]),
+                    Some(p) => serde_json::json!([file, "codex", "codex", p, "same"]),
+                };
+                let profile = profile.filter(|p| !p.is_empty());
+                let saved = serde_json::json!({key.to_string():true});
+                db.execute(
+                    "INSERT OR REPLACE INTO seat_state(key,value) VALUES(?1,?2)",
+                    [state, &saved.to_string()],
+                )
+                .unwrap();
+                let disabled = serde_json::json!([{"agent":"codex","profile":profile,"account":"same","enabled":false}]);
+                fs::write(&file, disabled.to_string()).unwrap();
+                mirror(store.path(), &["codex".into()], &file).unwrap();
+                mirror(store.path(), &[], &file).unwrap();
+                let entries: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+                assert_eq!(entries, disabled, "{state} {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn pending_implicit_profile_must_match_the_current_setting() {
+        let store = tempfile::tempdir().unwrap();
+        let file = store.path().join("worker-agents.json");
+        let db = super::super::seat::reserved_db(store.path()).unwrap();
+        let current = ac_agents::account::profile_setting("codex").unwrap();
+        let other = format!("{}-other", current.as_deref().unwrap_or_default());
+        for (ambient, expected) in [(Some(other), false), (current, true)] {
+            let key = serde_json::json!([file, null, "codex", null, ambient, "same"]);
+            let saved = serde_json::json!({key.to_string():true});
+            db.execute(
+                "INSERT INTO seat_state(key,value) VALUES('skip_pending',?1)",
+                [saved.to_string()],
             )
             .unwrap();
-        };
-        install("work", true);
-        mirror(store.path(), &["fixture".into()], &file).unwrap();
-        install("alt", false);
-        mirror(store.path(), &[], &file).unwrap();
-        let entries: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
-        assert_eq!(entries[0]["enabled"], false);
+            fs::write(
+                &file,
+                r#"[{"agent":"codex","account":"same","enabled":false}]"#,
+            )
+            .unwrap();
+            mirror(store.path(), &[], &file).unwrap();
+            let entries: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            assert_eq!(entries[0]["enabled"], expected);
+        }
     }
 }
