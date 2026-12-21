@@ -24,5 +24,5 @@ Default, managed and built-in landing servers share the same utility directory.
 Discovery and configured workers retain their supplied executables.
 Independent review identified a second lookup path through the login shell in the [profile fixture](../../../crates/ac-cli/src/workspace/command_test/codex_profile.rs).
 Its profile now sets the full search path, and the [binding test](../../../crates/ac-cli/src/workspace/command_test/codex_paths_test.rs) still checks the path captured before entering the pane.
-Real worker discovery and the intentional login-watch tests retain their original behavior.
+The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) still governs real discovery and login recognition.
 This covers the shared server fixture, without claiming isolation of every standalone CLI invocation.
