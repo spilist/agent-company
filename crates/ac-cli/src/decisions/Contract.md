@@ -2,19 +2,24 @@
 `predicate` request crosses `guard_body` after encoding and immediately before the POST.
 Callers must not construct another Decisions HTTP client.
 
-The destination is fixed at `https://api.openai.com/v1/decisions` on every real execution path,
-in release and debug builds alike: no environment variable, file or argument selects it, and
-`AC_DECISIONS_TEST_ENDPOINT` is no longer read. Redirects are not followed. Only test harness
-code installs a receiver, through the hidden `fixture_endpoint` call, once per process and only
-for a plain `http://127.0.0.1:PORT` address; a test makes that call only in a child process,
-because the receiver cannot be reset. A source scan in the adapter's tests fails when any other
-file names it. Workspace fixtures that need a receiver serve from the test harness itself,
-which makes the call and then runs the same `workspace serve` code; a fixture whose server would
-start its own executable keeps the shipped binary. `HTTPS_PROXY` is still honoured as a CONNECT
-tunnel. TLS is verified against the built-in WebPKI roots, with no CA setting read from the
-environment, so the bearer reaches only api.openai.com. A regression test gives the shipped debug
-binary both test settings and a recording proxy that skips loopback, and observes one
-`CONNECT api.openai.com:443` and no request at the named receiver.
+The destination is fixed at `https://api.openai.com/v1/decisions` on every real execution path:
+no environment variable, file or argument selects it in any build, and
+`AC_DECISIONS_TEST_ENDPOINT` is no longer read. Redirects are refused, so neither the credential
+nor the body follows one. A test receiver exists only behind the `decisions-fixture` Cargo
+feature, which the crate turns on for its own test builds through a dev-dependency on itself; a
+release or plain build has no receiver code, so production code that tried to install one would
+not compile. With the feature, only test harness code installs a receiver, through the hidden
+`fixture_endpoint` call, once per process and only for a plain `http://127.0.0.1:PORT` address; a
+test makes that call only in a child process, because the receiver cannot be reset. A debug
+binary left by `cargo test` carries the feature, but nothing in it calls `fixture_endpoint`, so no
+runtime input can reach a receiver. A source scan in the adapter's tests fails when any other file
+names the call, or when the adapter names it anywhere but its definition. Workspace fixtures that
+need a receiver serve from the test harness itself, which makes the call and then runs the same
+`workspace serve` code; a fixture whose server would start its own executable is refused.
+`HTTPS_PROXY` is still honoured as a CONNECT tunnel. TLS is verified against the built-in WebPKI
+roots, with no CA setting read from the environment, so the bearer reaches only api.openai.com. A
+regression test gives the shipped debug binary both test settings and a recording proxy that skips
+loopback, and observes one `CONNECT api.openai.com:443` and no request at the named receiver.
 
 The guard reads the API credential and a complete inventory of every nonempty value in every
 local vault scope under one shared vault lock. It refuses the request when any value occurs in

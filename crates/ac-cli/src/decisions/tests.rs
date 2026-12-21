@@ -19,6 +19,7 @@ const B: &str = "fixture-vault-key-b";
 const DECOY: &str = "fixture-env-decoy";
 const PRIVATE: &str = "fixture-private-console-note-7691";
 mod body_cap;
+mod redirect;
 
 #[derive(Clone)]
 enum Reply {
@@ -408,6 +409,9 @@ fn only_test_harness_code_names_the_fixture_receiver() {
     let prefix = format!("{}/", root.display());
     let mut found: Vec<_> = found.iter().map(|path| path.replace(&prefix, "")).collect();
     found.sort();
+    let adapter = std::fs::read_to_string(root.join("crates/ac-cli/src/decisions.rs")).unwrap();
+    assert_eq!(adapter.matches("fixture_endpoint").count(), 1);
+    assert_eq!(adapter.matches("FIXTURE_ENDPOINT").count(), 3);
     assert_eq!(
         found,
         [

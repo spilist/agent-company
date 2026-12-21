@@ -68,6 +68,12 @@ regex = "1.13.2"
 png = "0.18.1"
 ra-ap-rustc_lexer = "0.191.0"
 
+[features]
+decisions-fixture = []
+
+[dev-dependencies]
+ac-cli = { path = ".", features = ["decisions-fixture"] }
+
 [lints]
 workspace = true
 

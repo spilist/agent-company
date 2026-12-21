@@ -22,7 +22,6 @@ fn connect_recorder() -> (String, mpsc::Receiver<String>) {
 
 #[test]
 fn the_shipped_binary_sends_a_judgement_only_to_the_approved_destination() {
-    assert!(cfg!(debug_assertions), "the claim is about a debug build");
     let (mut w, _stand, thread) = super::super::begun("claude", vec![]);
     super::super::bind_main(&w);
     w.apply(

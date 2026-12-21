@@ -3,7 +3,6 @@ use serde_json::{Value, json};
 use std::{
     env,
     path::{Path, PathBuf},
-    sync::OnceLock,
     time::Duration,
 };
 
@@ -79,8 +78,10 @@ fn home() -> Result<PathBuf> {
         .ok_or_else(|| "Missing HOME".into())
 }
 
-static FIXTURE_ENDPOINT: OnceLock<String> = OnceLock::new();
+#[cfg(any(test, feature = "decisions-fixture"))]
+static FIXTURE_ENDPOINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+#[cfg(any(test, feature = "decisions-fixture"))]
 #[doc(hidden)]
 pub fn fixture_endpoint(url: &str) -> Result<()> {
     let rest = url
@@ -95,10 +96,16 @@ pub fn fixture_endpoint(url: &str) -> Result<()> {
         .map_err(|_| "A fixture Decisions receiver is already set".into())
 }
 
+#[cfg(any(test, feature = "decisions-fixture"))]
 fn endpoint() -> &'static str {
     FIXTURE_ENDPOINT
         .get()
         .map_or(DEFAULT_ENDPOINT, String::as_str)
+}
+
+#[cfg(not(any(test, feature = "decisions-fixture")))]
+fn endpoint() -> &'static str {
+    DEFAULT_ENDPOINT
 }
 
 pub fn evaluate(input: &Value, questions: &[Value]) -> Result<Value> {

@@ -19,6 +19,7 @@ name = "ac-cli"
 version = "0.1.0"
 dependencies = [
  "ac-agents",
+ "ac-cli",
  "aes-gcm",
  "ammonia",
  "axum",

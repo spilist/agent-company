@@ -26,6 +26,10 @@ pub(super) fn command(root: &Path) -> Command {
 }
 
 pub(super) fn configure(server: &mut Command, root: &Path) {
+    assert!(
+        !(receiver(root) && root.join("decisions-env-url").exists()),
+        "a fixture either installs a receiver or proves the shipped binary ignores one"
+    );
     if let Ok(url) = std::fs::read_to_string(root.join("decisions-url")) {
         server.env(RECEIVER, url.trim());
     }
