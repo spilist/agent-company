@@ -159,6 +159,7 @@ pub struct Frame {
 pub enum QuestionSubject {
     Wiki(String),
     Thread(String),
+    Issue(String),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -318,6 +319,8 @@ pub struct ConversationBasis {
 
 #[derive(Serialize)]
 pub struct Comment {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<serde_json::Value>,
     pub sequence: i64,
     pub id: String,
     pub thread: String,
