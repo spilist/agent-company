@@ -1,11 +1,14 @@
 use super::{
     Result, ac, ci, clean_tree, clippy, command, context_with, docs, document_checks, env, formal,
-    format_rust, generated, hook, isolation, main_receiver, overlord, phase, pins, prepare, reuse,
-    run, rust_parts, rust_tests, structural_checks, suites, together, web,
+    format_rust, generated, hook, isolation, main_receiver, overlord, passed, phase, pins, prepare,
+    reuse, run, rust_parts, rust_tests, structural_checks, suites, together, web,
 };
 use std::{fs, path::Path, process::Stdio, time::Instant};
 
 pub(super) fn record_duration(dir: &Path, tree: &str, millis: u128) -> Result {
+    if passed::counts().reused > 0 {
+        return Ok(());
+    }
     fs::create_dir_all(dir)?;
     let file = tempfile::NamedTempFile::new_in(dir)?;
     fs::write(file.path(), format!("{tree} {millis}"))?;
@@ -40,6 +43,10 @@ pub(super) fn record_marker(
     before: Option<String>,
     scope: &str,
 ) -> Result {
+    if passed::counts().doubted > 0 {
+        eprintln!("This tree is not kept as passing: a model failed on it before it passed");
+        return Ok(());
+    }
     if let Some(tree) = tree
         && clean_tree().as_ref() == Some(tree)
         && let Err(error) = super::reuse::record(tree, slot, elapsed, before, scope)
@@ -97,7 +104,7 @@ fn verify_checks(binary: &str) -> Result {
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     phase("CI plan self-test", ci::local_cases)?;
-    let models = || phase("TLC models and broken variants", formal::models);
+    let models = || phase("TLC models and broken variants", || formal::models(true));
     let checks = || {
         main_receiver::cases()?;
         phase("Hook tests", || hook::test(false))?;

@@ -8,6 +8,7 @@ mod hook;
 #[path = "../../.agents/skills/relieve/receiver.rs"]
 mod main_receiver;
 mod overlord;
+mod passed;
 mod phase;
 mod suites;
 use phase::phase;
@@ -332,7 +333,12 @@ fn main() -> Result {
         return hook::guard();
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
-    phase::report(|| dispatch(&args))
+    let done = phase::report(|| dispatch(&args));
+    let counts = passed::counts();
+    if counts.ran + counts.reused > 0 {
+        eprintln!("{}", counts.told());
+    }
+    done
 }
 
 fn dispatch(args: &[&str]) -> Result {
@@ -409,7 +415,7 @@ fn dispatch(args: &[&str]) -> Result {
             formal::rules()
         }
         ["freshness"] => phase("Generated freshness", || formal::each("check-generated")),
-        ["model-check"] => phase("TLC models and broken variants", formal::models),
+        ["model-check"] => phase("TLC models and broken variants", || formal::models(false)),
         [model] if model.starts_with("model-") => {
             pins::tlc()?;
             formal::group(&model[6..])

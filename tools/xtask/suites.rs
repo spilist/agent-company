@@ -220,6 +220,7 @@ pub fn run(mut checks: Vec<Check>, budget: usize, mut skipped: Vec<String>) -> R
 }
 
 pub(super) fn cases() -> Result {
+    super::passed::cases()?;
     let check = |name: &str, browsers: usize, shares| Check {
         name: name.into(),
         dir: PathBuf::new(),

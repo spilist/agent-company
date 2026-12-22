@@ -118,3 +118,23 @@ They keep to the proven four while any other test waits, and [take up to eight](
 Giving fixtures a folder with only this checkout's areas saved 5 percent of the time of 20 process tests.
 It also emptied the Files screen that the capture rules inspect, so a file row 24 pixels high passed them.
 Fixtures therefore map `ac` to this checkout, and tests see what the company sees.
+
+## Kept model results
+
+A model gives the same answer for the same inputs, and all of them can be [declared](../../../tools/xtask/formal.rs#Checker::inputs).
+They are every file in its specification folder, any module or configuration at the root of the checkout, the checker command with its bounds and options, the TLC archive, the Java program, version and option variables, and this runner.
+Local verification reuses a pass under a day old while those are [unchanged](../../../tools/xtask/passed.rs#Book). For all 89 models that takes about a second instead of 80.
+
+- A rerun, forced or not, drops the kept pass before it starts.
+- A failure replaces the kept pass. The same inputs are never kept again, even after another version passed in between.
+- Inputs that change during the run leave nothing kept.
+- A lock covers each read and write of a record.
+- A tree on which a model failed and then passed gets no whole-tree marker. A marker built from reused passes counts only while every model's pass still stands.
+- The last line and the marker say how many models ran and how many were reused. A run that reused any records no verification time.
+- `AC_VERIFY_NO_REUSE=1` runs them all. `cargo xtask model-check` always does.
+
+Hosted jobs call `model-check`, and the records also refuse to open when `CI` or `GITHUB_ACTIONS` is set.
+
+Rust and browser tests always run.
+A prototype traced the files each test read and kept its pass while they were unchanged. It missed a file opened folder by folder, which gave a false pass.
+Almost every Rust change also builds a new `ac`, which every process and browser test reads, so there was little to reuse.

@@ -1,7 +1,12 @@
-use super::{Result, command, fs, pins, run};
+use super::{
+    Result, command, env, fs,
+    passed::{self, Book},
+    pins, run,
+};
 use std::{
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
+    process::Command,
     sync::Mutex,
     thread,
 };
@@ -55,14 +60,103 @@ struct Model {
     variant: Option<String>,
 }
 
-fn model(Model { dir, name, variant }: Model) -> Result {
-    let tmp = tempfile::tempdir()?;
-    let library = Path::new(&dir).canonicalize()?;
+impl Model {
+    fn title(&self) -> String {
+        let name = self.variant.as_ref().unwrap_or(&self.name);
+        format!("{}/{name}", self.dir)
+    }
+}
+
+fn sources(folder: &Path, deep: bool, found: &mut Vec<PathBuf>) -> Result {
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            if deep && !path.ends_with(".lake") {
+                sources(&path, deep, found)?;
+            }
+        } else if deep
+            || path
+                .extension()
+                .is_some_and(|end| ["tla", "cfg", "class"].iter().any(|kind| end == *kind))
+        {
+            found.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn java() -> Result<(PathBuf, String)> {
+    let path = env::var_os("PATH").ok_or("PATH is not set")?;
+    let found = env::split_paths(&path).map(|dir| dir.join("java"));
+    let program = found.into_iter().find(|at| at.is_file());
+    let program = program.ok_or("java is not installed")?.canonicalize()?;
+    let version = command("java").arg("-version").output()?;
+    let set = ["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"].map(env::var_os);
+    Ok((program, format!("{version:?} {set:?}")))
+}
+
+struct Checker {
+    book: Option<Book>,
+    tools: String,
+}
+
+impl Checker {
+    fn new() -> Result<Self> {
+        pins::tlc()?;
+        let (java, version) = java()?;
+        Ok(Self {
+            book: Book::open()?,
+            tools: passed::digest(&[java, env::current_exe()?, pins::JAR.into()], &version)?,
+        })
+    }
+
+    fn inputs(&self, model: &Model) -> Result<String> {
+        let mut reads = Vec::new();
+        sources(Path::new(&model.dir), true, &mut reads)?;
+        sources(Path::new("."), false, &mut reads)?;
+        let tlc = tlc(model, Path::new("scratch"))?;
+        passed::digest(&reads, &format!("{}\n{tlc:?}", self.tools))
+    }
+
+    fn check(&self, reuse: bool, model: Model) -> Result {
+        let Some(book) = &self.book else {
+            return self::model(&model);
+        };
+        let inputs = || self.inputs(&model);
+        book.check(&model.title(), reuse, inputs, || self::model(&model))
+    }
+}
+
+fn all() -> Result<Vec<Model>> {
+    let mut jobs = Vec::new();
+    for name in GROUPS {
+        jobs.extend(group_models(name)?);
+    }
+    // Start full searches first. Broken variants usually stop at a short counterexample.
+    jobs.sort_by_key(|job| job.variant.is_some());
+    Ok(jobs)
+}
+
+pub fn kept() -> Result<bool> {
+    let checker = Checker::new()?;
+    let Some(book) = &checker.book else {
+        return Ok(false);
+    };
+    for model in all()? {
+        if !book.stands(&model.title(), &checker.inputs(&model)?)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn tlc(Model { dir, name, variant }: &Model, tmp: &Path) -> Result<Command> {
+    let library = Path::new(dir).canonicalize()?;
     let mut tlc = command("java");
     if variant.is_some() {
         tlc.args(["-XX:ActiveProcessorCount=1", "-XX:TieredStopAtLevel=1"]);
     }
-    tlc.arg(format!("-Djava.io.tmpdir={}", tmp.path().display()))
+    tlc.arg(format!("-Djava.io.tmpdir={}", tmp.display()))
         .args([
             "-XX:+UseParallelGC",
             "-Xmx512m",
@@ -73,11 +167,22 @@ fn model(Model { dir, name, variant }: Model) -> Result {
             "-workers",
             if variant.is_some() { "1" } else { "2" },
             "-metadir",
-            &format!("{}/states", tmp.path().display()),
+            &format!("{}/states", tmp.display()),
         ]);
-    let path = library.join(format!("{name}.tla"));
+    if let Some(variant) = variant {
+        tlc.args(["-config", &format!("{variant}.cfg")]);
+    }
+    tlc.arg(library.join(format!("{name}.tla")));
+    Ok(tlc)
+}
+
+fn model(model: &Model) -> Result {
+    let tmp = tempfile::tempdir()?;
+    let mut tlc = tlc(model, tmp.path())?;
+    let Model { dir, variant, .. } = model;
+    let library = Path::new(dir);
     let Some(variant) = variant else {
-        return run(tlc.arg(path));
+        return run(&mut tlc);
     };
     let config = format!("{variant}.cfg");
     let source = fs::read_to_string(library.join(&config))?;
@@ -87,7 +192,7 @@ fn model(Model { dir, name, variant }: Model) -> Result {
         .and_then(|l| l.strip_prefix(r"\* violates "))
         .filter(|s| !s.is_empty())
         .ok_or_else(|| format!("Missing expected invariant in {dir}/{config}"))?;
-    let result = tlc.args(["-config", &config]).arg(path).output()?;
+    let result = tlc.output()?;
     let message = format!("Invariant {expected} is violated");
     let streams = [result.stdout, result.stderr];
     if !streams
@@ -135,7 +240,7 @@ fn variants(dir: &str) -> Result<Vec<Model>> {
 
 pub fn broken(dirs: &[&str]) -> Result {
     dirs.iter()
-        .try_for_each(|dir| variants(dir)?.into_iter().try_for_each(model))
+        .try_for_each(|dir| variants(dir)?.iter().try_for_each(model))
 }
 
 fn domain_models(domain: &str) -> Result<Vec<Model>> {
@@ -196,8 +301,9 @@ pub fn focused(domain: &str) -> Result {
         each("check-generated")?;
     }
     if Path::new(&spec(domain)).is_dir() {
-        pins::tlc()?;
-        domain_models(domain)?.into_iter().try_for_each(model)?;
+        let checker = Checker::new()?;
+        let mut models = domain_models(domain)?.into_iter();
+        models.try_for_each(|model| checker.check(false, model))?;
     }
     let filter = format!("{}::", domain.replace('/', "::"));
     if local {
@@ -249,23 +355,20 @@ fn group_models(name: &str) -> Result<Vec<Model>> {
 }
 
 pub fn group(name: &str) -> Result {
-    group_models(name)?.into_iter().try_for_each(model)
+    let checker = Checker::new()?;
+    let mut models = group_models(name)?.into_iter();
+    models.try_for_each(|model| checker.check(false, model))
 }
 
-pub fn models() -> Result {
-    pins::tlc()?;
-    let mut jobs = Vec::new();
-    for name in GROUPS {
-        jobs.extend(group_models(name)?);
-    }
-    // Start full searches first. Broken variants usually stop at a short counterexample.
-    jobs.sort_by_key(|job| job.variant.is_some());
-    let queue = Mutex::new(jobs.into_iter());
+pub fn models(reuse: bool) -> Result {
+    let checker = Checker::new()?;
+    let queue = Mutex::new(all()?.into_iter());
     thread::scope(|scope| {
         let workers: Vec<_> = (0..4)
             .map(|_| {
                 scope.spawn(|| {
-                    std::iter::from_fn(|| queue.lock().unwrap().next()).try_for_each(model)
+                    std::iter::from_fn(|| queue.lock().unwrap().next())
+                        .try_for_each(|model| checker.check(reuse, model))
                 })
             })
             .collect();
