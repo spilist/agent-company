@@ -248,7 +248,8 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect.poll(said).toHaveLength(2);
       await control(page, 'Close conversation').click();
       await expect(pane(page)).toHaveCount(0);
-      const settle = async () => { arrive(); await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ac.pending.actor.commander') ?? '{}').committed)).toBe(true); };
+      // The next read of the workspace takes the confirmed mark away, sometimes before anyone looks.
+      const settle = async () => { arrive(); await expect.poll(() => page.evaluate(() => { const mark = localStorage.getItem('ac.pending.actor.commander'); return !mark || JSON.parse(mark).committed; })).toBe(true); };
       if (reopened === 'after') await settle();
       await open(page, 'Alpha plan');
       if (reopened === 'before') { await expect(control(page, 'Answer the decision · not sent yet').or(answer(page))).toBeVisible(); await settle(); }
