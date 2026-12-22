@@ -152,6 +152,10 @@ impl Workspace {
                 server.env_remove("AC_LANDING_REVIEW_CMD");
                 server.env("SERIAL_FIXTURE", root);
                 self.arrival_fixture(&mut server);
+                server.env_remove("AC_LANDING_LANES");
+                if !root.join("lanes").exists() {
+                    server.env("AC_LANDING_LANES", "1");
+                }
                 if root.join("queue-handoff").exists() {
                     server.env("AC_LANDING_KEY", self.credential("worker-a"));
                 }
