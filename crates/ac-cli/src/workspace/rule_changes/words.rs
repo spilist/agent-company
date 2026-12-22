@@ -1,6 +1,8 @@
+use super::super::rule_decision::width;
 use super::table::RESULT_WIDTH;
 use serde_json::Value;
 
+const UNCOMPARED_WIDTH: usize = 210;
 pub(super) const ACTION_RULE: &str = "journal::action_rule";
 
 pub(super) fn case_label(rule: &str, args: &[Value]) -> String {
@@ -166,4 +168,97 @@ pub(super) fn rule_label(rule: &str) -> String {
         _ => return format!("{rule}(코드 이름)"),
     }
     .into()
+}
+
+pub(super) fn action_cells(was: &Value, now: &Value) -> Option<(String, String)> {
+    let (old, new) = (was.as_array()?, now.as_array()?);
+    if old.len() != 7 || new.len() != 7 {
+        return None;
+    }
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    for at in (0..7).filter(|at| old[*at] != new[*at]) {
+        let (Some(was), Some(now), 3) = (old[at].as_array(), new[at].as_array(), at) else {
+            before.push(action_rule(old, |field| field == at));
+            after.push(action_rule(new, |field| field == at));
+            continue;
+        };
+        let only = |from: &[Value], other: &[Value]| {
+            let found = from.iter().filter(|item| !other.contains(item));
+            let text = |item| plain(item, word(ACTION_RULE, false));
+            found.map(text).collect::<Vec<_>>().join(", ")
+        };
+        let (removed, added) = (only(was, now), only(now, was));
+        if removed.is_empty() && added.is_empty() {
+            before.push("조건 순서".to_owned());
+            after.push("조건 순서만 바뀜".to_owned());
+            continue;
+        }
+        let cell = |label: &str, items: &str, all: usize| match items {
+            "" => format!("조건 {all}개"),
+            _ => format!("{label}: {items}"),
+        };
+        before.push(cell("조건 삭제", &removed, was.len()));
+        after.push(cell("조건 추가", &added, now.len()));
+    }
+    Some((before.join(" / "), after.join(" / ")))
+}
+
+pub(super) fn changed_items(was: &str, now: &str) -> String {
+    let old: Vec<&str> = was.split(", ").collect();
+    let items: Vec<&str> = now.split(", ").collect();
+    let kept = items.iter().any(|item| old.contains(item));
+    let marked = items.iter().map(|item| {
+        if kept && !old.contains(item) {
+            format!("**{}**", escaped(item))
+        } else {
+            escaped(item)
+        }
+    });
+    marked.collect::<Vec<_>>().join(", ")
+}
+
+pub(super) fn escaped(text: &str) -> String {
+    let mut cell = String::new();
+    for char in text.chars() {
+        if "\\|`*_[]~<&".contains(char) {
+            cell.push('\\');
+        }
+        cell.push(if char.is_control() { ' ' } else { char });
+    }
+    cell
+}
+
+pub(super) fn excerpt(text: &str, start: usize, limit: usize) -> String {
+    let mut shown = String::from(if start > 0 { "…" } else { "" });
+    let mut used = width(&shown);
+    for char in text.chars().skip(start) {
+        used += width(char.encode_utf8(&mut [0; 4]));
+        if used > limit {
+            shown.push('…');
+            break;
+        }
+        shown.push(char);
+    }
+    shown
+}
+
+pub(super) fn action_course(fields: &Value) -> String {
+    let text = |at: usize| plain(&fields[at], word(ACTION_RULE, false));
+    format!("{} → {}, {}", text(1), text(2), text(3))
+}
+
+pub(super) fn all_of(items: &[String]) -> String {
+    escaped(&items.join(", "))
+}
+
+pub(super) fn some_of(items: &[String]) -> String {
+    let fitting = (2..=items.len())
+        .take_while(|end| width(&items[..*end].join(", ")) <= UNCOMPARED_WIDTH)
+        .last()
+        .unwrap_or(1.min(items.len()));
+    let mut text = escaped(&items[..fitting].join(", "));
+    if fitting < items.len() {
+        text = format!("{text} 외 {}개", items.len() - fitting);
+    }
+    text
 }
