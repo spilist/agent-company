@@ -115,6 +115,9 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       await page.goto(`${f.origin}/agent-company/`);
       const row = goals.locator(`[data-turn="${ready}"]`);
       await expect(row).toContainText(/^On hold · no worker named · Observe the journey · unclaimed for/);
+      // No premortem sample names this goal, so it reads as not checked, never as healthy.
+      await expect(goals.locator('[data-check]')).toHaveText(/^Not checked yet · no sample$/);
+      await expect(goals.locator('[data-check]')).toHaveAttribute('data-check', 'unobserved');
     }
     await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 0, reason: 'The gate passed' });
     await page.goto(`${f.origin}/agent-company/`);
@@ -730,6 +733,304 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await expect(main.locator('[data-stall="conditions"] a')).toHaveAttribute('href', /area%3Aac%3Acompany|area:ac:company/);
   await expect(main.locator('[data-build-details]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });
+});
+
+type ScopedRead = { view: string; scope: string; refresh: string; status: number };
+
+async function scopedGoal(f: Fixture, page: Page) {
+  const thread = await f.say(page, 'Make first use work without my help.');
+  await f.enroll(); await f.frame(thread);
+  const source = (await f.state()).comments[0].source;
+  const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
+  await f.apply('commander', { operation: 'place_goal', mission, area: 'board', previous: null, reason: 'Short navigation label.', mission_revision: 1, display_title: 'First use works' });
+  const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+  return { mission, task };
+}
+
+async function oldMatters(f: Fixture, from: number, count: number) {
+  for (let n = from; n < from + count; n++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Old matter ${n} ${'history '.repeat(1500)}`, session: null });
+}
+
+async function stateBytes(page: Page, f: Fixture, headers: Record<string, string>) {
+  const response = await page.request.get(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'Accept-Encoding': 'identity', ...headers } });
+  expect(response.status()).toBe(200);
+  return (await response.body()).length;
+}
+
+test('a phone opens a goal and its conversation by that board alone on a slow line, with no reconnect while the board is prepared', async ({ browser }, info) => {
+  test.setTimeout(150000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start();
+    const setup = await phone.newPage();
+    await f.connect(setup);
+    const { mission, task } = await scopedGoal(f, setup);
+    await setup.close();
+    await oldMatters(f, 0, 12);
+    const key = `mission:${mission}`;
+    const scoped = { 'AC-View': 'board', 'AC-Refresh': '1', 'AC-Scope': key };
+    const page = await phone.newPage();
+    const small = await stateBytes(page, f, scoped), whole = await stateBytes(page, f, { 'AC-View': 'board' });
+    await oldMatters(f, 12, 12);
+    expect(await stateBytes(page, f, scoped)).toBeLessThanOrEqual(small * 1.02);
+    expect(await stateBytes(page, f, { 'AC-View': 'board' })).toBeGreaterThan(whole * 1.5);
+    expect(small * 3).toBeLessThan(whole);
+
+    const reads: ScopedRead[] = [];
+    page.on('request', request => { if (request.url().endsWith('/api/state')) { const h = request.headers(); reads.push({ view: h['ac-view'] ?? 'full', scope: h['ac-scope'] ?? '', refresh: h['ac-refresh'] ?? '', status: 0 }); } });
+    let building = 2, firstBuilding = 1;
+    await page.route('**/api/state', async route => {
+      const headers = route.request().headers();
+      if (headers['ac-view'] === 'first' && headers['ac-wait'] === 'bounded' && firstBuilding > 0) { firstBuilding--; return route.fulfill({ status: 503, headers: { 'Retry-After': '3' }, json: { building: true, error: 'still building' } }); }
+      if (headers['ac-scope'] && building > 0) { building--; return route.fulfill({ status: 503, headers: { 'Retry-After': '1' }, json: { building: true, error: 'still building' } }); }
+      await route.continue();
+    });
+    const cdp = await phone.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 300, downloadThroughput: 128 * 1024, uploadThroughput: 64 * 1024 });
+    await page.addInitScript(() => {
+      const seen: string[] = []; (window as unknown as { seen: string[] }).seen = seen;
+      new MutationObserver(() => {
+        if (document.querySelector('.stale-bar')) seen.push('reconnecting');
+        if (document.getElementById('workspace-access') || document.querySelector('input[aria-label="Access key"], label input[type="password"]')) seen.push('login');
+        if ([...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Reconnect')) seen.push('reconnect');
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    await page.goto(`${f.origin}/agent-company/`);
+    await page.getByLabel('Access key', { exact: true }).fill(f.token);
+    await page.evaluate(() => document.body.append(document.createElement('i')));
+    await expect.poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen.includes('login'))).toBe(true);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect.poll(() => firstBuilding, { timeout: 30000 }).toBe(0);
+    await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible({ timeout: 30000 });
+    await page.evaluate(() => { (window as unknown as { seen: string[] }).seen.length = 0; });
+
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: /First use works$/ }).first().tap();
+    await expect(page.getByRole('heading', { level: 1, name: 'First use works', exact: true })).toBeVisible({ timeout: 30000 });
+    await page.getByRole('button', { name: /Observe the installation journey/ }).first().tap();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(pane).toBeVisible({ timeout: 30000 });
+    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'An update while the phone reads.' });
+    await expect(pane).toContainText('An update while the phone reads.', { timeout: 30000 });
+    await pane.getByRole('textbox', { name: 'Message', exact: true }).fill('A reply from the phone.');
+    await pane.getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect(pane).toContainText('A reply from the phone.', { timeout: 30000 });
+    await page.screenshot({ path: info.outputPath('phone-scope-390x844.png') });
+
+    expect(building).toBe(0);
+    expect(reads.filter(r => r.view === 'board' && !r.scope), `whole-board reads: ${JSON.stringify(reads)}`).toEqual([]);
+    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+    // Search needs every conversation: on one board it reads the whole board once before it answers.
+    await pane.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    const before = reads.length;
+    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('Old matter 7');
+    await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Old matter 7', { timeout: 60000 });
+    expect(reads.slice(before).filter(r => r.view === 'board' && !r.refresh).length).toBe(1);
+    expect(reads.filter(r => r.scope).every(r => r.scope === key && r.refresh === '1')).toBe(true);
+  } finally { await phone.close(); await f.close(); }
+});
+
+test('Home on a phone drops a board read still on its way', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start();
+    const setup = await phone.newPage();
+    await f.connect(setup);
+    await scopedGoal(f, setup);
+    await setup.close();
+    const page = await phone.newPage();
+    let release: () => void = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let scoped = 0;
+    await page.route('**/api/state', async route => { if (route.request().headers()['ac-scope']) { scoped++; await held; } await route.continue().catch(() => {}); });
+    await page.goto(`${f.origin}/agent-company/`);
+    await page.getByLabel('Access key', { exact: true }).fill(f.token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    const firstView = page.getByRole('status').filter({ hasText: 'Open goals and conversations' });
+    await expect(firstView).toBeVisible();
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: /First use works$/ }).first().tap();
+    await expect.poll(() => scoped).toBe(1);
+    await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).tap();
+    release();
+    await page.waitForTimeout(1500);
+    await expect(firstView).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'First use works', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+  } finally { await phone.close(); await f.close(); }
+});
+
+test('a goal whose checked work changed shows both states and the sampled hold reason on phone and desktop', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Show progress and say who can release a blocked shipment.', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const source = (await f.state()).comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
+    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Restore service', intent: 'Track readiness and the person who can act.', source, reason: 'Readiness check.' })).result.object as string;
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Restore the checkout service', requirements: '1. The board shows the blocker and its evidence.', consumer: 'commander', session: null })).result.object as string;
+    await f.stop();
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const at = new Date(now * 1000).toISOString();
+      db.exec("DELETE FROM workspace_schedule_runs WHERE device='goal-premortem'; DELETE FROM workspace_schedules WHERE device='goal-premortem'");
+      db.prepare("INSERT INTO workspace_schedules VALUES ('goal-premortem',10800,?,?,?,?)").run(now + 10800, now, now, 'Sampled goals');
+      const sample = {
+        at,
+        goals: { [mission]: { open: {} } },
+        checks: { s1: { goal: mission, task, state: 'paused', since: new Date((now - 14400) * 1000).toISOString(), next: 'Respect the recorded wait and check its release', pause: { hold: 'Awaiting finance approval', by: 'fixture-codex' }, latest_main_comment: null } },
+        reports: {},
+        departures: {},
+      };
+      db.prepare("INSERT INTO workspace_schedule_runs VALUES('goal-premortem',?,?,?,?)").run(now, now, now, JSON.stringify(sample));
+    } finally { db.close(); }
+    await f.restart();
+    await f.connect(page);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      await page.goto(`${f.origin}/agent-company/`);
+      const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+      const card = goals.locator(`[data-goal="${mission}"]`);
+      const check = card.locator('[data-check]');
+      await expect(check).toHaveAttribute('data-check', 'changed');
+      await expect(check).toContainText('Work changed since check');
+      await expect(check).toContainText('1 current task not covered');
+      await expect(check).toContainText('1 paused on a recorded wait');
+      await expect(check).toContainText('sampled');
+      await card.locator('details summary').first().click();
+      const item = card.locator(`[data-check-item="${task}"]`);
+      await expect(item).toContainText('last check: paused');
+      await expect(item).toContainText('held by Codex worker: Awaiting finance approval');
+      await expect(item).toContainText('advice then: Respect the recorded wait and check its release');
+      await expect(item.locator('[data-check-changed]')).toHaveText('changed since this check');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  } finally { await f.close(); }
+});
+
+test('a failed scheduled check reads as uncertain without the previous sample on phone and desktop', async ({ browser }) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Track the release readiness.', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const source = (await f.state()).comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
+    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Release readiness', intent: 'Track readiness.', source, reason: 'Readiness check.' })).result.object as string;
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Restore readiness', requirements: '1. Check readiness.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const run = async (due: number, corrupt = false) => {
+      await f.stop();
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      try {
+        db.prepare("INSERT INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES('goal-premortem',10800,?) ON CONFLICT(device) DO UPDATE SET next_due_at=excluded.next_due_at").run(due);
+        if (corrupt) db.prepare("UPDATE tasks SET document=json_set(document,'$.state.phase','reported','$.latest_report',null) WHERE id=?").run(task);
+      } finally { db.close(); }
+      await f.restart();
+      await expect.poll(() => {
+        const check = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+        try {
+          const row = check.prepare("SELECT finished_at, result FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=?").get(due) as { finished_at: number | null; result: string | null } | undefined;
+          return row?.finished_at ? row.result ?? '' : '';
+        } finally { check.close(); }
+      }, { timeout: 20000 }).toContain(corrupt ? '"failed"' : '"goals"');
+    };
+    await run(1);
+    await run(2);
+    const before = ((await f.state()) as any).home.goals.find((g: any) => g.mission === mission)!.check;
+    expect(before.state).not.toBe('uncertain');
+    await run(3, true);
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await f.connect(page);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+      await page.goto(`${f.origin}/agent-company/`);
+      const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+      const card = goals.locator(`[data-goal="${mission}"]`);
+      const check = card.locator('[data-check]');
+      await expect(check).toHaveAttribute('data-check', 'uncertain');
+      await expect(check).toContainText('Last check failed or unfinished');
+      await expect(check).toContainText('no completed sample');
+      await expect(check).not.toContainText('Nothing unfinished');
+      await expect(check).not.toContainText('sampled');
+      await card.locator('details summary').first().click();
+      await expect(card).not.toContainText('advice then');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  } finally { await f.close(); }
+});
+
+test('the last check keeps every hold accessible without calling a progress check a stall', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const lead = 'fixture-codex';
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the shipments.', session: lead })).result.thread as string;
+    await f.enroll();
+    const source = (await f.state()).comments.find(c => c.thread === thread && c.actor === 'commander')!.source;
+    const goal = async (title: string) => (await f.apply(lead, { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title, intent: 'Track deliveries.', source, reason: 'Check shipments.' })).result.object as string;
+    const work = async (mission: string, title: string) => (await f.apply(lead, { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title, requirements: '1. Delivery confirmed.', consumer: 'commander', session: lead })).result.object as string;
+    const busy = await goal('Six shipments');
+    for (let n = 1; n <= 6; n++) {
+      const task = await work(busy, 'Parcel ' + n);
+      await f.apply(lead, { operation: 'hold', thread: task, seconds: 300, reason: 'Waiting for approval ' + n });
+    }
+    const running = await goal('Long delivery');
+    const task = await work(running, 'Carry the parcel');
+    await f.apply(lead, { operation: 'take', task, expected: (await f.thread(task)).basis.task!.expected });
+
+    for (const due of [10800, 21600]) {
+      await f.stop();
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      try {
+        if (due === 10800) db.prepare("UPDATE tasks SET document=json_set(document,'$.sorties[0].recorded_at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE id=?").run(task);
+        else db.exec("UPDATE workspace_schedule_runs SET result=json_set(result,'$.at',strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 hours')) WHERE device='goal-premortem'");
+        db.prepare("UPDATE workspace_schedules SET next_due_at=? WHERE device='goal-premortem'").run(due);
+        await f.restart();
+        await expect.poll(() => db.prepare("SELECT 1 FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=? AND finished_at IS NOT NULL").get(due)).toBeTruthy();
+      } finally { db.close(); }
+    }
+    const fresh = await goal('After the last check');
+    await work(fresh, 'New delivery');
+    for (const width of [390, 1280]) {
+      const phone = width === 390;
+      const page = await browser.newPage({ viewport: { width, height: phone ? 844 : 800 }, isMobile: phone, hasTouch: phone });
+      try {
+        const reads = recordState(page);
+        await f.openAuthenticated(page);
+        const card = (mission: string) => page.locator('main [data-goal="' + mission + '"]');
+        await expect(card(fresh).locator('[data-check]')).toHaveText('Not checked yet · no sample');
+        await expect(card(running).locator('[data-check]')).toContainText('Follow-up needed');
+        await expect(card(running).locator('[data-check]')).toContainText('1 past 3h');
+        await expect(card(busy).locator('[data-check]')).toContainText('6 paused on a recorded wait');
+        await card(running).locator('[data-work-details] > summary').click();
+        await expect(card(running).locator('[data-work-details]')).toContainText('main (Codex) · working · Carry the parcel');
+        await card(busy).locator('[data-work-details] > summary').click();
+        const extra = card(busy).locator('[data-other-checks]');
+        await expect(card(busy).locator('[data-check-item]')).toHaveCount(4);
+        await extra.locator('summary').click();
+        await expect(card(busy).locator('[data-check-item]')).toHaveCount(6);
+        const row = extra.locator('p').first();
+        const number = (await row.innerText()).match(/Parcel (\d+)/)![1];
+        await expect(row).toContainText('held by Codex worker: Waiting for approval ' + number);
+        await expect(row).toContainText('next: Respect the recorded wait and check its release');
+        await expect(row.locator('[data-check-changed]')).toHaveCount(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        if (phone) await expectState(reads, 'first');
+        await row.getByRole('link', { name: 'evidence ↗' }).click();
+        await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Parcel ' + number);
+      } finally { await page.close(); }
+    }
+  } finally { await f.close(); }
 });
 
 test('phone and desktop home show why main cannot receive and the action while messages wait', async ({ browser }, info) => {

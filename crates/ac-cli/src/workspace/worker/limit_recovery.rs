@@ -70,7 +70,7 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
     if !save(ctx, state) {
         return false;
     }
-    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, "state", None) else {
+    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, client::WORKERS, None) else {
         return true;
     };
     let summary = format!("Worker {}: OpenCode free limit (429); {reason}", ctx.name);
@@ -86,7 +86,7 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
 }
 
 fn clear_board(ctx: &Context<'_>) -> bool {
-    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, "state", None) else {
+    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, client::WORKERS, None) else {
         return false;
     };
     reclaim::clear_limit_stop(ctx.endpoint, ctx.key, ctx.name, &view).is_ok()
@@ -248,7 +248,7 @@ fn ready(
         serde_json::from_value(record["account_binding"].clone())
             .map_err(|_| "no automatic OpenCode login is recorded")?;
     let snapshot = super::overlord::quotas(ctx.base).ok();
-    let view = client::json_call(ctx.endpoint, ctx.key, "state", None)
+    let view = client::json_call(ctx.endpoint, ctx.key, client::WORKERS, None)
         .map_err(|_| "the workspace state could not be read before recovery")?;
     let task = record["task"].as_str().ok_or("the worker has no task")?;
     authorize(&view, task, sortie["id"].as_str(), ctx.name)?;

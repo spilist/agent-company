@@ -22,7 +22,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(&base)?;
-    let view = client::json_call(endpoint, starter, "state", None)?;
+    let view = client::json_call(endpoint, starter, client::WORKERS, None)?;
     let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
     let task_id = &record["task"];
     let task = named(&view["journal"]["tasks"], "id", task_id);
@@ -93,7 +93,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         Ok(())
     };
     let recheck = || -> Result<()> {
-        let now = client::json_call(endpoint, starter, "state", None)?;
+        let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
         let current = overlord::sessions(&base)?;
         if !restart.displaced(&tree, &now, &facts, &current)?
             || (!facts.gone && !current.iter().any(|p| here(&p)))
@@ -136,6 +136,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let limit_note = if act == Act::Release {
         None
     } else if let Some(sortie) = active.filter(|_| !displaced) {
+        let notices = super::outcome::limit_notices(
+            &crate::storage::read_database(&store.join("journal.sqlite3"))?,
+            task_id.as_str().unwrap_or_default(),
+        )?;
         super::outcome::Check {
             record: &record,
             agent,
@@ -144,7 +148,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             last: Some(last),
             registered,
             sortie,
-            comments: &view["comments"],
+            comments: &notices,
             name,
             token: &token,
             files: &files,
@@ -159,7 +163,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             last: None,
             registered,
             sortie: &no_sortie,
-            comments: &view["comments"],
+            comments: &Value::Null,
             name,
             token: &token,
             files: &files,
@@ -218,7 +222,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             );
             // A moved route releases the slot; a route still ours, or one that cannot be read, keeps it.
             if let Err(error) = sent {
-                let current = client::json_call(endpoint, starter, "state", None);
+                let current = client::json_call(endpoint, starter, client::WORKERS, None);
                 if current.is_ok_and(|now| route_left(&now, thread_id, name)) {
                     continue;
                 }
@@ -264,7 +268,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         && lost_to_other(&view, task_id, name)
     {
         // Decide again on fresh state: one that registered, took or changed hands in between stays.
-        let now = client::json_call(endpoint, starter, "state", None)?;
+        let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
         if lost_to_other(&now, task_id, name) && slots::uncommitted(&tree)?.is_empty() {
             window::write(&token, files.join("exit"), "")?;
             act = Act::Close;
@@ -300,7 +304,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 send(starter, "assign", None, assign)?;
             }
             if record["resume_report"].is_string() {
-                let now = client::json_call(endpoint, starter, "state", None)?;
+                let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
                 if !restart.assigned(&now)? {
                     return Err("Restart assignment changed before credential delivery".into());
                 }
