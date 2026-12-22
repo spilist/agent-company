@@ -1,6 +1,6 @@
 use super::*;
 
-fn screen_poll(
+pub(super) fn screen_poll(
     w: &Workspace,
     thread: &str,
     after: Option<String>,

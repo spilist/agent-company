@@ -74,22 +74,48 @@ impl Views {
 
 pub(in crate::workspace::server) struct Turn(#[allow(dead_code)] tokio::sync::OwnedSemaphorePermit);
 
-async fn turn(inner: &Inner) -> Turn {
-    let next = inner.builds.clone().acquire_owned();
-    tokio::pin!(next);
-    let taken = match tokio::time::timeout(inner.expiry / 20, &mut next).await {
-        Ok(taken) => taken,
-        Err(_) => tokio::select! {
-            taken = next => taken,
-            taken = inner.late.clone().acquire_owned() => taken,
-        },
+type Next = std::pin::Pin<Box<dyn Future<Output = Turn> + Send>>;
+
+fn next_turn(inner: &Arc<Inner>, first: bool) -> Result<Turn, Next> {
+    if first && let Ok(turn) = inner.first.clone().try_acquire_owned() {
+        return Ok(Turn(turn));
+    }
+    let take = async |turns: &Arc<tokio::sync::Semaphore>| {
+        let turn = turns.clone().acquire_owned().await;
+        Turn(turn.expect("the turns are never closed"))
     };
-    Turn(taken.expect("the turns are never closed"))
+    let inner = inner.clone();
+    let mut next: Next = Box::pin(async move {
+        let late = async {
+            tokio::time::sleep(inner.expiry / 20).await;
+            take(&inner.late).await
+        };
+        let own = async {
+            match first {
+                true => take(&inner.first).await,
+                false => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            turn = take(&inner.builds) => turn,
+            turn = own => turn,
+            turn = late => turn,
+        }
+    });
+    let mut idle = std::task::Context::from_waker(std::task::Waker::noop());
+    match next.as_mut().poll(&mut idle) {
+        std::task::Poll::Ready(turn) => Ok(turn),
+        std::task::Poll::Pending => Err(next),
+    }
 }
 
 impl Views {
-    pub(in crate::workspace::server) async fn turn(&self) -> Turn {
-        turn(&self.0).await
+    pub(in crate::workspace::server) async fn turn(&self, kind: &str) -> Turn {
+        match next_turn(&self.0, kind == "first") {
+            Ok(turn) => turn,
+            Err(next) => next.await,
+        }
     }
 }
 
@@ -118,16 +144,16 @@ pub(super) fn start(
     covers: u64,
 ) {
     let (began, revision) = (Instant::now(), (source.revision)());
-    let taken = inner.builds.clone().try_acquire_owned().ok().map(Turn);
+    let taken = next_turn(inner, key.starts_with("first"));
     let (views, key, source) = (inner.clone(), key.to_owned(), source.clone());
     let queued = match taken {
-        Some(turn) => {
+        Ok(turn) => {
             tokio::task::spawn_blocking(move || run(&views, &key, &source, &turn, covers, began));
             None
         }
-        None => {
+        Err(next) => {
             let task = tokio::spawn(async move {
-                let turn = turn(&views).await;
+                let turn = next.await;
                 tokio::task::spawn_blocking(move || {
                     if let Some(began) = leave_queue(&views, &key, &source, covers) {
                         run(&views, &key, &source, &turn, covers, began);

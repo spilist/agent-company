@@ -24,6 +24,7 @@ const MAX_IDLE_BYTES: usize = 128 << 20;
 const MAX_BODY_AGE: Duration = Duration::from_secs(60);
 const MAX_FLIGHTS: usize = 4;
 const MAX_BUILDS: usize = 4;
+const MAX_LATE: usize = 3;
 const UNFINISHED: Duration = Duration::from_secs(10);
 
 type Failure = (StatusCode, Value);
@@ -154,6 +155,7 @@ impl Slot {
 struct Inner {
     builds: Arc<tokio::sync::Semaphore>,
     late: Arc<tokio::sync::Semaphore>,
+    first: Arc<tokio::sync::Semaphore>,
     grace: Duration,
     slots: Mutex<HashMap<String, Slot>>,
     writes: Mutex<HashMap<String, Instant>>,
@@ -205,77 +207,65 @@ fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
 }
 
 fn run(
-    inner: &Inner,
+    inner: &Arc<Inner>,
     key: &str,
-    source: &Source,
+    source: &Arc<Source>,
     turn: &Turn,
-    mut covers: u64,
-    mut began: Instant,
+    covers: u64,
+    began: Instant,
 ) {
-    loop {
-        let known = lock(inner)
-            .get(key)
-            .and_then(|slot| slot.held.as_ref())
-            .map(|held| (held.answer.clone(), held.made));
-        let fresh = known
-            .as_ref()
-            .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
-        let guarded = std::panic::AssertUnwindSafe(|| {
-            (source.build)(turn, fresh.map(|(held, _)| held.tag.as_str()))
-        });
-        let built = std::panic::catch_unwind(guarded)
-            .unwrap_or_else(|_| Err(broken("the view build panicked")));
-        let next = Instant::now();
-        let revision = (source.revision)();
-        let mut slots = lock(inner);
-        let Some(slot) = slots.get_mut(key) else {
-            return;
-        };
-        let answer = match built {
-            Ok(Some(ready)) => Ok((Arc::new(ready), Instant::now())),
-            Ok(None) => known.ok_or_else(|| broken("the view build ended without an answer")),
-            Err(failure) => Err(failure),
-        };
-        slot.flights.retain(|flight| flight.covers != covers);
-        if covers > slot.finished {
-            slot.finished = covers;
-            match answer {
-                Ok((answer, made)) => {
-                    let at = Instant::now();
-                    let same = slot
-                        .held
-                        .as_ref()
-                        .filter(|held| held.answer.tag == answer.tag);
-                    slot.held = Some(Held {
-                        began,
-                        at,
-                        made,
-                        changed: same.map_or(at, |held| held.changed),
-                        answer,
-                        covers,
-                    });
-                    slot.failure = None;
-                }
-                Err(failure) => slot.failure = Some((covers, failure)),
+    let known = lock(inner)
+        .get(key)
+        .and_then(|slot| slot.held.as_ref())
+        .map(|held| (held.answer.clone(), held.made));
+    let fresh = known
+        .as_ref()
+        .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
+    let guarded = std::panic::AssertUnwindSafe(|| {
+        (source.build)(turn, fresh.map(|(held, _)| held.tag.as_str()))
+    });
+    let built = std::panic::catch_unwind(guarded)
+        .unwrap_or_else(|_| Err(broken("the view build panicked")));
+    let mut slots = lock(inner);
+    let Some(slot) = slots.get_mut(key) else {
+        return;
+    };
+    let answer = match built {
+        Ok(Some(ready)) => Ok((Arc::new(ready), Instant::now())),
+        Ok(None) => known.ok_or_else(|| broken("the view build ended without an answer")),
+        Err(failure) => Err(failure),
+    };
+    slot.flights.retain(|flight| flight.covers != covers);
+    if covers > slot.finished {
+        slot.finished = covers;
+        match answer {
+            Ok((answer, made)) => {
+                let at = Instant::now();
+                let same = slot
+                    .held
+                    .as_ref()
+                    .filter(|held| held.answer.tag == answer.tag);
+                slot.held = Some(Held {
+                    began,
+                    at,
+                    made,
+                    changed: same.map_or(at, |held| held.changed),
+                    answer,
+                    covers,
+                });
+                slot.failure = None;
             }
-        }
-        let coming = slot.flights.iter().map(|flight| flight.covers).max();
-        let more = slot.requested > slot.finished.max(coming.unwrap_or(0));
-        if more {
-            (covers, began) = (slot.requested, next);
-            slot.flights.push(Flight {
-                queued: None,
-                covers,
-                began,
-                revision,
-            });
-        }
-        slot.done.send_modify(|count| *count += 1);
-        if !more {
-            trim(inner, &mut slots);
-            return;
+            Err(failure) => slot.failure = Some((covers, failure)),
         }
     }
+    let coming = slot.flights.iter().map(|flight| flight.covers).max();
+    let more = slot.requested > slot.finished.max(coming.unwrap_or(0));
+    if more {
+        let next = slot.requested;
+        start(inner, key, source, slot, next);
+    }
+    slot.done.send_modify(|count| *count += 1);
+    trim(inner, &mut slots);
 }
 
 struct Waiting<'a> {
@@ -306,7 +296,8 @@ impl Views {
     fn with_limits(wait: Duration, expiry: Duration, entries: usize, bytes: usize) -> Self {
         Self(Arc::new(Inner {
             builds: Arc::new(tokio::sync::Semaphore::new(MAX_BUILDS)),
-            late: Arc::new(tokio::sync::Semaphore::new(MAX_BUILDS)),
+            late: Arc::new(tokio::sync::Semaphore::new(MAX_LATE)),
+            first: Arc::new(tokio::sync::Semaphore::new(1)),
             grace: FOLLOWED,
             slots: Mutex::default(),
             writes: Mutex::default(),

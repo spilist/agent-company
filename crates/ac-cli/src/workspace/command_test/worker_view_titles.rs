@@ -101,12 +101,14 @@ fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
             .iter()
             .any(|c| c["mark"] == "recent")
     );
+    assert!(full["work_sources"].is_array());
     let mut wrong = Vec::new();
     for board in full["boards"]["list"].as_array().unwrap() {
         let scope = board["key"].as_str().unwrap();
         let screen = read(&[("ac-refresh", "1")]);
         let scoped = read(&[("ac-refresh", "1"), ("ac-scope", scope)]);
         for (name, view) in [("refresh", &screen), ("scoped", &scoped)] {
+            assert!(view.get("work_sources").is_none(), "{name} sent it empty");
             for (list, field) in [("comments", "mark"), ("threads", "done")] {
                 for row in view[list].as_array().unwrap() {
                     let rows = full[list].as_array().unwrap();
