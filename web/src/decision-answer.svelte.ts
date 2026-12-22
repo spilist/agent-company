@@ -20,7 +20,8 @@ export class DecisionAnswer {
 
   get question() { return this.source().question; }
   get disabled() { return this.source().disabled; }
-  get cannotPost() { return this.disabled || this.uploading || (!this.answer.trim() && !this.composing && !this.images.length); }
+  get unsent() { return !!this.answer.trim() || !!this.composing || this.images.length > 0; }
+  get cannotPost() { return this.disabled || this.uploading || !this.unsent; }
 
   async respond(body: string) {
     const { question, data, send } = this.source();
@@ -49,7 +50,7 @@ export class DecisionAnswer {
     const attached = this.images;
     const opinion = submitted.trim();
     if (!opinion && !attached.length) return;
-    if (await send({ operation: 'comment', opinion_only: opinionOnly, thread: question.thread, body: opinion, ...attachments(attached) })) {
+    if (await send({ operation: 'comment', ...(opinionOnly ? { opinion_only: true } : {}), thread: question.thread, body: opinion, ...attachments(attached) })) {
       if (this.answer === submitted && !this.composing) {
         this.input?.hide();
         this.answer = ''; this.draft = ''; localStorage.setItem(`ac.answer.${question.id}`, '');

@@ -9,7 +9,7 @@
   import Notice from './Notice.svelte';
   import { noticeInput } from './noticeInput.ts';
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
-  let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {}, grouped = false, active = true }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void; grouped?: boolean; active?: boolean } = $props();
+  let { recovery, turn: slotTurn, unsent = $bindable(false), context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {}, grouped = false, active = true }: { recovery?: Snippet; turn?: Snippet; unsent?: boolean; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void; grouped?: boolean; active?: boolean } = $props();
   let body = $state('');
   import { browserTimings } from './browserTimings.svelte.ts';
   const timings = browserTimings();
@@ -191,6 +191,7 @@
   const arriving = $derived(keeping && !previewed(keeping.id) && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
   const total = $derived(outbox.items.length + (ready ? 1 : 0) + (arriving ? 1 : 0));
   const elsewhere = $derived(outbox.items.length - mine.length);
+  $effect(() => { unsent = !!shown.trim() || images.length > 0 || mine.length > 0 || !!arriving; });
   const hint = $props.id();
   const writeHint = 'Write · Ctrl / ⌘ + Enter';
   const sendHint = $derived(`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`);
@@ -360,6 +361,7 @@
     {#if removed}<Notice id="composer-removed" class="undo" revision={removedRevision} onclear={() => removed = null}>Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></Notice>{/if}
   </div>{/if}
   {@render recovery?.()}
+  {@render slotTurn?.()}
 {/snippet}
 {#snippet field()}
   <textarea class="text" aria-label={label} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}

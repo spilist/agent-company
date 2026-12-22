@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, setContext, type Snippet } from 'svelte';
+  import { onMount, setContext, tick, untrack, type Snippet } from 'svelte';
   import { followConversation } from './reading.ts';
   import Conversation from './Conversation.svelte';
   import TerminalAction from './TerminalAction.svelte';
@@ -11,7 +11,7 @@
   import { keyboardDock } from './keyboard.svelte.ts';
   import Composer from './Composer.svelte';
   import DecisionInput from './DecisionInput.svelte';
-  import { DecisionDock } from './decision-answer.svelte.ts';
+  import { DecisionDock, type DecisionAnswer } from './decision-answer.svelte.ts';
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
@@ -21,7 +21,25 @@
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
+  let mode = $state('conversation');
   const decision = setContext(DecisionDock, new DecisionDock());
+  // The one bottom slot goes to an open decision until the person turns to Message; a new decision takes it again.
+  let setAside = $state.raw<DecisionAnswer>();
+  let unsent = $state(false);
+  const asking = $derived(mode === 'conversation' ? decision.model : undefined);
+  const answering = $derived(asking === setAside ? undefined : asking);
+  const coarse = () => matchMedia('(pointer: coarse)').matches;
+  const slot = (part: string) => pane?.querySelector<HTMLElement>(`:scope > .composer:not(.inactive) ${part}`);
+  async function takeTurn() {
+    setAside = answering;
+    await tick();
+    slot(coarse() ? '.turn' : 'textarea.text')?.focus({ preventScroll: true });
+  }
+  // A decision that arrives while an empty Message has the cursor passes it on; words being typed never run on into the answer.
+  $effect.pre(() => {
+    if (!answering || untrack(() => unsent || !!dock.current) || coarse() || !pane || document.activeElement !== slot('textarea.text')) return;
+    void tick().then(() => slot('textarea.text')?.focus({ preventScroll: true }));
+  });
   const references = $derived(readerLinks(data, root));
   const repo = $derived(productOfThread(data, thread.id));
   let reader: ReturnType<typeof followConversation>;
@@ -39,7 +57,6 @@
       destroy: reader.destroy,
     };
   }
-  let mode = $state('conversation');
   let opened = $state(false), firstOpen = true, marked = '';
   async function markSeen(force = false) {
     if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
@@ -76,7 +93,7 @@
   });
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
-  let pane: HTMLElement;
+  let pane = $state<HTMLElement>();
   const hasDelivery = $derived(data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id));
   const latest = $derived(data.comments.findLast(c => c.thread === thread.id && c.actor === 'commander'));
   const local = $derived(pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id);
@@ -91,7 +108,9 @@
   const preview = (commit: string | null) => !commit ? { kind: 'none' as const } : !data.files ? { kind: 'failed' as const } : { kind: 'ready' as const, url: `${data.files}?commit=${encodeURIComponent(commit)}` };
   onMount(() => { mode = new URLSearchParams(location.search).has('conversation') ? 'conversation' : localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true;
     // Opening a conversation is ready to type on a keyboard device; on a touch screen focusing the input would raise the keyboard unasked, so the title takes focus there.
-    (matchMedia('(pointer: coarse)').matches ? heading : pane.querySelector<HTMLElement>('textarea[aria-label="Message"]') ?? heading)?.focus({ preventScroll: true });
+    if (coarse()) heading.focus({ preventScroll: true });
+    // The decision that holds the slot draws its input after this mount; a decision opened by its address keeps the focus it took.
+    else void tick().then(() => { if (!pane?.contains(document.activeElement)) (slot('textarea.text') ?? heading)?.focus({ preventScroll: true }); });
     opened = true;
     const wake = () => acknowledge();
     document.addEventListener('visibilitychange', wake);
@@ -112,6 +131,9 @@
   {#if message.actor === 'commander'}
     <Notice id="message-delivery" class="receipt" aria-label={!local && message.id === latest?.id ? 'Latest input delivery' : 'Message delivery'}>{messageDelivery(data, thread, message)}{connected ? '' : ' · last observation'}</Notice>
   {/if}
+{/snippet}
+{#snippet turn()}
+  {#if !dock.current}<button type="button" class="turn" onclick={() => void takeTurn()}>{answering ? (unsent ? 'Message · not sent yet' : 'Write a message') : asking?.unsent ? 'Back to the decision · answer not sent yet' : 'Back to the decision'}</button>{/if}
 {/snippet}
 <aside class="pane" aria-label="Selected conversation" bind:this={pane!}>
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>
@@ -168,8 +190,8 @@
     <div class="jump"><Notice id="thread-jump" tag="span"><button onclick={() => reader.jump()}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></Notice></div>
   {/if}
   </div>
-  {#each mode === 'conversation' && decision.model ? [decision.model] : [] as model (model)}{#if recovery}<div class="decision-recovery">{@render recovery()}</div>{/if}<DecisionInput {model} {loadImage} />{/each}
-  <Composer grouped active={!(mode === 'conversation' && decision.model)} recovery={mode === 'conversation' && decision.model ? undefined : recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
+  {#each answering ? [answering] : [] as model (model)}{#if recovery}<div class="decision-recovery">{@render recovery()}</div>{/if}<DecisionInput {model} {loadImage} {turn} />{/each}
+  <Composer grouped active={!answering} recovery={answering ? undefined : recovery} turn={asking && !answering ? turn : undefined} bind:unsent context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
   {#if dock.host === 'pane' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
 </aside>
 <style>
@@ -191,6 +213,7 @@
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g0) var(--g5); overflow-wrap: anywhere; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 var(--g6); min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
   .decision-recovery { padding: 0 var(--g5); }
+  .turn { justify-self: start; min-height: var(--tap); padding: 0 var(--g2); background: transparent; color: var(--fg-muted); font-size: var(--fs-ui); text-decoration: underline; }
   .reader { position: relative; flex: 1; min-height: 30px; }
   .jump { position: absolute; bottom: 6px; right: 12px; z-index: 2; }
   .jump button { min-height: var(--tap); background: var(--fg); color: var(--bg); padding: 0 var(--g5); }

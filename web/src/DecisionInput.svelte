@@ -1,16 +1,18 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import ComposerFrame from './ComposerFrame.svelte';
   import AnswerInput from './AnswerInput.svelte';
   import HideKeyboard from './HideKeyboard.svelte';
   import Notice from './Notice.svelte';
   import type { DecisionAnswer } from './decision-answer.svelte.ts';
-  let { model, loadImage, thread = true }: { model: DecisionAnswer; loadImage: (id: string) => Promise<string>; thread?: boolean } = $props();
+  let { model, loadImage, thread = true, turn }: { model: DecisionAnswer; loadImage: (id: string) => Promise<string>; thread?: boolean; turn?: Snippet } = $props();
   let open = $state(false);
   $effect(() => { model.keyboard = open; return () => { model.keyboard = false; }; });
   let files: HTMLInputElement;
   const plus = 'M12 5v14M5 12h14';
 </script>
 <ComposerFrame label="Decision answer" {thread} {open} decision submit={() => { model.input?.flush(); void model.respond(model.answer); }}>
+  {#snippet top()}{@render turn?.()}{/snippet}
   {#snippet field()}
     <AnswerInput bind:this={model.input} bind:value={model.answer} bind:composing={model.composing} bind:draft={model.draft} bind:open label="Your answer" placeholder="Your opinion (optional)" rows={1} controls={false} editorClass="text" fieldClass="main-field" onpaste={model.paste} />
   {/snippet}
@@ -23,7 +25,7 @@
     <button type="button" class="attach" aria-label="Attach an image to the answer" title={model.uploading ? 'Uploading image…' : 'Attach an image'} disabled={model.uploading} onclick={() => files.click()}><span aria-hidden="true">{#if model.uploading}…{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d={plus} /></svg>{/if}</span></button>
     {#if open}<HideKeyboard onclick={() => model.input?.hide()} />{/if}
     <button type="button" class="labeled opinion" disabled={model.cannotPost} onclick={() => void model.postComment(true)}>Note only</button>
-    {#if !model.images.length}<button type="button" class="labeled" disabled={model.cannotPost} onclick={() => void model.postComment(false)}>Comment</button>{/if}
+    <button type="button" class="labeled" disabled={model.cannotPost} onclick={() => void model.postComment(false)}>Comment</button>
     <button type="submit" class="send labeled" aria-label="Send answer ↗" disabled={model.cannotPost}>Answer ↗</button>
   {/snippet}
   {#snippet after()}

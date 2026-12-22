@@ -64,6 +64,9 @@
       if (!message) return;
       message.tabIndex = -1;
       message.focus({ preventScroll: true });
+      // This decision's input may just have resized the reader; settle that first, or it would restore the place left behind.
+      const box = message.closest('.pane-body');
+      if (box) syncConversationLayout(box);
       message.scrollIntoView({ block: 'start' });
     });
   });
