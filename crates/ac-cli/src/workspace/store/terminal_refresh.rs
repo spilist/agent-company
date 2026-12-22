@@ -269,34 +269,5 @@ fn prefix_digest(path: &Path, bytes: u64) -> Option<String> {
 }
 
 #[cfg(test)]
-mod retry_tests {
-    use super::*;
-
-    #[test]
-    fn retry_becomes_due_at_ten_seconds() {
-        let start = Instant::now();
-        assert!(retry_due(None, start));
-        assert!(!retry_due(
-            Some(start),
-            start + Duration::from_secs(10) - Duration::from_nanos(1)
-        ));
-        assert!(retry_due(Some(start), start + Duration::from_secs(10)));
-    }
-
-    #[test]
-    fn a_read_waits_a_quarter_second_for_its_imports() {
-        assert_eq!(Budget::default().wait, Duration::from_millis(250));
-        assert_eq!(Budget::default().remaining, 1024 * 1024);
-        let dir = tempfile::tempdir().unwrap();
-        for (kib, inline) in [(600, true), (1100, false)] {
-            let path = dir.path().join(format!("{kib}.jsonl"));
-            std::fs::File::create(&path)
-                .unwrap()
-                .set_len(kib * 1024)
-                .unwrap();
-            let mut budget = Budget::default();
-            let watch = Watch::new(dir.path(), "s", &path, &mut budget);
-            assert_eq!(watch.inline(), inline, "{kib} KiB");
-        }
-    }
-}
+#[path = "terminal_refresh_test.rs"]
+mod retry_tests;
