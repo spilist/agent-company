@@ -99,14 +99,21 @@ export class AnswerTarget {
   }
   private async post(question: string, command: Record<string, unknown>, words?: Words) {
     this.problem = ''; this.sending = question;
+    let sent = false;
     try {
-      const sent = await this.source().send({ ...command, ...attachments(words?.images ?? []) });
+      sent = await this.source().send({ ...command, ...attachments(words?.images ?? []) });
       if (sent) {
         if (words) this.spend(question, words);
         this.settle();
       }
-      return sent;
     } finally { this.sending = ''; }
+    if (sent) await this.finish(command);
+    return sent;
+  }
+  private async finish(command: Record<string, unknown>) {
+    if (!this.id || (command.question !== this.id && !this.closed) || uploads.has(answerKey(this.id))) return;
+    const words = this.input?.words();
+    if (words && !words.body.trim() && !words.images.length) await this.aim();
   }
   private spend(question: string, sent: Words) {
     if (question === this.id) { this.input?.spend(sent, true); return; }
@@ -122,6 +129,7 @@ export class AnswerTarget {
       if (!words || !words.images.every(image => images.includes(image.id))) continue;
       if (command.question ? command.question === q.id && (!text || body === text || body.endsWith(`\n\n${text}`)) : body === text && words.images.length === images.length) this.spend(q.id, words);
     }
+    void this.finish(command);
   }
   leave() {
     this.calm();

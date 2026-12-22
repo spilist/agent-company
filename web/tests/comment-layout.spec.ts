@@ -212,9 +212,6 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await opinion.fill('Not today.');
       await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
       await expect.poll(async () => (await f.state()).questions.find(q => q.thread === thread)?.state).toBe('answered');
-      await expect(opinion).toHaveValue('');
-      await expect(answering.getByText('This decision is answered.')).toBeVisible();
-      await toMessage(page);
       await expect(answering).toHaveCount(0);
       await expect(message(page)).toHaveValue('Words not yet sent');
       expect(await rect(writing)).toEqual(where);
@@ -289,7 +286,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       expect(await shape(answering), 'the decision answer has the same frame shape as the top-level request').toEqual(requestShape);
       await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
       const writing = pane(page).getByRole('form', { name: 'Message composer', exact: true });
-      await toMessage(page);
+      await expect(writing).toBeVisible();
       expect(await shape(writing), 'Message has the same frame shape as the top-level request').toEqual(requestShape);
       expect(await bottom(writing, pane(page)), 'Message ends at the bottom of its pane').toBeLessThanOrEqual(1);
       expect((await writing.boundingBox())!.y + (await writing.boundingBox())!.height).toBeLessThanOrEqual(height);
@@ -646,9 +643,8 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       } else {
         await press(page, 'Send as a message');
         await expect.poll(said).toEqual([...before, 'becauseso']);
-        await expect(answerInput(page)).toHaveValue('');
-        await toMessage(page);
         await expect(message(page)).toHaveValue('');
+        await expect(pane(page).locator('.target, .closed-target')).toHaveCount(0);
       }
     } finally { await f.close(); }
   });
@@ -715,7 +711,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.close(); }
   });
 
-  for (const how of ['Send answer ↗', 'Later', 'Comment', 'Send'] as const) test(`a double tap on ${how} sends once and leaves the input where it was`, async ({ page }, info) => {
+  for (const how of ['Send answer ↗', 'Later', 'Comment', 'Send'] as const) test(`a double tap on ${how} sends once and nothing else`, async ({ page }, info) => {
     const { f, thread, ask, said, decision } = await conversation(page, ['Alpha plan', 'Beta plan']);
     try {
       const other = (await f.state()).threads.find(t => t.id !== thread)!.id;
@@ -736,19 +732,42 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const answered = how === 'Send answer ↗' || how === 'Later';
       expect(await decision()).toBe(answered ? 'answered' : 'yours');
       if (how === 'Send') { await expect(message(page)).toHaveValue(''); return; }
-      await expect(answerInput(page)).toHaveValue('');
-      await expect(answerSend(page)).toBeDisabled();
       if (answered) {
-        await expect(pane(page).getByText('This decision is answered.')).toBeVisible();
-        await expect(pane(page).locator('.target')).toContainText('Answered: Ship it now?');
-        await expect(answerInput(page)).toHaveAttribute('placeholder', 'Write a message to continue.');
-        expect((await box(answerInput(page))).height, 'the placeholder takes one line').toBeLessThan(60);
+        await expect(answerInput(page)).toHaveCount(0);
+        await expect(pane(page).locator('.target, .closed-target')).toHaveCount(0);
+      } else {
+        await expect(answerInput(page)).toHaveValue('');
+        if (await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).count()) await hide(page);
+        await toMessage(page);
       }
+      await expect(message(page), 'the draft kept apart is back and unsent').toHaveValue('UNFINISHED');
+      await message(page).fill('');
       await shot(page, info, `w${width}-after-${how.split(' ')[0]!.toLowerCase()}`);
-      if (await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).count()) await hide(page);
-      await toMessage(page);
-      await expect(message(page)).toHaveValue('UNFINISHED');
     } finally { await f.close(); }
+  });
+
+  test('words typed while the answer is on its way keep the input on the decision, which says that it is over', async ({ page }) => {
+    const { f, ask, said } = await conversation(page);
+    try {
+      await ask();
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await write(page, 'Because');
+      let arrive = () => {};
+      const held = new Promise<void>(done => { arrive = done; });
+      await page.route('**/api/commands', async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
+      await press(page, 'Send answer ↗');
+      await answerInput(page).fill('A second thought');
+      arrive();
+      await expect(pane(page).getByText('This decision is answered.')).toBeVisible();
+      await expect(pane(page).locator('.target')).toContainText('Answered: Ship it now?');
+      await expect(answerInput(page)).toHaveValue('A second thought');
+      await expect(answerSend(page)).toBeDisabled();
+      await answerInput(page).fill('');
+      await expect(answerInput(page)).toHaveAttribute('placeholder', 'Write a message to continue.');
+      expect((await box(answerInput(page))).height, 'the placeholder takes one line').toBeLessThan(60);
+      expect(await said()).toEqual(['Alpha plan', 'Because']);
+    } finally { await f.closeRouted(page); }
   });
 
   test('a double tap on the control that turns the input turns it once', async ({ page }) => {
@@ -1045,8 +1064,8 @@ test.describe('at a desk', () => {
       await expect(answerInput(page)).toHaveValue('Because of cost');
       await pane(page).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
       await expect.poll(decision).toBe('answered');
-      await expect(answerInput(page)).toHaveValue('');
-      await expect(answerSend(page)).toBeDisabled();
+      await expect(message(page)).toHaveValue('');
+      await expect(answerInput(page)).toHaveCount(0);
     } finally { await f.closeRouted(page); }
   });
 
