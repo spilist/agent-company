@@ -4,6 +4,7 @@ use crate::journal::types::{Expected, Report, TaskRevision};
 use crate::workspace::board::{GoalCondition, GoalWork};
 use crate::workspace::perf;
 use crate::workspace::types::Thread;
+use crate::workspace::worker::selection::member_rows;
 
 fn reviewers(journal: &Journal) -> std::collections::HashMap<String, String> {
     journal
@@ -25,7 +26,7 @@ fn run(
     project::<()>(
         db,
         j,
-        goals,
+        (goals, &member_rows(j, goals, threads, &[])),
         (threads, questions),
         perf,
         &reviewers(j),
@@ -65,24 +66,14 @@ fn task(id: &str, phase: Phase, consumer: &str, requirements: &str) -> Task {
 
 fn work(task: &str, phase: Phase) -> GoalWork {
     GoalWork {
-        task: task.into(),
-        repository: "ac".into(),
         title: format!("title {task}"),
         judge: "commander".into(),
         phase,
-        label: String::new(),
-        standing: String::new(),
-        queued: false,
-        held: false,
-        undecided: false,
         conditions: vec![GoalCondition {
             text: format!("condition {task}"),
             square: crate::workspace::board::generated::Square::Unmet,
         }],
-        accepted: None,
-        since: None,
-        why: None,
-        start: None,
+        ..crate::workspace::worker::selection::tests::work(task)
     }
 }
 
@@ -238,7 +229,7 @@ fn all_blocked_returns_the_first_blocked_reason_and_scopes_goals() {
     let next = project::<()>(
         &db,
         &j2,
-        &goals2,
+        (&goals2, &[]),
         (&[thread("t1", None), thread("t2", None)], &[]),
         &ok_perf(),
         &reviewers(&j),
@@ -342,6 +333,7 @@ fn assess_requires_the_reported_consumer_and_its_authority() {
         evidence: vec![],
         commit: None,
         gate: None,
+        after: vec![],
         recorded_at: "2026-12-20T00:00:00Z".into(),
     });
     let j = journal(vec![t]);

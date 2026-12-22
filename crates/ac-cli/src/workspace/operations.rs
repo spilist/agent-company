@@ -1,5 +1,6 @@
 mod notice;
 pub(crate) mod support;
+mod take;
 pub(crate) use super::authority::decision_authority;
 use super::{
     Result, authority,
@@ -57,6 +58,7 @@ pub fn execute(
         Ok((commander || session) && found.is_some())
     };
     let main_pickup = support::company_main_pickup(db, request, assigned.as_deref())?;
+    let resume_pickup = take::resume_pickup(db, request, assigned.as_deref())?;
     let route_return = support::company_route_return(db, request, assigned.as_deref())?;
     let mut facts = Facts {
         authenticated: administrator || session,
@@ -69,7 +71,8 @@ pub fn execute(
         manage: has(Capability::Manage)? || route_return,
         assess: has(Capability::Assess)?,
         publish: has(Capability::Publish)?,
-        routed: assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup,
+        routed: resume_pickup
+            .unwrap_or(assigned.as_deref().is_none_or(|id| id == request.actor) || main_pickup),
         ..Facts::default()
     };
     wiki::authority(db, request, &mut facts)?;
@@ -272,19 +275,10 @@ pub fn execute(
             db.execute("INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET amendment=excluded.amendment",params![request.actor,comment,at,holds])?;
             Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
-        Command::Take { task, expected } => {
-            super::worker::machines::retire::check_take(db, root, &request.actor)?;
-            let claim = JournalCommand::Claim {
-                task: task.clone(),
-                expected: *expected,
-            };
-            let mut result = run("", claim)?;
-            result["handoff"] = super::report_commit::handoff_branch(&request.actor, task).into();
-            if assigned.is_none() || main_pickup {
-                threads::route(db, task, Some(&request.actor))?;
-            }
-            super::verdict_delivery::deliver_verdict(db, request, task, at, &mut result)?;
-            Ok(result)
+        Command::Take { .. } => {
+            let reroute = assigned.is_none() || main_pickup;
+            let resume = resume_pickup.is_some();
+            take::take(db, root, request, take::Route { reroute, resume }, at, &run)
         }
         Command::Report {
             task,
@@ -296,6 +290,7 @@ pub fn execute(
             gate,
         } => {
             super::delivery::check_report(db, task, &request.actor, sortie)?;
+            take::hold_report(db, task)?;
             let stored = match gate {
                 Some(g) if g.observation.trim().is_empty() => {
                     return Err(format!(
@@ -351,6 +346,7 @@ pub fn execute(
             resume_when,
             uncertain,
             commit,
+            after,
         } => run(
             "",
             JournalCommand::Wait {
@@ -361,6 +357,7 @@ pub fn execute(
                 resume_when: resume_when.clone(),
                 uncertain: *uncertain,
                 commit: commit.clone(),
+                after: after.clone(),
             },
         ),
         Command::Assess {
@@ -452,7 +449,9 @@ pub fn execute(
                                 .reports
                                 .iter()
                                 .any(|r| r.id == *report && r.commit.is_some());
-                        if !(task.state.phase == journal::generated::Phase::Waiting || repair)
+                        let waiting = task.state.phase == journal::generated::Phase::Waiting
+                            && journal::prerequisites::message_continues_now(db, &task)?;
+                        if !(waiting || repair)
                             || task.latest_report.as_deref() != Some(report)
                             || !super::worker::resume::valid_trigger(db, &id, report, trigger)?
                         {

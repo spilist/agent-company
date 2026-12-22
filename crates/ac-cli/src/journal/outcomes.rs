@@ -1,5 +1,5 @@
-use super::Result;
-use super::types::{GoalOutcome, MissionOutcome, Task};
+use super::types::{Command, GoalOutcome, MissionOutcome, Request, Task};
+use super::{Result, operations};
 use rusqlite::{Connection, params};
 use std::collections::{HashMap, HashSet};
 
@@ -44,6 +44,70 @@ pub fn awaiting(db: &Connection, mission: &str) -> Result<Option<String>> {
     let key = work_key(tasks.iter());
     let concluded = applied(&query(db, Some(mission))?, mission, &key).is_some();
     Ok((!concluded).then_some(key))
+}
+
+pub(super) fn conclude(db: &Connection, request: &Request, current: u64, at: &str) -> Result<()> {
+    let Command::ConcludeGoal {
+        mission: id,
+        mission_revision,
+        work_key: read_key,
+        outcome,
+        reason,
+        evidence,
+    } = &request.command
+    else {
+        return Err("Only a goal conclusion records an outcome.".into());
+    };
+    if matches!(outcome, GoalOutcome::Legacy) {
+        return Err(
+            "Goal outcomes can be recorded only as achieved or stopped; legacy is reserved for migrated goals."
+                .into(),
+        );
+    }
+    if current != *mission_revision {
+        return Err("Expected mission revision must match before recording a goal outcome.".into());
+    }
+    operations::text(reason, "Goal outcome reason")?;
+    if !operations::evidence(evidence) {
+        return Err(
+            "Goal outcome requires evidence with a nonblank reference and observation.".into(),
+        );
+    }
+    let tasks = super::store::query::<Task>(
+        db,
+        "SELECT document FROM tasks WHERE mission = ?1 ORDER BY id",
+        [id],
+    )?;
+    let phases: Vec<_> = tasks.iter().map(|task| task.state.phase).collect();
+    if !crate::workspace::work_finished(&phases) {
+        return Err(
+            "A goal outcome can be recorded only after every work item is accepted or cancelled."
+                .into(),
+        );
+    }
+    let current_key = work_key(tasks.iter());
+    if read_key != &current_key {
+        return Err(
+            "Goal work changed since it was read; read the goal's work_key and conclude again."
+                .into(),
+        );
+    }
+    db.execute(
+        "UPDATE mission_outcomes SET superseded_at=?1 WHERE mission=?2 AND superseded_at IS NULL",
+        params![at, id],
+    )?;
+    insert(
+        db,
+        &request.key,
+        id,
+        *outcome,
+        reason,
+        &serde_json::to_string(evidence)?,
+        &request.actor,
+        at,
+        &current_key,
+    )?;
+    Ok(())
 }
 
 pub fn applied<'a>(

@@ -1,4 +1,4 @@
-use super::{Result, operations, types::*};
+use super::{Result, generated::Phase, operations, prerequisites, types::*};
 use crate::storage;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
@@ -130,68 +130,11 @@ fn execute(
             )?;
             Ok(receipt(request, &mission.id, 1, None, at))
         }
-        Command::ConcludeGoal {
-            mission: id,
-            mission_revision,
-            work_key,
-            outcome,
-            reason,
-            evidence,
-        } => {
-            if matches!(outcome, GoalOutcome::Legacy) {
-                return Err(
-                    "Goal outcomes can be recorded only as achieved or stopped; legacy is reserved for migrated goals."
-                        .into(),
-                );
-            }
+        Command::ConcludeGoal { mission: id, .. } => {
             let mission: Mission = load(db, "SELECT document FROM missions WHERE id = ?1", id)?;
-            if mission.current().revision != *mission_revision {
-                return Err(
-                    "Expected mission revision must match before recording a goal outcome.".into(),
-                );
-            }
-            operations::text(reason, "Goal outcome reason")?;
-            if !operations::evidence(evidence) {
-                return Err(
-                    "Goal outcome requires evidence with a nonblank reference and observation."
-                        .into(),
-                );
-            }
-            let tasks = query::<Task>(
-                db,
-                "SELECT document FROM tasks WHERE mission = ?1 ORDER BY id",
-                [id],
-            )?;
-            let phases: Vec<_> = tasks.iter().map(|task| task.state.phase).collect();
-            if !crate::workspace::work_finished(&phases) {
-                return Err(
-                    "A goal outcome can be recorded only after every work item is accepted or cancelled."
-                        .into(),
-                );
-            }
-            let current_key = super::outcomes::work_key(tasks.iter());
-            if work_key != &current_key {
-                return Err(
-                    "Goal work changed since it was read; read the goal's work_key and conclude again."
-                        .into(),
-                );
-            }
-            db.execute(
-                "UPDATE mission_outcomes SET superseded_at=?1 WHERE mission=?2 AND superseded_at IS NULL",
-                params![at, id],
-            )?;
-            super::outcomes::insert(
-                db,
-                &request.key,
-                id,
-                *outcome,
-                reason,
-                &serde_json::to_string(evidence)?,
-                &request.actor,
-                at,
-                &current_key,
-            )?;
-            Ok(receipt(request, id, mission.current().revision, None, at))
+            let revision = mission.current().revision;
+            super::outcomes::conclude(db, request, revision, at)?;
+            Ok(receipt(request, id, revision, None, at))
         }
         Command::ReviseMission {
             mission: id,
@@ -299,7 +242,30 @@ fn execute(
                 "SELECT document FROM missions WHERE id = ?1",
                 &task.mission,
             )?;
-            operations::change(&mut task, &mission, request, judges, at)?;
+            let current = |id: &str| -> Result<Option<Task>> {
+                let found: Vec<Task> = query(db, "SELECT document FROM tasks WHERE id = ?1", [id])?;
+                Ok(found.into_iter().next())
+            };
+            let mut related = operations::Related {
+                unheld: true,
+                ..Default::default()
+            };
+            match command {
+                Command::Claim { .. } | Command::Report { .. }
+                    if task.state.phase == Phase::Waiting =>
+                {
+                    let named = prerequisites::named(db, &task)?;
+                    related.released = prerequisites::released(&task, prerequisites::among(&named));
+                    related.unheld = prerequisites::unheld(&task, prerequisites::among(&named));
+                }
+                Command::Wait {
+                    after: Some(named),
+                    uncertain,
+                    ..
+                } => related.after = prerequisites::record(&task, named, *uncertain, current)?,
+                _ => {}
+            }
+            operations::change(&mut task, &mission, request, judges, related, at)?;
             save_task(db, &task)?;
             Ok(receipt(
                 request,

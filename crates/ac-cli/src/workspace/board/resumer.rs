@@ -1,0 +1,198 @@
+use super::Goal;
+use crate::journal::{
+    Journal,
+    generated::Phase,
+    prerequisites::{self, By},
+    types::{Outcome, Task},
+};
+use crate::workspace::{threads::own_task, types::Thread};
+use std::collections::{HashMap, HashSet};
+
+impl super::GoalWork {
+    pub(in crate::workspace) fn with_wait_step(mut self, task: &Task, journal: &Journal) -> Self {
+        if !self.undecided
+            && let Some(step) = prerequisites::next_step(task, prerequisites::among(&journal.tasks))
+        {
+            self.standing = step.text;
+            self.resumes_by = Some(step.by);
+        }
+        self
+    }
+
+    pub(super) fn explain_wait(
+        &mut self,
+        next: super::generated::Next,
+        record: Option<&Task>,
+        records: &HashMap<&str, &Task>,
+    ) -> bool {
+        let prose = record.is_some_and(|task| prose(task, records));
+        self.why = if self.resumes_by.is_some() && !prose {
+            Some(self.standing.clone())
+        } else if next == super::generated::Next::Resume {
+            record.and_then(|task| task.reports.last()?.resume_when.clone())
+        } else {
+            None
+        };
+        prose
+    }
+}
+
+fn prose(task: &Task, records: &HashMap<&str, &Task>) -> bool {
+    prerequisites::current_wait(task)
+        .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)
+        && prerequisites::unheld(task, |id| records.get(id).copied())
+}
+
+type Turns = HashMap<String, (Phase, Option<By>, bool)>;
+
+pub(super) fn resolve(
+    goals: &mut [Goal],
+    (asked, threads): (&[super::QuestionView], &[Thread]),
+    reviewers: &HashMap<String, String>,
+    live: &Option<String>,
+) {
+    let deciders = &deciders(goals, asked, threads);
+    let sessions = &threads
+        .iter()
+        .filter_map(|t| Some((own_task(t)?, t.session.clone())))
+        .collect();
+    let turns: Turns = goals
+        .iter()
+        .flat_map(|g| &g.work)
+        .map(|w| (w.task.clone(), (w.phase, w.resumes_by.clone(), w.undecided)))
+        .collect();
+    for work in goals.iter_mut().flat_map(|g| g.work.iter_mut()) {
+        work.resumer = work.resumes_by.as_ref().map(|by| match by {
+            By::Member => None,
+            By::Main => live.clone(),
+            By::Task(id) => actor(id, &turns, sessions, (reviewers, deciders), live),
+        });
+    }
+}
+
+fn deciders(
+    goals: &[Goal],
+    asked: &[super::QuestionView],
+    threads: &[Thread],
+) -> HashMap<String, String> {
+    goals
+        .iter()
+        .flat_map(|g| &g.work)
+        .filter(|w| w.undecided)
+        .filter_map(|w| {
+            let affects = |q: &super::QuestionView| -> Vec<String> {
+                q.question
+                    .affects
+                    .iter()
+                    .filter_map(super::object)
+                    .collect()
+            };
+            asked
+                .iter()
+                .find(|q| {
+                    threads.iter().any(|t| {
+                        t.id == q.question.thread
+                            && super::generated::undecided(
+                                &w.task,
+                                &super::object(&t.target),
+                                &affects(q),
+                                q.state,
+                            )
+                    })
+                })
+                .map(|q| (w.task.clone(), q.question.respondent.clone()))
+        })
+        .collect()
+}
+
+fn actor<'a>(
+    mut id: &'a str,
+    turns: &'a Turns,
+    sessions: &HashMap<&str, Option<String>>,
+    (reviewers, deciders): (&HashMap<String, String>, &HashMap<String, String>),
+    live: &Option<String>,
+) -> Option<String> {
+    let mut seen = HashSet::new();
+    loop {
+        if !seen.insert(id) {
+            return live.clone();
+        }
+        return match turns.get(id) {
+            Some((.., true)) => deciders.get(id).cloned().or_else(|| live.clone()),
+            Some((Phase::Reported, ..)) => reviewers.get(id).cloned().or_else(|| live.clone()),
+            Some((Phase::Ready, ..)) | Some((Phase::Waiting, Some(By::Member), _)) => None,
+            Some((Phase::Waiting, Some(By::Task(next)), _)) => {
+                id = next;
+                continue;
+            }
+            Some((Phase::Waiting, Some(By::Main) | None, _)) => live.clone(),
+            _ => sessions.get(id).cloned().flatten(),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn turns(rows: &[(&str, Phase, Option<By>)]) -> Turns {
+        rows.iter()
+            .map(|(id, phase, by)| ((*id).into(), (*phase, by.clone(), false)))
+            .collect()
+    }
+
+    #[test]
+    fn a_waiting_prerequisite_is_followed_to_whoever_can_move_its_own_prerequisite() {
+        let task = |id: &str| Some(By::Task(id.into()));
+        let sessions: HashMap<&str, Option<String>> = [
+            ("a", Some("worker-a".into())),
+            ("b", Some("worker-b".into())),
+            ("c", Some("worker-c".into())),
+            ("d", Some("worker-d".into())),
+        ]
+        .into();
+        let authorized: HashMap<String, String> = [("c".into(), "reviewer-r".into())].into();
+        let live = Some("main".to_owned());
+        let who = |rows: &[(&str, Phase, Option<By>)], id: &str, reviewers: &HashMap<_, _>| {
+            actor(
+                id,
+                &turns(rows),
+                &sessions,
+                (reviewers, &HashMap::new()),
+                &live,
+            )
+        };
+        let chain = [
+            ("a", Phase::Waiting, task("b")),
+            ("b", Phase::Waiting, task("c")),
+            ("c", Phase::Reported, None),
+        ];
+        assert_eq!(who(&chain, "b", &authorized), Some("reviewer-r".into()));
+        assert_eq!(who(&chain, "b", &HashMap::new()), live);
+        let deeper = |end: (Phase, Option<By>)| {
+            [
+                ("b", Phase::Waiting, task("c")),
+                ("c", Phase::Waiting, task("d")),
+                ("d", end.0, end.1),
+            ]
+        };
+        let at = |end| who(&deeper(end), "b", &authorized);
+        assert_eq!(at((Phase::Running, None)), Some("worker-d".into()));
+        assert_eq!(at((Phase::Ready, None)), None);
+        assert_eq!(at((Phase::Waiting, Some(By::Member))), None);
+        assert_eq!(at((Phase::Waiting, Some(By::Main))), live);
+        assert_eq!(at((Phase::Waiting, None)), live);
+        let mut held = turns(&deeper((Phase::Waiting, None)));
+        held.get_mut("d").unwrap().2 = true;
+        let deciders: HashMap<String, String> = [("d".into(), "commander".into())].into();
+        let asked = |t: &Turns| actor("b", t, &sessions, (&authorized, &deciders), &live);
+        assert_eq!(asked(&held), Some("commander".into()));
+        held.get_mut("d").unwrap().0 = Phase::Reported;
+        assert_eq!(asked(&held), Some("commander".into()));
+        let cycle = [
+            ("b", Phase::Waiting, task("c")),
+            ("c", Phase::Waiting, task("b")),
+        ];
+        assert_eq!(who(&cycle, "b", &authorized), live);
+    }
+}

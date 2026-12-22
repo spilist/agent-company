@@ -1,7 +1,6 @@
 use super::{ScreenProgress, comments, load_session, read_comments, sessions, standing, task_view};
 use crate::workspace::{
-    Result, authority, board, brief, conversation, delivery, drafts, duty, idle_offer, lifecycle,
-    links,
+    Result, authority, board, brief, conversation, delivery, drafts, duty, lifecycle, links,
     perf::{self, Phase},
     promises, push, readings, repositories, retro, schedule, stats,
     store::history,
@@ -362,14 +361,11 @@ fn project(
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let uncovered = uncovered.filter(|open| journal.missions.iter().any(|m| m.id == open.mission));
-    let next = worker::next::project(
+    let offered = super::selection_view::board(
         tx,
-        &journal,
-        &goals,
-        (&every, all_asked),
-        &perf,
-        &reviewers,
-        uncovered.as_ref(),
+        (&journal, &goals, &sessions),
+        (&every, &threads, all_asked),
+        (&perf, &reviewers, uncovered.as_ref()),
     )?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
@@ -400,7 +396,6 @@ fn project(
         ))
     };
     let seat = worker::machines::seat(root, tx, &journal, &sessions);
-    let idle_offer = idle_offer::project(tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
     let links = match kind {
         SnapshotKind::Look => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
@@ -456,7 +451,7 @@ fn project(
         decisions,
         interpretations,
         goals,
-        next,
+        next: offered.next,
         uncovered,
         boards,
         links,
@@ -476,7 +471,12 @@ fn project(
         main_conversation: duty::main_conversation(tx)?,
         wip,
         home,
-        idle_offer,
+        idle_offer: offered.idle_offer,
+        selection: if session.or(task).is_some() {
+            Vec::new()
+        } else {
+            offered.selection
+        },
         retro: retro::view(tx)?,
         seat,
         main_brief,

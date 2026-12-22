@@ -180,6 +180,8 @@
   --width-contents: anchor-size(width); /* the native Contents popover matches its trigger */
   --width-outline: 300px;
   --width-reader: calc(var(--width-reading) + var(--width-outline) + var(--g12));
+  --width-rule-name: 22%;
+  --width-rule-case: 34%;
   --width-wiki: 200px;
   --width-wiki-enlarged: 125%;
   --width-welcome: 880px;

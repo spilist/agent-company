@@ -460,6 +460,7 @@ fn stopped(task: &str, sortie: &str, fresh: bool) -> Stopped {
         sortie: sortie.to_owned(),
         handoff: format!("h-{task}"),
         fresh,
+        unread: vec![],
     }
 }
 

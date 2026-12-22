@@ -258,7 +258,7 @@ pub(crate) fn valid_trigger(
     };
     let repair = trigger == repair_key(task, report);
     let operation = if repair { "report" } else { "wait" };
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main, operation], |r| r.get(0))?)
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence AND (?5='report' OR json_array_length(w.request,'$.command.after') IS NULL OR json_array_length(w.request,'$.command.after')=0))", params![key, trigger, task, main, operation], |r| r.get(0))?)
 }
 
 /// Runs one bounded pass. A lock also serializes manual invocations against the server clock.
@@ -326,6 +326,8 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     if allow_starts {
         let active = held_all(store)?;
         let policy = super::machines::pull::policy(store)?;
+        let decoded = crate::journal::prerequisites::decoded(tasks);
+        let current = crate::journal::prerequisites::among(&decoded);
         for task in tasks {
             let Some(id) = task["id"].as_str() else {
                 continue;
@@ -339,7 +341,8 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             let Some(generation) = task["state"]["generation"].as_u64() else {
                 continue;
             };
-            let waiting = task["state"]["phase"] == "waiting";
+            let waiting = current(id)
+                .is_some_and(|t| crate::journal::prerequisites::message_continues(t, &current));
             let repair = task["state"]["phase"] == "reported";
             let commit = task["reports"]
                 .as_array()

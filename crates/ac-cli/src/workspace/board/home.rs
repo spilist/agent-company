@@ -1,5 +1,5 @@
 use super::{Boards, Goal, ThreadView, generated};
-use crate::journal::generated::Phase;
+use crate::journal::{generated::Phase, prerequisites::By};
 use crate::workspace::{
     brief::Brief,
     delivery::generated::Receiver,
@@ -247,13 +247,14 @@ pub fn home(
                 queued += 1;
             } else {
                 match work.phase {
+                    Phase::Waiting if work.resumes_by == Some(By::Member) => ready += 1,
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
                     Phase::Ready => ready += 1,
                     _ => working += 1,
                 }
             }
-            if work.undecided {
+            if work.undecided || work.resumes_by == Some(By::Member) {
                 continue;
             }
             let reported = work.phase == Phase::Reported;
@@ -285,7 +286,10 @@ pub fn home(
             let holder = match work.phase {
                 Phase::Reported => reviewers.get(&work.task).cloned(),
                 Phase::Ready => None,
-                _ => thread.and_then(|t| t.session.clone()),
+                _ => work
+                    .resumer
+                    .clone()
+                    .unwrap_or_else(|| thread.and_then(|t| t.session.clone())),
             };
             let who = turn
                 .and_then(|t| t.who.clone())

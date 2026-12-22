@@ -76,6 +76,20 @@ fn wake_fixture(root: &std::path::Path) {
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+fn select(w: &Workspace, actor: &str) -> Value {
+    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "select", &w.endpoint])
+        .arg(w.credential(actor))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
 #[test]
 fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_takes_it() {
     let w = Workspace::new();
@@ -90,13 +104,14 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         .unwrap()
         .to_owned();
     let shown = w.show();
-    let source = shown["comments"]
+    let said = shown["comments"]
         .as_array()
         .unwrap()
         .iter()
         .find(|c| c["thread"] == thread)
-        .unwrap()["source"]
+        .unwrap()
         .clone();
+    let source = said["source"].clone();
     let basis = shown["threads"]
         .as_array()
         .unwrap()
@@ -388,5 +403,54 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
         "take-reopened",
         "cron-host",
         new["id"].as_str().unwrap(),
+    );
+    let sortie = w.show()["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == new["id"])
+        .unwrap()["current_sortie"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let new = new["id"].as_str().unwrap();
+    report(&w, "report-reopened", "cron-host", new, &sortie);
+    accept(
+        &w,
+        "accept-reopened",
+        "commander",
+        new,
+        "an open goal condition has no task. Ruled out by opening the next condition.",
+    );
+    w.apply(
+        "revise-reopened-away",
+        "commander",
+        json!({"operation":"revise","task":new,"expected":super::expected(&w,new),
+        "title":"Another result","requirements":"1. Check a third result",
+        "consumer":"commander","reason":"Change the planned outcome"}),
+    );
+    let taken = take(&w, "take-third", "cron-host", new);
+    let sortie = taken["result"]["key"].as_str().unwrap();
+    report(&w, "report-third", "cron-host", new, sortie);
+    accept(
+        &w,
+        "accept-third",
+        "commander",
+        new,
+        "the other result is missing.",
+    );
+    let wake_read = select(&w, "cron-host");
+    assert_eq!(wake_read["uncovered"]["condition"], condition);
+    assert_eq!(wake_read["uncovered"], w.show_as("cron-host")["uncovered"]);
+    w.apply(
+        "amend-goal-source",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":said["id"],"body":"A changed goal"}),
+    );
+    assert!(w.show_as("cron-host")["uncovered"].is_null());
+    let amended = select(&w, "cron-host");
+    assert!(
+        amended["uncovered"].is_null(),
+        "a wake must not open work from a goal its source changed: {amended}"
     );
 }

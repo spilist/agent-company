@@ -77,6 +77,8 @@ pub enum Command {
         resume_when: String,
         uncertain: bool,
         commit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<Vec<String>>,
     },
     Assess {
         task: String,
@@ -298,7 +300,16 @@ pub struct Report {
     pub commit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<Gate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<Prerequisite>,
     pub recorded_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Prerequisite {
+    pub task: String,
+    pub revision: u64,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -355,6 +366,15 @@ impl Task {
 
     pub fn requirements(&self) -> &TaskRevision {
         self.revisions.last().expect("task has an initial revision")
+    }
+
+    pub fn unchanged_since(&self, revision: u64) -> bool {
+        let now = self.requirements();
+        self.revisions.iter().any(|then| {
+            then.revision == revision
+                && then.requirements == now.requirements
+                && then.consumer == now.consumer
+        })
     }
 
     pub fn basis(&self, mission_revision: u64) -> Expected {

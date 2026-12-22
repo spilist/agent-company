@@ -17,6 +17,41 @@ pub fn cron_covers(gone: bool, tracked: bool, named: bool, recording: bool, late
     !gone && ((!tracked || named) || ((!recording && later) && fresh))
 }
 
+/// Hold the admission lock during the bounded wait for group registration.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_hold(registered: bool, expired: bool) -> bool {
+    !registered && !expired
+}
+
+/// Whether this wake may launch. `stopped` tasks are already clear of every slot that may be on
+/// them, so only `ready` tasks are weighed against launches still too young to have taken one.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_admit(stopped: u64, ready: u64, pending: u64) -> bool {
+    (0 < stopped) || (pending < ready)
+}
+
+/// Called only after validating the slot record and observing process activity.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_release(group_busy: bool, tree_busy: bool) -> bool {
+    !group_busy && !tree_busy
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_return(running: bool, waiting: bool) -> bool {
+    !running && !waiting
+}
+
+/// `answered`: the server found an unread message that may continue the wait.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_resume(running: bool, waiting: bool, answered: bool) -> bool {
+    running || (waiting && answered)
+}
+
 /// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry is never owned by ac, and revocation removes only an entry ac previously added.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -781,6 +816,11 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "cron_quiet" => cron_quiet(Case::read(&args[0]), Case::read(&args[1])).show(),
         "cron_covers" => cron_covers(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "cron_hold" => cron_hold(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_admit" => cron_admit(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "cron_release" => cron_release(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_return" => cron_return(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_resume" => cron_resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "trust_add" => trust_add(Case::read(&args[0]), Case::read(&args[1])).show(),
         "trust_remove" => trust_remove(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "resume" => resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
