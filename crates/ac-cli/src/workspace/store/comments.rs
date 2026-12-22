@@ -16,7 +16,46 @@ pub(in crate::workspace) fn read_comments<C>(
     )
 }
 
+pub(super) fn body(db: &Connection, id: &str) -> Result<String> {
+    Ok(db
+        .prepare_cached(
+            "SELECT coalesce((SELECT body FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.body)
+             FROM workspace_comments c WHERE c.id=?1",
+        )?
+        .query_row([id], |row| row.get(0))?)
+}
+
 pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Result<Vec<Comment>> {
+    comments_where(
+        tx,
+        "c.sequence IN (SELECT sequence FROM workspace_comments
+             WHERE thread IN (SELECT t.id FROM json_each(?1) j JOIN workspace_threads t ON t.id=j.value))",
+        ids,
+    )
+}
+
+/// The first message of each conversation, whole.
+pub(super) fn openings(
+    tx: &Connection,
+    threads: &[Thread],
+    viewer: Option<&str>,
+) -> Result<Vec<Comment>> {
+    let mut ids = Vec::new();
+    for thread in threads {
+        ids.extend(super::reach::opening(tx, viewer, &thread.id)?);
+    }
+    comments_by_id(tx, &ids)
+}
+
+pub(in crate::workspace) fn comments_by_id(
+    tx: &Connection,
+    ids: &[String],
+) -> Result<Vec<Comment>> {
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    comments_where(tx, "c.id IN (SELECT value FROM json_each(?1))", &ids)
+}
+
+fn comments_where(tx: &Connection, wanted: &str, ids: &[&str]) -> Result<Vec<Comment>> {
     // Order narrow sequence numbers before loading message bodies and attachments.
     let mut comments = Vec::new();
     let mut statement = tx.prepare(&format!(
@@ -25,8 +64,7 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
                 c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
          FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
          LEFT JOIN workspace_amendments a ON a.sequence=latest.seq
-         WHERE c.sequence IN (SELECT sequence FROM workspace_comments
-                              WHERE thread IN (SELECT t.id FROM json_each(?1) j JOIN workspace_threads t ON t.id=j.value))
+         WHERE {wanted}
          ORDER BY c.sequence",
         amendments::FIELDS,
     ))?;
@@ -106,7 +144,7 @@ pub(super) fn preview(
     }
     let mut order: BTreeMap<String, Brief> = BTreeMap::new();
     let mut chosen: BTreeSet<String> = BTreeSet::new();
-    if screen.include_relays {
+    if screen.scope.is_none() {
         let mut relays = tx.prepare(
             "SELECT id,thread FROM workspace_comments
              WHERE id GLOB 'mcp-*' AND json_extract(source,'$.record.relay')=1",
@@ -120,8 +158,8 @@ pub(super) fn preview(
         }
     }
     let mut statement =
-        tx.prepare("SELECT sequence,id,thread,actor FROM workspace_comments ORDER BY sequence")?;
-    let mut rows = statement.query([])?;
+        tx.prepare("SELECT sequence,id,thread,actor FROM workspace_comments WHERE thread IN (SELECT value FROM json_each(?1)) ORDER BY thread,sequence")?;
+    let mut rows = statement.query([serde_json::to_string(&visible)?])?;
     while let Some(row) = rows.next()? {
         let id: String = row.get(1)?;
         let thread: String = row.get(2)?;
@@ -294,7 +332,7 @@ pub(super) fn preview(
             Some(a) => a.body.clone(),
             None => row.get("original")?,
         };
-        let relay = if (screen.include_relays || selected == Some(thread.as_str()))
+        let relay = if (screen.scope.is_none() || selected == Some(thread.as_str()))
             && source.record["relay"] == true
         {
             let key = amended

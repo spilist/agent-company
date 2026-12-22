@@ -27,6 +27,8 @@ use tower_http::{
 };
 
 mod clock;
+#[cfg(test)]
+mod compare_tests;
 mod drafts;
 mod first;
 mod fold;

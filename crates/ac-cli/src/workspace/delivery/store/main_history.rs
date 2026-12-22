@@ -1,5 +1,6 @@
 use crate::workspace::Result;
 use rusqlite::Connection;
+use std::collections::HashSet;
 
 const HISTORY: &str = include_str!("../main_history.sql");
 
@@ -10,8 +11,26 @@ const HISTORY: &str = include_str!("../main_history.sql");
 /// connection and roll back with the caller's transaction. Call it with no
 /// statement open on the connection, since it registers `responder` again.
 pub(in crate::workspace) fn ensure(db: &Connection) -> Result<()> {
+    ensure_for(db, None)
+}
+
+/// As `ensure`, with only the returns and receipts of these conversations.
+pub(super) fn ensure_for(db: &Connection, only: Option<&HashSet<String>>) -> Result<()> {
     register(db)?;
-    Ok(db.execute_batch(HISTORY)?)
+    let mut within = "";
+    if let Some(only) = only {
+        db.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS delivery_reach(thread TEXT PRIMARY KEY) WITHOUT ROWID;
+             DELETE FROM delivery_reach;",
+        )?;
+        let mut insert = db.prepare("INSERT INTO delivery_reach VALUES (?1)")?;
+        for thread in only {
+            insert.execute([thread])?;
+        }
+        within =
+            "AND json_extract(request,'$.command.thread') IN (SELECT thread FROM delivery_reach)";
+    }
+    Ok(db.execute_batch(&HISTORY.replace("/*reach*/", within))?)
 }
 
 pub(in crate::workspace) fn ensure_binds(db: &Connection) -> Result<()> {

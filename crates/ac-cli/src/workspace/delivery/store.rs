@@ -11,7 +11,7 @@ use crate::{
     workspace::{Result, generated as ws_generated, images, store, threads, types::Thread},
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use std::{fs, path::Path, time::Duration};
+use std::{collections::HashSet, fs, path::Path, time::Duration};
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
@@ -41,15 +41,31 @@ pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
         .collect::<Result<_>>()
 }
 
+/// What a narrow answer reads: these conversations, and any message that decides whether one of
+/// these workers is told as stopped.
+#[derive(Clone, Copy)]
+pub struct Only<'a> {
+    pub threads: &'a HashSet<String>,
+    pub owners: &'a HashSet<&'a str>,
+}
+
 pub fn project(
     db: &Connection,
     session: Option<&str>,
     every: &[Thread],
+    only: Option<Only<'_>>,
     detail: bool,
 ) -> Result<Projection> {
+    let threads = only
+        .map(|only| serde_json::to_string(only.threads))
+        .transpose()?;
+    let wanted = match only {
+        Some(_) => "thread IN (SELECT value FROM json_each(?2)) AND (?1 IS NULL OR session=?1)",
+        None => "?2 IS NULL AND (?1 IS NULL OR session=?1)",
+    };
     let attempts = db
-        .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries WHERE ?1 IS NULL OR session=?1 ORDER BY rowid")?
-        .query_map([session], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .prepare(&format!("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries WHERE {wanted} ORDER BY rowid"))?
+        .query_map(params![session, threads], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .map(|row| {
             let (document, sent_at, seen_at, problem) = row?;
             Ok(Attempt {
@@ -68,7 +84,34 @@ pub fn project(
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every, false, detail, |thread, id| {
+    // What waits for a main that cannot be reached is counted over every conversation.
+    let main = crate::workspace::lifecycle::main_session(db)?;
+    let blocked = receivers.iter().any(|seen| {
+        Some(&seen.session) == main.as_ref()
+            && (generated::receiver_blocked(seen.receiver, Refusal::Absent)
+                || !seen.refused.is_empty())
+    });
+    // Another receiver's refused message needs no earlier main's receipt (`incoming`).
+    let only = only.filter(|_| !blocked).and_then(|only| {
+        // A stop is told only while a message waits for the worker, in any conversation.
+        let troubled = receivers.iter().filter(|seen| {
+            only.owners.contains(seen.session.as_str())
+                && crate::workspace::board::told(seen).is_some()
+        });
+        let mut threads = only.threads.clone();
+        for seen in troubled {
+            if Some(&seen.session) == main.as_ref() {
+                return None;
+            }
+            let own = every
+                .iter()
+                .filter(|t| t.session.as_ref() == Some(&seen.session));
+            threads.extend(own.map(|t| t.id.clone()));
+        }
+        Some(threads)
+    });
+    let only = only.as_ref();
+    let pending = pending_for(db, session, every, only, false, detail, |thread, id| {
         if threads::held(db, thread)? == 0 {
             return Ok(None);
         }
@@ -123,22 +166,22 @@ pub fn of_session(db: &Connection, whole: &Projection, session: &str) -> Result<
     })
 }
 
+fn thread_of(db: &Connection, message: &str) -> Result<Option<String>> {
+    let thread = "SELECT thread FROM workspace_comments WHERE id=?1";
+    Ok(db.query_row(thread, [message], |r| r.get(0)).optional()?)
+}
+
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
     if seen.refused.is_empty() {
         return Ok(Refusal::Absent);
     }
+    // Finds the one message by its id instead of reading its whole conversation.
     let mut found = db.prepare_cached(&format!(
-        "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
+        "SELECT 1 {} AND c.id=?3 AND c.latest_digest=?4",
+        UNREAD.replacen("WHERE thread=?1", "WHERE +thread=?1", 1)
     ))?;
     for message in &seen.refused {
-        let thread: Option<String> = db
-            .query_row(
-                "SELECT thread FROM workspace_comments WHERE id=?1",
-                [&message.id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(thread) = thread
+        if let Some(thread) = thread_of(db, &message.id)?
             && found.exists(params![thread, seen.session, message.id, message.digest])?
         {
             return Ok(seen

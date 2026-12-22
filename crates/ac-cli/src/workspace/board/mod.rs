@@ -2,6 +2,7 @@ mod derived;
 pub(super) mod generated;
 mod stops;
 mod waiting;
+pub(in crate::workspace) use stops::told;
 pub use stops::{UNKNOWN, requests, stops};
 pub use waiting::{Wait, pulse, waiting};
 pub(super) use waiting::{queue_steps, recorded_wait};
@@ -33,17 +34,19 @@ const READINGS_AREA: &str = "company";
 /// areas, the board of everything else, then the finished goals. Each conversation is on exactly
 /// one board, its goal's or the one of everything else.
 pub fn boards(
-    journal: &Journal,
-    threads: &[ThreadView],
+    threads: &[Thread],
+    goal_of: &HashMap<&str, &str>,
     goals: &[Goal],
     readings: &[Condition],
     repositories: &[Shown],
     retro_threads: &[String],
 ) -> Boards {
-    let works = works(journal);
-    let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
-    let goal_of =
-        |view: &ThreadView| generated::goal_of(&object(&view.thread.target), &missions, &works);
+    let goal_of = |id: &str| goal_of.get(id).map(|goal| (*goal).to_owned());
+    let mut drawn: HashMap<Option<String>, Vec<String>> = HashMap::new();
+    for thread in threads {
+        let board = generated::board_of(&goal_of(&thread.id));
+        drawn.entry(board).or_default().push(thread.id.clone());
+    }
     let claims: Vec<_> = goals
         .iter()
         .filter_map(|goal| {
@@ -68,11 +71,10 @@ pub fn boards(
                 kind: "goal",
                 repository: Some(goal.repository.clone()),
                 title: goal.title.clone(),
-                threads: threads
-                    .iter()
-                    .filter(|t| generated::board_of(&goal_of(t)).as_deref() == Some(&goal.mission))
-                    .map(|t| t.thread.id.clone())
-                    .collect(),
+                threads: drawn
+                    .get(&Some(goal.mission.clone()))
+                    .cloned()
+                    .unwrap_or_default(),
                 goals: vec![],
                 readings: vec![],
             })
@@ -111,11 +113,7 @@ pub fn boards(
         kind: "other",
         repository: None,
         title: "Everything else".into(),
-        threads: threads
-            .iter()
-            .filter(|t| generated::board_of(&goal_of(t)).is_none())
-            .map(|t| t.thread.id.clone())
-            .collect(),
+        threads: drawn.get(&None).cloned().unwrap_or_default(),
         goals: vec![],
         readings: vec![],
     });
@@ -136,7 +134,7 @@ pub fn boards(
             .count() as u64,
         threads: threads
             .iter()
-            .filter(|t| generated::area_of(&goal_of(t), &claims).is_none())
+            .filter(|t| generated::area_of(&goal_of(&t.id), &claims).is_none())
             .count() as u64,
     };
     Boards { list, no_area }
@@ -171,6 +169,18 @@ fn object(target: &Target) -> Option<String> {
     }
 }
 
+/// When the journal last wrote about any of these objects, in milliseconds; `None` for a time that
+/// cannot be read. Repeated times count once.
+fn changes(db: &Connection, objects: &[String]) -> Result<Vec<Option<u64>>> {
+    db.prepare_cached(
+            "SELECT DISTINCT CAST(ROUND((julianday(json_extract(receipt,'$.recorded_at'))-2440587.5)*86400000.0) AS INTEGER)
+             FROM journal WHERE object IN (SELECT value FROM json_each(?1))",
+        )?
+        .query_map([serde_json::to_string(objects)?], |r| r.get::<_, Option<i64>>(0))?
+        .map(|at| Ok(at?.and_then(|at| u64::try_from(at).ok())))
+        .collect()
+}
+
 fn interpretation(
     times: &mut Times,
     thread: &Thread,
@@ -185,12 +195,7 @@ fn interpretation(
         &generated::named(&thread.id, &object(&thread.target), &links, interpretations),
         journal,
     );
-    let mut entries = vec![];
-    for receipt in &sources.changes {
-        if objects.contains(&receipt.object) {
-            entries.push(times.millis(&receipt.recorded_at)?);
-        }
-    }
+    let entries = changes(times.db, &objects)?;
     Ok(Some(Interpretation {
         frame: frame.id.clone(),
         current: generated::frame_current(
@@ -206,7 +211,6 @@ pub struct Sources<'a> {
     pub actor: Option<&'a str>,
     pub reviewers: &'a HashMap<String, String>,
     pub journal: &'a Journal,
-    pub changes: Vec<&'a crate::journal::types::Receipt>,
     pub frames: &'a [Frame],
     pub interpretations: &'a [Value],
     pub questions: &'a [QuestionView],
@@ -252,6 +256,12 @@ pub fn threads(
                 .chain(c.session.clone())
         })
         .collect();
+    let tasks: HashMap<_, _> = sources
+        .journal
+        .tasks
+        .iter()
+        .map(|t| (t.id.as_str(), t))
+        .collect();
     let commander = sources.actor == Some("commander");
     let seen = fold::Seen::load(db, commander)?;
     threads
@@ -263,7 +273,7 @@ pub fn threads(
                 .as_ref()
                 .and_then(|i| sources.frames.iter().find(|f| f.id == i.frame));
             let task = match &thread.target {
-                Target::Task { id } => sources.journal.tasks.iter().find(|t| t.id == *id),
+                Target::Task { id } => tasks.get(id.as_str()).copied(),
                 _ => None,
             };
             let adopted = sources

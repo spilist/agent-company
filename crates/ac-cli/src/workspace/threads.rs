@@ -82,41 +82,97 @@ pub fn subject_same(db: &Connection, thread: &str, basis: &wiki::Basis) -> Resul
 }
 
 pub fn basis(db: &Connection, thread: &str) -> Result<wiki::Basis> {
-    let context_revision: i64 = db.query_row(
+    let revision: i64 = db.query_row(
         "SELECT revision FROM workspace_threads WHERE id=?1",
         [thread],
         |r| r.get(0),
     )?;
+    let load = |id: &str| -> Result<u64> {
+        let mission: Mission =
+            journal::store::load(db, "SELECT document FROM missions WHERE id=?1", id)?;
+        Ok(mission.current().revision)
+    };
+    basis_at(
+        db,
+        thread,
+        (u64::try_from(revision)?, &target(db, thread)?),
+        |id| {
+            let task: Task =
+                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", id)?;
+            Ok((task.basis(load(&task.mission)?), task.latest_report))
+        },
+        load,
+    )
+}
+
+fn basis_at(
+    db: &Connection,
+    thread: &str,
+    (context_revision, target): (u64, &Target),
+    task: impl Fn(&str) -> Result<(journal::types::Expected, Option<String>)>,
+    mission: impl Fn(&str) -> Result<u64>,
+) -> Result<wiki::Basis> {
     let mut basis = wiki::Basis {
-        context_revision: u64::try_from(context_revision)?,
+        context_revision,
         coverage: coverage(db, thread)?,
         previous: wiki::head(db, thread)?,
         task: None,
         mission_revision: None,
     };
-    match target(db, thread)? {
+    match target {
         Target::Task { id } => {
-            let task: Task =
-                journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-            let mission: Mission = journal::store::load(
-                db,
-                "SELECT document FROM missions WHERE id=?1",
-                &task.mission,
-            )?;
-            basis.task = Some(wiki::TaskBasis {
-                expected: task.basis(mission.current().revision),
-                report: task.latest_report,
-            });
+            let (expected, report) = task(id)?;
+            basis.task = Some(wiki::TaskBasis { expected, report });
         }
-        Target::Mission { id } => {
-            let mission: Mission =
-                journal::store::load(db, "SELECT document FROM missions WHERE id=?1", &id)?;
-            basis.mission_revision = Some(mission.current().revision);
-        }
+        Target::Mission { id } => basis.mission_revision = Some(mission(id)?),
         _ => (),
     }
     Ok(basis)
 }
+/// Every conversation without its message coverage, which `fill` reads for the ones a board shows.
+pub fn outline(db: &Connection) -> Result<Vec<Thread>> {
+    let holds: std::collections::HashMap<String, i64> = db
+        .prepare("SELECT thread,seconds FROM workspace_holds")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    rows(
+        db,
+        |id| Ok(u64::try_from(holds.get(id).copied().unwrap_or(0))?),
+        |_, _| Ok(ConversationBasis::default()),
+    )
+}
+
+pub fn fill(db: &Connection, journal: &journal::Journal, threads: &mut [Thread]) -> Result<()> {
+    let revisions: std::collections::HashMap<_, _> = journal
+        .missions
+        .iter()
+        .map(|m| (m.id.as_str(), m.current().revision))
+        .collect();
+    let tasks: std::collections::HashMap<_, _> =
+        journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+    let mission = |id: &str| -> Result<u64> { Ok(*revisions.get(id).ok_or("Missing mission")?) };
+    for thread in threads {
+        let basis = basis_at(
+            db,
+            &thread.id,
+            (thread.revision, &thread.target),
+            |id| {
+                let task = tasks.get(id).ok_or("Missing task")?;
+                Ok((
+                    task.basis(mission(&task.mission)?),
+                    task.latest_report.clone(),
+                ))
+            },
+            mission,
+        )?;
+        thread.context = ConversationBasis {
+            coverage: basis.coverage.clone(),
+            basis,
+        };
+    }
+    Ok(())
+}
+
 pub fn all(db: &Connection) -> Result<Vec<Thread>> {
     read(db, |id, _| {
         let basis = basis(db, id)?;
@@ -130,6 +186,14 @@ pub fn all(db: &Connection) -> Result<Vec<Thread>> {
 /// Routing and holds are shared. Only a conversation view needs message coverage and wiki heads.
 pub fn read<C>(
     db: &Connection,
+    context: impl Fn(&str, &Target) -> Result<C>,
+) -> Result<Vec<Thread<C>>> {
+    rows(db, |id| held(db, id), context)
+}
+
+fn rows<C>(
+    db: &Connection,
+    held: impl Fn(&str) -> Result<u64>,
     context: impl Fn(&str, &Target) -> Result<C>,
 ) -> Result<Vec<Thread<C>>> {
     let rows = db
@@ -148,7 +212,7 @@ pub fn read<C>(
     rows.into_iter()
         .map(|(id, target, revision, generation, session, route_role)| {
             let target = serde_json::from_str(&target)?;
-            let hold_seconds = held(db, &id)?;
+            let hold_seconds = held(&id)?;
             Ok(Thread {
                 context: context(&id, &target)?,
                 id,

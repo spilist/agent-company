@@ -14,6 +14,9 @@ pub struct ScreenProgress {
     pub readers: Vec<super::history::Reader>,
     pub uncovered: Vec<String>,
     pub recent: Vec<String>,
+    /// For one board: the titles of what it leaves out, and each goal's newest reports.
+    pub labels: Value,
+    pub recent_reports: std::collections::BTreeSet<String>,
 }
 
 pub(in crate::workspace) fn comment_cursors(
@@ -117,11 +120,22 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
     if let Some(row) = value.as_object_mut() {
         row.remove("work_sources");
     }
-    trim(&mut value, selected);
+    trim(
+        &mut value,
+        selected,
+        &shown
+            .screen_progress
+            .map(|row| row.recent_reports)
+            .unwrap_or_default(),
+    );
     Ok(value)
 }
 
-pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
+pub(super) fn trim(
+    value: &mut Value,
+    selected: Option<&str>,
+    recent: &std::collections::BTreeSet<String>,
+) {
     let linked = linked_tasks(value, selected);
     let target = value["threads"]
         .as_array()
@@ -271,7 +285,7 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
             reply["body_preview"] = Value::Bool(true);
         }
     }
-    trim_tasks(value, selected, target.as_ref(), &linked);
+    trim_tasks(value, selected, target.as_ref(), &linked, recent);
     narrow_to_open_work(value, selected);
 }
 

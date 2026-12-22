@@ -1,11 +1,11 @@
-use super::{Boards, Goal, ThreadView, generated};
+use super::{Boards, Goal, generated};
 use crate::journal::generated::Phase;
 use crate::workspace::{
     brief::Brief,
     delivery::generated::Receiver,
     perf::Installed,
     promises::Promise,
-    types::{Condition, Level, Wip},
+    types::{Condition, Level, Thread, Wip},
 };
 use serde::Serialize;
 
@@ -180,20 +180,20 @@ fn result(mission: &str, last: &super::PulseResult) -> HomeResult {
 #[allow(clippy::too_many_arguments)]
 pub fn home(
     goals: &[Goal],
-    threads: &[ThreadView],
+    threads: &[Thread],
     promises: &[Promise],
     conditions: &[Condition],
     boards: &Boards,
-    brief: &Brief,
+    main: Option<&str>,
     wip: &Wip,
     installed: Option<&Installed>,
     reviewers: &std::collections::HashMap<String, String>,
 ) -> Home {
     let task_thread: std::collections::HashMap<&str, _> = threads
         .iter()
-        .filter_map(|view| match &view.thread.target {
-            crate::workspace::types::Target::Task { id } if id == &view.thread.id => {
-                Some((id.as_str(), &view.thread))
+        .filter_map(|thread| match &thread.target {
+            crate::workspace::types::Target::Task { id } if id == &thread.id => {
+                Some((id.as_str(), thread))
             }
             _ => None,
         })
@@ -292,10 +292,7 @@ pub fn home(
                 .or(holder)
                 .filter(|w| !w.is_empty());
             let main = turn.map_or_else(
-                || {
-                    who.as_deref()
-                        .is_some_and(|w| brief.main_session.as_deref() == Some(w))
-                },
+                || who.as_deref().is_some_and(|w| main == Some(w)),
                 |t| t.main,
             );
             blocked.push(HomeBlock {
@@ -373,30 +370,14 @@ pub fn home(
         .iter()
         .find(|b| b.kind == "area" && !b.readings.is_empty())
         .map(|b| b.key.clone());
-    let main_pending: u64 = brief
-        .waiting_delivery
-        .iter()
-        .filter_map(|p| p["count"].as_u64())
-        .sum();
-    let main_receiver = brief.main_receiver.as_ref().and_then(|r| {
-        (main_pending > 0 && r.blocked).then(|| HomeMainReceiver {
-            session: r.session.clone(),
-            receiver: r.receiver,
-            label: r.label.clone(),
-            detail: r.detail.clone(),
-            action: r.action.clone(),
-            pending: main_pending,
-            observed_at: r.observed_at.clone(),
-        })
-    });
     Home {
         promises,
         recent,
         goals: home_goals,
         blocked,
         stalled: HomeStalled {
-            main_missing: brief.main_session.is_none(),
-            main_receiver,
+            main_missing: main.is_none(),
+            main_receiver: None,
             wip_full: wip.full,
             wip_open: wip.open_goals,
             wip_limit: wip.max_open_goals,
@@ -418,6 +399,26 @@ pub fn home(
         requests: vec![],
         requests_more: 0,
     }
+}
+
+/// The main nobody can reach while messages wait for it.
+pub fn stuck(brief: &Brief) -> Option<HomeMainReceiver> {
+    let main_pending: u64 = brief
+        .waiting_delivery
+        .iter()
+        .filter_map(|p| p["count"].as_u64())
+        .sum();
+    brief.main_receiver.as_ref().and_then(|r| {
+        (main_pending > 0 && r.blocked).then(|| HomeMainReceiver {
+            session: r.session.clone(),
+            receiver: r.receiver,
+            label: r.label.clone(),
+            detail: r.detail.clone(),
+            action: r.action.clone(),
+            pending: main_pending,
+            observed_at: r.observed_at.clone(),
+        })
+    })
 }
 
 #[cfg(test)]

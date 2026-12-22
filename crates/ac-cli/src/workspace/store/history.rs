@@ -71,8 +71,6 @@ fn owed_replies(tx: &Connection, session: Option<&str>) -> Result<Vec<workspace:
     Ok(owed_replies)
 }
 
-// The primary key is (session, comment). Walk it once in session order
-// instead of scanning every acknowledgement for each visible comment.
 fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
     if comments.is_empty() {
         return Ok(());
@@ -85,9 +83,11 @@ fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
         })
         .collect();
     let mut statement = db.prepare(
-        "SELECT comment,session,amendment FROM workspace_acknowledgements ORDER BY session",
+        "SELECT comment,session,amendment FROM workspace_acknowledgements
+         WHERE comment IN (SELECT value FROM json_each(?1)) ORDER BY comment,session",
     )?;
-    let mut rows = statement.query([])?;
+    let ids = serde_json::to_string(&visible.keys().collect::<Vec<_>>())?;
+    let mut rows = statement.query([ids])?;
     while let Some(row) = rows.next()? {
         if let Some((latest, readers)) = visible.get_mut(row.get_ref(0)?.as_str()?) {
             let held = u64::try_from(row.get::<_, i64>(2)?).ok();
@@ -167,11 +167,7 @@ fn journal_with(
     Ok(journal)
 }
 
-pub(super) fn frame_receipts(tx: &Connection) -> Result<Vec<journal::types::Receipt>> {
-    journal::store::query(tx, "SELECT receipt FROM journal ORDER BY sequence", [])
-}
-
-fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<()> {
+pub(super) fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<()> {
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
         revision.amended = workspace::amendments::later(tx, &revision.source)?;
     }

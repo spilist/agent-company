@@ -143,8 +143,18 @@ pub(in crate::workspace) fn questions<C>(
         .prepare("SELECT id,thread FROM workspace_questions ORDER BY sequence")?
         .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    ids.into_iter()
-        .filter(|(_, t)| threads.iter().any(|thread| thread.id == *t))
-        .map(|(id, _)| question(db, &id, viewer))
-        .collect()
+    views(
+        db,
+        ids.into_iter()
+            .filter(|(_, t)| threads.iter().any(|thread| thread.id == *t)),
+        viewer,
+    )
+}
+
+pub(in crate::workspace) fn views(
+    db: &Connection,
+    ids: impl Iterator<Item = (String, String)>,
+    viewer: Option<&str>,
+) -> Result<Vec<QuestionView>> {
+    ids.map(|(id, _)| question(db, &id, viewer)).collect()
 }
