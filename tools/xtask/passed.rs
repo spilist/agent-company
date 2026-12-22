@@ -73,7 +73,7 @@ impl Book {
         Self::at(Path::new(RECORDS), forced, hosted())
     }
 
-    fn at(dir: &Path, forced: bool, hosted: bool) -> Result<Option<Self>> {
+    pub fn at(dir: &Path, forced: bool, hosted: bool) -> Result<Option<Self>> {
         if hosted {
             return Ok(None);
         }
