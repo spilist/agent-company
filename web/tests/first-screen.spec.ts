@@ -1813,7 +1813,7 @@ for (const known of [true, false]) test(`an edit names the text it replaces ${kn
     expect('expected_digest' in sent.postDataJSON().command).toBe(known);
     await expect(pane(page).locator('article.message', { hasText: 'My better words' })).toBeVisible();
     await expect(pane(page).getByRole('textbox', { name: 'Edit message' })).toHaveCount(0);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
 
 test('a goal read alone on a phone shows that its outcome is awaited, then the outcome', async ({ browser }) => {
