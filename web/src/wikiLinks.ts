@@ -1,4 +1,5 @@
 import { inferPage } from './repository.generated.ts';
+import { labelOf } from './boardScope.ts';
 import { addressOf, placeOf, threadTitle, type Listing, type Question } from './workspace.ts';
 
 export const wikiAddress = (root: string, id: string) => `${root}?wiki=${encodeURIComponent(id)}`;
@@ -6,9 +7,10 @@ export const publication = <D extends Listing>(data: D, id: string): D['wiki']['
 
 export function conversation(data: Listing, root: string, id: string, question?: string) {
   const thread = data.threads.find(t => t.id === id);
-  if (!thread) return;
+  const label = thread ? undefined : labelOf(data, id);
+  if (!thread && !label) return;
   const query = question ? `?decision=${encodeURIComponent(question)}` : '?conversation';
-  return { title: threadTitle(data, thread), href: addressOf(data, root, placeOf(data, thread), id) + query };
+  return { title: thread ? threadTitle(data, thread) : label!.title, href: addressOf(data, root, thread ? placeOf(data, thread) : label!.board, id) + query };
 }
 
 export function mentions(data: Listing, root: string, text: string, explicit = false) {

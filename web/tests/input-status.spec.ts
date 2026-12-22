@@ -337,3 +337,134 @@ test('a decision shows main and owner delivery independently beside the answer o
     await page.screenshot({ path: info.outputPath('recovered.png') });
   } finally { await f.close(); }
 });
+
+test('a stale phone board never offers the previous login’s drafts and recovers the new owner’s drafts', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Shared conversation', session: 'fixture-codex' })).result.thread;
+    const opener = (await f.state()).comments.find(c => c.thread === thread)!;
+    await f.apply('commander', { operation: 'amend', thread, comment: opener.id, body: 'Corrected opener' });
+    for (const label of ['Earlier', 'Middle', 'Latest']) {
+      await f.apply('commander', { operation: 'comment', thread, body: label + ' history ' + 'x'.repeat(40000) });
+    }
+    const middle = page.getByRole('article').filter({ hasText: 'Middle history' });
+    await f.keep('commander', 'mine', 0, { operation: 'comment', thread, body: 'First private draft' });
+    await f.keep('fixture-codex', 'theirs', 0, { operation: 'comment', thread, body: 'Second private draft' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.openAuthenticated(page, `/agent-company/other/${thread}`);
+    const written = page.getByRole('group', { name: 'Written message', exact: true });
+    await expect(written).toContainText('First private draft');
+    await expect(middle).toHaveCount(1);
+    let initial: Record<string, string> | undefined;
+    await page.route('**/api/state', route => route.fulfill({ status: 401 }), { times: 1 });
+    await wake(page); await expect(page.getByLabel('Access key', { exact: true })).toBeVisible();
+    let stale = true;
+    await page.route('**/api/state', async route => {
+      const headers = route.request().headers();
+      initial ??= headers;
+      expect(headers['ac-scope']).toBe('other');
+      if (headers['if-none-match'] === '"held"') return route.fulfill({ status: 304, headers: { etag: '"held"' } });
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), etag: (await response.json()).screen_pending ? response.headers().etag : '"held"', 'ac-stale': stale ? '1' : '0' } });
+    });
+    const key = await readFile(join(f.store, 'credentials/fixture-codex.key'), 'utf8');
+    await page.getByLabel('Access key', { exact: true }).fill(key.trim());
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
+    await expect(written).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Send .* written/ })).toHaveCount(0);
+    await expect(middle).toHaveCount(1);
+    expect(initial?.['ac-after']).toBeUndefined();
+    expect(initial?.['ac-after-amendment']).toBe('0');
+    stale = false;
+    await wake(page);
+    await expect(written).toContainText('Second private draft');
+    expect((await f.state()).drafts?.map(d => d.id)).toEqual(['mine']);
+  } finally { await f.closeRouted(page); }
+});
+
+test('a phone rereads a stale first view at once, so an answered decision does not stay waiting', async ({ page, browser }) => {
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page, 'Choose a day.');
+    await f.enroll();
+    const question = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which day?', options: ['Friday'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const view = () => fetch(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'first' } });
+    let before = '';
+    await expect.poll(async () => { before = await (await view()).text(); return before.includes('Which day?'); }).toBe(true);
+    const asked = (await f.state()).questions.find(q => q.id === question)!;
+    await f.apply('commander', { operation: 'answer', thread, question, basis: asked.response_basis, body: 'Friday' });
+    await expect.poll(async () => (await (await view()).json()).decisions.length).toBe(0);
+    const touch = await phone.newPage();
+    await touch.clock.install();
+    await touch.goto(`${f.origin}/agent-company/`);
+    await touch.getByLabel('Access key', { exact: true }).fill(f.token);
+    await touch.clock.pauseAt(Date.now() + 60000);
+    await touch.route('**/api/state', route => route.fulfill({ body: before, contentType: 'application/json', headers: { ETag: '"before"', 'AC-Stale': '1' } }), { times: 1 });
+    await touch.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(touch.getByText('No decision is waiting for you.')).toBeVisible();
+  } finally { await phone.close(); await f.close(); }
+});
+
+test('a receipt recorded after two long messages shows on the older one, open or closed', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page, 'The first request.');
+    await f.enroll();
+    await f.apply('commander', { operation: 'comment', thread, body: 'Read this one.' });
+    for (const n of [1, 2]) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Long ${n} ${'x'.repeat(40000)}` });
+    const row = (body: string) => page.getByRole('article').filter({ hasText: body }).filter({ has: page.getByLabel('Message options') }).last();
+    const receipt = (body: string) => row(body).locator('.source .muted').first();
+    const acknowledge = async (body: string) => {
+      const message = (await f.state()).comments.find(c => c.body === body)!;
+      await f.apply('fixture-codex', { operation: 'acknowledge', thread, comment: message.id, digest: message.source.snapshot });
+    };
+    await wake(page);
+    await expect(row('Long 2')).toBeVisible();
+    await expect(receipt('Read this one.')).toContainText('No recipient recorded yet');
+    await acknowledge('Read this one.');
+    await wake(page);
+    await expect(receipt('Read this one.')).toContainText('Recorded for');
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await acknowledge('The first request.');
+    await wake(page);
+    await page.locator(`article[data-thread="${thread}"] .note-content`).click();
+    await expect(receipt('Read this one.')).toContainText('Recorded for');
+    await expect(receipt('The first request.')).toContainText('Recorded for');
+  } finally { await f.close(); }
+});
+
+test('an older cached board never takes back a correction the phone already read', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Shared conversation', session: 'fixture-codex' })).result.thread as string;
+    const said = (await f.apply('commander', { operation: 'comment', thread, body: 'Meet on Friday.' })).key as string;
+    for (const n of [1, 2]) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Long ${n} ${'x'.repeat(40000)}` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.openAuthenticated(page, '/agent-company/other');
+    const note = page.locator(`article[data-thread="${thread}"] .note-content`);
+    await expect(note).toBeVisible();
+    const old = await (await fetch(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '1', 'AC-Scope': 'other' } })).text();
+    expect(old).toContain('Meet on Friday.');
+    await f.apply('commander', { operation: 'amend', thread, comment: said, body: 'Meet on Monday.' });
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await note.click();
+    await expect(pane.getByText('Meet on Monday.')).toBeVisible();
+    await expect(pane.getByRole('article').filter({ hasText: 'Long 1' })).toHaveCount(1);
+    let replayed = 0;
+    await page.route('**/api/state', route => { if (route.request().headers()['ac-thread']) return route.continue(); replayed++; return route.fulfill({ body: old, contentType: 'application/json', headers: { ETag: '"old"', 'AC-Stale': '1' } }); });
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await expect.poll(() => replayed).toBeGreaterThan(1);
+    await note.click();
+    await wake(page);
+    await page.waitForTimeout(1500);
+    await wake(page);
+    await expect(pane.getByText('Meet on Monday.')).toBeVisible();
+    await expect(pane.getByText('Meet on Friday.', { exact: true })).toBeHidden();
+  } finally { await f.closeRouted(page); }
+});
