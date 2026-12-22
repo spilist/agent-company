@@ -1,4 +1,4 @@
-use super::{Result, brief::OpenWork, delivery, mcp::LABEL as QUOTE_LABEL, threads};
+use super::{Result, brief::OpenWork, mcp::LABEL as QUOTE_LABEL, threads};
 use crate::journal;
 use rusqlite::Connection;
 use serde::Serialize;
@@ -7,6 +7,7 @@ use serde::Serialize;
 pub struct Officer {
     pub state: &'static str,
     pub left: Vec<Left>,
+    pub more: usize,
     pub latest: Option<Latest>,
 }
 
@@ -69,18 +70,19 @@ fn origin(actor: &str, body: &str) -> &'static str {
     }
 }
 
+const LEFT_LIMIT: usize = 20;
+
 pub(super) fn project(
     db: &Connection,
     journal: &journal::Journal,
     main: Option<&str>,
 ) -> Result<Officer> {
-    delivery::main_history::ensure(db)?;
     let mut stmt = db.prepare(&format!(
         "WITH replies AS (
             SELECT o.source,MIN(c.sequence) AS first_reply
             FROM workspace_message_outcomes o
-            JOIN delivery_posts s ON s.id=o.source AND s.thread=o.thread
-            JOIN delivery_posts c ON c.id=o.reference AND c.thread=o.thread
+            CROSS JOIN delivery_posts s ON s.id=o.source AND s.thread=o.thread
+            CROSS JOIN delivery_posts c ON c.id=o.reference AND c.thread=o.thread
             JOIN workspace_requests r ON r.key=c.id
             WHERE o.kind IN ('answered','declined') AND c.main_author AND c.actor<>s.actor
               AND c.sequence>s.sequence AND {message}
@@ -91,6 +93,16 @@ pub(super) fn project(
               AND COALESCE(json_extract(r.request,'$.command.in_reply_to'),json_extract(r.request,'$.command.source'),o.source)=o.source
               AND COALESCE(json_extract(r.request,'$.command.reply_digest'),s.digest)=s.latest_digest
             GROUP BY o.source
+         ),
+         posted(sequence) AS (
+            SELECT sequence FROM workspace_comments INDEXED BY workspace_commander_comments WHERE actor='commander'
+            UNION SELECT sequence FROM workspace_comments WHERE id>='assess-due-' AND id<'assess-due.'
+            UNION SELECT sequence FROM workspace_comments WHERE id>='mcp-' AND id<'mcp.'
+            UNION SELECT sequence FROM workspace_comments WHERE id>='premortem-' AND id<'premortem.'
+            UNION SELECT sequence FROM workspace_comments WHERE id>='retro-' AND id<'retro.'
+            UNION SELECT q.sequence FROM workspace_requests r INDEXED BY workspace_peer_requests
+                  CROSS JOIN workspace_comments q ON q.id=r.key
+                  WHERE json_extract(r.request,'$.command.request_reply')=1
          )
          SELECT c.id,c.thread,c.actor,reply.id,c.recorded_at,c.latest_digest,c.body,c.source,
                 (c.actor='commander' OR (c.actor<>'controller' AND substr(c.body,1,length(?1))=?1)) AS request,
@@ -100,7 +112,7 @@ pub(super) fn project(
                     OR (c.id GLOB 'premortem-*' AND EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
                     OR (c.id GLOB 'assess-due-*' AND EXISTS(SELECT 1 FROM live_assessments a WHERE a.id=c.id))) AS counted,
                 reply.actor,edit.body
-         FROM delivery_posts c
+         FROM posted CROSS JOIN delivery_posts c ON c.sequence=posted.sequence
          LEFT JOIN replies ON replies.source=c.id
          LEFT JOIN workspace_comments reply ON reply.sequence=replies.first_reply
          LEFT JOIN workspace_amendments edit ON edit.sequence=c.latest
@@ -140,6 +152,17 @@ pub(super) fn project(
             });
         }
     }
+    let found = left.len();
+    let routine = |row: &Left| row.origin == "routine";
+    let people = found - left.iter().filter(|row| routine(row)).count();
+    let (mut said, mut checks) = (LEFT_LIMIT, LEFT_LIMIT.saturating_sub(people));
+    left.retain(|row| {
+        let room = if routine(row) { &mut checks } else { &mut said };
+        let keep = *room > 0;
+        *room = room.saturating_sub(1);
+        keep
+    });
+    let more = found - left.len();
     left.reverse();
     let latest = match newest {
         None => None,
@@ -179,6 +202,7 @@ pub(super) fn project(
     Ok(Officer {
         state: if main.is_some() { "seated" } else { "vacant" },
         left,
+        more,
         latest,
     })
 }

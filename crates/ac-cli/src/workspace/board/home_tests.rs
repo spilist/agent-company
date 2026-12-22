@@ -74,6 +74,7 @@ fn context_brief() -> Brief {
         officer: crate::workspace::officer::Officer {
             state: "seated",
             left: vec![],
+            more: 0,
             latest: None,
         },
         main_receiver: None,
