@@ -30,8 +30,6 @@ pub(crate) fn worker_entry(stand: &Overlord) -> Value {
     })
 }
 
-/// Waits until the resume loop has registered a started worker. The loop rests up to a minute on a
-/// quiet store and nothing else registers one, so the start itself must have ended that rest.
 pub(crate) fn registered(w: &super::Workspace, name: &str) {
     let began = std::time::Instant::now();
     until("worker registration", || {

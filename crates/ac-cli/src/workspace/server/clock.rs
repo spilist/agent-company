@@ -23,8 +23,6 @@ pub(super) fn every(
     paced(name, app, work, |_| String::new(), sleep, pass);
 }
 
-/// Resting work whose decision also depends on files beside the store: a change there ends the
-/// rest at the next look, and one made by this process ends the wait for that look too.
 pub(super) fn every_beside(
     name: &'static str,
     seconds: u64,
@@ -49,7 +47,6 @@ fn paced(
         let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
         let mut last_error = None;
         loop {
-            // Read before the pass, so a change while it runs is looked at again.
             let revision = app.revision();
             let (now, state) = (SystemTime::now(), (revision, beside(&app.root)));
             if revision.is_none()

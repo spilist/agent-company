@@ -221,7 +221,6 @@ pub(super) fn tick(
         tasks = after.as_ref().map_or(tasks, ready);
     }
     if stopped.is_empty() && tasks.len() <= recovery.pending {
-        // Nothing waits for this wake, so it may take its time without holding up the next one.
         guard.take();
         early.extend(hand_back(rest));
         return Ok(json!({

@@ -12,9 +12,8 @@ pub(super) struct Selection {
     seat: Option<bool>,
     workers: Option<bool>,
     wake: Option<bool>,
-    rows: Option<String>,
-    worker: Option<String>,
-    work: Option<String>,
+    #[serde(flatten)]
+    loops: share::Loops,
     omit: Option<String>,
     pub task: Option<String>,
     status: Option<String>,
@@ -405,20 +404,7 @@ pub(super) async fn snapshot(
             .map(IntoResponse::into_response);
     }
     if selection.workers == Some(true) {
-        let rows = match (selection.rows.as_deref(), selection.worker) {
-            (Some("resume"), None) => store::WorkerRows::Resume,
-            (Some("readings"), None) => store::WorkerRows::Readings,
-            (None, Some(name)) => store::WorkerRows::Worker {
-                name,
-                work: selection.work.unwrap_or_default(),
-            },
-            _ => {
-                return blocking(move || store::workers_view(&app.root, &actor.0))
-                    .await
-                    .map(IntoResponse::into_response);
-            }
-        };
-        return share::workers(app, actor, rows, &headers).await;
+        return share::workers(app, actor, selection.loops, &headers).await;
     }
     if selection.wake == Some(true) {
         return share::wake(app, actor, &headers).await;

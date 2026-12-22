@@ -9,6 +9,10 @@ use std::{
     time::Duration,
 };
 
+mod asked;
+pub(crate) use asked::valid_trigger;
+pub(super) use asked::{Asked, asked, waiting_owner};
+
 pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
     Ok(holdings::slot_holders(&slots::list()?)?
         .into_iter()
@@ -224,104 +228,10 @@ pub(crate) fn reserve(
     Ok(Some(format!("{prefix}{number}")))
 }
 
-/// Requests share one sequence, unlike timestamps, even when both arrive in the same millisecond.
-fn newer(
-    db: &rusqlite::Connection,
-    task: &str,
-    report: &str,
-    main: &str,
-    repair: bool,
-) -> Result<Option<String>> {
-    let Some(key) = report.strip_prefix("ws-") else {
-        return Ok(None);
-    };
-    let operation = if repair { "report" } else { "wait" };
-    let sequence: Option<i64> = db.query_row("SELECT sequence FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.operation')=?2", params![key,operation], |r| r.get(0)).optional()?;
-    let Some(sequence) = sequence else {
-        return Ok(None);
-    };
-    let required = repair.then(|| repair_key(task, report));
-    Ok(db.query_row("SELECT c.id FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id WHERE c.thread=?1 AND (c.actor='commander' OR c.actor=?2) AND r.sequence>?3 AND (?4 IS NULL OR c.id=?4) ORDER BY r.sequence DESC LIMIT 1", params![task, main, sequence, required], |r| r.get(0)).optional()?)
-}
-
-pub(crate) fn valid_trigger(
-    db: &rusqlite::Connection,
-    task: &str,
-    report: &str,
-    trigger: &str,
-) -> Result<bool> {
-    let Some(main) = super::super::lifecycle::main_session(db)? else {
-        return Ok(false);
-    };
-    let Some(key) = report.strip_prefix("ws-") else {
-        return Ok(false);
-    };
-    let repair = trigger == repair_key(task, report);
-    let operation = if repair { "report" } else { "wait" };
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main, operation], |r| r.get(0))?)
-}
-
-pub(super) fn waiting_owner(tasks: &[Value], owner: &str, task: &str) -> bool {
-    tasks
-        .iter()
-        .find(|t| {
-            t["id"] == *task
-                && (t["state"]["phase"] == "waiting" || t["state"]["phase"] == "reported")
-        })
-        .and_then(|t| {
-            t["sorties"]
-                .as_array()
-                .and_then(|s| s.iter().find(|s| s["id"] == t["current_sortie"]))
-        })
-        .is_some_and(|s| s["owner"] == *owner)
-}
-
-/// Work whose latest wait or committed report a newer message answers.
-#[derive(Debug, PartialEq)]
-pub(super) struct Asked<'a> {
-    report: &'a str,
-    generation: u64,
-    commit: Option<&'a str>,
-    trigger: String,
-}
-
-pub(super) fn asked<'a>(
-    db: &rusqlite::Connection,
-    task: &'a Value,
-    main: &str,
-) -> Result<Option<Asked<'a>>> {
-    let (Some(id), Some(report), Some(generation)) = (
-        task["id"].as_str(),
-        task["latest_report"].as_str(),
-        task["state"]["generation"].as_u64(),
-    ) else {
-        return Ok(None);
-    };
-    let waiting = task["state"]["phase"] == "waiting";
-    let repair = task["state"]["phase"] == "reported";
-    let commit = task["reports"]
-        .as_array()
-        .and_then(|reports| reports.iter().find(|r| r["id"] == report))
-        .and_then(|r| r["commit"].as_str());
-    if !waiting && !(repair && commit.is_some()) {
-        return Ok(None);
-    }
-    let trigger = newer(db, id, report, main, repair)?;
-    Ok(trigger.map(|trigger| Asked {
-        report,
-        generation,
-        commit,
-        trigger,
-    }))
-}
-
 const TICK: Duration = Duration::from_secs(2);
-/// The longest rest without a stored change: files beside the store can change too.
 const REST: Duration = Duration::from_secs(60);
 
-/// Runs one bounded pass and says how long it may rest unless the store changes: two seconds
-/// while something outside the store can move the work on, such as a pane, a slot or the load.
-/// A lock also serializes manual invocations against the server clock.
+/// Runs one bounded pass. A lock also serializes manual invocations against the server clock.
 pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Option<Duration>> {
     tick_under(
         store,

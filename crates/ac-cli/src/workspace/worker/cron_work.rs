@@ -2,12 +2,8 @@ use super::{Result, client};
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// Conversations handed back before a member claims a slot: each is one command, and a session can
-/// hold hundreds. The turn's end hands back the rest.
 pub(super) const BEFORE_CLAIM: usize = 5;
 
-/// Finished work this session still holds. Ready work comes first, because nobody else is started
-/// for it while it names this session.
 pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();

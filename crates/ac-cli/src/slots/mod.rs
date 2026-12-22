@@ -9,9 +9,11 @@ use std::{
 mod cache;
 pub mod generated;
 pub(crate) mod git;
+mod moved;
 mod trust;
 
 use git::git;
+pub(crate) use moved::{moved, wait_moved};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -96,24 +98,6 @@ pub(crate) fn shared(directory: &Path) -> Result<String> {
         directory,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )
-}
-
-static MOVED: (std::sync::Mutex<u64>, std::sync::Condvar) =
-    (std::sync::Mutex::new(0), std::sync::Condvar::new());
-
-/// Tells a loop of this process that a slot, a worker's record or a peer reservation changed.
-pub(crate) fn moved() {
-    *MOVED.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-    MOVED.1.notify_all();
-}
-
-/// Sleeps, but no longer than until the next `moved`.
-pub(crate) fn wait_moved(longest: std::time::Duration) {
-    let count = MOVED.0.lock().unwrap_or_else(|e| e.into_inner());
-    let seen = *count;
-    let _ = MOVED
-        .1
-        .wait_timeout_while(count, longest, |count| *count == seen);
 }
 
 fn save(root: &Path, state: &State) -> Result<()> {

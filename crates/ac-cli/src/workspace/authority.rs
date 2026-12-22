@@ -22,7 +22,6 @@ pub fn standing(db: &Connection) -> Result<Vec<GrantView>> {
     views(db, "WHERE revoked_at IS NULL", [])
 }
 
-/// The grants of one session, and the one made for a worker of this name.
 pub fn held_by(db: &Connection, name: &str) -> Result<Vec<GrantView>> {
     let wanted = "WHERE id=?1||'-grant' OR json_extract(document,'$.session')=?1";
     views(db, wanted, [name])

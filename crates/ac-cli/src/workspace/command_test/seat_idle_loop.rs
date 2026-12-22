@@ -1,4 +1,4 @@
-//! Seat ticks with a free slot and nothing to start: what they record and what starts after or by hand.
+//! Seat ticks with a free slot and nothing to start: what they record and what starts after.
 
 use super::*;
 
@@ -95,8 +95,6 @@ fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
     w.stop();
 }
 
-/// The start runs in another process, so only what it leaves in the slot folder can end the
-/// resume loop's rest.
 #[test]
 fn a_start_by_hand_under_an_automatic_name_is_registered_while_the_resume_loop_rests() {
     let mut w = Workspace::empty();
@@ -113,7 +111,6 @@ fn a_start_by_hand_under_an_automatic_name_is_registered_while_the_resume_loop_r
         "running",
         json!({"pid":77,"started":5,"cwd":cwd}),
     )]);
-    // The setup's last write is looked at within one interval, and the loop then rests.
     std::thread::sleep(std::time::Duration::from_secs(6));
     let hash = <sha2::Sha256 as sha2::Digest>::digest(TASK.as_bytes());
     let hash: String = hash.iter().map(|b| format!("{b:02x}")).collect();

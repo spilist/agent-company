@@ -3,7 +3,6 @@ use std::{os::unix::fs::PermissionsExt, process::Command};
 
 const HELD: usize = 8;
 
-/// When each conversation was handed back.
 fn handed_back(w: &Workspace) -> Vec<String> {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.prepare(

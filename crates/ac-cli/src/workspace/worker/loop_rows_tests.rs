@@ -1,5 +1,3 @@
-//! Each supervision loop reads only the rows it decides on. These tests give its decision the
-//! whole view and its own rows and compare the two.
 use super::{
     client, fresh, limit_recovery, lost_seat, machines,
     reclaim::{self, named},
@@ -57,7 +55,6 @@ impl Fixture<'_> {
         json!(id)
     }
 
-    /// One main, and one worker on each of four tasks of its own goal.
     fn new(root: &Path) -> Fixture<'_> {
         store::initialize(root).unwrap();
         std::fs::write(root.join("report-commit-fixture"), []).unwrap();
@@ -163,7 +160,6 @@ fn list(view: &Value, key: &str) -> Vec<Value> {
     view[key].as_array().unwrap().clone()
 }
 
-/// Every row left in must be the whole view's own row, in its order.
 fn part_of(whole: &Value, rows: &Value) {
     for (whole, rows, part) in [
         (&whole["journal"], &rows["journal"], "tasks"),
@@ -326,7 +322,6 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
     });
 }
 
-/// Answers the loop's reads from the store and keeps the routes it asked for.
 fn serve(root: &Path) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
