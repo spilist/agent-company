@@ -73,9 +73,7 @@ fn a_wake_chooses_the_same_work_from_the_narrow_board_as_from_the_whole_one() {
         let bin = root.join("bin");
         fs::create_dir(&bin).unwrap();
         let cli = bin.join("claude");
-        let asked = root.join("asked");
-        let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", asked.display());
-        fs::write(&cli, script).unwrap();
+        fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
         let (endpoint, reads) = recorded(&w.endpoint, whole);
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -88,8 +86,19 @@ fn a_wake_chooses_the_same_work_from_the_narrow_board_as_from_the_whole_one() {
             .env("AC_SLOTS", root.join("slots"))
             .env("AC_SLOT_COUNT", "1")
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-            .output()
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
             .unwrap();
+        let tree = root.join("slots/1/tree");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !tree.join("seen").exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let prompt = fs::read_to_string(tree.join("seen")).unwrap();
+        fs::write(tree.join("go"), "").unwrap();
+        let output = output.wait_with_output().unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -99,7 +108,6 @@ fn a_wake_chooses_the_same_work_from_the_narrow_board_as_from_the_whole_one() {
         assert_eq!(result["act"], "ran", "{result}");
         assert_eq!(result["ready"], 1, "{result}");
         assert_eq!(result["unread"], json!([]), "{result}");
-        let prompt = fs::read_to_string(&asked).unwrap();
         let stopped =
             "continue the stopped task ws-request-task with its existing sortie ws-pickup";
         assert!(prompt.contains(stopped), "{prompt}");
