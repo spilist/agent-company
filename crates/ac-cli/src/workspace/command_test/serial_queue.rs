@@ -239,8 +239,10 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
-            screen::web_trial(&w, &root, &repo, &head, &merged, verified, capture_case);
+            // Asked after the capture, the question can miss the next pass, which parks the
+            // unjudged review without the held merge that the handoff waits for.
             pause(&w, task, "pause-merge", "worker-b");
+            screen::web_trial(&w, &root, &repo, &head, &merged, verified, capture_case);
         } else {
             if turn == 3 {
                 git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
