@@ -95,7 +95,7 @@ The same 328 workspace command tests ran in one eleven-CPU lane, without browser
 | The same with known times | 187 | 32 to 72 |
 
 One of the two launchers finished after 488 seconds, so an even split would have taken about 560.
-These are single runs.
+These are single runs. The last two rows used the smaller fixture folder that was [later withdrawn](#fixtures-keep-this-checkout).
 
 ## Landing passes in tests
 
@@ -113,7 +113,8 @@ Hosted jobs run four test threads for each CPU.
 Browser tests missed their 10 and 30 second limits when ten browser workers ran at once on a busy machine.
 They keep to the proven four while any other test waits, and [take up to eight](../../../tools/xtask/suites.rs#Queue::next) once only they are left.
 
-## Fixture company folder
+## Fixtures keep this checkout
 
-Every process test used to map `ac` to this checkout, so each of its servers read all the company documents.
-Fixtures now get a folder with a copy of this checkout's areas. The spec files that read the company's documents [ask for this checkout](../../../web/tests/workspace-fixture.ts).
+Giving fixtures a folder with only this checkout's areas saved 5 percent of the time of 20 process tests.
+It also emptied the Files screen that the capture rules inspect, so a file row 24 pixels high passed them.
+Fixtures therefore map `ac` to this checkout, and tests see what the company sees.

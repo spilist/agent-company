@@ -1,10 +1,6 @@
 use super::{Workspace, success};
 use serde_json::{Value, json};
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-    time::Duration,
-};
+use std::{path::PathBuf, process::Command, time::Duration};
 use ureq::http::{Response, StatusCode};
 
 impl Workspace {
@@ -168,14 +164,6 @@ impl Workspace {
         assert_eq!(before["comments"], after["comments"]);
         assert_eq!(before["threads"], after["threads"]);
     }
-}
-
-pub(super) fn checkout_with_areas(root: &Path) -> PathBuf {
-    let home = root.join("ac-checkout");
-    std::fs::create_dir_all(home.join("docs")).unwrap();
-    let areas = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/Areas.yaml");
-    std::fs::copy(areas, home.join("docs/Areas.yaml")).unwrap();
-    home
 }
 
 fn workspace_json(mut response: ureq::http::Response<ureq::Body>, label: &str) -> Value {

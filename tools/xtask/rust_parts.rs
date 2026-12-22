@@ -73,7 +73,7 @@ fn built() -> Result<Vec<Built>> {
     Ok(found)
 }
 
-pub fn checks() -> Result<Vec<Check>> {
+pub fn checks(skipped: &mut Vec<String>) -> Result<Vec<Check>> {
     let helper = env::current_dir()?.join("target/test-output");
     let helper = helper.to_str().ok_or("Invalid checkout path")?;
     let mut found = Vec::new();
@@ -99,7 +99,7 @@ pub fn checks() -> Result<Vec<Check>> {
         let ignored = names(&test.binary, true)?;
         for name in names(&test.binary, false)? {
             if ignored.contains(&name) {
-                eprintln!("ignored {} {name}", test.name);
+                skipped.push(format!("{} {name}", test.name));
             } else {
                 add(&name, &test.binary, &["--exact", &name]);
             }
@@ -109,15 +109,20 @@ pub fn checks() -> Result<Vec<Check>> {
 }
 
 pub fn local(budget: usize, named: &[&str]) -> Result {
-    let mut all = checks()?;
-    all.extend(super::web::spec_checks()?);
+    let mut skipped = Vec::new();
+    let mut all = checks(&mut skipped)?;
+    all.extend(super::web::spec_checks(&mut skipped)?);
     if !named.is_empty() {
-        all.retain(|check| named.iter().any(|text| check.name.contains(text)));
+        let holds = |name: &str| named.iter().any(|text| name.contains(text));
+        all.retain(|check| holds(&check.name));
+        skipped.retain(|name| holds(name));
         if all.is_empty() {
             return Err(format!("No check is named {named:?}").into());
         }
     }
-    phase("Rust and browser tests", || super::suites::run(all, budget))?;
+    phase("Rust and browser tests", || {
+        super::suites::run(all, budget, skipped)
+    })?;
     if !named.is_empty() {
         return Ok(());
     }

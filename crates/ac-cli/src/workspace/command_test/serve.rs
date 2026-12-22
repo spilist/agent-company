@@ -81,8 +81,8 @@ impl Workspace {
         server.env("AC_OVERLORD_PAGE", "https://overlord.test");
         let hosted = root.join("repositories.json");
         if !hosted.exists() {
-            let home = super::fixture::checkout_with_areas(root);
-            std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
+            let home = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+            std::fs::write(&hosted, json!({"ac": home.unwrap()}).to_string()).unwrap();
         }
         server.env("AC_REPOSITORIES", &hosted);
         if let Ok(state) = std::fs::read_to_string(root.join("state-home")) {

@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { started, open, pane, message, send, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
-import { company, Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
+import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
 test('every writing field is at least 16px on a phone', async ({ browser }) => {
@@ -81,7 +81,7 @@ test('installed PWA lets the board scroll and keeps its place on focus', async (
       window.matchMedia = (query: string) => query === '(display-mode: standalone)' ? { matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {}, onchange: null, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false } : native(query);
     });
     const page = await context.newPage();
-    const f = new Fixture(company);
+    const f = new Fixture();
     await f.start();
     for (const body of ['Alpha plan', 'Beta plan', 'Gamma plan', 'Delta plan', 'Epsilon plan', 'Zeta plan', 'Eta plan', 'Theta plan']) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
     await f.connect(page);
@@ -457,7 +457,7 @@ test.describe('phone workspace', () => {
 for (const width of [390, 1280]) test(`Back restores a document activated without focus at ${width}px`, async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
   const page = await context.newPage();
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     await f.documentPreview(page);
@@ -486,7 +486,7 @@ test.describe('terminal inside the page', () => {
 
   /** A conversation long enough to scroll, an Overlord with the same pane number on two hosts, and its fake embedded screen. */
   async function setup(page: Page, width: number, answer?: (host: string, pane: string) => Answer) {
-    const f = new Fixture(company);
+    const f = new Fixture();
     f.overlord = { base: 'http://127.0.0.1:9', page: OVERLORD };
     await f.start();
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the login on both machines', session: 'fixture-codex' })).result.thread as string;
@@ -650,7 +650,7 @@ test.describe('phone notice lifetimes', () => {
   test.use(phone);
 
   test('the clipboard notice expires, restarts on another failure, and clears on the next virtual-key input', async ({ page }, info) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       await discuss(f, ['Alpha plan', 'Beta plan']);
@@ -704,7 +704,7 @@ test.describe('phone notice lifetimes', () => {
   });
 
   test('the answer clipboard notice obeys the same lifetime and next-input clearance', async ({ page }, info) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' })).result.thread as string;
@@ -743,7 +743,7 @@ test.describe('phone notice lifetimes', () => {
   });
 
   test('one cancelled observation stays quiet and the reconnect banner leaves after a successful read', async ({ page }, info) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       await discuss(f, ['Alpha plan', 'Beta plan']);
@@ -793,7 +793,7 @@ test.describe('phone notice lifetimes', () => {
   });
 
   test('uncertain submission and login need stay past a minute and clear when the cause resolves', async ({ page }, info) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       await discuss(f, ['Alpha plan', 'Beta plan']);

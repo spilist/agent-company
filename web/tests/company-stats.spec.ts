@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { message, open, pane, started } from './comment-fixture.ts';
-import { company, Fixture } from './workspace-fixture.ts';
+import { Fixture } from './workspace-fixture.ts';
 
 const shots = resolve('../target/web-test-results');
 
@@ -18,7 +18,7 @@ async function openIndex(page: Page) {
 }
 
 async function buildFixture(page: Page) {
-	const f = new Fixture(company);
+	const f = new Fixture();
 	await f.start();
 	await f.connect(page);
 	await f.say(page);
@@ -348,7 +348,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 
 test('reader history keeps each passage through links, delayed files and browser traversal', async ({ page }) => {
 	test.setTimeout(90000);
-	const f = new Fixture(company);
+	const f = new Fixture();
 	try {
 		await f.start();
 		await f.connect(page);
@@ -453,7 +453,7 @@ test('reader history keeps each passage through links, delayed files and browser
 });
 
 test('an interrupted return keeps the last readable passage and nested section', async ({ page }) => {
-	const f = new Fixture(company);
+	const f = new Fixture();
 	try {
 		await f.start();
 		await f.connect(page);
@@ -508,7 +508,7 @@ test('an interrupted return keeps the last readable passage and nested section',
 });
 
 test('root paths and relative links stay in the checkout being read', async ({ page }) => {
-	const f = new Fixture(company);
+	const f = new Fixture();
 	try {
 		await f.start();
 		const docs = join(f.directory, 'overlord', 'docs');
@@ -535,7 +535,7 @@ test('root paths and relative links stay in the checkout being read', async ({ p
 });
 
 test('whole inline code references respect collisions, checkout access and reading history', async ({ page }) => {
-	const f = new Fixture(company);
+	const f = new Fixture();
 	try {
 		await f.start();
 		await f.connect(page);

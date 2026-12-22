@@ -4,11 +4,11 @@ import { join, resolve } from 'node:path';
 import { products } from '../src/products.ts';
 import { readerLinks } from '../src/readerLinks.ts';
 import type { Workspace } from '../src/workspace.ts';
-import { company, Fixture, pauseClock } from './workspace-fixture.ts';
+import { Fixture, pauseClock } from './workspace-fixture.ts';
 
 test('a goal names other repositories and can return from their work', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'The terminal belongs to another repository.' });
@@ -51,7 +51,7 @@ test('a goal names other repositories and can return from their work', async ({ 
 
 test('the company gathers every repository, a repository zooms in at its own address and an old board address lands on the same place under its repository', async ({ page, browser }) => {
   test.setTimeout(120000);
-  const f = new Fixture(company); f.commanderLogin = undefined;
+  const f = new Fixture(); f.commanderLogin = undefined;
   try {
     await f.start();
     await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Overlord is the second repository' });
@@ -121,7 +121,7 @@ test('the company gathers every repository, a repository zooms in at its own add
 });
 
 test('repository release request waits for settings and carries the verified revision on a phone', async ({ page }) => {
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -160,7 +160,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
   test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
 
   if (phone) test('reconnect a reader after its first board request fails', async ({ page }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       // Freeze polling before the first workspace mounts, including the page we leave.
@@ -201,7 +201,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
   });
 
   test('open a nested design and return to its row', async ({ page }, info) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       await f.documentPreview(page);
@@ -296,7 +296,7 @@ test.describe('checkout reader', () => {
   }
 
   test('read and copy while the board is held, then gain links without losing the passage', async ({ page, context }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     const board = Promise.withResolvers<void>();
     try {
       await documents(f);
@@ -334,7 +334,7 @@ test.describe('checkout reader', () => {
   });
 
   test('manual copy and pending denial belong only to the open authorized file', async ({ page }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await documents(f);
       await f.connect(page);
@@ -377,7 +377,7 @@ test.describe('checkout reader', () => {
 });
 
 test('modified document clicks keep their native action and leave no return target', async ({ page }) => {
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     await f.connect(page);
@@ -406,7 +406,7 @@ test('modified document clicks keep their native action and leave no return targ
 });
 
 test('a version reload saved for another account restores nothing of it', async ({ page }) => {
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     await f.connect(page);
@@ -428,7 +428,7 @@ test('a version reload saved for another account restores nothing of it', async 
 test('a phone first view names its account in the position kept for a version reload', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     await f.connect(page);
@@ -448,7 +448,7 @@ test('a phone first view names its account in the position kept for a version re
 });
 
 test('Back does not restore the same document address under a different account', async ({ page }) => {
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     const state = await f.state();
@@ -520,7 +520,7 @@ const region = (page: Page, name: string) => page.getByRole('region', { name, ex
 
 test('the company shows each product with its decisions, owners, linked work and latest acceptances without entering it', async ({ browser }, info) => {
   test.setTimeout(180000);
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     const t = await skewed(f);
@@ -751,7 +751,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
   }
 
   test('company conversations link only unique listed paths and repository addresses', async ({ page }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Second checkout' });
@@ -774,7 +774,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
   });
 
   test('a reader address opens at its section with its cited version and Back returns to it', async ({ page }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       await f.connect(page);
@@ -810,7 +810,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
   });
 
   test('open, copy, follow and return while the board is held', async ({ page, context }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     const board = Promise.withResolvers<void>();
     try {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -883,7 +883,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
   });
 
   test('leaving before the file arrives and modified clicks leave no reader behind', async ({ page, context }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     const read = Promise.withResolvers<void>();
     try {
       const { message } = await conversation(f, page);
@@ -911,7 +911,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
   });
 
   test('a conversation about work in another repository opens that checkout, and wiki copy recovers from a failed read', async ({ page, context }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await f.start();
@@ -1009,7 +1009,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
   });
 
   for (const directory of ['docs', 'My Project']) test(`absolute file-viewer references keep their file and line when a wiki has the same name in ${directory}`, async ({ page }) => {
-    const f = new Fixture(company);
+    const f = new Fixture();
     try {
       await f.start();
       await f.apply('commander', { operation: 'open', title: 'Keep the file link', body: 'Read the architecture.', requirements: 'Keep the path.', session: null, consumer: 'fixture-claude' });
@@ -1044,7 +1044,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
 });
 
 test('cancelled work stays with its product when the company and product exchange places', async ({ page }) => {
-  const f = new Fixture(company);
+  const f = new Fixture();
   try {
     await f.start();
     await f.apply('commander', { operation: 'repository', slug: 'slides', remote: null, reason: 'Presentation editor' });

@@ -5,13 +5,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { workspaceAccessKey, type Comment, type Draft, type Workspace } from '../src/workspace.ts';
 
 const binary = resolve('../target/debug/ac');
 const assets = resolve('dist/workspace');
-/** This checkout, for a test that reads the company's own documents; its result then depends on each of them. */
-export const company = resolve('..');
 
 async function freeOrigin() {
   const socket = createServer();
@@ -102,8 +100,6 @@ export class Fixture {
   viewWait = '30000';
   /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
   overlord: { base: string; page: string } | undefined;
-  /** The folder ac is mapped to; without one, a folder that holds only this checkout's areas. */
-  constructor(private checkout?: string) {}
   async start(sessions: readonly FixtureSession[] = ['fixture-codex', 'fixture-claude']) {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
@@ -131,19 +127,14 @@ export class Fixture {
       }
     }
   }
-  /** The file that maps each repository to its checkout on this machine; overlord is a folder with one area. */
+  /** The file that maps each repository to its checkout on this machine: ac is this checkout, and overlord a folder with one area. */
   repositories() {
     const file = join(this.directory, 'repositories.json');
     const other = join(this.directory, 'overlord');
-    const home = this.checkout ?? join(this.directory, 'ac');
-    if (!this.checkout) {
-      mkdirSync(join(home, 'docs'), { recursive: true });
-      copyFileSync(join(company, 'docs/Areas.yaml'), join(home, 'docs/Areas.yaml'));
-    }
     mkdirSync(join(other, 'docs'), { recursive: true });
     writeFileSync(join(other, 'docs/Areas.yaml'), 'areas:\n  - id: terminals\n    name: Terminals\n');
     writeFileSync(join(other, 'docs/Panes.md'), 'The panes of every machine.\n');
-    writeFileSync(file, JSON.stringify({ ac: home, overlord: other }));
+    writeFileSync(file, JSON.stringify({ ac: resolve('..'), overlord: other }));
     return file;
   }
   private async serve() {
@@ -383,11 +374,10 @@ export async function serveEmbed(page: Page, board: string, answer: (host: strin
   return asked;
 }
 
-export const workspaceTest = base.extend<{ workspace: Fixture; workspaceSessions: readonly FixtureSession[]; workspaceCheckout: string | undefined }>({
-  workspaceCheckout: [undefined, { option: true }],
+export const workspaceTest = base.extend<{ workspace: Fixture; workspaceSessions: readonly FixtureSession[] }>({
   workspaceSessions: [[], { option: true }],
-  workspace: async ({ workspaceSessions, workspaceCheckout }, use) => {
-    const fixture = new Fixture(workspaceCheckout);
+  workspace: async ({ workspaceSessions }, use) => {
+    const fixture = new Fixture();
     await fixture.start(workspaceSessions);
     try { await use(fixture); } finally { await fixture.close(); }
   },

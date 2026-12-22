@@ -220,7 +220,7 @@ fn specs(dir: &Path, found: &mut Vec<String>) -> Result {
     Ok(())
 }
 
-pub(super) fn spec_checks() -> Result<Vec<Check>> {
+pub(super) fn spec_checks(skipped: &mut Vec<String>) -> Result<Vec<Check>> {
     const WORKERS: usize = 2;
     let mut all = Vec::new();
     specs(Path::new("web/tests"), &mut all)?;
@@ -234,7 +234,7 @@ pub(super) fn spec_checks() -> Result<Vec<Check>> {
         return Err(format!("Playwright scope names the unknown spec {unknown}").into());
     }
     for spec in all.iter().filter(|spec| !chosen.contains(spec)) {
-        eprintln!("skipped {spec}: no changed path can reach it (scope {scope})");
+        skipped.push(format!("playwright {spec} (no changed path reaches it)"));
     }
     let dir = env::current_dir()?.join("web");
     let check = |spec: String| Check {
