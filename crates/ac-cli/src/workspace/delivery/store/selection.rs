@@ -13,9 +13,9 @@ pub(in crate::workspace::delivery) fn pending(
 
 pub(in crate::workspace::delivery) fn marker_rows(
     db: &Connection,
-    scope: &super::super::Mark<'_>,
+    scope: &super::super::Mark,
 ) -> Result<Vec<Pending>> {
-    if matches!(scope, super::super::Mark::Dispatch(_)) {
+    if matches!(scope, super::super::Mark::Dispatch) {
         return pending(db, None);
     }
     // Refresh writes the main marker unconditionally. Only commander input can
@@ -37,7 +37,7 @@ macro_rules! main_answer {
 
 // A provisional send counts for delivery, never for a worker read.
 macro_rules! selected {
-    ($missing:literal) => {
+    ($missing:literal, $current:literal) => {
         concat!(r#"
 FROM delivery_posts c
 WHERE thread=?1 AND not_own(c.actor,?2)
@@ -52,7 +52,8 @@ AND selected(
     worker_authored(session_actor(c.actor,EXISTS(SELECT 1 FROM workspace_sessions WHERE id=c.actor)), c.main_author,
         COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')),
     EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL AND session=?2),
-    EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session
+    notice_kind(COALESCE(json_extract(c.source,'$.kind'),'message'))
+        AND EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session
         AND m.role='main' WHERE a.comment=c.id),
     COALESCE(json_extract(c.source,'$.kind'),'message'))
 AND incoming(main_route(c.route_role IS 'main' AND c.receiver IS ?2,COALESCE(c.receiver=?2,0),"#, main_answer!(), r#"),
@@ -62,7 +63,7 @@ AND (COALESCE(json_extract(c.source,'$.kind'),'message') <> 'issue_comment'
     OR EXISTS(SELECT 1 FROM workspace_issue_watches w
         WHERE w.question=json_extract(c.source,'$.record.issue_comment.question')
           AND w.stopped_at IS NULL))
-"#)
+"#, $current)
     };
 }
 
@@ -72,8 +73,8 @@ AND (COALESCE(json_extract(c.source,'$.kind'),'message') <> 'issue_comment'
 // the task row. Reverse the assessment key to check the last bind before the
 // verdict. Its upper bound also excludes judgments during a vacancy.
 pub(super) const UNREAD: &str = selected!(
-    r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
-AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
+    r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)"#,
+    r#"AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
     SELECT 1 FROM main_reviews r WHERE r.thread=c.thread AND r.sequence>c.sequence
     AND answered_review(c.body,c.thread,r.report,
         (SELECT max(sequence) FROM main_reviews WHERE thread=c.thread AND report=r.report AND sequence<c.sequence),
@@ -139,7 +140,8 @@ AND NOT retire_notice(c.latest<>0,
 const UNCONFIRMED: &str = selected!(
     "NOT EXISTS(SELECT 1 FROM main_events e
     WHERE e.operation='acknowledge' AND e.session=?2 AND e.thread=c.thread
-    AND e.comment=c.id AND e.digest=c.latest_digest)"
+    AND e.comment=c.id AND e.digest=c.latest_digest)",
+    ""
 );
 
 /// Check in the report transaction so an intervening post or edit forces another read.
@@ -251,6 +253,7 @@ pub(super) fn rules(db: &Connection) -> Result<()> {
     #[rustfmt::skip] db.create_scalar_function("session_actor",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(ws_generated::session_actor(&c.get::<String>(0)?,c.get::<bool>(1)?)))?;
     #[rustfmt::skip] db.create_scalar_function("worker_authored",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::worker_authored(c.get::<bool>(0)?,c.get::<bool>(1)?,&c.get::<String>(2)?)))?;
     #[rustfmt::skip] db.create_scalar_function("selected",7,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::selected_for(c.get::<bool>(0)?,c.get::<bool>(1)?,c.get::<bool>(2)?,c.get::<bool>(3)?,c.get::<bool>(4)?,c.get::<bool>(5)?,&c.get::<String>(6)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("notice_kind",1,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::notice_kind(&c.get::<String>(0)?)))?;
     #[rustfmt::skip] db.create_scalar_function("not_own",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::not_own(&c.get::<String>(0)?,&c.get::<String>(1)?)))?;
     db.create_scalar_function(
         "outstanding",
