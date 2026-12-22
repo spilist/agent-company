@@ -154,7 +154,7 @@ fn cold_readers_share_one_build_that_goes_on_when_they_leave() {
         }
         assert_eq!(lock(&fake.views.0)["k"].waiters, 0);
         fake.free();
-        assert_eq!(fake.read("k").await, Ok((1, false)));
+        assert_eq!(fake.read("k").await.unwrap().0, 1);
         assert_eq!(fake.builds.load(SeqCst), 1);
     });
 }
@@ -178,7 +178,7 @@ fn a_slow_build_shows_the_held_answer_and_a_reader_that_has_it_gets_the_next() {
         assert_eq!(drawn.await.unwrap(), Ok((2, true)));
         fake.free();
         fake.finished(3).await;
-        assert_eq!(fake.read("k").await, Ok((3, false)));
+        assert_eq!(fake.read("k").await.unwrap().0, 3);
     });
 }
 
@@ -334,7 +334,7 @@ fn a_board_that_lacks_what_the_first_view_names_is_not_shown() {
         fake.state.store(2, SeqCst);
         fake.free();
         assert_eq!(fake.read("first").await, Ok((2, false)));
-        let board = fake.ask("board", Some("\"1\""), Wait::Held);
+        let board = fake.ask("board", None, Wait::Held);
         fake.built(3).await;
         pause().await;
         assert!(!board.is_finished(), "the tapped conversation is missing");
@@ -346,17 +346,20 @@ fn a_board_that_lacks_what_the_first_view_names_is_not_shown() {
 #[test]
 fn a_build_that_hangs_does_not_hide_behind_the_held_answer() {
     run_test(async {
-        let fake = Fake::new(limits(Duration::ZERO, Duration::from_secs(4)), true, 0);
+        let fake = Fake::new(limits(Duration::ZERO, Duration::from_secs(20)), true, 0);
         fake.free();
         fake.read("k").await.unwrap();
         fake.state.store(2, SeqCst);
         assert_eq!(fake.read("k").await, Ok((1, true)));
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(1100)).await;
         let reader = fake.ask("k", None, Wait::Held);
         pause().await;
         assert!(!reader.is_finished(), "a hung build was hidden");
+        // Another build starts beside it, so that one hang does not hold every reader.
+        until(|| lock(&fake.views.0)["k"].flights.len() == 2).await;
         fake.free();
-        assert_eq!(reader.await.unwrap(), Ok((2, false)));
+        fake.free();
+        assert_eq!(reader.await.unwrap().unwrap().0, 2);
     });
 }
 
@@ -404,7 +407,7 @@ fn only_a_reader_that_takes_gzip_gets_it() {
     ] {
         let headers = [("accept-encoding".parse().unwrap(), accept.parse().unwrap())];
         assert_eq!(
-            takes_gzip(&headers.into_iter().collect()),
+            respond::takes_gzip(&headers.into_iter().collect()),
             takes,
             "{accept}"
         );

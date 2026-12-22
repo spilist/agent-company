@@ -11,6 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod respond;
+pub(super) use respond::respond;
+
 /// An answer nobody has confirmed for this long is not shown again.
 const MAX_STALE: Duration = Duration::from_secs(600);
 const REBUILD_WAIT: Duration = Duration::from_millis(100);
@@ -39,7 +42,7 @@ pub(super) enum Wait {
 pub(super) struct Ready {
     pub tag: String,
     pub gzip: Bytes,
-    /// The conversations and questions it names.
+    /// The conversations, questions, boards and repositories an address can name in it.
     names: HashSet<String>,
 }
 
@@ -49,10 +52,16 @@ impl Ready {
         let mut encoder = BufWriter::new(encoder);
         serde_json::to_writer(&mut encoder, value)?;
         let gzip = encoder.into_inner().map_err(|e| e.into_error())?.finish()?;
-        let rows = ["threads", "questions"]
-            .iter()
-            .filter_map(|rows| value[rows].as_array());
-        let names = rows.flatten().filter_map(|row| row["id"].as_str());
+        let names = [
+            (&value["threads"], "id"),
+            (&value["questions"], "id"),
+            (&value["boards"]["list"], "key"),
+            (&value["repositories"], "slug"),
+        ];
+        let names = names.into_iter().flat_map(|(rows, name)| {
+            let rows = rows.as_array().into_iter().flatten();
+            rows.filter_map(move |row| row[name].as_str())
+        });
         Ok(Self {
             tag,
             gzip: gzip.into(),
@@ -87,6 +96,12 @@ struct Flight {
     covers: u64,
     began: Instant,
     revision: Option<i64>,
+}
+
+impl Flight {
+    fn hung(&self, expiry: Duration) -> bool {
+        self.began.elapsed() >= expiry / 20
+    }
 }
 
 struct Slot {
@@ -126,8 +141,7 @@ impl Slot {
     /// The held answer, unless it predates the reader's own write, went unconfirmed for too
     /// long, or a later build failed or has run for a twentieth of that.
     fn usable(&self, floor: Option<Instant>, expiry: Duration) -> Option<&Arc<Ready>> {
-        let hung = |flight: &Flight| flight.began.elapsed() >= expiry / 20;
-        if self.flights.iter().any(hung) {
+        if self.flights.iter().any(|flight| flight.hung(expiry)) {
             return None;
         }
         self.held
@@ -318,6 +332,34 @@ impl Views {
         self.0.wake.notify_one();
     }
 
+    /// A page is being opened at `uri` and will look for what it names once, in its first board.
+    pub(super) fn opened(&self, uri: &axum::http::Uri) {
+        let last = uri.path().rsplit('/').find(|part| !part.is_empty());
+        let named = format!(
+            "/?at={}&{}",
+            last.unwrap_or_default(),
+            uri.query().unwrap_or("")
+        );
+        let named = named.parse().ok().and_then(|uri| {
+            axum::extract::Query::<HashMap<String, String>>::try_from_uri(&uri).ok()
+        });
+        let lacking = named.is_some_and(|named| {
+            let slots = lock(&self.0);
+            let held = slots
+                .get("board commander")
+                .and_then(|slot| slot.held.as_ref());
+            let mut names = ["at", "decision"]
+                .iter()
+                .filter_map(|name| named.get(*name));
+            held.is_some_and(|held| {
+                names.any(|name| !name.is_empty() && !held.answer.names.contains(name))
+            })
+        });
+        if lacking {
+            self.announce("commander");
+        }
+    }
+
     /// The answer, and whether the store has moved on since it was built.
     async fn read(
         &self,
@@ -350,12 +392,14 @@ impl Views {
                     && seen.is_some()
                     && flight.revision >= seen
                     && Some(flight.began) >= floor
+                    && !flight.hung(inner.expiry)
             });
             let ticket = covering.map_or(slot.requested + 1, |flight| flight.covers);
             if covering.is_none() {
                 slot.requested = ticket;
-                // A writer waits for one build, not for the rest of an older one as well.
-                let outrun = slot.flights.len() == 1 && Some(slot.flights[0].began) < floor;
+                // A writer waits for one build, not for the rest of an older one as well,
+                // and nobody for one that hangs.
+                let outrun = matches!(&slot.flights[..], [flight] if Some(flight.began) < floor || flight.hung(inner.expiry));
                 if slot.flights.is_empty() || outrun {
                     start(inner, key, &source, slot, ticket);
                 }
@@ -434,55 +478,13 @@ pub(super) async fn keep_open(app: Arc<App>) {
     let commander = Actor("commander".into());
     loop {
         let began = Instant::now();
-        for kind in ["first", "board"] {
+        for kind in ["board", "first"] {
             // A failure stays in the entry, where the next reader is told of it.
             let _ = read(&app, &commander, kind, None, Wait::Fresh).await;
         }
         let rest = WARM_EVERY.max(10 * began.elapsed());
         let _ = tokio::time::timeout(rest, app.views.0.wake.notified()).await;
     }
-}
-
-fn takes_gzip(headers: &axum::http::HeaderMap) -> bool {
-    headers
-        .get_all("accept-encoding")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .any(|coding| {
-            let mut parts = coding.split(';').map(str::trim);
-            parts
-                .next()
-                .is_some_and(|name| name.eq_ignore_ascii_case("gzip"))
-                && parts
-                    .filter_map(|param| param.strip_prefix("q=")?.parse::<f32>().ok())
-                    .all(|q| q > 0.0)
-        })
-}
-
-pub(super) async fn respond(
-    ready: Arc<Ready>,
-    known: Option<&str>,
-    headers: &axum::http::HeaderMap,
-) -> Result<Response, Failure> {
-    let tag = [("etag", ready.tag.clone()), ("vary", "AC-View".into())];
-    if known.is_some_and(|known| known.contains(&ready.tag)) {
-        return Ok((StatusCode::NOT_MODIFIED, tag).into_response());
-    }
-    let json = [("content-type", "application/json")];
-    if takes_gzip(headers) {
-        let mut response = (tag, json, ready.gzip.clone()).into_response();
-        let fields = response.headers_mut();
-        fields.insert("content-encoding", "gzip".parse().map_err(broken)?);
-        fields.append("vary", "accept-encoding".parse().map_err(broken)?);
-        return Ok(response);
-    }
-    // The compression layer answers any other coding, or refuses it, as for every other read.
-    let raw = tokio::task::spawn_blocking(move || ready.raw())
-        .await
-        .map_err(broken)?
-        .map_err(broken)?;
-    Ok((tag, json, raw).into_response())
 }
 
 /// The refusal as the other reads give it.

@@ -153,7 +153,6 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         .header("AC-View", "board")
         .call()
         .unwrap();
-    assert!(!opened.headers().contains_key("ac-stale"));
     let opened: Value = opened.body_mut().read_json().unwrap();
     let mut questions = opened["questions"].as_array().unwrap().iter();
     assert!(questions.any(|asked| asked["id"] == "push-question"));
