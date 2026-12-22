@@ -1,6 +1,6 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
 use super::{Result, client, generated, holdings, pass, resume_unreachable, start, sweep};
-use crate::{slots, storage, workspace::delivery::overlord};
+use crate::{journal::prerequisites, slots, storage, workspace::delivery::overlord};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::{
@@ -302,6 +302,7 @@ pub(super) fn tick_under(
     if allow_starts {
         let active = held_all(store)?;
         let policy = super::machines::pull::policy(store)?;
+        let decoded = prerequisites::decoded(tasks);
         for task in tasks {
             let Some(id) = task["id"].as_str() else {
                 continue;
@@ -310,7 +311,7 @@ pub(super) fn tick_under(
                 rest = TICK;
                 continue;
             }
-            let Some(work) = asked(&db, task, &main)? else {
+            let Some(work) = asked(&db, task, &decoded, &main)? else {
                 continue;
             };
             let old_owner = resume_unreachable::old_owner(task);

@@ -257,7 +257,14 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
     let current = thread(&w, &task)["basis"]["task"]["expected"].clone();
     w.apply("standing-report", "worker-b", json!({"operation":"report","task":task,"expected":current,"sortie":taken["result"]["key"],"summary":"Finished","evidence":[{"reference":"fixture","observation":"The fixture finished."}]}));
     assert_eq!(thread(&w, &task)["session"], "worker-b");
-    w.apply("next", "commander", json!({"operation":"open","title":"Next task","body":"Try another wake","requirements":"A task may be picked up","session":"worker-a","consumer":"commander"}));
+    let next = w.apply("next", "commander", json!({"operation":"open","title":"Next task","body":"Try another wake","requirements":"A task may be picked up","session":null,"consumer":"commander"}));
+    let next = next["result"]["object"].as_str().unwrap().to_owned();
+    assert_eq!(
+        thread(&w, &next)["route_role"],
+        "main",
+        "{}",
+        thread(&w, &next)
+    );
     let root = w.directory.path();
     let repo = root.join("project");
     fs::create_dir(&repo).unwrap();

@@ -8,11 +8,12 @@ def Phase.name : Phase → String
 
 def Action.name : Action → String
   | .claim => "Claim" | .report => "Report" | .wait => "Wait" | .accept => "Accept"
-  | .reject => "Reject" | .cancel => "Cancel" | .revise => "Revise"
+  | .reject => "Reject" | .cancel => "Cancel" | .revise => "Revise" | .resume => "Resume"
 
 def Guard.name : Guard → String
   | .mission => "mission" | .owner => "owner" | .consumer => "consumer"
   | .report => "report" | .evidence => "evidence" | .counterexample => "counterexample"
+  | .released => "released" | .unheld => "unheld"
 
 def Guard.meaning : Guard → String
   | .mission => "The expected mission revision must match the current mission."
@@ -21,8 +22,10 @@ def Guard.meaning : Guard → String
   | .report => "The assessment must name the latest delivered report for this sortie and both current revisions."
   | .evidence => "Evidence must contain at least one nonblank reference and observation."
   | .counterexample => "Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified."
+  | .released => "A waiting task resumes only when its latest wait names prerequisite tasks in after and each, with those of every earlier wait of the sortie, is accepted with the requirements, consumer and mission revision it had when named; otherwise its owner continues it, or main reassigns it."
+  | .unheld => "A wait that names prerequisite tasks in after holds its sortie until each is accepted with the requirements, consumer and mission revision it had when named; until then its owner may wait again but not report."
 
-def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample]
+def guards : List Guard := [.mission, .owner, .consumer, .report, .evidence, .counterexample, .released, .unheld]
 
 def readable : String :=
   "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n" ++
@@ -39,7 +42,7 @@ def readable : String :=
 /-- The word a refusal names an action by. -/
 def Action.word : Action → String
   | .claim => "claim" | .report => "report" | .wait => "wait" | .accept => "accept"
-  | .reject => "reject" | .cancel => "cancel" | .revise => "revise"
+  | .reject => "reject" | .cancel => "cancel" | .revise => "revise" | .resume => "resume"
 
 #guard actions.all fun action => action.word == action.name.toLower
 
@@ -59,6 +62,7 @@ rust_module translated where
   emit_facts Guard
   emit_fn addressed
   emit_fn counterexamplesCovered
+  emit_fn prerequisitesMet
   emit_type Rule
   emit_fn Action.rule
   emit_type State "#[derive(Copy, serde::Serialize, serde::Deserialize)]\n#[serde(deny_unknown_fields)]"

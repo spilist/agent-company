@@ -1,5 +1,6 @@
 use super::{Question, QuestionView, Result, Thread, board, threads, wiki};
 use crate::journal;
+use crate::workspace::types::question::RuleView;
 use crate::workspace::{
     board::generated::Replacement,
     types::{Command, QuestionSubject, Request},
@@ -115,6 +116,8 @@ pub(in crate::workspace) fn question(
         && threads::subject_same(db, &q.thread, &q.response_basis)?;
     let evidence_present = !q.evidence_html.is_empty();
     q.evidence_html = String::new();
+    let changes = std::mem::take(&mut q.rule_changes);
+    let (short, whole) = crate::workspace::rule_decision::split_rule_changes(&changes);
     Ok(QuestionView {
         state: board::asking(
             answer.is_some(),
@@ -126,6 +129,10 @@ pub(in crate::workspace) fn question(
         body_html: wiki::verbatim(&q.body),
         grounds_html: wiki::markdown_grounds(&q.grounds)
             .replace("<a href=", "<a target=\"_blank\" href="),
+        rules: RuleView {
+            rule_changes_html: wiki::markdown_grounds(short),
+            rule_table: whole.is_some(),
+        },
         question: q,
         answer,
         superseded_by,

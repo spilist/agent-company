@@ -238,7 +238,14 @@ fn finished_detail(value: &mut Value, selected: Option<&str>) {
             && !chosen(&question["thread"])
             && let Some(row) = question.as_object_mut()
         {
-            for key in ["basis", "response_basis", "body_html", "grounds_html"] {
+            for key in [
+                "basis",
+                "response_basis",
+                "body_html",
+                "grounds_html",
+                "rule_changes",
+                "rule_changes_html",
+            ] {
                 row.remove(key);
             }
         }

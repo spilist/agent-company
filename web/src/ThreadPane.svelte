@@ -138,7 +138,7 @@
               {#if card.cut}{@render wholeTask(one.id, 'report')}{/if}
               {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
-              {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</p>{/each}
+              {#each card.evidence as evidence}{#if evidence.reference.startsWith('ac:rule-changes:')}<details class="evidence"><summary>Rule table · shown on the install decision</summary>{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</details>{:else}<p class="evidence">{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</p>{/if}{/each}
               {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
               <p class="review-status">{reviewLine(data, card)}</p>
               {#if state.kind === 'ready'}<p class="preview"><a href={state.url}>Open preview</a></p>
