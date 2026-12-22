@@ -296,6 +296,7 @@ test.describe('on a phone', () => {
       await open(page, 'Alpha plan');
       await refresh(page);
       const box = pane(page).locator('.pane-body');
+      await expect(page.locator('[data-notice="conversation-rest"]')).toHaveCount(0);
       await expect(box.getByText('History 9')).toBeInViewport();
       await box.evaluate(el => el.scrollTop -= 15);
       await expect.poll(() => gap(box)).toBeCloseTo(15, 0);

@@ -135,6 +135,7 @@ The journal checks coverage and wording, while the consumer judges whether the o
 `verdict: reject` needs ordinary evidence and releases the sortie for another claim while preserving the assessment.
 A `wait` command names the task, expected basis and sortie, with `reason`, `resume_when` and an `uncertain` boolean.
 It preserves a waiting or uncertain report; a later delivered report must supply evidence before assessment.
+A stored `wait` may carry `after`, the tasks it depends on, and its report the revision of each. This build reads and keeps both, so that a newer build can be rolled back, but does not act on them and refuses a new `wait` with `after`.
 `cancel` takes the task, expected basis and a reason.
 `revise` takes the task, expected basis, title, requirements, consumer, authority and reason; it creates a new requirement revision and releases the current sortie.
 `revise_mission` takes the mission ID, expected mission revision, title, intent and a preserved source; it atomically reopens every associated task with a new revision.

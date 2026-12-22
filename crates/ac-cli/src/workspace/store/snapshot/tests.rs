@@ -25,7 +25,7 @@ fn a_scoped_board_does_not_read_the_terminal_archive() -> Result<()> {
     let Some(root) = store_in_child_environment()? else {
         return Ok(());
     };
-    let terminal = |include_relays| -> Result<bool> {
+    let terminal = |scope: Option<&'static str>| -> Result<bool> {
         let selection = Selection {
             session: None,
             viewer: Some("commander"),
@@ -35,15 +35,15 @@ fn a_scoped_board_does_not_read_the_terminal_archive() -> Result<()> {
                 selected: None,
                 after: None,
                 amended_after: None,
-                include_relays,
+                scope,
             }),
             detail: false,
         };
         let view = snapshot(root.path(), selection, &mut |_| {})?;
         Ok(view.history.unwrap().terminal.is_some())
     };
-    assert!(terminal(true)?);
-    assert!(!terminal(false)?);
+    assert!(terminal(None)?);
+    assert!(!terminal(Some("other"))?);
     Ok(())
 }
 

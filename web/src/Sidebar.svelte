@@ -24,8 +24,8 @@
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
   }) : []);
-  const connected = getContext<(() => boolean) | undefined>('connected');
-  const rest = $derived(connected?.() ?? true ? 'Still reading newer messages…' : 'Not every message is here. The rest could not be loaded.');
+  const connected = getContext<(() => boolean) | undefined>('connected'), online = $derived(connected?.() ?? true);
+  const reading = (loading: string) => online ? loading : 'Not every message is here. The rest could not be loaded.';
   const excerpt = (body: string) => {
     const start = Math.max(0, body.toLowerCase().indexOf(q) - 30);
     return `${start ? '…' : ''}${body.slice(start, start + 160)}`;
@@ -63,9 +63,9 @@
       {:else}
       {#if q}
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
-        <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{!full ? 'Loading conversations…' : full.lacking?.size ? 'No match yet.' : 'Nothing matches.'}</p>{/each}{#if full?.lacking?.size}<p class="muted">{rest}</p>{/if}</section>
+        <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{!full ? reading('Loading conversations…') : full.lacking?.size ? 'No match yet.' : 'Nothing matches.'}</p>{/each}{#if full?.lacking?.size}<p class="muted">{reading('Still reading newer messages…')}</p>{/if}</section>
       {:else if view === 'recent'}
-        {#if full}<Recent data={full} {root} {open} loading={recentLacks(full)} />{#if full.lacking?.size && !recentLacks(full)}<p class="muted">{rest}</p>{/if}{:else}<p class="muted">Loading conversations…</p>{/if}
+        {#if full}<Recent data={full} {root} {open} loading={online && recentLacks(full)} />{#if full.lacking?.size && !(online && recentLacks(full))}<p class="muted">{reading('Still reading newer messages…')}</p>{/if}{:else}<p class="muted">{reading('Loading conversations…')}</p>{/if}
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}

@@ -149,13 +149,13 @@ pub struct Whiteboard {
     pub readings: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct NoArea {
     pub goals: u64,
     pub threads: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Boards {
     pub list: Vec<Whiteboard>,
     pub no_area: NoArea,

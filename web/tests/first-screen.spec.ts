@@ -1833,3 +1833,110 @@ test('a goal read alone on a phone shows that its outcome is awaited, then the o
     expect(whole).toEqual([]);
   } finally { await context.close(); await f.close(); }
 });
+
+for (const [name, view] of [['a phone at 390', handset], ['a desktop at 1280', { viewport: { width: 1280, height: 800 } }]] as const) {
+  test(`An open goal downloads nothing for a repeated report and shows a new message at its next read on ${name}`, async ({ browser }) => {
+    test.setTimeout(90000);
+    const f = new Fixture(), context = await browser.newContext(view);
+    try {
+      const { alpha } = await twoGoals(f, browser);
+      const report = (summary: string) => f.apply('fixture-claude', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'build', level: 'attention', summary }] });
+      await report('Broken');
+      await f.receiverRecorded();
+      const page = await context.newPage();
+      const reads: { scope: string; status: number }[] = [];
+      page.on('response', response => {
+        const headers = response.request().headers();
+        if (response.url().endsWith('/api/state') && headers['ac-view'] === 'board') reads.push({ scope: headers['ac-scope'] ?? '', status: response.status() });
+      });
+      await f.openAuthenticated(page, `/agent-company/ac/mission:${alpha.mission}`);
+      await expect(heading(page, 'Alpha works')).toBeVisible();
+      await expect.poll(() => reads.slice(-2).map(read => read.status), { timeout: 30000 }).toEqual([304, 304]);
+      const settled = reads.length;
+      for (let round = 1; round <= 3; round++) {
+        await report('Broken');
+        await expect.poll(() => reads.length, { timeout: 30000 }).toBeGreaterThanOrEqual(settled + 2 * round);
+      }
+      const repeated = reads.slice(settled);
+      expect(repeated.map(read => read.status)).toEqual(repeated.map(() => 304));
+      if (name.includes('390')) expect(new Set(repeated.map(read => read.scope))).toEqual(new Set([`mission:${alpha.mission}`]));
+      await page.locator(`article[data-thread="${alpha.task}"] .note-content`).click();
+      await expect(pane(page)).toBeVisible();
+      await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: 'A new message in the open goal.' });
+      const said = reads.length;
+      await expect(pane(page)).toContainText('A new message in the open goal.', { timeout: 15000 });
+      expect(reads.slice(said).filter(read => read.status === 200).length).toBeLessThanOrEqual(2);
+    } finally { await context.close(); await f.close(); }
+  });
+}
+
+const checkLine = (page: Page) => page.locator('[data-stall="conditions"]');
+for (const first of ['ok', 'attention'] as const) {
+  test(`Home after a goal shows a check that returned to ${first} while the goal still showed the change`, async ({ browser }) => {
+    test.setTimeout(90000);
+    const f = new Fixture(), context = await browser.newContext(handset);
+    try {
+      const { alpha } = await twoGoals(f, browser);
+      const report = (level: 'ok' | 'attention') => f.apply('fixture-claude', { operation: 'observe', valid_seconds: 6000, readings: [{ subject: 'build', level, summary: 'Build' }] });
+      for (const level of ['attention', 'ok', first] as const) await report(level);
+      await f.receiverRecorded();
+      const page = await context.newPage(), reads: string[] = [];
+      let held = false;
+      page.on('response', response => {
+        const headers = response.request().headers();
+        if (response.url().endsWith('/api/state')) reads.push(`${headers['ac-scope'] ?? headers['ac-view']} ${response.status()}`);
+      });
+      await page.route('**/api/state', route => held && route.request().headers()['ac-scope'] ? route.abort() : route.continue());
+      await f.openAuthenticated(page, '/agent-company/');
+      await expect(checkLine(page)).toHaveCount(first === 'ok' ? 0 : 1);
+      await expect.poll(() => reads.slice(-2), { timeout: 30000 }).toEqual(['first 304', 'first 304']);
+      await menuTo(page, /Alpha/);
+      await expect(heading(page, 'Alpha works')).toBeVisible();
+      const scope = `mission:${alpha.mission}`;
+      await expect.poll(() => reads.at(-1), { timeout: 30000 }).toBe(`${scope} 304`);
+      await report(first === 'ok' ? 'attention' : 'ok');
+      await expect.poll(() => reads.lastIndexOf(`${scope} 200`) > reads.indexOf(`${scope} 304`), { timeout: 30000 }).toBe(true);
+      held = true;
+      await report(first);
+      const left = reads.length;
+      await page.goBack();
+      await expect.poll(() => reads.slice(left).filter(read => read.startsWith('first')).length, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
+      await expect(checkLine(page)).toHaveCount(first === 'ok' ? 0 : 1);
+      expect(reads.at(-1)).toBe('first 304');
+    } finally { await context.close(); await f.close(); }
+  });
+}
+
+test('a decision hidden by an older Home answer returns with the same answer read fresh', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    await twoGoals(f, browser);
+    const page = await context.newPage(), asked: string[] = [];
+    let turn = 'shown', whole = '', served = 0;
+    await page.route('**/api/state', async route => {
+      const headers = route.request().headers();
+      if (headers['ac-view'] !== 'first') return route.continue();
+      if (!whole) { const response = await route.fetch({ headers: { ...headers, 'if-none-match': '' } }); whole = await response.text(); }
+      const etag = turn === 'settled' ? '"settled"' : '"shown"', known = headers['if-none-match'] ?? '';
+      asked.push(`${turn} ${known}`);
+      served++;
+      const headed = { etag, 'ac-stale': turn === 'older' ? '1' : '0' };
+      if (known === etag) return route.fulfill({ status: 304, headers: headed });
+      const answer = JSON.parse(whole);
+      if (turn === 'settled') { answer.decisions = []; for (const thread of answer.threads) thread.status = { ...thread.status, needs_me: false, also_needs_me: false }; }
+      return route.fulfill({ json: answer, headers: headed });
+    });
+    const next = async (name: string) => { turn = name; const from = served; await wake(page); await expect.poll(() => served, { timeout: 15000 }).toBeGreaterThan(from); };
+    await f.openAuthenticated(page, '/agent-company/');
+    const card = page.locator('[data-decision]').filter({ hasText: 'Which day for Alpha?' });
+    await expect(card).toBeVisible();
+    await next('settled');
+    await expect(card).toHaveCount(0);
+    await next('older');
+    await expect.poll(() => asked.filter(read => read.startsWith('older')).length, { timeout: 15000 }).toBeGreaterThan(1);
+    await expect(card).toHaveCount(0);
+    await next('shown');
+    await expect(card).toBeVisible();
+  } finally { await context.close(); await f.close(); }
+});

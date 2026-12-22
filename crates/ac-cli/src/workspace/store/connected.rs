@@ -74,12 +74,22 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             .filter(|g| !g.closed)
             .map(|g| {
                 board.push(format!(
-                    "{} · {} · {} tasks",
+                    "{} · {} · {} tasks{}",
                     g.mission,
                     g.title,
-                    g.work.len()
+                    g.work.len(),
+                    if g.awaiting_outcome {
+                        " · awaiting goal outcome"
+                    } else {
+                        ""
+                    }
                 ));
-                json!({"mission":g.mission,"title":g.title,"repository":g.repository})
+                let mut row =
+                    json!({"mission":g.mission,"title":g.title,"repository":g.repository});
+                if g.awaiting_outcome {
+                    row["awaiting_outcome"] = json!(true);
+                }
+                row
             })
             .collect();
         let recent: Vec<_> = comments
@@ -97,11 +107,6 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             "SELECT document FROM workspace_interpretations WHERE json_extract(document,'$.thread')=?1 ORDER BY sequence",
             [id],
         )?;
-        let changes = if frames.is_empty() {
-            vec![]
-        } else {
-            history::frame_receipts(tx)?
-        };
         let reviewers = task_view::reviewers(
             &authority::grants(tx)?,
             &lifecycle::all(tx)?,
@@ -118,8 +123,15 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             tx,
             &reviewers,
         )?;
+        let only = [id.to_owned()].into();
+        let within = delivery::Within {
+            threads: &only,
+            history: true,
+        };
         let pending =
-            delivery::pending_for(tx, None, &every, Some(id), false, false, |_, _| Ok(None))?;
+            delivery::pending_for(tx, None, &every, Some(within), false, false, |_, _| {
+                Ok(None)
+            })?;
 
         let threads = board::threads(
             tx,
@@ -129,7 +141,6 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
                 reviewers: &reviewers,
                 goals: &goals,
                 journal: &journal,
-                changes: changes.iter().collect(),
                 frames: &frames,
                 interpretations: &interpretations,
                 questions: &questions,

@@ -354,3 +354,52 @@ fn schema25_upgrade_adds_promise_outcomes() {
     }
     assert_eq!(w.show()["promises"], json!([]));
 }
+
+#[test]
+fn prerequisites_that_a_newer_build_stored_with_a_wait_are_read_and_kept() {
+    let w = Workspace::new();
+    w.open();
+    let take = json!({"operation":"take","task":"ws-request-task","expected":w.basis()});
+    let sortie = w.apply("take", "worker-a", take)["result"]["key"].clone();
+    let wait = json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"It needs the other task","resume_when":"The other task is accepted","uncertain":false});
+    w.apply("wait", "worker-a", wait.clone());
+    let named = json!([{"task":"ws-other-task","revision":2}]);
+    let journal = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let edited = journal
+        .execute(
+            "UPDATE journal SET request=json_set(request,'$.command.after',json('[\"ws-other-task\"]')) WHERE json_extract(request,'$.command.operation')='wait'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(edited, 1);
+    let edited = journal
+        .execute(
+            "UPDATE tasks SET document=json_set(document,'$.reports[0].after',json(?1)) WHERE id='ws-request-task'",
+            [named.to_string()],
+        )
+        .unwrap();
+    assert_eq!(edited, 1);
+    let stored = || {
+        let view = w.show();
+        let entries = view["journal"]["entries"].as_array().unwrap();
+        let wait = entries
+            .iter()
+            .find(|entry| entry["request"]["command"]["operation"] == "wait")
+            .unwrap();
+        let report = &view["journal"]["tasks"][0]["reports"][0];
+        json!([wait["request"]["command"]["after"], report["after"]])
+    };
+    assert_eq!(stored(), json!([["ws-other-task"], named]));
+    let revise = json!({"operation":"revise","task":"ws-request-task","expected":w.basis(),"title":"Changed","requirements":"1. Check it","consumer":"commander","reason":"Changed"});
+    w.apply("revise", "commander", revise);
+    assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "ready");
+    assert_eq!(stored(), json!([["ws-other-task"], named]));
+
+    let take = json!({"operation":"take","task":"ws-request-task","expected":w.basis()});
+    let sortie = w.apply("take-again", "worker-a", take)["result"]["key"].clone();
+    let mut wait = wait;
+    wait["expected"] = w.basis();
+    wait["sortie"] = sortie;
+    wait["after"] = json!(["ws-other-task"]);
+    w.reject("wait-after", "worker-a", wait);
+}

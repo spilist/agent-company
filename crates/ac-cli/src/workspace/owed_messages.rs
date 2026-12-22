@@ -6,7 +6,7 @@ pub const MESSAGES: &str = "WITH commanders AS (
             LEFT JOIN workspace_amendments a ON a.sequence=c.latest
             JOIN workspace_requests r ON r.key=COALESCE(a.id,c.id)
             JOIN workspace_requests original ON original.key=c.id
-            WHERE c.actor='commander' AND (?1 IS NULL OR t.session=?1)
+            WHERE ?3 AND c.actor='commander' AND (?1 IS NULL OR t.session=?1)
         ), peers AS (
             SELECT r.sequence,c.actor,c.id,c.latest_digest,c.latest,
                    c.thread,t.session,t.route_role IS 'main' AS follows,t.rowid AS position,

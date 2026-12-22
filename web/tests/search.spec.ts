@@ -260,22 +260,25 @@ test('a phone opens on a marked first view and keeps the mark until a current on
   } finally { await f.closeRouted(page); }
 });
 
-test('search says that the rest could not be loaded once a read fails, and reads on when the connection returns', async ({ page }) => {
+for (const where of ['search', 'Recent']) test(`${where} says that the rest could not be loaded once a read fails, and reads on when the connection returns`, async ({ page }) => {
   const f = new Fixture();
   let release = () => {}; const gate = new Promise<void>(done => { release = done; });
   try {
-    const { search, matches } = await heldInPart(f, page, sizes[1]!);
+    const { talk, search, matches } = await heldInPart(f, page, sizes[1]!);
     let failing = false;
     await page.route('**/api/state', route => failing || route.request().headers()['ac-thread'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
-    await search.fill('heliotrope');
-    await expect(matches).toContainText('Still reading newer messages…');
+    const list = where === 'search' ? matches : page.getByRole('navigation', { name: 'Whiteboards', exact: true });
+    const loading = where === 'search' ? 'Still reading newer messages…' : 'Loading conversations…';
+    if (where === 'search') await search.fill('heliotrope');
+    else await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    await expect(list).toContainText(loading);
     failing = true;
     release();
-    await expect(matches).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
-    await expect(matches).not.toContainText('Still reading newer messages…');
+    await expect(list).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
+    await expect(list).not.toContainText(loading);
     await page.unroute('**/api/state');
-    await expect(matches.getByRole('link')).toContainText('heliotrope', { timeout: 20000 });
-    await expect(matches).not.toContainText('could not be loaded');
+    await expect(where === 'search' ? matches.getByRole('link') : page.locator(`[data-recent="${talk}"]`)).toContainText(where === 'search' ? 'heliotrope' : 'Watch the overnight', { timeout: 20000 });
+    await expect(list).not.toContainText('could not be loaded');
   } finally { release(); await f.closeRouted(page); }
 });
 

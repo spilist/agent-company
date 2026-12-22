@@ -106,7 +106,7 @@ impl Fixture {
     fn pending(&self) -> Vec<Value> {
         let db = self.db();
         let all = threads::all(&db).unwrap();
-        let projection = delivery::project(&db, Some("worker-a"), &all, true).unwrap();
+        let projection = delivery::project(&db, Some("worker-a"), &all, None, true).unwrap();
         serde_json::to_value(projection.pending)
             .unwrap()
             .as_array()

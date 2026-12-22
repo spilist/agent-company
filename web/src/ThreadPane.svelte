@@ -40,16 +40,16 @@
     };
   }
   let mode = $state('conversation');
-  let opened = $state(false), firstOpen = true, marked = '';
+  let opened = $state(false), firstOpen = true, marked = '', failed = '', tries = 0, retry: ReturnType<typeof setTimeout> | undefined;
   async function markSeen(force = false) {
     if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
     const key = `${thread.coverage.digest}:${thread.fold_revision ?? 0}`;
     if (marked === key) return;
-    if (!force) {
+    if (!force && failed !== key) {
       const latest = data.comments.filter(c => c.thread === thread.id && !c.report && !isLandingRecord(c)).at(-1);
       if (!latest || latest.actor === data.actor) return;
     }
-    marked = key;
+    clearTimeout(retry); marked = key;
     const speculative = observedSpeculatively;
     try {
       const response = await fetch(`${root.replace(/\/$/, '')}/api/conversation-fold`, {
@@ -59,7 +59,7 @@
       });
       if (response.ok) await refresh(speculative);
       else if (response.status === 409) marked = '';
-    } catch { marked = ''; }
+    } catch { marked = ''; if (failed !== key) tries = 0; failed = key; if (tries < 5) retry = setTimeout(() => void markSeen(force), 3000 * 2 ** tries++); }
   }
   function acknowledge() {
     if (!opened || !available || filling || mode !== 'conversation' || document.hidden) return;
@@ -96,7 +96,7 @@
     opened = true;
     const wake = () => acknowledge();
     document.addEventListener('visibilitychange', wake);
-    return () => document.removeEventListener('visibilitychange', wake);
+    return () => { opened = false; clearTimeout(retry); document.removeEventListener('visibilitychange', wake); };
   });
   $effect(() => { if (reading) mode = 'conversation'; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });

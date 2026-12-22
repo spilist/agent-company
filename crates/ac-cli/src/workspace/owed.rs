@@ -88,14 +88,27 @@ mod messages;
 use messages::MESSAGES;
 
 pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
-    owed(db, None)
+    owed(db, None, true)
+}
+
+pub fn goal_proposals(db: &Connection, session: Option<&str>) -> Result<Vec<OwedReply>> {
+    let asked: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id>='mcp-' AND id<'mcp.' AND substr(body,1,length(?1))=?1)",
+        [super::mcp::GOAL_LABEL],
+        |row| row.get(0),
+    )?;
+    if asked {
+        owed(db, session, false)
+    } else {
+        Ok(Vec::new())
+    }
 }
 
 pub fn for_session(db: &Connection, session: &str) -> Result<Vec<OwedReply>> {
-    owed(db, Some(session))
+    owed(db, Some(session), true)
 }
 
-fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
+fn owed(db: &Connection, only: Option<&str>, commander: bool) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure_binds(db)?;
     let main = super::lifecycle::main_session(db)?;
     let peers = only.is_none_or(|only| main.as_deref() == Some(only));
@@ -111,7 +124,7 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
          AND {}",
         threads::MESSAGE
     ))?;
-    let mut rows = messages.query(params![only, peers])?;
+    let mut rows = messages.query(params![only, peers, commander])?;
     while let Some(row) = rows.next()? {
         let thread: String = row.get(6)?;
         let assigned: Option<String> = row.get(7)?;
@@ -134,7 +147,7 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
             replies.query_row(params![thread, session, follows_main], |r| r.get(0))?
         } else {
             db.prepare_cached(
-                    "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+                    "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o CROSS JOIN workspace_requests r ON r.key=o.id
                      WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered' AND json_extract(r.request,'$.command.reply_digest')=?3")?
                 .query_row(params![thread, comment, digest], |r| r.get(0))?
         };
@@ -143,7 +156,7 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
             continue;
         }
         let resolution_order: i64 = db.prepare_cached(
-                "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+                "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o CROSS JOIN workspace_requests r ON r.key=o.id
                  WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
                  AND responder(?5,EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
                      AND b.sequence<r.sequence AND r.sequence<b.until),o.reference=?3)

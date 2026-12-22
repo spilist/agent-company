@@ -1,3 +1,5 @@
+import { rename } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 import { workspaceAccessKey } from '../src/workspace.ts';
@@ -279,6 +281,24 @@ test.describe('access key form', () => {
       await page.goto(`${f.origin}/agent-company/`);
       await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
       expect(asked.count).toBe(1);
+      expect(await form()).toBeNull();
+    } finally { await f.closeRouted(page); }
+  });
+
+  test('a stored key survives a server that cannot read its own key file, and opens the page once it can', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const file = join(f.store, 'commander.key');
+      const form = await watchFormEverDrawn(page);
+      await page.addInitScript(([name, value]) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', 'yes'); sessionStorage.setItem(name!, value!); } }, [workspaceAccessKey, f.token]);
+      await rename(file, `${file}.away`);
+      await page.route('**/api/identity', route => route.abort('connectionrefused'));
+      await page.goto(`${f.origin}/agent-company/`);
+      await expect(page.getByText('Workspace unavailable (503).')).toHaveCount(1);
+      expect(await page.evaluate(name => sessionStorage.getItem(name), workspaceAccessKey)).toBe(f.token);
+      await rename(`${file}.away`, file);
+      await expect(page.locator('main.workspace')).toBeVisible({ timeout: 20000 });
       expect(await form()).toBeNull();
     } finally { await f.closeRouted(page); }
   });

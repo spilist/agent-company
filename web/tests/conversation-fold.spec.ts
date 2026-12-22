@@ -375,3 +375,19 @@ test('a prepared update waits for a visible Conversation before folding finished
     await expect.poll(async () => (await f.thread(task)).done).toBe(true);
   } finally { await f.close(); }
 });
+
+test('finished work is marked seen by itself after the write could not reach the server', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const { goal, task } = await finishedTask(f, page, 'Mark this seen after the network returns.');
+    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'The last agent post' });
+    let folds = 0;
+    await page.route('**/api/conversation-fold', route => ++folds > 2 ? route.continue() : route.abort());
+    await page.goto(`${f.origin}/agent-company/ac/mission:${goal}/${task}`);
+    await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
+    await expect.poll(() => folds).toBe(1);
+    await expect.poll(async () => (await f.thread(task)).done, { timeout: 20000 }).toBe(true);
+    expect(folds).toBe(3);
+  } finally { await f.close(); }
+});

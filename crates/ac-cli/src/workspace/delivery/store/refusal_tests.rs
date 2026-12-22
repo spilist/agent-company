@@ -142,11 +142,11 @@ fn pass_on(
     serve(&mut db, root, &hosts, ("worker-a", None)).unwrap();
     serving.join().unwrap();
     let threads = workspace::threads::all(&db).unwrap();
-    let own = project(&db, Some("worker-a"), &threads, true).unwrap();
-    let whole = project(&db, None, &threads, true).unwrap();
+    let own = project(&db, Some("worker-a"), &threads, None, true).unwrap();
+    let whole = project(&db, None, &threads, None, true).unwrap();
     for id in ["worker-a", "worker-b"] {
         let taken = super::of_session(&db, &whole, id).unwrap();
-        let selected = project(&db, Some(id), &threads, true).unwrap();
+        let selected = project(&db, Some(id), &threads, None, true).unwrap();
         assert_eq!(
             serde_json::to_value(taken).unwrap(),
             serde_json::to_value(selected).unwrap()
@@ -256,7 +256,7 @@ fn a_refusal_keeps_its_cause_apart_from_the_held_message_and_only_an_unclear_inp
     )
     .unwrap();
     let threads = workspace::threads::all(&db).unwrap();
-    let legacy = project(&db, Some("worker-a"), &threads, true).unwrap();
+    let legacy = project(&db, Some("worker-a"), &threads, None, true).unwrap();
     assert_eq!(legacy.receivers[0].refusal, None);
     assert_eq!(legacy.receivers[0].action, refusal_action(Refusal::Other));
     let again = pass(root, vec![ready_reading()]);

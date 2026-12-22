@@ -17,7 +17,7 @@ pub(super) fn work(
 ) -> Result<(Vec<board::Goal>, Facts)> {
     let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let reviewers = crate::workspace::store::reviewers(
-        &crate::workspace::authority::grants(db)?,
+        &crate::workspace::authority::standing(db)?,
         &crate::workspace::lifecycle::all(db)?,
         journal,
         &mains,

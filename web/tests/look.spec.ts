@@ -92,7 +92,9 @@ async function goal(f: Fixture, page: Page) {
   const thread = await f.say(page, 'Show me why work does not move.');
   await f.enroll();
   const source = (await f.state()).comments[0].source;
-  return (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Work moves', intent: 'Visible.', source, reason: 'Interpret the request.' })).result.object as string;
+  const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Work moves', intent: 'Visible.', source, reason: 'Interpret the request.' })).result.object as string;
+  await f.receiverRecorded();
+  return mission;
 }
 
 async function patched(browser: Browser, f: Fixture, viewport: typeof PHONE, change: (state: Workspace) => void) {
@@ -108,7 +110,7 @@ async function patched(browser: Browser, f: Fixture, viewport: typeof PHONE, cha
     return route.fulfill({ json: state });
   });
   await f.openAuthenticated(page);
-  return { page, close: () => context.close() };
+  return { page, close: async () => { await page.unrouteAll({ behavior: 'ignoreErrors' }); await context.close(); } };
 }
 
 const top = (page: Page, selector: string) => page.locator(`main.workspace ${selector}`).first().evaluate(el => Math.round(el.getBoundingClientRect().top + el.closest('main')!.scrollTop));

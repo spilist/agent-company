@@ -122,7 +122,7 @@ pub(super) fn project(
             WHERE o.kind='resolved' AND length(trim(o.reason))>0
          ),
          posted(sequence) AS (
-            SELECT sequence FROM workspace_comments INDEXED BY workspace_commander_comments WHERE actor='commander'
+            SELECT sequence FROM workspace_comments INDEXED BY workspace_commander_comments_read WHERE actor='commander'
             UNION SELECT sequence FROM workspace_comments WHERE id>='assess-due-' AND id<'assess-due.'
             UNION SELECT sequence FROM workspace_comments WHERE id>='mcp-' AND id<'mcp.'
             UNION SELECT sequence FROM workspace_comments WHERE id>='premortem-' AND id<'premortem.'

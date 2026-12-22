@@ -85,6 +85,8 @@ export function asksOf() {
         for (const id of [...(data.decisions ?? []).map(d => d.question), ...proposals(data).map(p => p.comment), ...data.threads.filter(calls).map(t => t.id)]) asks.set(id, true);
         return data;
       }
+      const shut = data.decisions?.some(d => !open(d.question)) || proposals(data).some(p => p.goal_proposal && !open(p.comment)) || data.threads.some(t => calls(t) && !open(t.id));
+      if (!shut) return data;
       const kept = <R extends { comment: string; goal_proposal?: unknown }>(rows?: R[]) => rows?.filter(row => !row.goal_proposal || open(row.comment));
       return { ...data, decisions: data.decisions?.filter(d => open(d.question)), goal_proposals: kept((data as Listing).goal_proposals), owed_replies: kept((data as Listing).owed_replies),
         threads: data.threads.map(t => calls(t) && !open(t.id) ? { ...t, status: { ...t.status, needs_me: false, also_needs_me: false } } : t) };

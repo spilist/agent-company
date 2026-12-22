@@ -18,7 +18,7 @@ pub(super) fn tag(
     let late = schedule::goal_check::reading_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
-    let whole = selection.screen.as_ref().is_none_or(|s| s.include_relays);
+    let whole = selection.screen.as_ref().is_none_or(|s| s.scope.is_none());
     let archive =
         (selection.kind == SnapshotKind::Full && whole).then(|| history::terminal::stamps(root));
     let devices = &observed.devices;

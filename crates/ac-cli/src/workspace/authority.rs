@@ -15,19 +15,29 @@ pub(crate) fn decision_authority(db: &Connection, request: &Request) -> Result<O
 }
 
 pub fn grants(db: &Connection) -> Result<Vec<GrantView>> {
-    db.prepare("SELECT document,revoked_at,revocation_reason FROM workspace_grants ORDER BY id")?
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get(1)?, row.get(2)?))
-        })?
-        .map(|row| {
-            let (document, revoked_at, revocation_reason) = row?;
-            Ok(GrantView {
-                grant: serde_json::from_str(&document)?,
-                revoked_at,
-                revocation_reason,
-            })
+    views(db, "")
+}
+
+pub fn standing(db: &Connection) -> Result<Vec<GrantView>> {
+    views(db, "WHERE revoked_at IS NULL")
+}
+
+fn views(db: &Connection, wanted: &str) -> Result<Vec<GrantView>> {
+    db.prepare(&format!(
+        "SELECT document,revoked_at,revocation_reason FROM workspace_grants {wanted} ORDER BY id"
+    ))?
+    .query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get(1)?, row.get(2)?))
+    })?
+    .map(|row| {
+        let (document, revoked_at, revocation_reason) = row?;
+        Ok(GrantView {
+            grant: serde_json::from_str(&document)?,
+            revoked_at,
+            revocation_reason,
         })
-        .collect()
+    })
+    .collect()
 }
 
 fn matches(grant: &GrantView, actor: &str, target: Option<&str>, capability: Capability) -> bool {
