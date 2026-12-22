@@ -9,6 +9,7 @@ const COMPONENT: usize = 8;
 struct Needles {
     exact: Vec<String>,
     plain: Vec<Vec<char>>,
+    path_words: HashSet<Vec<char>>,
 }
 
 pub(super) fn found(text: &str, secrets: &[String]) -> bool {
@@ -34,7 +35,10 @@ pub(super) fn found(text: &str, secrets: &[String]) -> bool {
         }
         needles.iter().any(|needles| {
             needles.exact.iter().any(|value| folded.contains(value))
-                || needles.plain.iter().any(|needle| present(needle, &seen))
+                || needles
+                    .plain
+                    .iter()
+                    .any(|needle| present(needle, &seen, &needles.path_words))
         })
     })
 }
@@ -46,13 +50,13 @@ fn sizes(length: usize) -> Vec<usize> {
     (PIECE..2 * PIECE).chain([FRAGMENT.min(length)]).collect()
 }
 
-fn present(needle: &[char], seen: &HashSet<&[char]>) -> bool {
+fn present(needle: &[char], seen: &HashSet<&[char]>, path_words: &HashSet<Vec<char>>) -> bool {
     if needle.len() < 2 * PIECE {
         return seen.contains(needle);
     }
     if needle
         .windows(FRAGMENT.min(needle.len()))
-        .any(|run| seen.contains(run))
+        .any(|run| seen.contains(run) && !path_words.contains(run))
     {
         return true;
     }
@@ -69,12 +73,20 @@ fn present(needle: &[char], seen: &HashSet<&[char]>) -> bool {
 fn needles(secret: &str) -> Needles {
     let mut exact = vec![secret.to_lowercase()];
     let mut plain = Vec::new();
+    let mut path_words = HashSet::new();
+    let mut named_runs = HashSet::new();
     for view in decoded(secret) {
         let lines: Vec<&str> = view
             .lines()
             .filter(|line| !line.trim().is_empty())
             .collect();
         let components = components(&view);
+        path_words.extend(path_word_runs(&view));
+        for part in &components {
+            for run in normal(part).windows(FRAGMENT) {
+                named_runs.insert(run.to_vec());
+            }
+        }
         let components = components.iter().map(String::as_str);
         for part in std::iter::once(view.as_str())
             .chain(lines)
@@ -93,32 +105,85 @@ fn needles(secret: &str) -> Needles {
         exact.push(view.to_lowercase());
     }
     exact.retain(|value| !value.is_empty());
-    Needles { exact, plain }
+    path_words.retain(|run| !named_runs.contains(run));
+    Needles {
+        exact,
+        plain,
+        path_words,
+    }
+}
+
+const STRUCTURE: &str = ":/?#@&=;,|\"'`<>()[]{}\\";
+
+fn structure(c: char) -> bool {
+    c.is_whitespace() || STRUCTURE.contains(c)
+}
+
+fn urls(value: &str) -> impl Iterator<Item = &str> {
+    value.match_indices("://").map(|(at, mark)| {
+        let rest = &value[at + mark.len()..];
+        let ends = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`');
+        rest.split(ends).next().unwrap_or(rest)
+    })
+}
+
+fn path_word_runs(value: &str) -> impl Iterator<Item = Vec<char>> {
+    urls(value)
+        .filter_map(|url| url.split(['?', '#']).next()?.split_once('/'))
+        .filter(|(_, path)| !path.contains(['@', ':']))
+        .flat_map(|(_, path)| path.split(|c: char| !c.is_alphanumeric()))
+        .filter(|word| word.chars().all(|c| c.is_ascii_lowercase()))
+        .flat_map(|word| {
+            let word: Vec<char> = word.chars().collect();
+            word.windows(FRAGMENT)
+                .map(<[char]>::to_vec)
+                .collect::<Vec<_>>()
+        })
+}
+
+fn named_value(value: &str, assigned: usize) -> Option<&str> {
+    const NAMES: &[&str] = &["pass", "pwd", "secret", "token", "key", "credential"];
+    let before = value[..assigned].trim_end();
+    let before = before.trim_end_matches(['"', '\'', '\\']);
+    let name = before.rsplit(structure).next()?.to_lowercase();
+    let after = value[assigned + 1..].trim_start();
+    if !NAMES.iter().any(|word| name.contains(word)) || after.starts_with("//") {
+        return None;
+    }
+    let Some(quote) = after.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+        let ends = |c: char| c.is_whitespace() || matches!(c, '&' | '"' | '\'');
+        return after.split(ends).next();
+    };
+    let inside = &after[1..];
+    let mut escaped = false;
+    let end = inside.find(|c| {
+        let closes = c == quote && !escaped;
+        escaped = c == '\\' && !escaped;
+        closes
+    });
+    Some(&inside[..end.unwrap_or(inside.len())])
 }
 
 fn components(value: &str) -> Vec<String> {
     let mut parts = Vec::new();
-    for (at, mark) in value.match_indices("://") {
-        let rest = &value[at + mark.len()..];
-        let url = rest.split(char::is_whitespace).next().unwrap_or(rest);
-        let authority = url.split(['/', '?', '#']).next().unwrap_or(url);
-        let user = authority.rsplit_once('@').or_else(|| url.rsplit_once('@'));
-        if let Some((user, _)) = user {
-            parts.extend(user.splitn(2, ':'));
+    for url in urls(value) {
+        let authority = url.find(['/', '?', '#']).unwrap_or(url.len());
+        for (at, _) in url.match_indices('@') {
+            let user = &url[..at];
+            if at < authority || user.contains(':') {
+                parts.extend(user.splitn(2, ':'));
+            }
         }
     }
-    let structure = |c: char| c.is_whitespace() || ":/?#@&=;,|\"'`<>()[]{}\\".contains(c);
-    let mut named = false;
-    for part in value.split(structure).filter(|part| !part.is_empty()) {
-        let has = |test: fn(char) -> bool| part.chars().any(test);
-        if named || has(char::is_numeric) && has(char::is_alphabetic) {
-            parts.push(part);
+    for (at, _) in value.match_indices(['=', ':']) {
+        if let Some(named) = named_value(value, at) {
+            parts.push(named);
+            parts.extend(named.split(structure).next());
         }
-        let name = part.to_lowercase();
-        named = ["pass", "pwd", "secret", "token", "key", "credential"]
-            .iter()
-            .any(|word| name.contains(word));
     }
+    parts.extend(value.split(structure).filter(|part| {
+        part.chars().any(char::is_numeric) && part.chars().any(char::is_alphabetic)
+    }));
     parts
         .into_iter()
         .flat_map(decoded)

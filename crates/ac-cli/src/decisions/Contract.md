@@ -42,8 +42,12 @@ base64 in either alphabet at any offset, URL encoding, JSON escapes, another let
 split over lines or messages in pieces of at least four letters or digits, and one line of a
 multi-line value. Hexadecimal and any run of twelve letters or digits from a value are refused too.
 A part of a structured value is refused on its own from eight letters or digits: the user name and
-password in a URL, a field whose name contains `pass`, `pwd`, `secret`, `token`, `key` or
-`credential`, and any part between separators that mixes letters and digits.
+password in a URL, read at every `@`; a named value; and any part between separators that mixes
+letters and digits. A value is named when `=` or `:` follows a name containing `pass`, `pwd`,
+`secret`, `token`, `key` or `credential`. It is compared whole, up to its closing quote or, without
+quotes, up to `&`, a quote or a space, and also up to its first separator.
+The run of twelve does not count inside one lowercase word of a URL path, such as `registration`:
+the judge's own instructions hold that word, so counting it would refuse every request.
 Text over 512 KiB is refused because it cannot be checked within the hook's time.
 
 Vault writes add a private scope marker beside each ciphertext. The inventory requires a one-to-
@@ -98,7 +102,8 @@ a prefix on every byte; base64 applied twice, or to a value already changed in c
 stored as UTF-16;
 base64 of a value under five bytes; a password or other part under eight letters or digits inside a
 longer value; a part of eight to eleven that is only letters or only digits and is neither URL user
-information nor in a field named as above, or that is not set off by separators; a line with fewer than four; a value of fewer than eight split by other
+information nor a named value, or that is not set off by separators; a word of only lowercase
+letters in a URL path; an unquoted named value past its first space or `&`; a line with fewer than four; a value of fewer than eight split by other
 words, or a longer one cut into pieces under four; and a changed or split form of a value made mostly of
 punctuation. A secret that is not in this machine's vault is unknown to the guard.
 The guard also refuses ordinary text. A short or common vault value (`1`, `true`, `main`) also occurs

@@ -100,3 +100,43 @@ fn waiting_messages_are_left_for_later_when_the_answer_has_no_room() {
     let reason = later["reason"].as_str().unwrap();
     assert!(reason.chars().count() <= 10_000, "{}", reason.len());
 }
+
+#[test]
+fn a_held_reply_route_is_told_beside_the_block_and_counts_against_its_room() {
+    let (mut w, held, mock) = setup("claude");
+    super::super::say(&w, "commander", &held, "held-words");
+    w.apply(
+        "routed",
+        "commander",
+        json!({"operation":"open","title":"Work","body":format!("routed-words {}", "x".repeat(9_000)),
+            "requirements":"Done.","session":"worker-a","consumer":"commander"}),
+    );
+    w.stop();
+    w.start();
+    let run = w.directory.path().join("held-run");
+    for part in ["pending", "replies/ws-routed-task"] {
+        let part = std::path::Path::new("agent-company").join(part);
+        let from = w.directory.path().join("run").join(&part);
+        super::super::hook_fault::copy_dir(&from, &run.join(&part));
+    }
+    let path = claude_transcript(&w, "held.jsonl", &[("assistant", ASK)]);
+    mock.push(0.9);
+    let answer = super::super::said(super::super::hook_for(
+        &w,
+        "Stop",
+        json!({"transcript_path":path}),
+        &run,
+        "claude",
+    ));
+    let answer: Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(answer["decision"], "block", "{answer}");
+    let reason = answer["reason"].as_str().unwrap();
+    assert!(reason.contains("ac workspace ask"), "{reason}");
+    assert!(reason.contains("routed-words"), "{reason}");
+    assert!(
+        reason.contains(&format!("reply gate disabled for {held}")),
+        "{reason}"
+    );
+    assert!(reason.contains("delivery delivery-"), "{reason}");
+    assert!(reason.chars().count() <= 10_000, "{}", reason.len());
+}

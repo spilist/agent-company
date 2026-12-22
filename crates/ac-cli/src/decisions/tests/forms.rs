@@ -150,3 +150,47 @@ fn ordinary_words_of_a_longer_value_are_still_sent() {
     judge(&home, &mock.url, &text).unwrap();
     assert_eq!(mock.seen().len(), 1);
 }
+
+#[test]
+fn a_named_secret_holding_separators_is_not_sent_whole() {
+    for (document, text) in [
+        (r#"DOC='{"password":"Tr0ub@dor3x"}'"#, "Tr0ub@dor3x"),
+        ("DSN='host=db password=Tr0ub;dor3x user=app'", "Tr0ub;dor3x"),
+        (
+            "QUERY='https://host/hook?token=Tr0ub;dor3x&id=1'",
+            "Tr0ub;dor3x",
+        ),
+        (r#"SPACED='{"api_key" : "wal rus/nine"}'"#, "wal rus/nine"),
+    ] {
+        withheld_for(
+            &format!("{document}\n"),
+            &[json!(format!("the value is {text} there"))],
+        );
+    }
+}
+
+#[test]
+fn a_url_inside_compact_json_gives_up_its_password() {
+    let document = r#"DOC='{"db":"postgres://app:swordfish@host","mail":"ops@host"}'"#;
+    withheld_for(
+        &format!("{document}\nTWO='amqp://app:sea@horses@host'\n"),
+        &[
+            json!("the value is swordfish there"),
+            json!("the value is sea@horses there"),
+        ],
+    );
+}
+
+#[test]
+fn a_word_after_a_name_without_an_assignment_is_still_sent() {
+    let (_home, home) = with_vault(A);
+    let document =
+        "ONE='https://keys.example.com/registration'\nTWO='https://keys.example.com/settings'\n";
+    vault_mod::import_for_test(&home, SLUG, "forms", document.as_bytes()).unwrap();
+    let mock = Mock::start();
+    for text in ["the settings page", "a key registration step"] {
+        mock.push(Reply::Json(ok_body(0.5)));
+        judge(&home, &mock.url, &json!(text)).expect(text);
+    }
+    assert_eq!(mock.seen().len(), 2);
+}
