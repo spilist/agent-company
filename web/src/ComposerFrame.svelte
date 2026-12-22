@@ -59,7 +59,7 @@
   .composer :global(.thumb) { position: relative; display: block; }
   .composer :global(.unattach) { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }
   .composer :global(.unattach span) { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }
-  .composer :global(.problem) { margin: 0; font-size: var(--fs-body); color: var(--err); }
+  .composer :global(.problem) { margin: 0; font-size: var(--fs-body); color: var(--err); max-height: calc(var(--tap) * 2); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
   .composer :global(.composer-uploading) { margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
   .thread-composer :global(.vkb) { padding-bottom: 0; }
   .board-keyboard :global(.vkb) { padding-bottom: var(--space-inset); }

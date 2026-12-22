@@ -403,12 +403,16 @@
     {#if !decision.id || !keyboardOpen}
       {@const offers = decision.offered}
       {@const saved = offers.filter(offer => offer.saved)}
+      {#if offers.length}<div class="offers">
       {#each offers.filter(offer => !offer.saved) as { id, label: name } (id)}{@render offered(id, name)}{/each}
       {#if saved.length === 1}{@render offered(saved[0]!.id, saved[0]!.label)}
       {:else if saved.length}
         {@const name = `${saved.length} unsent ${saved.every(offer => offer.label === 'Reply on a report') ? 'replies' : 'drafts'}`}
         {@const waits = saved.some(offer => decision!.waits(offer.id) === ' · needs a look') ? ' · needs a look' : ''}
         <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-expanded={listed} onclick={() => { listed = keyboardOpen || !listed; if (keyboardOpen) toggleKeyboard(); }}><strong>{name}{waits}</strong> <span aria-hidden="true">{listed ? '▾' : '▸'}</span></button></Notice>
+      {/if}
+      </div>{/if}
+      {#if saved.length > 1}
         {#if listed}<div class="saved-list">{#each saved as { id, label: name } (id)}{@render offered(id, name)}{/each}</div>{/if}
       {/if}
     {/if}
@@ -471,9 +475,12 @@
   .kept-list.editing { max-height: min(520px, calc(var(--app-height, 100dvh) * .7)); }
   @media (max-width: 899px) {
     :global(.thread-composer):has(.kept-list :global(.keyboard-open)) .kept-list { position: static; max-height: min(240px, calc(var(--app-height, 100dvh) * .32)); }
-    :global(.thread-composer):has(.kept-list :global(.keyboard-open)) > :global(:is(.text, .row, .thumbs, .target)) { display: none; }
+    :global(.thread-composer):has(.kept-list :global(.keyboard-open)) > :global(:is(.text, .row, .thumbs, .target, .offers)) { display: none; }
     :global(.thread-composer.keyboard-open) > :global(.thumbs) { min-height: calc(var(--width-thumb) + var(--space-thumb)); }
     :global(.thread-composer) .kept-list.editing, :global(.thread-composer.keyboard-open) .kept-list { position: static; min-height: var(--tap); max-height: min(190px, calc(var(--app-height, 100dvh) * .22)); }
+  }
+  @media (max-height: 500px) and (max-width: 899px) {
+    :global(.thread-composer.keyboard-open) .kept-list:not(.editing):not(:has(:global(.keyboard-open))), :global(.thread-composer.keyboard-open) > :global(:is(.offers, .saved-list, .closed-target)) { display: none; }
   }
   :global(.thread-composer) .kept-list { background: var(--bg); position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
   .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
@@ -485,6 +492,10 @@
   .target.tight { height: var(--g8); margin-bottom: calc(-1 * var(--g1)); }
   :global(.composer) .aim[aria-disabled] { opacity: var(--off); }
   .target button { flex: none; min-height: var(--tap); padding: 0 var(--g3); }
+  .offers { display: flex; gap: var(--g2); min-width: 0; }
+  .offers > :global(*) { flex: 1; min-width: 0; }
+  .offers > :global(:not(:only-child) .aim span:not([aria-hidden])) { display: none; }
+  .offers :global(.aim strong) { line-height: 1.2; }
   .saved-list { display: grid; grid-auto-rows: max-content; gap: var(--g2); min-height: var(--tap); max-height: min(calc(var(--tap) * 3), calc(var(--app-height, 100dvh) * .2)); overflow-y: auto; overscroll-behavior: contain; }
   :global(.offered) .aim { width: 100%; display: flex; gap: var(--g2); align-items: center; min-height: var(--tap); text-align: left; border: 1px solid var(--need); background: var(--need-bg); font-size: var(--fs-ui); }
   :global(.closed-target) { display: flex; flex-wrap: wrap; gap: var(--g2) var(--g3); font-size: var(--fs-ui); }
