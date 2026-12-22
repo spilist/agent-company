@@ -1,4 +1,4 @@
-use super::*;
+use super::{command::literal_words_of_one_simple_command, *};
 use std::process::Command;
 
 fn bash(command: &str) -> Value {
