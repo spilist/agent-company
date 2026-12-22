@@ -289,8 +289,7 @@ pub fn recover_worker_route(worker: bool, scope_matches: bool, ended: bool, late
     ((worker && scope_matches) && ended) && !later_assignment
 }
 
-/// A return is valid only for the session and route generation the caller observed. A take keeps
-/// the generation, so a session's own return from before it took the work again is refused while it works.
+/// A return is valid only for the observed session and route generation, never for work that session is itself running.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn return_route(same_session: bool, same_generation: bool, own_running: bool) -> bool {
