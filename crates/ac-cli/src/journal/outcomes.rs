@@ -95,6 +95,10 @@ pub fn grouped<'a>(
 
 pub fn query(db: &Connection, mission: Option<&str>) -> Result<Vec<MissionOutcome>> {
     let mut items = Vec::new();
+    let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if usize::try_from(version)? < super::store::GOAL_OUTCOMES_VERSION {
+        return Ok(items);
+    }
     let (sql, args): (&str, Vec<&str>) = match mission {
         Some(id) => (
             "SELECT seq,key,mission,outcome,reason,evidence,actor,recorded_at,work_key,superseded_at FROM mission_outcomes WHERE mission=?1 ORDER BY seq",
@@ -196,6 +200,30 @@ pub fn migrate_legacy(db: &Connection) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn only_a_store_from_before_outcomes_reads_as_having_none() {
+    use crate::journal::store::{GOAL_OUTCOMES_VERSION, begin, show};
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let mut db = crate::storage::database(&root.join("journal.sqlite3")).unwrap();
+    begin(&mut db).unwrap().commit().unwrap();
+    db.execute_batch(
+        r#"INSERT INTO missions(id,document) VALUES ('m1','{"id":"m1","revisions":[]}')"#,
+    )
+    .unwrap();
+    db.execute_batch("DROP TABLE mission_outcomes").unwrap();
+    let refused = || show(root, None).err().unwrap().to_string();
+    assert!(refused().contains("mission_outcomes"));
+    db.pragma_update(None, "user_version", (GOAL_OUTCOMES_VERSION - 1) as i64)
+        .unwrap();
+    let journal = show(root, None).unwrap();
+    assert_eq!((journal.missions.len(), journal.outcomes.len()), (1, 0));
+    begin(&mut db).unwrap().commit().unwrap();
+    db.execute_batch("ALTER TABLE mission_outcomes RENAME COLUMN work_key TO damaged")
+        .unwrap();
+    assert!(refused().contains("work_key"));
 }
 
 #[test]

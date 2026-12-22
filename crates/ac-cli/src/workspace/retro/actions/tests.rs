@@ -14,23 +14,72 @@ fn claim(effect: Effect, sequence: Option<i64>) -> Record {
 
 #[test]
 fn an_improvement_opens_with_counts_that_show_fewer_occurrences() {
-    use super::counted;
-    for enough in ["9/12->1/10", "9/12→1/10 nudges per day", "3/3->0/3"] {
-        assert!(counted(enough), "{enough}");
-    }
-    for unknown in [
-        "timing compared",
-        "nudges 9/12->1/10",
-        "9->1",
-        "9/12",
-        "9/12->x/10",
-        "1/7->0/2",
-        "2/2->0/9",
-        "9/10->8/10",
-        "0/10->0/10",
-        "1/10->9/12",
+    use super::counts::reading;
+    for enough in [
+        "9/12->1/10 nudges",
+        "9/12→1/10 nudges per day",
+        "9/12 -> 1/10 nudges",
+        "9 / 12 → 1 / 10, nudges",
+        "9/12회 → 1/10회. 재촉 기록",
+        "9/12->1/10(log-3)",
+        "3/3->0/3 runs",
+        "90/300->45/300 runs",
+        "4000000000/4294967295->1/4294967295 calls",
     ] {
-        assert!(!counted(unknown), "{unknown}");
+        assert_eq!(reading(enough), Ok(()), "{enough}");
+    }
+    let unread = "횟수를 읽지 못함";
+    let short = "기회 또는 감소 부족";
+    for (claim, reason) in [
+        ("timing compared", unread),
+        ("nudges 9/12->1/10 runs", unread),
+        ("9->1 runs", unread),
+        ("9/12 runs", unread),
+        ("9/12->x/10 runs", unread),
+        ("9/12->1/1,000 runs", unread),
+        ("9/12->1/4294967296 runs", unread),
+        ("13/12->1/10 runs", "횟수가 기회보다 많음"),
+        ("9/12->11/10 runs", "횟수가 기회보다 많음"),
+        ("9/12->1/10", "횟수 뒤 설명 없음"),
+        ("9/12->1/10회.", "횟수 뒤 설명 없음"),
+        ("1/7->0/2 runs", short),
+        ("2/2->0/9 runs", short),
+        ("9/10->8/10 runs", short),
+        ("0/10->0/10 runs", short),
+        ("1/10->9/12 runs", short),
+        ("90/300->87/300 runs", short),
+        ("1000/2000->997/2000 runs", short),
+    ] {
+        assert_eq!(reading(claim), Err(reason), "{claim}");
+    }
+}
+
+#[test]
+fn a_shortened_row_still_says_why_an_improvement_does_not_count() {
+    use super::layout::{ROW_LIMIT, compact_accepted_row};
+    let mut record = claim(Effect::Improved, Some(1));
+    record.evidence = format!("9/12->1/10 {}", "근거".repeat(100));
+    record.actor = "a".repeat(500);
+    for (evidence, reason) in [
+        ("9 to 1 ".repeat(60), "횟수를 읽지 못함"),
+        (
+            format!("9/10->8/10 {}", "가".repeat(200)),
+            "기회 또는 감소 부족",
+        ),
+    ] {
+        record.evidence = evidence;
+        let id = format!("ws-{}", "k".repeat(96));
+        let line = compact_accepted_row(
+            &id,
+            &"가".repeat(100),
+            Effect::Unobserved,
+            &Some(record.clone()),
+        );
+        assert!(
+            line.contains(&format!("효과 미확인({reason}) · 근거 ")),
+            "{line}"
+        );
+        assert!(line.len() <= ROW_LIMIT, "{}", line.len());
     }
 }
 

@@ -96,19 +96,20 @@ fn an_improvement_without_enough_counts_stays_unknown_and_listed() {
     accept(&w, &task, "weekly-done");
     next_retro(&mut w);
     next_retro(&mut w);
-    for (key, evidence) in [
-        ("words", "it feels better"),
-        ("two-days", "1/7->0/2 days"),
-        ("same-rate", "9/10->8/10 runs"),
+    for (key, evidence, reason) in [
+        ("words", "it feels better", "횟수를 읽지 못함"),
+        ("same-rate", "9/10->8/10 runs", "기회 또는 감소 부족"),
+        ("two-days", "1/7 -> 0/2 days", "기회 또는 감소 부족"),
     ] {
         claim(&w, key, "commander", &task, &format!("improved {evidence}"));
         assert_eq!(
             standing_of(&w, &task),
-            format!("Complete · 효과 미확인 · 근거 {evidence} (commander)")
+            format!("Complete · 효과 미확인({reason}) · 근거 {evidence} (commander)")
         );
     }
-    next_retro(&mut w);
+    let body = next_retro(&mut w);
     assert!(listed(&w).contains(&task));
+    assert!(body.contains("효과 미확인(기회 또는 감소 부족)"), "{body}");
     claim(&w, "enough", "commander", &task, "improved 4/28->0/28 days");
     assert!(standing_of(&w, &task).contains("효과 확인"));
     next_retro(&mut w);

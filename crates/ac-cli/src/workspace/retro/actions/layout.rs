@@ -1,4 +1,4 @@
-use super::{Record, effect_label, shown};
+use super::{Record, claimed_label, effect_label, shown};
 use crate::journal::Verdict;
 use crate::journal::types::Task;
 use crate::workspace::board::generated::Effect;
@@ -31,17 +31,20 @@ fn cut_bytes(value: &str, max: usize) -> String {
 }
 
 pub(super) fn compact_accepted(effect: Effect, record: &Option<Record>, budget: usize) -> String {
-    let label = effect_label(effect);
+    let label = record.as_ref().map_or_else(
+        || effect_label(effect).to_owned(),
+        |r| claimed_label(effect, r),
+    );
     if budget <= label.len() {
-        return prefix_bytes(label, budget);
+        return prefix_bytes(&label, budget);
     }
     let Some(r) = record else {
-        return label.to_owned();
+        return label;
     };
     let prefix = format!("{label} · 근거 ");
     let fixed = prefix.len() + " (".len() + ")".len();
     if budget <= fixed {
-        return label.to_owned();
+        return label;
     }
     let rest = budget - fixed;
     let actor_budget = rest.min(48);

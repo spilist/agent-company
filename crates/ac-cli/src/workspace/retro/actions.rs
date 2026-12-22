@@ -1,9 +1,10 @@
 use super::{Connection, Result, Task};
 use crate::journal::{Verdict, generated::Phase};
-use crate::workspace::board::generated::{Effect, effect_seen, fewer, retro_action};
+use crate::workspace::board::generated::{Effect, effect_seen, retro_action};
 use crate::workspace::lifecycle::Mains;
 use std::collections::HashMap;
 
+mod counts;
 mod layout;
 use layout::{
     ACCEPTED_SLICE, BODY_BUDGET, Row, UNFINISHED_SLICE, accepted_row, add_leftover, open_row,
@@ -29,22 +30,6 @@ pub(in crate::workspace) struct Record {
     sequence: Option<i64>,
     pub actor: String,
     main: bool,
-}
-
-fn counted(evidence: &str) -> bool {
-    let side = |text: &str| {
-        let (seen, chances) = text.split_once('/')?;
-        let number = |n: &str| n.parse::<u16>().ok().map(u64::from);
-        Some((number(seen)?, number(chances)?))
-    };
-    let first = evidence.split(' ').next().unwrap_or_default();
-    first
-        .split_once("->")
-        .or_else(|| first.split_once('→'))
-        .and_then(|(before, after)| Some((side(before)?, side(after)?)))
-        .is_some_and(|((before, chances), (after, later))| {
-            fewer(chances, later, (after + 3) * chances, before * later)
-        })
 }
 
 impl Record {
@@ -164,7 +149,8 @@ fn effect_of(
         rusqlite::params![task.id, a.recorded_at, r.at, r.sequence],
         |row| row.get(0),
     )?;
-    let effect = effect_seen(r.effect, compared > 1, counted(&r.evidence));
+    let counted = counts::reading(&r.evidence).is_ok();
+    let effect = effect_seen(r.effect, compared > 1, counted);
     Ok(Some((effect, Some(r.clone()))))
 }
 
@@ -175,6 +161,13 @@ pub(in crate::workspace) fn effect_label(effect: Effect) -> &'static str {
         Effect::Improved => "효과 확인",
         Effect::Stopped => "추적 중단",
         Effect::Unobserved => "효과 미확인",
+    }
+}
+
+fn claimed_label(effect: Effect, claim: &Record) -> String {
+    match (effect, counts::reading(&claim.evidence)) {
+        (Effect::Unobserved, Err(reason)) => format!("{}({reason})", effect_label(effect)),
+        _ => effect_label(effect).to_owned(),
     }
 }
 
@@ -189,7 +182,7 @@ fn shown(effect: Effect, record: &Option<Record>) -> String {
             };
             format!(
                 "{} · 근거 {evidence}{cut} ({})",
-                effect_label(effect),
+                claimed_label(effect, r),
                 r.actor
             )
         }
@@ -453,7 +446,7 @@ pub(super) fn summary(
         body.push_str("\n- 진행 중이거나 새로 수락된 과제 없음");
     }
     body.push_str(
-        "\n다음 같은 사건의 전후 근거와 새 실험 또는 보류 이유를 이 회고에 답글로 남기세요. 수락된 과제의 효과는 'ac:effect:improved|recurred|not-yet|stopped 과제ID 근거' 댓글로 남겨야 목록에서 빠집니다(improved·stopped만). improved의 근거는 '전 횟수/기회->후 횟수/기회'로 시작합니다. 예: 9/12->1/10. 전후 기회가 각각 3번 이상이고 이전 비율로 예상한 것보다 3번 이상 줄어야 효과 확인이며, 아니면 효과 미확인으로 남습니다.",
+        "\n다음 같은 사건의 전후 근거와 새 실험 또는 보류 이유를 이 회고에 답글로 남기세요. 수락된 과제의 효과는 'ac:effect:improved|recurred|not-yet|stopped 과제ID 근거' 댓글로 남겨야 목록에서 빠집니다(improved·stopped만). improved의 근거는 '전 횟수/기회 -> 후 횟수/기회 설명이나 출처'입니다. 예: 9/12 -> 1/10 재촉 기록. 전후 기회가 각각 3번 이상이고, 이전 비율로 예상한 횟수보다 3번 이상 적으면서 절반 이하여야 효과 확인입니다. 아니면 이유와 함께 효과 미확인으로 남습니다.",
     );
     Ok(body)
 }

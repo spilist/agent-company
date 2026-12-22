@@ -41,24 +41,32 @@ inductive Effect where
 
 /-- Whether the problem occurred less, from how often it occurred and how many chances it had, before
 and after the change. Both sides need three chances, and the later count must be at least three below
-what the earlier rate predicts for the later chances, so a spell too short to tell never counts.
+and at most half of what the earlier rate predicts for the later chances, so neither a spell too short
+to tell nor ordinary variation in a large count passes.
 The translation has no products, so the caller compares both counts over the same chances:
-`needed` is `(after + 3) * beforeChances` and `predicted` is `before * afterChances`. -/
-def fewer (beforeChances afterChances needed predicted : Nat) : Bool :=
-  3 ≤ beforeChances && 3 ≤ afterChances && needed ≤ predicted
+`later` is `after * beforeChances` and `predicted` is `before * afterChances`. -/
+def fewer (beforeChances afterChances later predicted : Nat) : Bool :=
+  3 ≤ beforeChances && 3 ≤ afterChances && later ≤ predicted &&
+    later ≤ predicted - later &&
+    beforeChances + beforeChances + beforeChances ≤ predicted - later
 
-theorem fewer_means_a_lower_rate_over_enough_chances
-    (before beforeChances after afterChances : Nat)
-    (h : fewer beforeChances afterChances ((after + 3) * beforeChances) (before * afterChances) = true) :
-    3 ≤ beforeChances ∧ 3 ≤ afterChances ∧
-      after * beforeChances < before * afterChances := by
-  simp only [fewer, Bool.and_eq_true, decide_eq_true_eq, Nat.add_mul] at h
+theorem fewer_exactly_when_three_fewer_and_at_most_half_over_enough_chances
+    (before beforeChances after afterChances : Nat) :
+    fewer beforeChances afterChances (after * beforeChances) (before * afterChances) = true ↔
+      3 ≤ beforeChances ∧ 3 ≤ afterChances ∧
+        (after + 3) * beforeChances ≤ before * afterChances ∧
+        2 * (after * beforeChances) ≤ before * afterChances := by
+  simp only [fewer, Bool.and_eq_true, decide_eq_true_eq, Nat.add_mul]
   omega
 
-example : fewer 12 10 ((1 + 3) * 12) (9 * 10) = true := by decide
-example : fewer 7 2 ((0 + 3) * 7) (1 * 2) = false := by decide
-example : fewer 10 10 ((8 + 3) * 10) (9 * 10) = false := by decide
-example : fewer 10 10 ((0 + 3) * 10) (0 * 10) = false := by decide
+example : fewer 12 10 (1 * 12) (9 * 10) = true := by decide
+example : fewer 7 2 (0 * 7) (1 * 2) = false := by decide
+example : fewer 10 10 (8 * 10) (9 * 10) = false := by decide
+example : fewer 10 10 (0 * 10) (0 * 10) = false := by decide
+example : fewer 300 300 (87 * 300) (90 * 300) = false := by decide
+example : fewer 2000 2000 (997 * 2000) (1000 * 2000) = false := by decide
+example : fewer 300 300 (45 * 300) (90 * 300) = true := by decide
+example : fewer 300 300 (46 * 300) (90 * 300) = false := by decide
 
 /-- How a claim reads. An improvement needs counts showing fewer occurrences (`counted`), else its
 effect stays unobserved, and a retro after the first one that listed the acceptance, posted before
