@@ -137,3 +137,16 @@ fn a_stop_limit_name_the_launcher_could_not_write_out_is_told_by_the_next_call()
     );
     assert_eq!(call(), "");
 }
+
+#[test]
+fn a_fault_is_not_recorded_when_the_launcher_has_no_receipt_to_offer() {
+    let (w, _stand, _thread) = begun("claude", vec![]);
+    let (root, runtime) = (checkout(&w), refusing(&w));
+    std::fs::write(runtime.join("agent-company/receipts"), "in the way").unwrap();
+    unread(&root, &runtime, "PostToolBatch", json!({}));
+    let next = read(&root, &runtime, "PostToolBatch", json!({}));
+    assert!(
+        told(&next).is_some_and(|text| text.contains("HTTP 409")),
+        "{next}"
+    );
+}
