@@ -342,13 +342,14 @@ pub(super) fn serve_and_capture_evidence(
             .env("AC_LOOK_COMPLETE", &complete)
             .env("AC_LOOK_BROWSER_OWNER", &browser_owner);
         if let Err(error) = super::landing::bounded_diagnostic_for(
+            "Screen browser",
             driver,
             &[],
             Duration::from_secs(300),
             Some(&token),
         ) {
             super::landing::stop_owned_group(&browser_owner);
-            let mut message = format!("Screen browser failed. {error}");
+            let mut message = error.to_string();
             if observation.is_file() {
                 validating = true;
                 let observed = fs::read_to_string(&observation).unwrap_or_default();
