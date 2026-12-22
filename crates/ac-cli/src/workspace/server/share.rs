@@ -3,7 +3,10 @@ use super::views::{self, Failure, Ready, Views, broken, refuse, respond};
 use super::{
     Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, blocking_value, failure,
 };
-use crate::workspace::{lifecycle, store::TaskReads};
+use crate::workspace::{
+    lifecycle,
+    store::{TaskReads, WakeReads},
+};
 use std::{
     collections::HashMap,
     sync::{Mutex, Weak},
@@ -19,6 +22,7 @@ struct Built<T> {
 }
 
 type Turn<T> = tokio::sync::Mutex<Option<Built<T>>>;
+type Shared<R> = (Instant, Arc<tokio::sync::Mutex<R>>);
 
 struct Turns<T>(Mutex<HashMap<String, Weak<Turn<T>>>>);
 
@@ -69,7 +73,8 @@ pub(super) struct Share {
     members: Arc<Semaphore>,
     views: Views,
     answers: Turns<Answer>,
-    tasks: Turns<(Instant, Arc<tokio::sync::Mutex<TaskReads>>)>,
+    tasks: Turns<Shared<TaskReads>>,
+    wakes: Turns<Shared<WakeReads>>,
 }
 
 impl Share {
@@ -84,6 +89,7 @@ impl Share {
             views,
             answers: Turns(Mutex::default()),
             tasks: Turns(Mutex::default()),
+            wakes: Turns(Mutex::default()),
         }
     }
 
@@ -109,13 +115,12 @@ impl Share {
         self.answers.read(key, arrived, ready, |()| build()).await
     }
 
-    async fn read_task(
+    async fn read_over<R: Send + 'static>(
         &self,
-        key: &str,
-        lead: bool,
-        arrived: Instant,
-        open: impl FnOnce() -> Result<TaskReads, Failure> + Send + 'static,
-        build: impl FnOnce(&TaskReads) -> Result<Answer, Failure> + Send + 'static,
+        common: &Turns<Shared<R>>,
+        (key, lead, arrived): (&str, bool, Instant),
+        open: impl FnOnce() -> Result<R, Failure> + Send + 'static,
+        build: impl FnOnce(&R) -> Result<Answer, Failure> + Send + 'static,
     ) -> Result<Answer, Failure> {
         let ready = async {
             let opening = async {
@@ -124,17 +129,44 @@ impl Share {
                 Ok((permit, started, started))
             };
             let lane = if lead { "leads" } else { "members" };
-            let common = self.tasks.read(lane, arrived, opening, |started| {
+            let common = common.read(lane, arrived, opening, |started| {
                 Ok((started, Arc::new(tokio::sync::Mutex::new(open()?))))
             });
-            let (started, tasks) = common.await?;
-            let tasks = tasks.lock_owned().await;
-            Ok((self.permit(lead).await?, started, tasks))
+            let (started, reads) = common.await?;
+            let reads = reads.lock_owned().await;
+            Ok((self.permit(lead).await?, started, reads))
         };
         self.answers
-            .read(key, arrived, ready, move |tasks| build(&tasks))
+            .read(key, arrived, ready, move |reads| build(&reads))
             .await
     }
+}
+
+pub(super) async fn wake(
+    app: Arc<App>,
+    actor: Actor,
+    headers: &axum::http::HeaderMap,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let key = format!("wake {:?}", actor.0);
+    let (opened, source) = (app.clone(), app.clone());
+    let open = move || WakeReads::open(&opened.root).map_err(|e| failure(e.as_ref()));
+    let build = move |reads: &WakeReads| {
+        let view = reads.view(&source.root, &actor.0);
+        view.and_then(|view| {
+            let tag = format!(
+                "\"{}\"",
+                crate::storage::digest(view.to_string().as_bytes())
+            );
+            Ready::new(tag, &view)
+        })
+        .map(Arc::new)
+        .map_err(|e| failure(e.as_ref()))
+    };
+    let asked = (key.as_str(), false, Instant::now());
+    let answer = app.share.read_over(&app.share.wakes, asked, open, build);
+    respond(answer.await.map_err(refuse)?, None, headers)
+        .await
+        .map_err(refuse)
 }
 
 pub(super) async fn read(
@@ -192,7 +224,10 @@ pub(super) async fn read(
             TaskReads::open(&opened.root, opened.revision()).map_err(|e| failure(e.as_ref()))
         };
         let make = move |tasks: &TaskReads| make(Under::Tasks(tasks));
-        app.share.read_task(&key, lead, arrived, open, make).await
+        let asked = (key.as_str(), lead, arrived);
+        app.share
+            .read_over(&app.share.tasks, asked, open, make)
+            .await
     } else {
         app.share
             .read(&key, lead, arrived, move || make(Under::Alone))

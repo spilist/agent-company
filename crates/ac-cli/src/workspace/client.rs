@@ -188,6 +188,11 @@ pub(super) fn session_call(
     send(agent, url, authorization, None, request, route, view)
 }
 
+pub fn wake_call(endpoint: &str, credential: &Path) -> Result<Value> {
+    let route = "state?wake=true";
+    bounded_state_call(endpoint, credential, route, None, "Wake read", 30)
+}
+
 pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
     bounded_state_call(
         endpoint,
