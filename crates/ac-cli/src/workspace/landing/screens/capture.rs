@@ -284,6 +284,15 @@ fn compare(
     let parent = repo.join(".git/ac-screens");
     fs::create_dir_all(&parent).map_err(|e| CaptureFailure::unavailable(repo, e))?;
     let dir = parent.join(pair.merge);
+    if dir
+        .try_exists()
+        .map_err(|e| CaptureFailure::unavailable(repo, e))?
+    {
+        return Err(CaptureFailure::Busy(format!(
+            "Inspect existing evidence at .git/ac-screens/{}",
+            pair.merge
+        )));
+    }
     let out = admit(&parent, pair.merge).map_err(|error| {
         if error.is::<NoSlot>() {
             CaptureFailure::Busy(error.to_string())

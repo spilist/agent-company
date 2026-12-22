@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Locator, type Request } from '@playwright/test';
+import { test, expect, type Page, type Locator } from '@playwright/test';
 import { started, open, pane, message, send, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
 import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
@@ -759,22 +759,22 @@ test.describe('phone notice lifetimes', () => {
         record();
       });
       const seen = () => page.evaluate(() => (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen.some(Boolean));
-      const poll = async (failed: boolean) => {
-        const state = (request: Request) => request.url().endsWith('/api/state');
-        const done = failed ? page.waitForEvent('requestfailed', state) : page.waitForEvent('requestfinished', state);
-        await nextPoll(page);
-        await done;
+      const read = async () => {
+        const started = page.waitForRequest('**/api/state');
+        await page.clock.fastForward(3000);
+        await (await (await started).response())?.finished();
+        await page.waitForTimeout(120);
       };
       await page.route('**/api/state', route => route.abort('failed'), { times: 1 });
-      await poll(true);
+      await read();
       expect(await seen()).toBe(false);
-      await poll(false);
+      await read();
       await expect(banner).toHaveCount(0);
       expect(await seen()).toBe(false);
       await page.route('**/api/state', route => route.abort('failed'));
-      await poll(true);
+      await read();
       await expect(banner).toHaveCount(0);
-      await poll(true);
+      await read();
       await expect(banner).toHaveCount(0);
       await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
       await page.clock.fastForward(9000);

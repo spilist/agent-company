@@ -215,3 +215,20 @@ fn a_full_set_of_comparisons_writes_no_lasting_record() {
         Err(CaptureFailure::Busy(_))
     ));
 }
+
+#[test]
+fn an_existing_comparison_is_refused_rather_than_reported_as_captured() {
+    let root = tempfile::tempdir().unwrap();
+    let (base, merge) = ("1".repeat(40), "3".repeat(40));
+    fs::create_dir_all(root.path().join(".git/ac-screens").join(&merge)).unwrap();
+    let pair = Pair {
+        base: &base,
+        head: &base,
+        merge: &merge,
+        tree: &base,
+    };
+    let Err(CaptureFailure::Busy(reason)) = compare(root.path(), &pair, false) else {
+        panic!("existing evidence must be inspected, not reported as a new capture");
+    };
+    assert!(reason.contains(&merge) && !reason.contains(root.path().to_str().unwrap()));
+}
