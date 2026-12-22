@@ -9,23 +9,6 @@ pub(super) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
-pub(super) fn age(runtime: &std::path::Path) {
-    let memory = runtime.join("agent-company/reply-fault").join(OWN);
-    let aged: String = std::fs::read_to_string(&memory)
-        .unwrap()
-        .lines()
-        .map(|line| {
-            let mut words = line.splitn(4, ' ');
-            let [channel, kind, seen, detail] = [(); 4].map(|()| words.next().unwrap());
-            let quiet = seen.trim_end_matches('+');
-            let mark = &seen[quiet.len()..];
-            let seen = quiet.parse::<u64>().unwrap() - 600;
-            format!("{channel} {kind} {seen}{mark} {detail}\n")
-        })
-        .collect();
-    std::fs::write(memory, aged).unwrap();
-}
-
 pub(super) fn told(output: &str) -> Option<String> {
     let value: Value = serde_json::from_str(output).ok()?;
     value["systemMessage"].as_str().map(str::to_owned)
@@ -113,17 +96,6 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
     );
     assert!(told(&call("PreToolUse", read.clone())).is_none());
     std::fs::remove_dir_all(partial.join("agent-company/replies").join(&held)).unwrap();
-    assert!(
-        told(&call("PreToolUse", read.clone())).is_none(),
-        "a break within the quiet time is the same fault"
-    );
-    copy_dir(
-        &run.join("replies").join(&held),
-        &partial.join("agent-company/replies").join(&held),
-    );
-    age(&partial);
-    assert!(told(&call("PreToolUse", read.clone())).is_none());
-    std::fs::remove_dir_all(partial.join("agent-company/replies").join(&held)).unwrap();
     assert!(told(&call("PreToolUse", read)).is_some_and(|m| m.contains(&held)));
     let racing = w.directory.path().join("racing");
     std::fs::create_dir_all(racing.join("agent-company/pending")).unwrap();
@@ -205,7 +177,6 @@ fn a_held_route_is_not_told_again_after_an_outage_or_path_fault() {
         "{down}"
     );
     std::fs::write(&marker, &good_marker).unwrap();
-    age(&partial);
     let recovered = stop();
     assert!(
         told(&recovered).is_none(),
@@ -459,14 +430,6 @@ fn an_unreadable_marker_is_told_again_after_a_successful_check_between() {
         told(&quiet).is_none(),
         "a readable marker is quiet: {quiet}"
     );
-    broken();
-    assert!(
-        told(&call()).is_none(),
-        "a break within the quiet time is the same fault"
-    );
-    restored();
-    age(&partial);
-    let _ = call();
     broken();
     assert!(
         told(&call()).is_some_and(|m| m.contains("marker is unreadable")),
