@@ -132,7 +132,7 @@ pub fn observers(hosted: bool) -> Result {
 
 pub fn observer_check() -> Result {
     prepare(false)?;
-    run(&mut observer_command(super::rust_suite(false)?))
+    run(&mut observer_command(super::rust_suite(false, &[])?))
 }
 
 fn observer_command(mut cmd: std::process::Command) -> std::process::Command {

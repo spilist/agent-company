@@ -1,7 +1,7 @@
 use super::super::generated::*;
 use super::super::{Result, command, output};
 use super::verify_job::{recorded_pair, successful_job, verified_tree};
-use super::{SUITES, latest_verify, successful_steps};
+use super::{latest_verify, successful_steps, suite_jobs};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -33,8 +33,8 @@ pub(super) fn matching_run(
         return Ok(None);
     }
     if current.is_some() {
-        for name in SUITES {
-            successful_job(&jobs, name, id, sha, |a| a == attempt)?;
+        for name in suite_jobs() {
+            successful_job(&jobs, &name, id, sha, |a| a == attempt)?;
         }
     }
     Ok(Some(id))
@@ -84,7 +84,7 @@ pub(super) fn reuse_cases(
         step(format!("Record tree for PR #7 base {base} merge {before}"))
     ]);
     let mut jobs = vec![verify];
-    jobs.extend(["formal", "rust", "web", "docs"].map(job));
+    jobs.extend(["formal", "web", "docs", "rust (1)", "rust (2)", "rust (3)"].map(job));
     let check = |base: &str, tree: &str, jobs: &[Value]| {
         matching_run(head, base, tree, 7, Some(9), |path| {
             if path.starts_with("actions/workflows/verify.yml/runs?") {

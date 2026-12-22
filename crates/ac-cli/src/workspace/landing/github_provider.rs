@@ -492,8 +492,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 .map(|id| gh.jobs(id))
                 .unwrap_or_default();
             let already = ci.as_deref() == Some("failure")
-                && !failed_jobs.is_empty()
-                && failed_jobs.iter().all(|job| main_jobs.contains(job));
+                && super::github::already_failing(&failed_jobs, &main_jobs);
             let installed = config.installed(&work)?;
             let tested_merge = merged.unwrap_or(head);
             let conflict = remote["mergeable"] == false
