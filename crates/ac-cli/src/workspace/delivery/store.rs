@@ -22,7 +22,7 @@ mod prior;
 mod selection;
 pub(in crate::workspace) use backlog::Backlog;
 pub(super) use pending::Waiting;
-pub(super) use pending::pending_for;
+pub(in crate::workspace) use pending::{Within, pending_for};
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
 pub(super) use selection::{marker_rows, pending};
@@ -32,6 +32,8 @@ pub(in crate::workspace) mod hosts;
 use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
 pub(in crate::workspace) mod main_history;
 mod observation;
+mod only;
+pub use only::Only;
 mod undo;
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
@@ -45,11 +47,19 @@ pub fn project(
     db: &Connection,
     session: Option<&str>,
     every: &[Thread],
+    only: Option<Only<'_>>,
     detail: bool,
 ) -> Result<Projection> {
+    let threads = only
+        .map(|only| serde_json::to_string(only.threads))
+        .transpose()?;
+    let wanted = match only {
+        Some(_) => "thread IN (SELECT value FROM json_each(?2)) AND (?1 IS NULL OR session=?1)",
+        None => "?2 IS NULL AND (?1 IS NULL OR session=?1)",
+    };
     let attempts = db
-        .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries WHERE ?1 IS NULL OR session=?1 ORDER BY rowid")?
-        .query_map([session], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .prepare(&format!("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries WHERE {wanted} ORDER BY rowid"))?
+        .query_map(params![session, threads], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .map(|row| {
             let (document, sent_at, seen_at, problem) = row?;
             Ok(Attempt {
@@ -68,7 +78,15 @@ pub fn project(
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every, false, detail, |thread, id| {
+    let only = only
+        .map(|only| only.reached(db, &receivers, every))
+        .transpose()?
+        .flatten();
+    let only = only.as_ref().map(|threads| Within {
+        threads,
+        history: false,
+    });
+    let pending = pending_for(db, session, every, only, false, detail, |thread, id| {
         if threads::held(db, thread)? == 0 {
             return Ok(None);
         }
@@ -123,22 +141,21 @@ pub fn of_session(db: &Connection, whole: &Projection, session: &str) -> Result<
     })
 }
 
+fn thread_of(db: &Connection, message: &str) -> Result<Option<String>> {
+    let thread = "SELECT thread FROM workspace_comments WHERE id=?1";
+    Ok(db.query_row(thread, [message], |r| r.get(0)).optional()?)
+}
+
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
     if seen.refused.is_empty() {
         return Ok(Refusal::Absent);
     }
     let mut found = db.prepare_cached(&format!(
-        "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
+        "SELECT 1 {} AND c.id=?3 AND c.latest_digest=?4",
+        UNREAD.replacen("WHERE thread=?1", "WHERE +thread=?1", 1)
     ))?;
     for message in &seen.refused {
-        let thread: Option<String> = db
-            .query_row(
-                "SELECT thread FROM workspace_comments WHERE id=?1",
-                [&message.id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(thread) = thread
+        if let Some(thread) = thread_of(db, &message.id)?
             && found.exists(params![thread, seen.session, message.id, message.digest])?
         {
             return Ok(seen

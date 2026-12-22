@@ -1,4 +1,4 @@
-use super::{ApiResult, App, same_origin};
+use super::{ApiResult, App};
 use crate::workspace::generated::{self, Identity, Source};
 use axum::{
     Json,
@@ -13,14 +13,19 @@ use std::{
     sync::Arc,
 };
 
+pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
+    !headers.contains_key("origin")
+        || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
+}
+
 pub(super) async fn identity(
     State(app): State<Arc<App>>,
     axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>,
     headers: axum::http::HeaderMap,
 ) -> ApiResult {
     let refused = |status, text: &str| Err((status, Json(json!({"error": text}))));
-    let proxied = fs::read_to_string("/proc/net/tcp")
-        .is_ok_and(|table| owner(&table, peer, app.address) == Some(app.proxy_uid));
+    let table = fs::read_to_string("/proc/net/tcp");
+    let (looked, proxied) = proxy(table, peer, app.address, app.proxy_uid);
     let sent = |name| {
         let values = headers.get_all(name).iter();
         let texts = values.map(|value| value.to_str().ok().map(str::to_owned));
@@ -28,10 +33,13 @@ pub(super) async fn identity(
     };
     let site = headers.get("sec-fetch-site").map(HeaderValue::as_bytes);
     match generated::identity(
+        looked,
         proxied,
         &app.commander_login,
         &sent("tailscale-user-login"),
-        source(&sent("x-forwarded-for")),
+        source(&sent("x-forwarded-for"), |ip| {
+            UdpSocket::bind((ip, 0)).map(drop)
+        }),
         same_origin(&app.origin, &headers),
         site.is_none_or(|site| site == b"same-origin"),
     ) {
@@ -43,6 +51,10 @@ pub(super) async fn identity(
             StatusCode::FORBIDDEN,
             "The browser origin must match the configured workspace origin.",
         ),
+        Identity::Untold => refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The identity could not be checked; ask again.",
+        ),
         Identity::Credential => match crate::workspace::credentials::key(&app.root, None) {
             Ok(credential) => Ok(Json(json!({"credential": credential}))),
             Err(_) => refused(
@@ -53,7 +65,22 @@ pub(super) async fn identity(
     }
 }
 
-pub fn source(sent: &[String]) -> Source {
+pub fn proxy(
+    table: std::io::Result<String>,
+    peer: SocketAddr,
+    server: SocketAddr,
+    uid: u32,
+) -> (bool, bool) {
+    match table {
+        Ok(table) => match owner(&table, peer, server) {
+            Some(found) => (true, found == uid),
+            None => (peer.is_ipv6(), false),
+        },
+        Err(error) => (error.kind() == ErrorKind::NotFound, false),
+    }
+}
+
+pub fn source(sent: &[String], bind: impl FnOnce(IpAddr) -> std::io::Result<()>) -> Source {
     let [only] = sent else {
         return Source::Unknown;
     };
@@ -64,10 +91,11 @@ pub fn source(sent: &[String]) -> Source {
         IpAddr::V4(ip) => ip.octets()[0] == 100 && ip.octets()[1] & 0xC0 == 0x40,
         IpAddr::V6(ip) => ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
     };
-    match UdpSocket::bind((ip, 0)) {
-        Ok(_) => Source::Here,
+    match bind(ip) {
+        Ok(()) => Source::Here,
         Err(error) if tailnet && error.kind() == ErrorKind::AddrNotAvailable => Source::Elsewhere,
-        _ => Source::Unknown,
+        Err(error) if tailnet && error.kind() != ErrorKind::AddrNotAvailable => Source::Untold,
+        Err(_) => Source::Unknown,
     }
 }
 

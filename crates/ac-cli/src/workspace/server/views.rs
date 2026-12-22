@@ -3,13 +3,15 @@ use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, js
 use axum::body::Bytes;
 use std::{
     collections::HashMap,
-    io::{BufWriter, Read},
     sync::Mutex,
     time::{Duration, Instant},
 };
 
+mod content;
 mod keep;
+mod pack;
 mod respond;
+pub(super) use content::Ready;
 use keep::{FOLLOWED, start};
 pub(super) use keep::{Turn, follow, keep_open};
 use respond::still_building;
@@ -39,44 +41,6 @@ pub(super) enum Wait {
     Held,
     Bounded,
     Fresh,
-}
-
-#[derive(Debug)]
-pub(super) struct Ready {
-    pub tag: String,
-    pub gzip: Bytes,
-}
-
-impl Ready {
-    fn new(tag: String, value: &Value) -> crate::workspace::Result<Self> {
-        Self::packed(tag, value, flate2::Compression::default())
-    }
-
-    pub fn packed(
-        tag: String,
-        value: &Value,
-        level: flate2::Compression,
-    ) -> crate::workspace::Result<Self> {
-        let encoder = flate2::write::GzEncoder::new(Vec::new(), level);
-        let mut encoder = BufWriter::new(encoder);
-        serde_json::to_writer(&mut encoder, value)?;
-        let gzip = encoder.into_inner().map_err(|e| e.into_error())?.finish()?;
-        Ok(Self {
-            tag,
-            gzip: gzip.into(),
-        })
-    }
-
-    fn raw_bytes(&self) -> u64 {
-        let size = self.gzip.last_chunk().copied().map(u32::from_le_bytes);
-        size.unwrap_or_default().into()
-    }
-
-    fn raw(&self) -> std::io::Result<Vec<u8>> {
-        let mut raw = Vec::with_capacity(self.gzip.len() * 4);
-        flate2::read::GzDecoder::new(&self.gzip[..]).read_to_end(&mut raw)?;
-        Ok(raw)
-    }
 }
 
 type Build = dyn Fn(&Turn, Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
@@ -172,6 +136,7 @@ struct Inner {
     grace: Duration,
     slots: Mutex<HashMap<String, Slot>>,
     writes: Mutex<HashMap<String, Instant>>,
+    written: Mutex<HashMap<String, u64>>,
     wake: tokio::sync::Notify,
     wait: Duration,
     drawn: Duration,
@@ -236,7 +201,7 @@ fn run(
         .as_ref()
         .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
     let guarded = std::panic::AssertUnwindSafe(|| {
-        (source.build)(turn, fresh.map(|(held, _)| held.tag.as_str()))
+        (source.build)(turn, fresh.map(|(held, _)| held.stamp.as_str()))
     });
     let built = std::panic::catch_unwind(guarded)
         .unwrap_or_else(|_| Err(broken("the view build panicked")));
@@ -315,6 +280,7 @@ impl Views {
             grace: FOLLOWED,
             slots: Mutex::default(),
             writes: Mutex::default(),
+            written: Mutex::default(),
             wake: Default::default(),
             wait,
             drawn: wait.max(DRAWN_WAIT),
@@ -325,20 +291,34 @@ impl Views {
         }))
     }
 
-    pub(super) fn wrote(&self, actor: &str) {
+    fn floor(&self, actor: &str, at: Instant) {
         let mut writes = self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
         writes.retain(|_, at| at.elapsed() < 2 * self.0.expiry);
-        writes.insert(actor.to_owned(), Instant::now());
+        writes.insert(actor.to_owned(), at);
+    }
+
+    fn count(&self, actor: &str) {
+        let mut written = self.0.written.lock().unwrap_or_else(|e| e.into_inner());
+        *written.entry(actor.to_owned()).or_default() += 1;
+    }
+
+    fn written(&self, actor: &str) -> u64 {
+        let written = self.0.written.lock().unwrap_or_else(|e| e.into_inner());
+        written.get(actor).copied().unwrap_or_default()
+    }
+
+    pub(super) fn wrote(&self, actor: &str) {
+        self.count(actor);
+        self.floor(actor, Instant::now());
     }
 
     pub(super) fn writing(&self, actor: &str) {
-        self.wrote(actor);
-        let mut writes = self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
-        writes.insert(actor.to_owned(), Instant::now() + UNFINISHED);
+        self.count(actor);
+        self.floor(actor, Instant::now() + UNFINISHED);
     }
 
     pub(super) fn announce(&self, actor: &str) {
-        self.wrote(actor);
+        self.floor(actor, Instant::now());
         self.0.wake.notify_one();
     }
 
@@ -449,9 +429,11 @@ pub(super) async fn read(
         true => format!("{kind} {}{}", actor.0, screen.key()),
         false => format!("{kind} {}", actor.0),
     };
+    let name = key.clone();
     let source = Arc::new(Source {
         revision: Box::new(move || revision.revision()),
         build: Box::new(move |turn, known| {
+            let written = builder.views.written(&viewer.0);
             build(
                 &builder,
                 &viewer,
@@ -461,7 +443,11 @@ pub(super) async fn read(
                 &screen,
                 Under::Turn(turn),
             )
-            .and_then(|(tag, view)| view.map(|view| Ready::new(tag, &view)).transpose())
+            .and_then(|(stamp, view)| {
+                let reader = format!("{:?}{name}/{written}/", builder.started);
+                view.map(|view| Ready::by_content(stamp, &reader, view))
+                    .transpose()
+            })
             .map_err(|e| super::failure(e.as_ref()))
         }),
     });

@@ -67,7 +67,7 @@ pub(super) fn settle_routes(
     match give_back(endpoint, key, &board) {
         Ok((0, refused)) => Ok((board, None, refused)),
         Ok((_, refused)) => {
-            let after = crate::workspace::next_work::select_call(endpoint, key)?;
+            let after = crate::workspace::next_work::cron_call(endpoint, key)?;
             Ok((board, Some(after), refused))
         }
         Err(error) => Ok((board, None, vec![error.to_string()])),
@@ -78,7 +78,7 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
     let mission = &board["uncovered"]["mission"];
     match super::next_create::open(endpoint, key, board) {
         Ok(None) => (Value::Null, None),
-        Ok(Some(task)) => match crate::workspace::next_work::select_call(endpoint, key) {
+        Ok(Some(task)) => match crate::workspace::next_work::cron_call(endpoint, key) {
             Ok(after) => (json!({"task": task, "mission": mission}), Some(after)),
             Err(error) => (
                 json!({"task": task, "mission": mission, "board": error.to_string()}),

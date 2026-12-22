@@ -120,7 +120,8 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     };
     let counts = || {
         let threads = crate::workspace::threads::all(&db).unwrap();
-        let projection = crate::workspace::delivery::project(&db, None, &threads, true).unwrap();
+        let projection =
+            crate::workspace::delivery::project(&db, None, &threads, None, true).unwrap();
         let count = |name: &str| {
             projection
                 .pending

@@ -311,7 +311,7 @@ pub struct Thread<C = ConversationBasis> {
     pub context: C,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct ConversationBasis {
     pub coverage: super::wiki::Coverage,
     pub basis: super::wiki::Basis,

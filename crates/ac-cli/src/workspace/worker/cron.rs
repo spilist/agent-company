@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so read the board, take one ready task (or continue one that stopped), carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
+const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so take one ready task listed below (or continue one that stopped), reading it with `ac workspace task` and never the whole workspace with `show`, carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
 
 pub(super) struct Limits {
     pub wall: Duration,
@@ -192,7 +192,7 @@ pub(super) fn tick(
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
-    let read = crate::workspace::next_work::select_call(endpoint, key);
+    let read = crate::workspace::next_work::cron_call(endpoint, key);
     let recovery = super::cron_recovery::recover()?;
     let (board, reread, early) = match read
         .and_then(|board| super::cron_work::settle_routes(endpoint, key, board))
@@ -352,7 +352,7 @@ pub(super) fn tick(
     };
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = crate::workspace::next_work::select_call(endpoint, &key)
+    let returned = crate::workspace::next_work::cron_call(endpoint, &key)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,

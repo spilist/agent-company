@@ -75,6 +75,7 @@ impl Report {
         ) {
             let mut newest = None;
             let mut over = false;
+            let mut under = true;
             let mut warning = false;
             let mut healthy = true;
             for pair in pairs {
@@ -85,6 +86,7 @@ impl Report {
                 }
                 newest = newest.max(Some(pair[0].at));
                 over |= pair.iter().all(|s| value(s) > 1.0);
+                under &= pair.iter().all(|s| value(s) <= 1.0);
                 warning |= pair.iter().all(|s| value(s) > 0.5);
                 healthy &= pair.iter().all(|s| value(s) <= 0.5);
             }
@@ -96,6 +98,7 @@ impl Report {
                 *level,
                 valid,
                 over,
+                under,
                 warning,
                 healthy && valid && !over && !warning,
             );

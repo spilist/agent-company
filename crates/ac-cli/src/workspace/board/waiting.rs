@@ -42,6 +42,7 @@ pub enum Wait {
 
 pub fn waiting(
     goals: &[Goal],
+    every: &[Thread],
     threads: &[ThreadView],
     decisions: &[Decision],
     viewer: Option<&str>,
@@ -49,11 +50,11 @@ pub fn waiting(
     reviewers: &HashMap<String, String>,
 ) -> Vec<Wait> {
     let mut covered: HashSet<_> = decisions.iter().map(|d| d.thread.as_str()).collect();
-    let by_task: HashMap<_, _> = threads
+    let by_task: HashMap<_, _> = every
         .iter()
-        .filter_map(|t| match &t.thread.target {
+        .filter_map(|t| match &t.target {
             // Only the original task conversation owns routing.
-            Target::Task { id } if *id == t.thread.id => Some((id, &t.thread)),
+            Target::Task { id } if *id == t.id => Some((id, t)),
             _ => None,
         })
         .collect();
@@ -158,10 +159,8 @@ pub(in crate::workspace) fn recorded_wait(
     report: &str,
 ) -> super::Result<Option<serde_json::Value>> {
     crate::workspace::landing::manual::report_wait(asked, task, report, || {
-        Ok(serde_json::json!(crate::workspace::store::comments_for(
-            db,
-            &[task]
-        )?))
+        let said = crate::workspace::store::said_about_wait(db, asked, task)?;
+        Ok(serde_json::json!(said))
     })
 }
 
@@ -292,11 +291,11 @@ pub(in crate::workspace) fn queue_steps(
 /// dates the turn (`turnSince`, `reopenedAt`), oldest first (`pulseBefore`) up to `pulseShown`,
 /// and the goal’s first acceptance. Only an actual binding establishes a main tenure. A report's
 /// hold reads every question (`asked`); only the pending answers keep to the reader's `questions`.
-pub fn pulse(
+pub fn pulse<C>(
     installed: Option<&str>,
     (questions, asked): (&[super::QuestionView], &[super::QuestionView]),
     goals: &mut [Goal],
-    threads: &[Thread],
+    threads: &[Thread<C>],
     journal: &Journal,
     db: &rusqlite::Connection,
     reviewers: &HashMap<String, String>,

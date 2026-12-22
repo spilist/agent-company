@@ -11,10 +11,22 @@ pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
     workers: Option<bool>,
+    wake: Option<bool>,
     omit: Option<String>,
     select: Option<bool>,
     pub task: Option<String>,
     status: Option<String>,
+    read: Option<String>,
+}
+
+#[cfg(test)]
+impl Selection {
+    pub(super) fn of(session: Option<&str>) -> Self {
+        Self {
+            session: session.map(Into::into),
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -39,6 +51,16 @@ impl ScreenHeaders {
                 .filter(|scope| !scope.is_empty() && scope.len() <= 512)
                 .map(str::to_owned),
             brief: text("ac-wait") == Some("bounded"),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn of(refresh: bool, selected: Option<String>, scope: Option<String>) -> Self {
+        Self {
+            refresh,
+            selected,
+            scope,
+            ..Default::default()
         }
     }
 
@@ -92,9 +114,6 @@ pub(super) fn build(
         scope,
         brief: _,
     } = screen.clone();
-    // The board's statistics follow the clock: this view's tag changes once per refresh
-    // interval and with nothing else, so an unchanged interval answers 304 without reading
-    // the store, and a store change still reaches the page through the board's own tag.
     if kind == "stats" {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
         let bucket = now.as_secs() / stats_refresh_seconds();
@@ -153,7 +172,7 @@ pub(super) fn build(
             _ => store::SnapshotKind::Full,
         },
         screen: use_screen.then_some(store::Screen {
-            include_relays: scope.is_none(),
+            scope: scope.as_deref(),
             selected: selected.as_deref(),
             after,
             amended_after,
@@ -183,9 +202,19 @@ pub(super) fn build(
         }
     }
     if use_screen {
+        let labels = shown.screen_progress.as_mut().map(|row| row.labels.take());
         let mut value = store::screen_value(shown, selected.as_deref())?;
         if let Some(scope) = scope.as_deref() {
-            store::scope_value(&mut value, scope, selected.as_deref());
+            #[cfg(test)]
+            let labels = labels
+                .filter(|_| !store::WHOLE.get())
+                .or_else(|| Some(store::labels(&value)));
+            store::scope_value(
+                &mut value,
+                scope,
+                selected.as_deref(),
+                labels.unwrap_or_default(),
+            );
         }
         if let Some(((_, page), host)) = overlord {
             value["files"] = json!(format!("{page}/f/{host}"));
@@ -265,9 +294,12 @@ pub(super) fn build(
                 .collect();
             let board =
                 crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
+            let mut officer = serde_json::to_value(&shown.main_brief.officer)?;
+            crate::workspace::officer::narrow(&mut officer, &id);
             return Ok((
                 tag,
                 Some(json!({"status":{
+                    "officer":officer,
                     "thread":thread,"frames":frames,"interpretations":interpretations,"board":board,"viewer":shown.actor
                 }})),
             ));
@@ -357,6 +389,7 @@ pub(super) async fn snapshot(
     if let Some(omit) = &selection.omit {
         let whole = selection.seat != Some(true)
             && selection.workers != Some(true)
+            && selection.wake != Some(true)
             && selection.task.is_none()
             && !headers.contains_key("ac-view");
         let named = |name: &str| {
@@ -383,6 +416,9 @@ pub(super) async fn snapshot(
             .await
             .map(IntoResponse::into_response);
     }
+    if selection.wake == Some(true) {
+        return share::wake(app, actor, &headers).await;
+    }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match (
         selection.task.is_some(),
@@ -395,6 +431,18 @@ pub(super) async fn snapshot(
         (_, Some("stats")) => "stats",
         _ => "full",
     };
+    if kind == "look"
+        && let Some(id) = &selection.status
+        && let Some(tool) = selection
+            .read
+            .as_deref()
+            .filter(|s| matches!(*s, "summary" | "evidence" | "decisions"))
+    {
+        let (id, tool) = (id.clone(), tool.to_owned());
+        return blocking(move || store::connected::read(&app.root, &actor.0, &id, &tool))
+            .await
+            .map(IntoResponse::into_response);
+    }
     let known = headers.get("if-none-match").and_then(|v| v.to_str().ok());
     let screen = ScreenHeaders::read(&headers);
     let plain = selection.task.is_none()

@@ -1,5 +1,5 @@
 use super::{Result, board_text, client};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 
 pub(in crate::workspace) fn select_call(endpoint: &str, credential: &Path) -> Result<Value> {
@@ -18,6 +18,25 @@ pub(in crate::workspace) fn select_call(endpoint: &str, credential: &Path) -> Re
         );
     }
     Ok(view)
+}
+
+pub(in crate::workspace) fn cron_call(endpoint: &str, credential: &Path) -> Result<Value> {
+    let mut view = client::wake_call(endpoint, credential)?;
+    let mut own = view["own"].take();
+    let chosen = json!({
+        "actor": view["actor"].take(),
+        "uncovered": view["uncovered"].take(),
+        "rest": view["rest"].take(),
+        "selection": view["selection"].take(),
+        "journal": {"tasks": own["tasks"].take()},
+        "threads": own["threads"].take(),
+    });
+    if valid_selection(&chosen).is_none() {
+        return Err(
+            "Workspace server's wake read lacks valid selection rows; update the server".into(),
+        );
+    }
+    Ok(chosen)
 }
 
 fn name(value: &Value) -> Option<&str> {

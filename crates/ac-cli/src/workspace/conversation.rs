@@ -8,7 +8,7 @@ use std::path::Path;
 mod questions;
 mod recognition;
 pub(crate) use questions::question_reuse;
-pub(super) use questions::{latest_question, question, questions};
+pub(super) use questions::{latest_question, question, questions, views};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {

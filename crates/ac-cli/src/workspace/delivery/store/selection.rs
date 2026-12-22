@@ -8,7 +8,7 @@ pub(in crate::workspace::delivery) fn pending(
     session: Option<&str>,
 ) -> Result<Vec<Pending>> {
     let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, session, &routes, false, false, |_, _| Ok(None))
+    pending_for(db, session, &routes, None, false, false, |_, _| Ok(None))
 }
 
 pub(in crate::workspace::delivery) fn marker_rows(
@@ -21,7 +21,7 @@ pub(in crate::workspace::delivery) fn marker_rows(
     // Refresh writes the main marker unconditionally. Only commander input can
     // require a worker marker (refresh_preserves_the_hook).
     let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, None, &routes, true, false, |_, _| Ok(None))
+    pending_for(db, None, &routes, None, true, false, |_, _| Ok(None))
 }
 
 // An answer to a question that a session asked while it was bound main, for the current main.
@@ -159,8 +159,8 @@ pub(in crate::workspace) fn check_report(
         [sortie.strip_prefix("ws-").unwrap_or(sortie)],
         |r| r.get::<_, i64>(0),
     )?)?;
-    rules(db)?;
-    super::prior::refresh(db)?;
+    rules(db, None)?;
+    super::prior::refresh(db, None)?;
     let mut missing = db.prepare(&format!(
         "SELECT c.id,c.actor,c.main_author,COALESCE((
             SELECT sequence FROM workspace_requests WHERE key=COALESCE(
@@ -196,7 +196,10 @@ pub(in crate::workspace) fn check_report(
 }
 
 /// Gives the unread selection its rule: SQLite asks the translated rules for each message.
-pub(super) fn rules(db: &Connection) -> Result<()> {
+pub(super) fn rules(
+    db: &Connection,
+    only: Option<&std::collections::HashSet<String>>,
+) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     #[rustfmt::skip] db.create_scalar_function("received",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::received(c.get(0)?,&c.get::<String>(1)?)))?;
     #[rustfmt::skip] db.create_scalar_function("main_route",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::main_route(c.get(0)?,c.get(1)?,c.get(2)?)))?;
@@ -264,7 +267,7 @@ pub(super) fn rules(db: &Connection) -> Result<()> {
             Ok(generated::outstanding(held(c.get(0)?), latest))
         },
     )?;
-    main_history::ensure(db)
+    main_history::ensure_for(db, only)
 }
 
 #[cfg(test)]
@@ -291,8 +294,8 @@ pub(in crate::workspace) fn receipt_fact_selected_ids(
     thread: &str,
     session: &str,
 ) -> Result<Vec<String>> {
-    rules(db)?;
-    super::prior::refresh(db)?;
+    rules(db, None)?;
+    super::prior::refresh(db, None)?;
     let mut rows = db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))?;
     let selected = rows
         .query_map([thread, session], |row| row.get(0))?

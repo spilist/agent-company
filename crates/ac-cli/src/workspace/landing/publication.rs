@@ -14,7 +14,7 @@ pub(in crate::workspace::landing) fn authorized(
             params![work.task, work.report], |r| r.get(0))?;
     Ok(current
         && lifecycle::main_session(db)?.as_deref() == Some(actor)
-        && credentials::authenticate(root, fs::read_to_string(key)?.trim()).as_deref()
+        && credentials::authenticate(root, fs::read_to_string(key)?.trim())?.as_deref()
             == Some(actor)
         && authority::find(
             db,

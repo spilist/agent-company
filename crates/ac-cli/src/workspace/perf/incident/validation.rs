@@ -17,21 +17,25 @@ impl State {
         self.deferred = (self.deferred.is_none() && slow(ratio)).then_some(base);
     }
 
-    fn release_closed(&mut self, root: &Path) {
-        let Some(id) = self.active.as_ref().map(|base| base.id.clone()) else {
-            return;
+    pub(in crate::workspace::perf) fn closed(&self, root: &Path) -> bool {
+        let Some(id) = self.active.as_ref().map(|base| &base.id) else {
+            return false;
         };
-        let closed = storage::read_database(&root.join("journal.sqlite3")).is_ok_and(|db| {
+        storage::read_database(&root.join("journal.sqlite3")).is_ok_and(|db| {
             db.query_row(
                 "SELECT json_extract(document, '$.state.phase') FROM tasks WHERE id=?1",
                 [format!("ws-{PREFIX}{id}")],
                 |row| row.get::<_, String>(0),
             )
             .is_ok_and(|phase| matches!(phase.as_str(), "accepted" | "cancelled"))
-        });
-        if closed {
-            self.active = None;
-            self.pending.retain(|event| event.baseline.id != id);
+        })
+    }
+
+    fn release_closed(&mut self, root: &Path) {
+        if self.closed(root)
+            && let Some(base) = self.active.take()
+        {
+            self.pending.retain(|event| event.baseline.id != base.id);
         }
     }
 

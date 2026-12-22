@@ -19,16 +19,20 @@ export function rememberReading(root: string, token: string, id: string, digest:
   return () => document.removeEventListener('visibilitychange', record);
 }
 
+export const unsent = (page: Publication) => page.html === undefined && page.observation === 'matching' && page.state === 'published';
+
 export function publicationLabel(page: Publication) {
+  if (unsent(page)) return 'Loading…';
   if (page.observation !== 'matching' || page.html == null) return 'Unavailable';
   const status = page.current ? page.status : page.status.replace(/^In progress · /, '');
   return status.split(' · ')[0];
 }
 
 export function excerpt(page: Publication) {
+  if (unsent(page)) return 'Loading…';
   if (page.observation !== 'matching' || page.html == null) return 'Verified text unavailable';
   const template = document.createElement('template');
   template.innerHTML = page.html;
   const prose = template.content.querySelector('p, li, blockquote') ?? template.content;
-  return prose.textContent?.trim().split('\n')[0] || page.decisions[0]?.question_body || 'No preview available';
+  return prose.textContent?.trim().split('\n')[0] || page.decisions?.[0]?.question_body || 'No preview available';
 }

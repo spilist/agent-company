@@ -437,16 +437,18 @@ pub(crate) fn current_in(
     } else {
         query(transaction, "SELECT document FROM missions ORDER BY id", [])?
     };
-    let observed_at =
-        transaction.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
-            row.get(0)
-        })?;
-    let outcome_mission = if task.is_some() {
-        tasks.first().map(|task| task.mission.as_str())
-    } else {
-        None
-    };
-    let outcomes = super::outcomes::query(transaction, outcome_mission)?;
+    let outcomes = super::outcomes::query(transaction, task.map(|_| missions[0].id.as_str()))?;
+    current_with(transaction, root, (tasks, missions, outcomes))
+}
+
+pub(crate) fn current_with(
+    db: &Connection,
+    root: &Path,
+    (tasks, missions, outcomes): (Vec<Task>, Vec<Mission>, Vec<MissionOutcome>),
+) -> Result<Journal> {
+    let observed_at = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
+        row.get(0)
+    })?;
     Ok(Journal {
         schema: "ac.journal.v1",
         store: root.canonicalize()?.display().to_string(),

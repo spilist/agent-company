@@ -191,6 +191,8 @@ test('a History tap survives an unavailable board and refuses a partial response
   try {
     await f.start();
     await page.setViewportSize({ width: 390, height: 844 });
+    // The page's own three-second poll would take one of the counted answers; only the taps may read.
+    await pauseClock(page);
     let attempt = 0;
     await page.route('**/api/state', async route => {
       const headers = route.request().headers();

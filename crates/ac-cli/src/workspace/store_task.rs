@@ -178,7 +178,7 @@ impl Said {
     }
 }
 
-fn is_dropped(viewer: Option<&str>, opened: bool, actor: &str, id: &str) -> bool {
+pub(super) fn is_dropped(viewer: Option<&str>, opened: bool, actor: &str, id: &str) -> bool {
     viewer == Some("commander")
         && opened
         && actor == "controller"
@@ -198,9 +198,10 @@ pub(super) fn comment_facts(
     let mut first: HashMap<String, String> = HashMap::new();
     let mut messages: Vec<(String, String, String, String)> = Vec::new();
     let mut statement = tx.prepare(
-        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),''),id,recorded_at FROM workspace_comments ORDER BY sequence",
+        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),''),id,recorded_at FROM workspace_comments
+         WHERE thread IN (SELECT value FROM json_each(?1)) ORDER BY thread,sequence",
     )?;
-    let mut rows = statement.query([])?;
+    let mut rows = statement.query([serde_json::to_string(&visible)?])?;
     while let Some(row) = rows.next()? {
         let thread: String = row.get(0)?;
         if !visible.contains(thread.as_str()) {

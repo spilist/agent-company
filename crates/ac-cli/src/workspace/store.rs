@@ -4,9 +4,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
+mod briefs;
 mod comments;
+pub(super) mod connected;
 mod history;
 mod linked;
+mod reach;
 mod replay;
 mod scope;
 mod screen;
@@ -18,11 +21,14 @@ mod standing;
 #[path = "store_task.rs"]
 mod task_view;
 mod uncertain;
+mod wake_view;
 mod workers_view;
-pub(super) use comments::{comments_for, read_comments};
+pub(super) use comments::{comments_for, read_comments, said_about_wait};
 pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 use replay::replay;
+#[cfg(test)]
+pub(super) use scope::oracle::labels;
 pub(super) use scope::scope_value;
 pub use screen::ScreenProgress;
 pub(super) use screen::{amendment_cursors, comment_cursors, screen_value};
@@ -31,6 +37,8 @@ pub(super) use selection_view::selection_view;
 pub use session_list::load_session;
 pub(super) use session_list::schema;
 pub(super) use session_list::sessions;
+#[cfg(test)]
+pub(super) use snapshot::WHOLE;
 pub(super) use snapshot::{
     Screen, Selection, SnapshotKind, TaskReads, conditional_snapshot, snapshot,
 };
@@ -38,6 +46,7 @@ use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;
 pub use uncertain::ReceiptUncertain;
+pub(super) use wake_view::WakeReads;
 pub(super) use workers_view::workers_view;
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
@@ -74,13 +83,17 @@ pub fn initialize(root: &Path) -> Result<()> {
          WHERE excluded.checked_at > workspace_login_checks.checked_at;",
     )?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
+    tx.execute_batch(briefs::SCHEMA)?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_peer_requests ON workspace_requests(key)
          WHERE json_extract(request,'$.command.request_reply')=1",
     )?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_commander_comments
-         ON workspace_comments(thread,sequence) WHERE actor='commander'",
+         ON workspace_comments(thread,sequence) WHERE actor='commander';
+         CREATE INDEX IF NOT EXISTS workspace_commander_comments_read ON workspace_comments(
+             thread,sequence,id,actor,json_extract(source,'$.kind'),
+             json_extract(source,'$.record.main'),recorded_at,digest) WHERE actor='commander'",
     )?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_effect_comments
@@ -100,10 +113,7 @@ pub fn initialize(root: &Path) -> Result<()> {
          ON workspace_requests(json_extract(request,'$.command.operation'))",
     )?;
     tx.execute_batch(
-        "CREATE INDEX IF NOT EXISTS workspace_comment_routing
-         ON workspace_comments(thread,sequence,id,actor,
-             json_extract(source,'$.kind'),json_extract(source,'$.record.main'));
-         DROP INDEX IF EXISTS workspace_task_comments;
+        "DROP INDEX IF EXISTS workspace_task_comments;
          CREATE INDEX IF NOT EXISTS workspace_delivery_seen ON workspace_deliveries(session,seen_at)",
     )?;
     tx.execute_batch(

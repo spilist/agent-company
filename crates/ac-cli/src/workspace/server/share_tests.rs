@@ -23,11 +23,7 @@ impl Share {
 }
 
 fn answer(tag: &str) -> Result<Answer, Failure> {
-    let ready = Ready::packed(
-        tag.into(),
-        &json!({"tag": tag}),
-        flate2::Compression::fast(),
-    );
+    let ready = Ready::new(tag.into(), &json!({"tag": tag}));
     Ok(Arc::new(ready.unwrap()))
 }
 
@@ -233,7 +229,7 @@ fn different_tasks_that_wait_together_share_one_common_part_and_a_later_one_does
                     Ok(TaskReads::open(&root, None).unwrap())
                 };
                 let build = move |_: &TaskReads| answer(task);
-                let read = share.read_task(task, false, arrived, open, build);
+                let read = share.read_over(&share.tasks, (task, false, arrived), open, build);
                 read.await.unwrap().tag.clone()
             })
         };
@@ -271,9 +267,8 @@ fn a_shared_transaction_ends_with_its_build_when_the_only_reader_has_hung_up() {
                     Ok(TaskReads::open(&root, None).unwrap())
                 };
                 let build = |_: &TaskReads| answer("t");
-                share
-                    .read_task("t", false, Instant::now(), open, build)
-                    .await
+                let asked = ("t", false, Instant::now());
+                share.read_over(&share.tasks, asked, open, build).await
             }
         });
         begun.await.unwrap();

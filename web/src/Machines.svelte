@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
-  import type { Listing, Machine, MachineMember, MachineWork } from './workspace.ts';
+  import { parentTitle, type Listing, type Machine, type MachineMember, type MachineWork } from './workspace.ts';
   import Notice from './Notice.svelte';
   let { data, open, summary, evidence, credit, statusOverride, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; credit?: Snippet<[Machine, string]>; statusOverride?: (m: Machine, cli: string) => [string, string] | undefined; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
@@ -150,12 +150,11 @@
 </script>
 
 {#snippet report(work: MachineWork, label: string)}
-  {@const task = data.journal.tasks.find(t => t.id === work.task)}
-  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task)}
+  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task) ?? data.labels?.threads.find(t => t.task === work.task) ?? data.labels?.tasks.find(t => t.open && t.id === work.task)}
   <div>
     {[label, stamp(work.reported_at), origin(work)].filter(Boolean).join(' · ')}
     {#if thread}
-      <button class="link" title={work.report} onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? work.task}</button>
+      <button class="link" title={work.report} onclick={() => open(thread.id)}>{parentTitle(data, { kind: 'task', id: work.task })}</button>
     {:else}
       {work.task}
     {/if}
@@ -163,12 +162,11 @@
 {/snippet}
 
 {#snippet member(m: MachineMember)}
-  {@const task = data.journal.tasks.find(t => t.id === m.task)}
-  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === m.task)}
+  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === m.task) ?? data.labels?.threads.find(t => t.task === m.task) ?? data.labels?.tasks.find(t => t.open && t.id === m.task)}
   <li class:warn={m.class === 'candidate' && m.sortie}>
     <strong>{classes[m.class]}</strong>
     · slot {m.slot} · {m.agent ?? 'CLI unknown'}{m.name ? ' · ' + m.name : ' · cron turn'}
-    {#if m.task}· {#if thread}<button class="link" onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? m.task}</button>{:else}{m.task}{/if}{#if !m.sortie} (no current take){/if}{/if}
+    {#if m.task}· {#if thread}<button class="link" onclick={() => open(thread.id)}>{parentTitle(data, { kind: 'task', id: m.task })}</button>{:else}{m.task}{/if}{#if !m.sortie} (no current take){/if}{/if}
     · {progress(m)}
   </li>
 {/snippet}

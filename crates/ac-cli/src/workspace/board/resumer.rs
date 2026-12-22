@@ -45,9 +45,9 @@ fn prose(task: &Task, records: &HashMap<&str, &Task>) -> bool {
 
 type Turns = HashMap<String, (Phase, Option<By>, bool)>;
 
-pub(super) fn resolve(
+pub(super) fn resolve<C>(
     goals: &mut [Goal],
-    (asked, threads): (&[super::QuestionView], &[Thread]),
+    (asked, threads): (&[super::QuestionView], &[Thread<C>]),
     reviewers: &HashMap<String, String>,
     live: &Option<String>,
 ) {
@@ -70,10 +70,10 @@ pub(super) fn resolve(
     }
 }
 
-fn deciders(
+fn deciders<C>(
     goals: &[Goal],
     asked: &[super::QuestionView],
-    threads: &[Thread],
+    threads: &[Thread<C>],
 ) -> HashMap<String, String> {
     goals
         .iter()

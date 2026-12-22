@@ -1,7 +1,10 @@
 use super::{Connection, Result, generated};
 use rusqlite::functions::FunctionFlags;
 
-pub(super) fn refresh(db: &Connection) -> Result<()> {
+pub(super) fn refresh(
+    db: &Connection,
+    only: Option<&std::collections::HashSet<String>>,
+) -> Result<()> {
     db.create_scalar_function("same_route", 4, FunctionFlags::SQLITE_DETERMINISTIC, |c| {
         let mut args = [0_u64; 4];
         for (i, value) in args.iter_mut().enumerate() {
@@ -37,7 +40,8 @@ pub(super) fn refresh(db: &Connection) -> Result<()> {
     ) WITHOUT ROWID;
     DELETE FROM prior_main;",
     )?;
-    db.execute(COLLECT, [])?;
+    let within = only.map_or("", |_| "AND thread IN (SELECT thread FROM delivery_reach)");
+    db.execute(&COLLECT.replace("/*reach*/", within), [])?;
     Ok(())
 }
 
@@ -71,7 +75,8 @@ WITH sources AS MATERIALIZED (
              t.session IS NOT d.session AND t.generation=d.generation),
            d.seen_at IS NOT NULL,COALESCE(json_extract(d.document,'$.hook'),0)
     FROM (SELECT *,CASE WHEN seen_at IS NOT NULL OR json_extract(document,'$.hook')
-            THEN json_extract(document,'$.log') END AS log FROM workspace_deliveries) d
+            THEN json_extract(document,'$.log') END AS log FROM workspace_deliveries
+            WHERE session IN (SELECT session FROM main_binds) /*reach*/) d
     CROSS JOIN workspace_threads t ON t.id=d.thread
     CROSS JOIN workspace_sessions s ON s.id=d.session AND s.id IS NOT (
         SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL)
@@ -87,7 +92,7 @@ WITH sources AS MATERIALIZED (
                  h.continuous,h.observed,h.hook) AS kind
     FROM sources h JOIN delivery_posts c ON c.id=h.comment AND c.thread=h.thread
     JOIN workspace_acknowledgements a ON a.comment=c.id AND a.session=h.session
-    WHERE CASE WHEN c.route_role IS 'main' THEN h.session<>c.receiver
+    WHERE CASE WHEN c.route_role IS 'main' THEN h.session IS NOT c.receiver
         ELSE EXISTS(SELECT 1 FROM workspace_answers w WHERE w.id=c.id) AND h.session IS NOT (
             SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) END
 )

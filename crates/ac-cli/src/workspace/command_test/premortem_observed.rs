@@ -422,3 +422,23 @@ fn a_started_sample_survives_a_finish_failure_as_uncertain_without_refire() {
     assert_eq!(open, 1);
     assert_eq!(goal_check(&w, &mission)["state"], "uncertain");
 }
+
+pub(super) fn connected_status(w: &Workspace, thread: &str, read: &str) -> Value {
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let answer: Value = ureq::get(format!("{}/api/state?status={thread}{read}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("ac-view", "look")
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    answer["status"].clone()
+}
+
+pub(super) fn connected_read_matches_full_status(w: &Workspace) {
+    let show = w.show();
+    let main = show["main_conversation"].as_str().unwrap();
+    let narrow = connected_status(w, main, "&read=summary");
+    assert_eq!(narrow["thread"], connected_status(w, main, "")["thread"]);
+}

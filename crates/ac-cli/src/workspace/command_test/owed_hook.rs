@@ -163,7 +163,7 @@ fn finding_a_sessions_debts_seeks_the_commanders_comments_instead_of_reading_eve
         let plan: Vec<String> = db
             .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
             .unwrap()
-            .query_map(rusqlite::params![session, peers], |r| r.get(3))
+            .query_map(rusqlite::params![session, peers, true], |r| r.get(3))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();

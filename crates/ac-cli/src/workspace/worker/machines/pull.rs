@@ -207,7 +207,7 @@ pub(in crate::workspace::worker) fn pull(
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
     if session == main
-        || credentials::authenticate(root, &fs::read_to_string(key)?).as_ref() != Some(&main)
+        || credentials::authenticate(root, &fs::read_to_string(key)?)?.as_ref() != Some(&main)
     {
         return Err("Use the current main credential and a separate worker session".into());
     }
