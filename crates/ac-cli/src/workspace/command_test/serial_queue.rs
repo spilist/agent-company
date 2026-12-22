@@ -86,6 +86,7 @@ fn exercise_queue(close_first: bool) {
         fs::rename(tmp, root.join(file)).unwrap();
     };
     save("repositories.json", json!({"ac":repo}));
+    fs::write(root.join("arrival-fixture"), "none").unwrap();
     for file in ["serial-queue", "builtin-landing"] {
         fs::write(root.join(file), "").unwrap();
     }
