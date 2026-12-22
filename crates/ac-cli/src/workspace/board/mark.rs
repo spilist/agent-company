@@ -1,7 +1,6 @@
 use super::generated::{self, Mark};
 use super::{Comment, Frame, Wiki};
-use crate::workspace::{Result, store::ScreenProgress};
-use rusqlite::Connection;
+use crate::workspace::store::ScreenProgress;
 use std::collections::HashMap;
 
 fn is_notice(kind: &str) -> bool {
@@ -23,7 +22,13 @@ fn read(thread: &str, frames: &[Frame], wiki: &Wiki) -> (Option<u64>, Option<u64
 }
 
 /// Marks each message against what its conversation's adopted knowledge and latest interpretation read.
-pub fn mark(comments: &mut [Comment], frames: &[Frame], wiki: &Wiki) {
+pub fn mark(
+    comments: &mut [Comment],
+    frames: &[Frame],
+    wiki: &Wiki,
+    messages: Option<&HashMap<String, Vec<String>>>,
+    progress: Option<&mut ScreenProgress>,
+) {
     let mut places = HashMap::<String, u64>::new();
     for comment in comments {
         if is_notice(&comment.source_kind) {
@@ -31,49 +36,24 @@ pub fn mark(comments: &mut [Comment], frames: &[Frame], wiki: &Wiki) {
             continue;
         }
         let (adopted, interpreted) = read(&comment.thread, frames, wiki);
-        let place = places.entry(comment.thread.clone()).or_insert(0);
-        comment.mark = generated::mark(adopted, interpreted, *place);
-        *place += 1;
+        let counted = places.entry(comment.thread.clone()).or_insert(0);
+        let whole = messages.and_then(|rows| rows.get(&comment.thread));
+        let place = whole.and_then(|ids| ids.iter().position(|id| *id == comment.id));
+        let place = place.map_or(*counted, |place| place as u64);
+        comment.mark = generated::mark(adopted, interpreted, place);
+        *counted += 1;
     }
-}
-
-pub fn mark_open(
-    tx: &Connection,
-    comments: &mut [Comment],
-    frames: &[Frame],
-    wiki: &Wiki,
-    progress: Option<&mut ScreenProgress>,
-) -> Result<()> {
-    let Some((progress, thread)) = progress.and_then(|p| p.selected.clone().map(|id| (p, id)))
-    else {
-        return Ok(());
+    let Some(progress) = progress else { return };
+    let Some(thread) = &progress.selected else {
+        return;
     };
-    let (adopted, interpreted) = read(&thread, frames, wiki);
-    let mut statement = tx.prepare(
-        "SELECT id,coalesce(json_extract(source,'$.kind'),'') FROM workspace_comments
-         WHERE thread=?1 ORDER BY sequence",
-    )?;
-    let mut rows = statement.query([&thread])?;
-    let (mut marks, mut place) = (HashMap::<String, Mark>::new(), 0);
-    while let Some(row) = rows.next()? {
-        if is_notice(row.get_ref(1)?.as_str()?) {
-            continue;
-        }
-        let id: String = row.get(0)?;
-        match generated::mark(adopted, interpreted, place) {
+    let (adopted, interpreted) = read(thread, frames, wiki);
+    let ids = messages.and_then(|rows| rows.get(thread));
+    for (place, id) in ids.into_iter().flatten().enumerate() {
+        match generated::mark(adopted, interpreted, place as u64) {
             Mark::Covered => {}
-            mark => {
-                match mark {
-                    Mark::Uncovered => progress.uncovered.push(id.clone()),
-                    _ => progress.recent.push(id.clone()),
-                }
-                marks.insert(id, mark);
-            }
+            Mark::Uncovered => progress.uncovered.push(id.clone()),
+            _ => progress.recent.push(id.clone()),
         }
-        place += 1;
     }
-    for comment in comments.iter_mut().filter(|c| c.thread == thread) {
-        comment.mark = marks.get(&comment.id).copied().unwrap_or(Mark::Covered);
-    }
-    Ok(())
 }

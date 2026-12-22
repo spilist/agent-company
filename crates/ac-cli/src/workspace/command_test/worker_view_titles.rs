@@ -25,6 +25,8 @@ fn sql(w: &Workspace, statement: &str, values: &[&str]) {
 fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
     let w = Workspace::new();
     w.accepted();
+    commission_main(&w, "commission");
+    w.apply("bind-a", "worker-a", binding(0, "worker-a"));
     let discuss = |key: &str, body: &str| {
         w.apply(
             key,
@@ -49,11 +51,11 @@ fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
             &[key],
         )
     };
-    let landing = |key: &str| {
+    let kind = |key: &str, kind: &str| {
         sql(
             &w,
-            "UPDATE workspace_comments SET source=json_set(source,'$.kind','landing_review') WHERE id=?1",
-            &[key],
+            "UPDATE workspace_comments SET source=json_set(source,'$.kind',?2) WHERE id=?1",
+            &[key, kind],
         )
     };
     let retro = discuss("retro-report", "Weekly retro is ready.");
@@ -64,13 +66,19 @@ fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
         say(&format!("reviewed-{n}"), &reviewed);
         say(&format!("checked-{n}"), &checked);
         say(&format!("done-{n}"), "ws-request-task");
+        if n == 1 {
+            w.apply("frame", "worker-a", json!({"operation":"frame","thread":checked,"basis":thread(&w, &checked)["basis"],"title":"Goal watch","summary":"Read so far.","next":"Read on.","attention":"none","links":[],"evidence":[]}));
+        }
     }
     say("premortem-check", &checked);
     for key in ["retro-report", "retro-5", "premortem-check", "done-5"] {
         actor(key);
     }
     for key in ["reviewed-3", "reviewed-4", "reviewed-5"] {
-        landing(key);
+        kind(key, "landing_review");
+    }
+    for key in ["done-4", "done-5"] {
+        kind(key, "report_notice");
     }
     let read = |extra: &[(&str, &str)]| -> Value {
         let mut headers = vec![("ac-view", "board")];
@@ -86,16 +94,39 @@ fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
     );
     assert_eq!(ends(&full, &reviewed).1, "reviewed-2");
     assert_eq!(ends(&full, &checked).1, "checked-5");
+    assert!(
+        full["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["mark"] == "recent")
+    );
+    assert!(full["work_sources"].is_array());
     let mut wrong = Vec::new();
     for board in full["boards"]["list"].as_array().unwrap() {
         let scope = board["key"].as_str().unwrap();
         let screen = read(&[("ac-refresh", "1")]);
         let scoped = read(&[("ac-refresh", "1"), ("ac-scope", scope)]);
+        for (name, view) in [("refresh", &screen), ("scoped", &scoped)] {
+            assert!(view.get("work_sources").is_none(), "{name} sent it empty");
+            for (list, field) in [("comments", "mark"), ("threads", "done")] {
+                for row in view[list].as_array().unwrap() {
+                    let rows = full[list].as_array().unwrap();
+                    let whole = rows.iter().find(|whole| whole["id"] == row["id"]).unwrap();
+                    if row[field] != whole[field] {
+                        wrong.push(format!(
+                            "{name} {field} of {}: {} instead of {}",
+                            row["id"], row[field], whole[field]
+                        ));
+                    }
+                }
+            }
+        }
         for id in board["threads"].as_array().unwrap() {
             let id = id.as_str().unwrap();
             for (name, view) in [("refresh", &screen), ("scoped", &scoped)] {
                 let (shown, expected) = (ends(view, id), ends(&full, id));
-                if shown.1 != expected.1 || (name == "refresh" && shown.0 != expected.0) {
+                if shown != expected {
                     wrong.push(format!("{name} {id}: {shown:?} instead of {expected:?}"));
                 }
             }

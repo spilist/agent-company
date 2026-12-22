@@ -17,7 +17,7 @@ export interface Report {
 }
 export interface Assessment {
   id: string; report: string; basis: Basis; consumer: string; verdict: 'accept' | 'reject';
-  summary: string; evidence: Evidence[]; recorded_at: string;
+  summary: string; evidence: Evidence[]; recorded_at: string; cut?: boolean;
 }
 export interface Task {
   id: string; mission: string; state: { phase: Phase; revision: number; generation: number };

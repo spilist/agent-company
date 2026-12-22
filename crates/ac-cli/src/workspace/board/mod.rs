@@ -7,7 +7,7 @@ mod fold;
 mod home;
 pub use home::*;
 mod mark;
-pub use mark::{mark, mark_open};
+pub use mark::mark;
 mod row;
 pub(in crate::workspace) use row::{asks, work_row};
 mod view;
@@ -356,6 +356,7 @@ pub fn threads(
                 share,
                 task,
                 sources.comments,
+                comment_facts,
             );
             Ok(ThreadView {
                 status: Status {

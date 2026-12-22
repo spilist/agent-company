@@ -3,6 +3,8 @@ use super::linked::{linked_tasks, trim_tasks};
 use crate::workspace::types::View;
 use serde_json::{Value, json};
 
+const WHOLE_TEXT: usize = 8 * 1024;
+
 #[derive(Clone, Default)]
 pub struct ScreenProgress {
     pub selected: Option<String>,
@@ -112,6 +114,9 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             );
         }
     }
+    if let Some(row) = value.as_object_mut() {
+        row.remove("work_sources");
+    }
     trim(&mut value, selected);
     Ok(value)
 }
@@ -155,6 +160,7 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
                 && row.get("html").is_some_and(Value::is_null)
             {
                 row.remove("html");
+                row.remove("decisions");
             }
         }
     }
@@ -170,13 +176,15 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
             {
                 continue;
             }
-            let open = row.get("thread").and_then(Value::as_str) == selected;
+            let open = selected.is_some_and(|id| row["thread"] == id);
             for key in ["body", "grounds"] {
-                if key == "grounds" && open {
-                    continue;
-                }
+                let most = match (open, key) {
+                    (true, "grounds") => usize::MAX,
+                    (true, _) => WHOLE_TEXT,
+                    _ => 512,
+                };
                 if let Some(text) = row.get(key).and_then(Value::as_str)
-                    && text.chars().count() > 512
+                    && text.chars().count() > most
                 {
                     let mut short: String = text.chars().take(512).collect();
                     short.push('…');
@@ -188,13 +196,13 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
                 ("body_html", "body_preview"),
                 ("grounds_html", "grounds_preview"),
             ] {
-                if !(key == "grounds_html" && open)
-                    && row.get(key).and_then(Value::as_str).is_some()
+                if row.get(key).and_then(Value::as_str).is_some()
                     && (row.get(marker) == Some(&Value::Bool(true))
-                        || row
-                            .get(key)
-                            .and_then(Value::as_str)
-                            .is_some_and(|html| html.chars().count() > 512))
+                        || !open
+                            && row
+                                .get(key)
+                                .and_then(Value::as_str)
+                                .is_some_and(|html| html.chars().count() > 512))
                 {
                     row.remove(key);
                     row.insert(marker.into(), Value::Bool(true));
@@ -254,16 +262,13 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
             }
         }
     }
-    if let Some(replies) = value["owed_replies"].as_array_mut() {
-        for reply in replies {
-            if let Some(body) = reply["body"].as_str()
-                && body.chars().count() > 512
-            {
-                let mut short: String = body.chars().take(512).collect();
-                short.push('…');
-                reply["body"] = Value::String(short);
-                reply["body_preview"] = Value::Bool(true);
-            }
+    for reply in value["owed_replies"].as_array_mut().into_iter().flatten() {
+        if let Some(body) = reply["body"].as_str()
+            && body.chars().count() > WHOLE_TEXT
+        {
+            let short: String = body.chars().take(512).collect();
+            reply["body"] = Value::String(short + "…");
+            reply["body_preview"] = Value::Bool(true);
         }
     }
     trim_tasks(value, selected, target.as_ref(), &linked);
@@ -325,12 +330,14 @@ mod tests {
     #[test]
     fn a_done_conversation_keeps_its_name_last_words_and_commander_line_only() {
         let message = |id: &str, thread: &str, actor: &str| json!({"id": id, "thread": thread, "actor": actor});
+        let landing =
+            |id: &str| json!({"id": id, "thread": "done", "actor": "w", "landing_review": true});
         let mut value = json!({
             "threads": [{"id": "open", "done": false}, {"id": "done", "done": true}, {"id": "picked", "done": true}],
             "comments": [
                 message("o1", "open", "w"), message("o2", "open", "w"),
-                message("d0", "done", "controller"), message("d1", "done", "w"), message("d2", "done", "commander"),
-                message("d3", "done", "w"), message("d4", "done", "w"),
+                landing("l0"), message("d0", "done", "controller"), message("d1", "done", "w"), message("d2", "done", "commander"),
+                message("d3", "done", "w"), message("d4", "done", "w"), landing("l5"),
                 message("p1", "picked", "w"), message("p2", "picked", "w"),
             ],
             "wiki": {
@@ -350,7 +357,7 @@ mod tests {
         };
         assert_eq!(
             ids(&value["comments"], "id"),
-            ["o1", "o2", "d1", "d2", "d4", "p1", "p2"]
+            ["o1", "o2", "d0", "d2", "d4", "p1", "p2"]
         );
         assert_eq!(ids(&value["wiki"]["proposals"], "id"), ["a", "kept"]);
         assert_eq!(

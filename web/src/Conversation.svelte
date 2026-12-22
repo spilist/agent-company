@@ -44,7 +44,7 @@
     }
     editNotice = '';
     const outcome = amending(answers(editing), !revision.trim(), revision === body);
-    if (outcome === 'unchanged' || (outcome === 'accepted' && await send({ operation: 'amend', thread: thread.id, comment: editing, body: revision, expected_digest: editingDigest }))) closeEdit();
+    if (outcome === 'unchanged' || (outcome === 'accepted' && await send({ operation: 'amend', thread: thread.id, comment: editing, body: revision, ...(data.comment_cursors ? { expected_digest: editingDigest } : {}) }))) closeEdit();
   }
   // Every save key saves this edit, and Escape leaves the edit and not the conversation.
   function keyed(e: KeyboardEvent, body: string) {

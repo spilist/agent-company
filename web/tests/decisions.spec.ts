@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expectState, Fixture, pauseClock, recordState } from './workspace-fixture.ts';
+import { mergeScreen, type Workspace } from '../src/workspace.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
@@ -292,6 +293,30 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await expect(page.locator('.publication')).not.toContainText('Changed content');
     await page.goto(root + '?wiki=missing');
     await expect(page.getByText('Published page not found.')).toBeVisible();
+
+    await f.apply('fixture-codex', { operation: 'comment', thread: other, body: `${'Long '.repeat(200)}ending.` });
+    ask(thread, '--grounds', 'Long grounds. '.repeat(80));
+    await answer('A long answer. '.repeat(80));
+    const whole = await f.state();
+    for (const selected of ['', other, thread]) {
+      const narrow = await (await fetch(f.origin + '/agent-company/api/state', { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '1', ...selected && { 'AC-Thread': selected, 'AC-After-Amendment': '0' } } })).json() as Workspace & { screen: true };
+      const merged = mergeScreen(whole, narrow);
+      for (const part of ['proposals', 'publications', 'decisions_made'] as const) expect(merged.wiki[part], `${part}, reading ${selected || 'nothing'}`).toEqual(whole.wiki[part]);
+      expect(merged.questions).toEqual(whole.questions);
+    }
+    await page.goto(`${root}other/${thread}`);
+    await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
+    const made = page.getByRole('region', { name: 'Decisions Made' });
+    await expect(made).toContainText('Only after a trial.');
+    await made.evaluate(section => { new MutationObserver(() => { if (!section.isConnected) document.body.dataset.lost = 'yes'; }).observe(document.body, { childList: true, subtree: true }); });
+    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('Heard while reading');
+    const reading = (id: string) => page.waitForResponse(response => response.url().endsWith('/api/state') && response.request().headers()['ac-thread'] === id && response.status() === 200, { timeout: 20000 });
+    const filled = reading(other).then(() => reading(thread));
+    await f.apply('fixture-codex', { operation: 'comment', thread: other, body: 'Heard while reading.' });
+    await filled;
+    await expect(page.getByRole('region', { name: 'Matching conversations' })).toContainText('Heard while reading', { timeout: 15000 });
+    await expect(made).toContainText('Only after a trial.');
+    await expect(page.locator('body')).not.toHaveAttribute('data-lost');
   } finally { await f.close(); }
 });
 

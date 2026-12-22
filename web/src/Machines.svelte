@@ -162,12 +162,11 @@
 {/snippet}
 
 {#snippet member(m: MachineMember)}
-  {@const task = data.journal.tasks.find(t => t.id === m.task)}
-  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === m.task)}
+  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === m.task) ?? data.labels?.threads.find(t => t.task === m.task) ?? data.labels?.tasks.find(t => t.open && t.id === m.task)}
   <li class:warn={m.class === 'candidate' && m.sortie}>
     <strong>{classes[m.class]}</strong>
     · slot {m.slot} · {m.agent ?? 'CLI unknown'}{m.name ? ' · ' + m.name : ' · cron turn'}
-    {#if m.task}· {#if thread}<button class="link" onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? m.task}</button>{:else}{m.task}{/if}{#if !m.sortie} (no current take){/if}{/if}
+    {#if m.task}· {#if thread}<button class="link" onclick={() => open(thread.id)}>{parentTitle(data, { kind: 'task', id: m.task })}</button>{:else}{m.task}{/if}{#if !m.sortie} (no current take){/if}{/if}
     · {progress(m)}
   </li>
 {/snippet}

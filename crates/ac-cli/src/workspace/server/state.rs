@@ -17,12 +17,12 @@ pub(super) struct Selection {
 
 #[derive(Clone, Default)]
 pub(super) struct ScreenHeaders {
-    refresh: bool,
+    pub(super) refresh: bool,
     pub(super) selected: Option<String>,
     after: Option<i64>,
     amended_after: Option<u64>,
     pub scope: Option<String>,
-    pub bounded: bool,
+    pub brief: bool,
 }
 
 impl ScreenHeaders {
@@ -36,7 +36,7 @@ impl ScreenHeaders {
             scope: text("ac-scope")
                 .filter(|scope| !scope.is_empty() && scope.len() <= 512)
                 .map(str::to_owned),
-            bounded: text("ac-wait") == Some("bounded"),
+            brief: text("ac-wait") == Some("bounded"),
         }
     }
 
@@ -68,7 +68,11 @@ pub(super) fn build(
     kind: &str,
     known: Option<&str>,
     screen: &ScreenHeaders,
+    turn: Option<&views::Turn>,
 ) -> crate::workspace::Result<(String, Option<Value>)> {
+    if matches!(kind, "first" | "board") && turn.is_none() {
+        return Err("a board is built only in its turn".into());
+    }
     let board = kind != "full";
     let omit = selection.omit.clone();
     let ScreenHeaders {
@@ -77,7 +81,7 @@ pub(super) fn build(
         after,
         amended_after,
         scope,
-        bounded: _,
+        brief: _,
     } = screen.clone();
     // The board's statistics follow the clock: this view's tag changes once per refresh
     // interval and with nothing else, so an unchanged interval answers 304 without reading
@@ -377,14 +381,17 @@ pub(super) async fn snapshot(
         && selection.session.is_none()
         && selection.status.is_none()
         && selection.omit.is_none();
-    let scoped = kind == "board" && screen.refresh && screen.scope.is_some();
-    if plain && (scoped || kind == "first" || (kind == "board" && !screen.refresh)) {
-        let patience = if screen.bounded {
+    if plain && matches!(kind, "first" | "board") {
+        let patience = if screen.brief {
             views::Wait::Bounded
         } else {
             views::Wait::Held
         };
-        let screen = if scoped { screen } else { Default::default() };
+        let screen = if kind == "board" && screen.refresh {
+            screen
+        } else {
+            Default::default()
+        };
         let (ready, stale) = match views::read(&app, &actor, kind, known, screen, patience).await {
             Ok(read) => read,
             Err((status, body)) if views::building(status, &body) => {
@@ -402,9 +409,15 @@ pub(super) async fn snapshot(
         return Ok(response);
     }
     let known = known.map(str::to_owned);
-    let (tag, view) =
-        blocking_value(move || build(&app, &actor, &selection, kind, known.as_deref(), &screen))
-            .await?;
+    let turn = match kind {
+        "first" | "board" => Some(app.views.turn(kind).await),
+        _ => None,
+    };
+    let (tag, view) = blocking_value(move || {
+        let (known, turn) = (known.as_deref(), turn.as_ref());
+        build(&app, &actor, &selection, kind, known, &screen, turn)
+    })
+    .await?;
     let tag = [("etag", tag), ("vary", VARY.into())];
     Ok(match view {
         Some(view) => (tag, Json(view)).into_response(),

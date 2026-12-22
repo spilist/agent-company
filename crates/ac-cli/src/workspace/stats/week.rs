@@ -241,9 +241,8 @@ pub(crate) struct Event {
     pub(crate) phase: Option<Phase>,
 }
 
-#[cfg(test)]
-pub(super) fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
-    let events: Vec<Event> = journal
+pub(super) fn events(journal: &Journal) -> Vec<Event> {
+    journal
         .entries
         .iter()
         .map(|entry| Event {
@@ -254,8 +253,12 @@ pub(super) fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
             recorded_at: entry.receipt.recorded_at.clone(),
             phase: entry.receipt.state.map(|state| state.phase),
         })
-        .collect();
-    project_events(journal, asked, &events)
+        .collect()
+}
+
+#[cfg(test)]
+pub(super) fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
+    project_events(journal, asked, &events(journal))
 }
 
 pub(crate) fn project_events(journal: &Journal, asked: &[Asked], events: &[Event]) -> Option<Week> {

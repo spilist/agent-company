@@ -144,16 +144,18 @@ pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> 
     interpretations.iter().filter(keep).cloned().collect()
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(in crate::workspace) struct CommentFacts {
     pub spoken: bool,
     pub opened_by_commander: bool,
+    pub said_at: Option<String>,
 }
 
 pub(super) type Facts = std::collections::HashMap<String, CommentFacts>;
 
 pub(super) struct Said {
     pub facts: Facts,
+    pub messages: std::collections::HashMap<String, Vec<String>>,
     landing: std::collections::HashSet<String>,
 }
 
@@ -180,6 +182,7 @@ fn is_dropped(viewer: Option<&str>, opened: bool, actor: &str, id: &str) -> bool
 pub(super) fn comment_facts(
     tx: &rusqlite::Connection,
     threads: &[crate::workspace::types::Thread],
+    viewer: Option<&str>,
 ) -> Result<Said> {
     use std::collections::HashMap;
     let mut landing = std::collections::HashSet::new();
@@ -187,8 +190,9 @@ pub(super) fn comment_facts(
         threads.iter().map(|thread| thread.id.as_str()).collect();
     let mut facts: HashMap<String, CommentFacts> = HashMap::new();
     let mut first: HashMap<String, String> = HashMap::new();
+    let mut messages: Vec<(String, String, String, String)> = Vec::new();
     let mut statement = tx.prepare(
-        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),''),id FROM workspace_comments ORDER BY sequence",
+        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),''),id,recorded_at FROM workspace_comments ORDER BY sequence",
     )?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
@@ -205,19 +209,33 @@ pub(super) fn comment_facts(
         if actor == "commander" {
             entry.spoken = true;
         }
-        if actor != "controller"
-            && !matches!(
-                kind.as_str(),
-                "report_notice" | "wait_notice" | "landing_review"
-            )
-        {
-            first.entry(thread).or_insert(actor);
+        if matches!(
+            kind.as_str(),
+            "report_notice" | "wait_notice" | "landing_review"
+        ) {
+            continue;
         }
+        if actor != "controller" {
+            first.entry(thread.clone()).or_insert(actor.clone());
+        }
+        messages.push((thread, actor, row.get::<_, String>(3)?, row.get(4)?));
     }
     for (thread, entry) in facts.iter_mut() {
         entry.opened_by_commander = first.get(thread).is_some_and(|actor| actor == "commander");
     }
-    Ok(Said { facts, landing })
+    let mut kept: HashMap<String, Vec<String>> = HashMap::new();
+    for (thread, actor, id, at) in messages {
+        let entry = facts.entry(thread.clone()).or_default();
+        if !is_dropped(viewer, entry.opened_by_commander, &actor, &id) {
+            entry.said_at = entry.said_at.take().max(Some(at));
+            kept.entry(thread).or_default().push(id);
+        }
+    }
+    Ok(Said {
+        facts,
+        messages: kept,
+        landing,
+    })
 }
 
 pub(super) fn drop_controller_notices(

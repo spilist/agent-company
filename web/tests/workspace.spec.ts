@@ -630,8 +630,9 @@ test('merging comments keeps preview explicit across preview, full and changed v
 
 test('screen cursors merge monotonically and clear screen_pending', () => {
   const before = { screen_pending: true, comment_cursors: { t: '5' }, amendment_cursors: { t: '7' }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace;
-  const after = { screen: true, screen_pending: false, comment_cursors: { t: '3' }, amendment_cursors: { t: '9' }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true };
+  const after = { screen: true, screen_pending: false, comment_cursors: { t: '3' }, amendment_cursors: { t: '9' }, message_state: { thread: 't', readers: [], uncovered: [], recent: [] }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true };
   const merged = mergeScreen(before, after);
+  expect(merged.pending_thread).toBe('t');
   expect(merged.comment_cursors).toEqual({ t: '5' });
   expect(merged.amendment_cursors).toEqual({ t: '9' });
   expect(merged.screen_pending).toBe(false);
@@ -672,7 +673,7 @@ test('screen previews keep held full question, proposal content and decisions', 
   expect(merged.wiki.proposals[0]!.content).toBe(longBody);
   expect(merged.wiki.proposals[0]!.html).toBe(`<p>${longBody}</p>`);
   expect(merged.wiki.proposals[0]!.decisions[0]!.answer_body).toBe(longAnswer);
-  expect(merged.wiki.publications[0]!.decisions[0]!.answer_body).toBe(longAnswer);
+  expect(merged.wiki.publications[0]!.decisions![0]!.answer_body).toBe(longAnswer);
 });
 
 

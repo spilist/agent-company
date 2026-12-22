@@ -10,7 +10,8 @@ use std::{
 
 mod keep;
 mod respond;
-pub(super) use keep::{follow, keep_open};
+use keep::{FOLLOWED, start};
+pub(super) use keep::{Turn, follow, keep_open};
 use respond::still_building;
 pub(super) use respond::{building, respond};
 
@@ -22,6 +23,8 @@ const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
 const MAX_BODY_AGE: Duration = Duration::from_secs(60);
 const MAX_FLIGHTS: usize = 4;
+const MAX_BUILDS: usize = 4;
+const MAX_LATE: usize = 3;
 const UNFINISHED: Duration = Duration::from_secs(10);
 
 type Failure = (StatusCode, Value);
@@ -63,7 +66,7 @@ impl Ready {
     }
 }
 
-type Build = dyn Fn(Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
+type Build = dyn Fn(&Turn, Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
 
 struct Source {
     revision: Box<dyn Fn() -> Option<i64> + Send + Sync>,
@@ -80,6 +83,7 @@ struct Held {
 }
 
 struct Flight {
+    queued: Option<tokio::task::AbortHandle>,
     covers: u64,
     began: Instant,
     revision: Option<i64>,
@@ -87,7 +91,7 @@ struct Flight {
 
 impl Flight {
     fn hung(&self, expiry: Duration) -> bool {
-        self.began.elapsed() >= expiry / 20
+        self.queued.is_none() && self.began.elapsed() >= expiry / 20
     }
 }
 
@@ -149,6 +153,10 @@ impl Slot {
 }
 
 struct Inner {
+    builds: Arc<tokio::sync::Semaphore>,
+    late: Arc<tokio::sync::Semaphore>,
+    first: Arc<tokio::sync::Semaphore>,
+    grace: Duration,
     slots: Mutex<HashMap<String, Slot>>,
     writes: Mutex<HashMap<String, Instant>>,
     wake: tokio::sync::Notify,
@@ -177,6 +185,7 @@ fn lock(inner: &Inner) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
 
 fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
     slots.retain(|_, slot| {
+        slot.give_back(inner.grace);
         let kept = slot.held.as_ref();
         !slot.idle() || kept.is_some_and(|held| held.at.elapsed() < inner.expiry)
     });
@@ -197,81 +206,66 @@ fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
     }
 }
 
-fn start(inner: &Arc<Inner>, key: &str, source: &Arc<Source>, slot: &mut Slot, covers: u64) {
-    let began = Instant::now();
-    slot.flights.push(Flight {
-        covers,
-        began,
-        revision: (source.revision)(),
+fn run(
+    inner: &Arc<Inner>,
+    key: &str,
+    source: &Arc<Source>,
+    turn: &Turn,
+    covers: u64,
+    began: Instant,
+) {
+    let known = lock(inner)
+        .get(key)
+        .and_then(|slot| slot.held.as_ref())
+        .map(|held| (held.answer.clone(), held.made));
+    let fresh = known
+        .as_ref()
+        .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
+    let guarded = std::panic::AssertUnwindSafe(|| {
+        (source.build)(turn, fresh.map(|(held, _)| held.tag.as_str()))
     });
-    let (inner, key, source) = (inner.clone(), key.to_owned(), source.clone());
-    tokio::task::spawn_blocking(move || run(&inner, &key, &source, covers, began));
-}
-
-fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: Instant) {
-    loop {
-        let known = lock(inner)
-            .get(key)
-            .and_then(|slot| slot.held.as_ref())
-            .map(|held| (held.answer.clone(), held.made));
-        let fresh = known
-            .as_ref()
-            .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
-        let guarded = std::panic::AssertUnwindSafe(|| {
-            (source.build)(fresh.map(|(held, _)| held.tag.as_str()))
-        });
-        let built = std::panic::catch_unwind(guarded)
-            .unwrap_or_else(|_| Err(broken("the view build panicked")));
-        let next = Instant::now();
-        let revision = (source.revision)();
-        let mut slots = lock(inner);
-        let Some(slot) = slots.get_mut(key) else {
-            return;
-        };
-        let answer = match built {
-            Ok(Some(ready)) => Ok((Arc::new(ready), Instant::now())),
-            Ok(None) => known.ok_or_else(|| broken("the view build ended without an answer")),
-            Err(failure) => Err(failure),
-        };
-        slot.flights.retain(|flight| flight.covers != covers);
-        if covers > slot.finished {
-            slot.finished = covers;
-            match answer {
-                Ok((answer, made)) => {
-                    let at = Instant::now();
-                    let same = slot
-                        .held
-                        .as_ref()
-                        .filter(|held| held.answer.tag == answer.tag);
-                    slot.held = Some(Held {
-                        began,
-                        at,
-                        made,
-                        changed: same.map_or(at, |held| held.changed),
-                        answer,
-                        covers,
-                    });
-                    slot.failure = None;
-                }
-                Err(failure) => slot.failure = Some((covers, failure)),
+    let built = std::panic::catch_unwind(guarded)
+        .unwrap_or_else(|_| Err(broken("the view build panicked")));
+    let mut slots = lock(inner);
+    let Some(slot) = slots.get_mut(key) else {
+        return;
+    };
+    let answer = match built {
+        Ok(Some(ready)) => Ok((Arc::new(ready), Instant::now())),
+        Ok(None) => known.ok_or_else(|| broken("the view build ended without an answer")),
+        Err(failure) => Err(failure),
+    };
+    slot.flights.retain(|flight| flight.covers != covers);
+    if covers > slot.finished {
+        slot.finished = covers;
+        match answer {
+            Ok((answer, made)) => {
+                let at = Instant::now();
+                let same = slot
+                    .held
+                    .as_ref()
+                    .filter(|held| held.answer.tag == answer.tag);
+                slot.held = Some(Held {
+                    began,
+                    at,
+                    made,
+                    changed: same.map_or(at, |held| held.changed),
+                    answer,
+                    covers,
+                });
+                slot.failure = None;
             }
-        }
-        let coming = slot.flights.iter().map(|flight| flight.covers).max();
-        let more = slot.requested > slot.finished.max(coming.unwrap_or(0));
-        if more {
-            (covers, began) = (slot.requested, next);
-            slot.flights.push(Flight {
-                covers,
-                began,
-                revision,
-            });
-        }
-        slot.done.send_modify(|count| *count += 1);
-        if !more {
-            trim(inner, &mut slots);
-            return;
+            Err(failure) => slot.failure = Some((covers, failure)),
         }
     }
+    let coming = slot.flights.iter().map(|flight| flight.covers).max();
+    let more = slot.requested > slot.finished.max(coming.unwrap_or(0));
+    if more {
+        let next = slot.requested;
+        start(inner, key, source, slot, next);
+    }
+    slot.done.send_modify(|count| *count += 1);
+    trim(inner, &mut slots);
 }
 
 struct Waiting<'a> {
@@ -295,11 +289,16 @@ struct Reader<'a> {
     known: Option<&'a str>,
     after: Option<&'a str>,
     patience: Wait,
+    ahead: bool,
 }
 
 impl Views {
     fn with_limits(wait: Duration, expiry: Duration, entries: usize, bytes: usize) -> Self {
         Self(Arc::new(Inner {
+            builds: Arc::new(tokio::sync::Semaphore::new(MAX_BUILDS)),
+            late: Arc::new(tokio::sync::Semaphore::new(MAX_LATE)),
+            first: Arc::new(tokio::sync::Semaphore::new(1)),
+            grace: FOLLOWED,
             slots: Mutex::default(),
             writes: Mutex::default(),
             wake: Default::default(),
@@ -341,6 +340,7 @@ impl Views {
             known,
             after,
             patience,
+            ahead,
         } = reader;
         let floor = {
             let writes = inner.writes.lock().unwrap_or_else(|e| e.into_inner());
@@ -355,11 +355,12 @@ impl Views {
             let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
             let floor = floor.max(slot.opened.max(shown).filter(|_| !drawn));
             let covering = slot.flights.iter().find(|flight| {
-                patience != Wait::Fresh
-                    && seen.is_some()
-                    && flight.revision >= seen
-                    && Some(flight.began) >= floor
-                    && !flight.hung(inner.expiry)
+                flight.queued.is_some()
+                    || patience != Wait::Fresh
+                        && seen.is_some()
+                        && flight.revision >= seen
+                        && Some(flight.began) >= floor
+                        && !flight.hung(inner.expiry)
             });
             let ticket = covering.map_or(slot.requested + 1, |flight| flight.covers);
             if covering.is_none() {
@@ -377,7 +378,7 @@ impl Views {
                     start(inner, key, &source, slot, ticket);
                 }
             }
-            if drawn && patience == Wait::Held {
+            if ahead && drawn && patience == Wait::Held {
                 slot.page = Some((Instant::now(), source.clone()));
             }
             slot.waiters += 1;
@@ -429,13 +430,14 @@ pub(super) async fn read(
 ) -> Result<(Arc<Ready>, bool), Failure> {
     let revision = app.clone();
     let (builder, viewer) = (app.clone(), actor.clone());
-    let key = match &screen.scope {
-        Some(_) => format!("{kind} {}{}", actor.0, screen.key()),
-        None => format!("{kind} {}", actor.0),
+    let refresh = screen.refresh;
+    let key = match refresh {
+        true => format!("{kind} {}{}", actor.0, screen.key()),
+        false => format!("{kind} {}", actor.0),
     };
     let source = Arc::new(Source {
         revision: Box::new(move || revision.revision()),
-        build: Box::new(move |known| {
+        build: Box::new(move |turn, known| {
             build(
                 &builder,
                 &viewer,
@@ -443,6 +445,7 @@ pub(super) async fn read(
                 kind,
                 known,
                 &screen,
+                Some(turn),
             )
             .and_then(|(tag, view)| view.map(|view| Ready::new(tag, &view)).transpose())
             .map_err(|e| super::failure(e.as_ref()))
@@ -454,6 +457,7 @@ pub(super) async fn read(
         known,
         after: (kind == "board").then_some(&first),
         patience,
+        ahead: !refresh,
     };
     app.views.read(&key, reader, source).await
 }

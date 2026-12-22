@@ -40,11 +40,15 @@ fn board(threads: usize, history: usize, elsewhere: usize) -> Value {
         "comments": comments,
         "delivery": {"attempts": attempts, "pending": [], "prior_main": {}},
         "questions": [
-            {"id": "q-open", "thread": "o0", "state": "yours", "basis": "b"},
+            {"id": "q-older", "thread": "o1", "state": "superseded"},
+            {"id": "q-other", "thread": "o1", "state": "superseded"},
+            {"id": "q-old", "thread": "o1", "state": "superseded", "supersedes": "q-older"},
+            {"id": "q-open", "thread": "o0", "state": "yours", "basis": "b", "supersedes": "q-old"},
             {"id": "q-done", "thread": "t1", "state": "answered", "basis": "b", "response_basis": "r"},
         ],
         "wiki": {"proposals": proposals, "owed": [], "decisions_made": [], "report_reviews": []},
         "frames": [], "interpretations": [],
+        "owed_replies": [{"id": "own", "thread": "t0"}, {"id": "away", "thread": "o1"}, {"id": "goal", "thread": "o2", "goal_proposal": {"title": "T"}}],
         "journal": {"tasks": tasks},
         "goals": [{"mission": "m", "work": work}, {"mission": "n", "work": [{"task": "o0", "phase": "accepted", "conditions": []}]}],
         "sessions": [{"id": "worker", "label": "W"}, {"id": "retired", "label": "R"}],
@@ -71,7 +75,7 @@ fn ids(value: &Value, list: &str) -> Vec<String> {
 
 #[test]
 fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
-    let value = scoped(board(3, 6, 2), None);
+    let value = scoped(board(3, 6, 3), None);
     assert_eq!(value["scope"], "mission:m");
     let shown = ids(&value, "/comments");
     assert_eq!(shown.iter().filter(|id| id.starts_with("t0-")).count(), 6);
@@ -80,16 +84,23 @@ fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
             .iter()
             .filter(|id| id.starts_with("t1-"))
             .collect::<Vec<_>>(),
-        ["t1-c0005"]
+        ["t1-c0000", "t1-c0005"]
     );
     assert!(
-        shown.iter().all(|id| id.starts_with('t')),
+        shown.iter().all(|id| !id.starts_with("o1")),
         "another board's messages leaked: {shown:?}"
     );
-    assert_eq!(ids(&value, "/questions"), ["q-open", "q-done"]);
+    assert_eq!(
+        ids(&value, "/questions"),
+        ["q-older", "q-old", "q-open", "q-done"]
+    );
     assert!(ids(&value, "/threads").contains(&"o0".to_owned()));
-    assert!(value["questions"][1].get("basis").is_none());
-    assert_eq!(value["questions"][0]["basis"], "b");
+    assert!(shown.contains(&"o0-c0005".to_owned()));
+    assert!(ids(&value, "/threads").contains(&"o2".to_owned()));
+    assert_eq!(ids(&value, "/owed_replies"), ["own", "goal"]);
+    assert_eq!(value["owed_replies_elsewhere"], 1);
+    assert!(value["questions"][3].get("basis").is_none());
+    assert_eq!(value["questions"][2]["basis"], "b");
     let work = &value["goals"][0]["work"];
     assert_eq!(
         work[0]["conditions"][0]["text"].as_str().unwrap().len(),

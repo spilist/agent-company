@@ -133,19 +133,7 @@ pub(crate) fn screen_events(tx: &rusqlite::Connection) -> super::Result<Vec<Week
 
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
 pub fn project(journal: &Journal, starts: &[(String, String)], asked: &[Asked]) -> Stats {
-    let events: Vec<week::Event> = journal
-        .entries
-        .iter()
-        .map(|entry| week::Event {
-            sequence: entry.sequence,
-            key: entry.receipt.key.clone(),
-            object: entry.receipt.object.clone(),
-            actor: entry.request.actor.clone(),
-            recorded_at: entry.receipt.recorded_at.clone(),
-            phase: entry.receipt.state.map(|state| state.phase),
-        })
-        .collect();
-    project_events(journal, starts, asked, &events)
+    project_events(journal, starts, asked, &week::events(journal))
 }
 
 pub(crate) fn project_events(
