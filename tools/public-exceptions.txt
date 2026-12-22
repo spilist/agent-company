@@ -38,7 +38,6 @@ crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	df201f864528cde
 crates/ac-cli/src/workspace/command_test/worker.rs	email	1ba17500045a675c94e3cc43fc62126f48772a432f0fa619f39279285a6c7824	main
 crates/ac-cli/src/workspace/landing/github_publish.rs	email	499ee351c7e4edd6b1a1fe13a2bab5df7614370ace58247f457d897165b14bec	main
 crates/ac-cli/src/workspace/landing/github_publish.rs	email	61887e6e33f5406534e8856a1d066e5044e341c910f4549b5dd8257a67d8f3a0	main
-crates/ac-cli/src/workspace/landing/installer.rs	email	d811561a75df5157b5bce6a9e68e528f5c75c0cb9db16ea62e54e84f73b88d41	main
 crates/ac-cli/src/workspace/landing/supervisor.rs	email	53fdc6afe9806d469c2f22bd5dc88c07d2dc2192a2e3b94d6bb9279c694b8e82	main
 crates/ac-cli/src/workspace/landing/supervisor.rs	email	e76781ed8684aece8a64525401f948f6eb3190256531e3171371fb7fe99ca62a	main
 crates/ac-cli/src/workspace/push/crypto.rs	email	90119e3d1b567dbe9f3b6d6cb8d9369906c4b915c71fd8e7f296b8b9c1b67c0b	main

@@ -32,16 +32,20 @@ fn resolve_npm() -> Result<String> {
     Ok(binary.into())
 }
 
+pub(super) fn pinned_npm() -> Result<&'static str> {
+    static PINNED: OnceLock<std::result::Result<String, String>> = OnceLock::new();
+    PINNED
+        .get_or_init(|| resolve_npm().map_err(|error| error.to_string()))
+        .as_ref()
+        .map(String::as_str)
+        .map_err(|error| error.clone().into())
+}
+
 pub fn npm(dir: &str, args: &[&str]) -> Result {
     if dir == "web" {
         own()?;
     }
-    static PINNED: OnceLock<std::result::Result<String, String>> = OnceLock::new();
-    let npm = PINNED
-        .get_or_init(|| resolve_npm().map_err(|error| error.to_string()))
-        .as_ref()
-        .map_err(|error| error.clone())?;
-    run(command(npm).args(["--prefix", dir]).args(args))
+    run(command(pinned_npm()?).args(["--prefix", dir]).args(args))
 }
 
 pub fn browser(args: &[&str]) -> Result {
