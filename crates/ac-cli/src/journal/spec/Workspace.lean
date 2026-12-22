@@ -101,11 +101,11 @@ def recoverWorkerRoute (worker scopeMatches ended laterAssignment : Bool) : Bool
 theorem recovery_never_overrides_a_later_assignment (worker scopeMatches ended : Bool) :
     recoverWorkerRoute worker scopeMatches ended true = false := by simp [recoverWorkerRoute]
 
-/-- A return is valid only for the session and route generation the caller observed. -/
-def returnRoute (sameSession sameGeneration : Bool) : Bool := sameSession && sameGeneration
+/-- A return is valid only for the observed session and route generation, never for work that session is itself running. -/
+def returnRoute (sameSession sameGeneration ownRunning : Bool) : Bool := sameSession && sameGeneration && !ownRunning
 
-theorem return_never_overrides_a_changed_route (sameSession : Bool) :
-    returnRoute sameSession false = false := by simp [returnRoute]
+theorem return_never_overrides_a_changed_route (sameSession ownRunning : Bool) : returnRoute sameSession false ownRunning = false ∧
+    returnRoute sameSession true true = false := by simp [returnRoute]
 
 /-- An assignment observed at or below the current generation commits on the current one, so a return in between does not reject it. -/
 def assignWins (observed current : Nat) : Bool := decide (observed ≤ current)

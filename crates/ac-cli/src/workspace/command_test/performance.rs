@@ -338,7 +338,7 @@ fn prepare(key: &str) -> (Workspace, String, String, std::path::PathBuf) {
     fs::create_dir_all(series.parent().unwrap()).unwrap();
     let previous = w.store.join("runtime/releases/previous");
     fs::create_dir_all(&previous).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_ac"), previous.join("ac")).unwrap();
+    crate::fixture::executable::install(env!("CARGO_BIN_EXE_ac"), &previous.join("ac"));
     fs::write(previous.join("revision"), "previous\n").unwrap();
     std::os::unix::fs::symlink(&previous, w.store.join("runtime/current")).unwrap();
     let now = SystemTime::now()

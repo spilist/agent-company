@@ -136,6 +136,7 @@ pub fn outline(db: &Connection) -> Result<Vec<Thread>> {
         .collect::<rusqlite::Result<_>>()?;
     rows(
         db,
+        None,
         |id| Ok(u64::try_from(holds.get(id).copied().unwrap_or(0))?),
         |_, _| Ok(ConversationBasis::default()),
     )
@@ -173,12 +174,18 @@ pub fn fill(db: &Connection, journal: &journal::Journal, threads: &mut [Thread])
 }
 
 pub fn all(db: &Connection) -> Result<Vec<Thread>> {
-    read(db, |id, _| {
-        let basis = basis(db, id)?;
-        Ok(ConversationBasis {
-            coverage: basis.coverage.clone(),
-            basis,
-        })
+    read(db, |id, _| based(db, id))
+}
+
+pub fn some(db: &Connection, ids: &[String]) -> Result<Vec<Thread>> {
+    rows(db, Some(ids), |id| held(db, id), |id, _| based(db, id))
+}
+
+fn based(db: &Connection, id: &str) -> Result<ConversationBasis> {
+    let basis = basis(db, id)?;
+    Ok(ConversationBasis {
+        coverage: basis.coverage.clone(),
+        basis,
     })
 }
 
@@ -187,17 +194,22 @@ pub fn read<C>(
     db: &Connection,
     context: impl Fn(&str, &Target) -> Result<C>,
 ) -> Result<Vec<Thread<C>>> {
-    rows(db, |id| held(db, id), context)
+    rows(db, None, |id| held(db, id), context)
 }
 
 fn rows<C>(
     db: &Connection,
+    only: Option<&[String]>,
     held: impl Fn(&str) -> Result<u64>,
     context: impl Fn(&str, &Target) -> Result<C>,
 ) -> Result<Vec<Thread<C>>> {
+    let only = only.map(serde_json::to_string).transpose()?;
     let rows = db
-        .prepare("SELECT id,target,revision,generation,session,route_role FROM workspace_threads ORDER BY rowid")?
-        .query_map([], |row| {
+        .prepare(
+            "SELECT id,target,revision,generation,session,route_role FROM workspace_threads
+             WHERE ?1 IS NULL OR id IN (SELECT value FROM json_each(?1)) ORDER BY rowid",
+        )?
+        .query_map([only], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -235,18 +247,30 @@ pub fn route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()>
     )?;
     Ok(())
 }
+fn running(db: &Connection, thread: &str, session: &str) -> Result<bool> {
+    let Target::Task { id } = target(db, thread)? else {
+        return Ok(false);
+    };
+    let task: Task = journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+    Ok(task.state.phase == journal::generated::Phase::Running
+        && task
+            .sorties
+            .iter()
+            .any(|s| task.current_sortie.as_ref() == Some(&s.id) && s.owner == session))
+}
+
 /// Returns the observed route to main without revising the task or invalidating its report.
 pub fn return_to_main(
     db: &Connection,
     root: &std::path::Path,
-    command: &Command,
+    request: &Request,
 ) -> Result<serde_json::Value> {
     let Command::ReturnThread {
         thread,
         session,
         generation,
         peer_recall,
-    } = command
+    } = &request.command
     else {
         return Err("A conversation return is required".into());
     };
@@ -260,11 +284,18 @@ pub fn return_to_main(
         [thread],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
+    let own_running = request.actor == *session && running(db, thread, session)?;
     if !super::generated::return_route(
         current_session.as_deref() == Some(session),
         u64::try_from(current_generation)? == generation,
+        own_running,
     ) {
-        return Err("Conversation route changed; read it before returning it".into());
+        return Err(if own_running {
+            "This session is running the task; report or wait before returning its conversation"
+        } else {
+            "Conversation route changed; read it before returning it"
+        }
+        .into());
     }
     db.execute(
         "INSERT OR IGNORE INTO workspace_returns(thread,session,through_sequence) SELECT id,session,COALESCE((SELECT MAX(sequence) FROM workspace_comments WHERE thread=?1),0) FROM workspace_threads WHERE id=?1 AND generation=?2 AND session=?3",

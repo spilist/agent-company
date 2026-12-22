@@ -1,5 +1,5 @@
 //! Build the dashboard before Rust embeds it. Service control stays with the operator.
-use super::{Result, command, generated::dashboard_fits, run, test_command, web::npm};
+use super::{Result, command, generated::dashboard_fits, run, web::npm};
 use std::{
     env, fs, io,
     os::unix::fs::PermissionsExt,
@@ -127,12 +127,39 @@ pub fn prepare(hosted: bool) -> Result {
 }
 
 pub fn observers(hosted: bool) -> Result {
-    run(&mut observer_command(test_command(hosted, &[])?))
+    observe(super::workspace_tests(hosted, &[])?)
 }
 
 pub fn observer_check() -> Result {
     prepare(false)?;
-    run(&mut observer_command(super::rust_suite(false, &[])?))
+    observe(super::rust_suite(false, &[])?)
+}
+
+fn observe(cmd: std::process::Command) -> Result {
+    let heard = super::heard::Heard::default();
+    let status = heard.listen(&mut observer_command(cmd), true)?;
+    if !status.success() {
+        return Err(format!("The native worker observers failed with {status}").into());
+    }
+    observed(&heard.text())
+}
+
+fn observed(text: &str) -> Result {
+    match super::suites::finished(text) {
+        Some((1.., _)) => Ok(()),
+        _ => Err("No native worker observer ran".into()),
+    }
+}
+
+pub(super) fn cases() -> Result {
+    let ran = |passed: usize| {
+        observed(&format!(
+            "running {passed} tests\n\ntest result: ok. {passed} passed; 0 failed; 0 ignored; 0 measured; 659 filtered out; finished in 1.00s\n"
+        ))
+    };
+    assert!(ran(3).is_ok());
+    assert!(ran(0).is_err() && observed("").is_err());
+    Ok(())
 }
 
 fn observer_command(mut cmd: std::process::Command) -> std::process::Command {

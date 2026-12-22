@@ -8,7 +8,7 @@ mod omissions;
 const TASK: &str = "ws-open-task";
 const REPORTED: &str = "ws-other-task";
 
-fn app(root: &Path) -> App {
+pub(super) fn app(root: &Path) -> App {
     let views = super::views::Views::default();
     App {
         monitor: super::clock::monitor(root).unwrap(),
