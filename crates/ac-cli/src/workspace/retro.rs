@@ -1,4 +1,4 @@
-mod actions;
+pub(super) mod actions;
 mod checkpoints;
 use checkpoints::{Checkpoints, save_cursors};
 #[cfg(test)]

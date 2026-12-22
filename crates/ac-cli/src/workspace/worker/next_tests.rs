@@ -93,6 +93,9 @@ fn goal(mission: &str, closed: bool, work: Vec<GoalWork>, met: u64, dropped: u64
         repository: "ac".into(),
         title: format!("goal {mission}"),
         closed,
+        outcome: closed.then_some(GoalOutcome::Achieved),
+        awaiting_outcome: false,
+        work_key: String::new(),
         met,
         dropped,
         untouched: false,
@@ -108,6 +111,7 @@ fn journal(tasks: Vec<Task>) -> Journal {
         observed_at: "2026-12-20T00:00:00Z".into(),
         missions: vec![],
         tasks,
+        outcomes: vec![],
         entries: vec![],
     }
 }
@@ -404,39 +408,32 @@ fn cost_limit_blocks_running_task_and_its_goal_does_not_hide_later_goal() {
 }
 
 #[test]
-fn closed_goals_and_open_empty_goal_have_distinct_stop_reasons() {
+fn the_recorded_outcome_not_the_phase_of_the_work_names_the_stop_reason() {
     let db = empty_db();
     let j = journal(vec![]);
-    let accepted = goal("m1", true, vec![work("a1", Phase::Accepted)], 1, 0);
-    let next = run(&db, &j, &[accepted], &[], &[], &ok_perf())
-        .unwrap()
-        .unwrap();
-    assert_eq!(next.action, "stop");
-    assert!(next.reason.starts_with("achieved:"), "{}", next.reason);
-
-    let stopped = goal("m1", true, vec![work("a1", Phase::Cancelled)], 0, 1);
-    let next = run(&db, &j, &[stopped], &[], &[], &ok_perf())
-        .unwrap()
-        .unwrap();
-    assert!(next.reason.starts_with("stopped:"), "{}", next.reason);
-
-    let mixed = goal(
-        "m1",
-        true,
-        vec![work("a1", Phase::Accepted), work("a2", Phase::Cancelled)],
-        1,
-        1,
-    );
-    let next = run(&db, &j, &[mixed], &[], &[], &ok_perf())
-        .unwrap()
-        .unwrap();
-    assert!(next.reason.starts_with("closed:"), "{}", next.reason);
-
+    let accepted = || vec![work("a1", Phase::Accepted)];
+    let reason = |goal: Goal| {
+        let next = run(&db, &j, &[goal], &[], &[], &ok_perf())
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.action, "stop");
+        next.reason
+    };
+    for (outcome, expected) in [
+        (GoalOutcome::Achieved, "achieved:"),
+        (GoalOutcome::Stopped, "stopped:"),
+        (GoalOutcome::Legacy, "closed:"),
+    ] {
+        let mut closed = goal("m1", true, accepted(), 1, 0);
+        closed.outcome = Some(outcome);
+        let reason = reason(closed);
+        assert!(reason.starts_with(expected), "{reason}");
+    }
+    let mut awaiting = goal("m1", false, accepted(), 1, 0);
+    awaiting.awaiting_outcome = true;
+    assert_eq!(reason(awaiting), "awaiting_outcome:m1");
     let empty = goal("m2", false, vec![], 0, 0);
-    let next = run(&db, &j, &[empty], &[], &[], &ok_perf())
-        .unwrap()
-        .unwrap();
-    assert_eq!(next.reason, "open_without_work:m2");
+    assert_eq!(reason(empty), "open_without_work:m2");
 }
 
 #[test]
