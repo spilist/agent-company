@@ -418,9 +418,13 @@ pub(super) async fn snapshot(
         && selection.status.is_none()
         && selection.omit.is_none();
     if cacheable || scoped {
-        let bounded = screen.bounded && kind != "look";
+        let patience = match kind {
+            "look" => views::Wait::Fresh,
+            _ if screen.bounded => views::Wait::Bounded,
+            _ => views::Wait::Held,
+        };
         let screen = scoped.then_some(screen);
-        return match views::read(&app, &actor, &selection, kind, screen, bounded).await {
+        return match views::read(&app, &actor, &selection, kind, screen, patience).await {
             Ok((ready, stale)) => {
                 let mut response = views::respond(&ready, known.as_ref(), &headers);
                 if stale {

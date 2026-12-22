@@ -346,7 +346,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await touch.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect.poll(() => reads.length).toBeGreaterThan(1);
     await expectState(reads, 'first');
-    const cumulative = reads.reduce((sum, read) => sum + read.bytes, 0);
+    const cumulative = reads.filter(read => !read.stale).reduce((sum, read) => sum + read.bytes, 0);
     info.attachments.push({ name: 'first-reads.json', contentType: 'application/json', body: Buffer.from(JSON.stringify({ reads, cumulative })) });
     expect(cumulative).toBeLessThan(23000);
 

@@ -16,3 +16,11 @@ export async function stillBuilding(response: Response): Promise<number | null> 
   if (response.status !== 503 || (await response.clone().json().catch(() => null))?.building !== true) return null;
   return 1000 * Math.min(5, Math.max(1, Number(response.headers.get('Retry-After')) || 1));
 }
+
+export type Held = Record<string, string>;
+export function heldBy(before: Held, answer: Workspace, screen: boolean, selected: string): Held {
+  const of = (rows: Workspace['threads']) => Object.fromEntries(rows.map(t => [t.id, t.coverage.digest]));
+  if (!screen) return of(answer.threads);
+  return answer.screen_pending ? before : { ...before, ...of(answer.threads.filter(t => t.id === selected)) };
+}
+export const partial = (held: Held, data: Workspace) => data.threads.some(t => held[t.id] !== t.coverage.digest);

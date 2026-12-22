@@ -28,6 +28,8 @@ export interface StateRead {
   completedOrder: number | null;
   settled: boolean;
   failed: boolean;
+  stale: boolean;
+  whole: boolean;
 }
 
 /** Every state read from request start, in start order, with what crossed the wire and when it completed. */
@@ -37,13 +39,13 @@ export function recordState(page: Page) {
   let order = 0;
   page.on('request', request => {
     if (!request.url().endsWith('/api/state')) return;
-    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false };
+    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, stale: false, whole: request.headers()['ac-view'] === 'board' && !request.headers()['ac-refresh'] };
     pending.set(request, read);
     reads.push(read);
   });
   page.on('response', response => {
     const read = pending.get(response.request());
-    if (read) read.status = response.status();
+    if (read) { read.status = response.status(); read.stale = response.headers()['ac-stale'] === '1'; }
   });
   page.on('requestfinished', request => {
     const read = pending.get(request);
@@ -314,22 +316,24 @@ export class Fixture {
   }
 }
 
-/** Each changed view needs a complete response. Polls can revalidate only that same view. */
+/** Each changed view needs a complete response, and an answer marked stale is one view with the read that corrects it. Polls can revalidate only that same view. */
 export async function expectState(reads: StateRead[], ...views: string[]) {
-  let settled: StateRead[] = [];
+  let received: string[] = [];
   await expect.poll(() => {
-    settled = [...reads];
-    return settled.length >= views.length && settled.every(r => r.settled);
-  }).toBe(true);
-  const received: string[] = [];
-  for (const read of settled) {
-    expect(read.failed).toBe(false);
-    if (read.status === 304) expect(read.view).toBe(received.at(-1));
-    else {
-      expect(read.status).toBe(200);
-      received.push(read.view);
+    received = [];
+    if (!reads.every(r => r.settled)) return false;
+    let before: StateRead | undefined;
+    for (const read of reads) {
+      expect(read.failed).toBe(false);
+      if (read.status === 304) expect(read.view).toBe(received.at(-1));
+      else {
+        expect(read.status).toBe(200);
+        if (!(before?.stale && before.view === read.view)) received.push(read.view);
+      }
+      before = read;
     }
-  }
+    return received.length >= views.length;
+  }).toBe(true);
   expect(received).toEqual(views);
 }
 

@@ -14,19 +14,19 @@ fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read
         let slow = gated(&store, true);
         let started = std::time::Instant::now();
         let (status, body) = views
-            .read("cold", Some(1), slow.source.clone(), true)
+            .read("cold", Some(1), slow.source.clone(), Wait::Bounded)
             .await
             .unwrap_err();
         assert!(building(status, &body), "{status} {body}");
         assert!(started.elapsed() < Duration::from_secs(2));
         let (v, s) = (views.clone(), slow.source.clone());
-        let waiting = tokio::spawn(async move { v.read("cold", Some(1), s, false).await });
+        let waiting = tokio::spawn(async move { v.read("cold", Some(1), s, Wait::Held).await });
         slow.release.send(()).unwrap();
         assert_eq!(state(&waiting.await.unwrap().unwrap()), 1);
         assert_eq!(
             state(
                 &views
-                    .read("cold", Some(1), slow.source.clone(), true)
+                    .read("cold", Some(1), slow.source.clone(), Wait::Bounded)
                     .await
                     .unwrap()
             ),
@@ -38,7 +38,7 @@ fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read
             build: Box::new(|| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
         });
         let (status, body) = views
-            .read("failing", Some(1), failing, true)
+            .read("failing", Some(1), failing, Wait::Bounded)
             .await
             .unwrap_err();
         assert!(!building(status, &body));
@@ -58,14 +58,14 @@ fn an_answer_older_than_the_journal_is_marked_stale() {
         ));
         let quick = gated(&store, false);
         let (_, stale) = views
-            .read("k", Some(1), quick.source.clone(), false)
+            .read("k", Some(1), quick.source.clone(), Wait::Bounded)
             .await
             .unwrap();
         assert!(!stale);
         store.store(2, Ordering::SeqCst);
         let slow = gated(&store, true);
         let (held, stale) = views
-            .read("k", Some(2), slow.source.clone(), true)
+            .read("k", Some(2), slow.source.clone(), Wait::Bounded)
             .await
             .unwrap();
         assert_eq!((state(&held), stale), (1, true));
@@ -77,9 +77,37 @@ fn an_answer_older_than_the_journal_is_marked_stale() {
         })
         .await;
         let (current, stale) = views
-            .read("k", Some(2), slow.source.clone(), true)
+            .read("k", Some(2), slow.source.clone(), Wait::Bounded)
             .await
             .unwrap();
         assert_eq!((state(&current), stale), (2, false));
+    });
+}
+
+#[test]
+fn a_fresh_read_waits_for_its_change_where_another_read_takes_the_held_answer() {
+    runtime().block_on(async {
+        let store = Arc::new(AtomicI64::new(1));
+        let views = views(Duration::from_millis(20), MAX_STALE);
+        let look = gated(&store, true);
+        look.release.send(()).unwrap();
+        views
+            .read("look", Some(1), look.source.clone(), Wait::Fresh)
+            .await
+            .unwrap();
+        store.store(2, Ordering::SeqCst);
+        let (held, stale) = views
+            .read("look", Some(2), look.source.clone(), Wait::Held)
+            .await
+            .unwrap();
+        assert_eq!((state(&held), stale), (1, true));
+        let (v, s) = (views.clone(), look.source.clone());
+        let fresh = tokio::spawn(async move { v.read("look", Some(2), s, Wait::Fresh).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!fresh.is_finished());
+        look.release.send(()).unwrap();
+        let (answer, stale) = fresh.await.unwrap().unwrap();
+        assert_eq!((state(&answer), stale), (2, false));
+        assert_eq!(look.started.load(Ordering::SeqCst), 2);
     });
 }

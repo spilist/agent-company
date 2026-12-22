@@ -139,12 +139,7 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert_eq!(board_receiver["session"], "worker-c");
     assert_eq!(board_receiver["pending"], waiting_count);
     assert_eq!(board_receiver["action"], observation["action"]);
-    let mut first_response = ureq::get(format!("{}/api/state", w.endpoint))
-        .header("Authorization", format!("Bearer {}", token.trim()))
-        .header("AC-View", "first")
-        .call()
-        .unwrap();
-    let first: Value = first_response.body_mut().read_json().unwrap();
+    let first = w.show_in_view("commander", "first");
     assert_eq!(first["home"]["stalled"]["main_receiver"]["action"], observation["action"]);
     let mut scoped_response = ureq::get(format!("{}/api/state", w.endpoint))
         .header("Authorization", format!("Bearer {}", token.trim()))

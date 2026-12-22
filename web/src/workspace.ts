@@ -124,6 +124,7 @@ export interface Workspace {
   amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
   screen_pending?: boolean;
+  partial?: boolean;
   scope?: string;
   home?: Home;
   read_publications?: string[];
