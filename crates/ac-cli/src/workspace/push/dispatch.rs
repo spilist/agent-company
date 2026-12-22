@@ -59,7 +59,8 @@ fn setup(db: &Connection) -> Result<()> {
 fn fanout(db: &Connection, targets: &[(String, devices::Device)]) -> Result<()> {
     db.execute("DELETE FROM workspace_push_delivery WHERE event NOT IN (SELECT sequence FROM workspace_push_outbox)", [])?;
     db.execute("DELETE FROM workspace_push_fanout WHERE event NOT IN (SELECT sequence FROM workspace_push_outbox)", [])?;
-    db.execute("UPDATE workspace_push_metrics SET uncertain_expired=uncertain_expired+(SELECT COUNT(*) FROM workspace_push_delivery WHERE uncertain=1 AND event IN (SELECT sequence FROM workspace_push_outbox WHERE unixepoch(recorded_at) < unixepoch('now') - 86400)) WHERE id=1", [])?;
+    db.execute("WITH expired(n) AS (SELECT COUNT(*) FROM workspace_push_delivery WHERE uncertain=1 AND event IN (SELECT sequence FROM workspace_push_outbox WHERE unixepoch(recorded_at) < unixepoch('now') - 86400))
+        UPDATE workspace_push_metrics SET uncertain_expired=uncertain_expired+(SELECT n FROM expired) WHERE id=1 AND (SELECT n FROM expired)>0", [])?;
     db.execute("DELETE FROM workspace_push_delivery WHERE event IN (SELECT sequence FROM workspace_push_outbox WHERE unixepoch(recorded_at) < unixepoch('now') - 86400)", [])?;
     db.execute("DELETE FROM workspace_push_fanout WHERE event IN (SELECT sequence FROM workspace_push_outbox WHERE unixepoch(recorded_at) < unixepoch('now') - 86400)", [])?;
     db.execute(
