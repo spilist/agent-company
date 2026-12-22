@@ -38,7 +38,7 @@
   let unconfirmed = '';
   $effect(() => {
     const { committed = false, input } = pending ?? {};
-    if (committed && input && unconfirmed === input.key) untrack(() => target.confirmed(input.command));
+    if (committed && input && unconfirmed === input.key) untrack(() => void target.finish(input.command));
     unconfirmed = input && !committed && !outbox.items.some(item => item.id === input.key) ? input.key : '';
   });
   const references = $derived(readerLinks(data, root));

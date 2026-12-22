@@ -11,10 +11,13 @@ export const open = (page: Page, title: string) => page.getByRole('button', { na
 /** The written messages of the open conversation. */
 export const kept = (page: Page) => pane(page).getByRole('group', { name: 'Written message', exact: true });
 export const message = (page: Page) => pane(page).getByRole('textbox', { name: 'Message', exact: true });
+/** The moment in which nothing under a second tap can act has passed. */
+export const turned = (page: Page) => expect(pane(page).locator('.aim[aria-disabled]')).toHaveCount(0);
 /** The conversation's one input, turned to its open decision by the person. */
 export async function toAnswer(page: Page) {
   await pane(page).getByRole('button', { name: /^Answer the decision/ }).click();
   await expect(pane(page).getByRole('form', { name: 'Decision answer composer', exact: true })).toBeVisible();
+  await turned(page);
 }
 /** The same input, turned back to the conversation by the person. */
 export async function toMessage(page: Page) {

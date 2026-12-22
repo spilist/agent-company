@@ -1,8 +1,9 @@
 import { SvelteMap } from 'svelte/reactivity';
-import type { ImageRef } from './workspace.ts';
+import type { ImageRef, Sent } from './workspace.ts';
 
 export type Held = { id: string; body: string; images: ImageRef[] };
 export type Kept = { body: string; images: ImageRef[]; keeping?: Held; lost?: string };
+type Input = { count: () => number; add: (image: ImageRef) => void; spend: (sent: Omit<Sent, 'key'>, done?: boolean) => void };
 type Upload = { index: number; total: number; problem: string };
 
 export const composeKey = (actor: string, context: string) => actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${actor}.${context}`;
@@ -23,6 +24,9 @@ export function read(key: string, actor: string, stored = record(key, actor)): K
   if ((keeping && !Array.isArray(keeping.images)) || (images !== undefined && !Array.isArray(images))) throw new Error('Invalid draft images');
   return { body: body ?? '', images: images ?? [], keeping, lost };
 }
+export function readable(key: string, actor: string) {
+  try { return read(key, actor); } catch { return; }
+}
 export function keep(key: string, actor: string, { body, images, keeping, lost }: Kept) {
   const [apart, held] = beside(key, actor);
   if (apart && held) {
@@ -34,10 +38,16 @@ export function keep(key: string, actor: string, { body, images, keeping, lost }
 }
 
 export const uploads = new SvelteMap<string, Upload>();
-const inputs = new Map<string, { count: () => number; add: (image: ImageRef) => void }>();
-export function receive(key: string, input: { count: () => number; add: (image: ImageRef) => void }) {
+const inputs = new Map<string, Input>();
+export function receive(key: string, input: Input) {
   inputs.set(key, input);
   return () => { if (inputs.get(key) === input) inputs.delete(key); };
+}
+export function spend({ key, ...sent }: Sent, actor: string) {
+  const input = inputs.get(key);
+  if (input) { input.spend(sent, true); return; }
+  const kept = readable(key, actor);
+  if (kept) keep(key, actor, { ...kept, body: kept.body === sent.body ? '' : kept.body, images: kept.images.filter(image => !sent.images.some(one => one.id === image.id)) });
 }
 export async function attach(key: string, actor: string, files: File[], upload: (file: File) => Promise<ImageRef>) {
   const total = files.length;
@@ -51,7 +61,8 @@ export async function attach(key: string, actor: string, files: File[], upload: 
       else { const kept = read(key, actor); keep(key, actor, { ...kept, images: [...kept.images, image] }); }
     }
   } catch (e) { problem = e instanceof TypeError ? 'An image did not reach the workspace. Attach it again.' : e instanceof Error ? e.message : String(e); }
-  if (!inputs.has(key)) keep(key, actor, { ...read(key, actor), lost: problem || undefined });
+  const kept = inputs.has(key) ? undefined : readable(key, actor);
+  if (kept) keep(key, actor, { ...kept, lost: problem || undefined });
   if (problem) uploads.set(key, { index: 0, total: 0, problem });
   else uploads.delete(key);
 }

@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { shiftConversation, syncConversationLayout } from './reading.ts';
   import { answerTarget } from './answer-target.svelte.ts';
-  import { answerKey, read, uploads } from './drafts.svelte.ts';
+  import { answerKey, readable, uploads } from './drafts.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
   import Notice from './Notice.svelte';
   import { actorName, hasGrounds, type Listing, type Question, type Target } from './workspace.ts';
@@ -35,7 +35,7 @@
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
   const adding = $derived(uploads.get(answerKey(question.id)));
-  const saved = () => { const { body, images } = read(answerKey(question.id), data.actor); return body || images.length; };
+  const saved = () => { const kept = readable(answerKey(question.id), data.actor); return !kept || kept.body || kept.images.length; };
   $effect(() => {
     if (reading?.id !== id) return;
     showGrounds = true;

@@ -476,7 +476,7 @@ for (const answer of ['', 'Typed last']) test(`the send keys on ${answer ? 'a wr
     }
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
     const field = pane(page).getByLabel('Your answer', { exact: true });
-    await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).click();
+    await toAnswer(page);
     await field.fill(answer);
     await field.press('Control+Shift+Enter');
     const expected = ['Alpha plan', 'Written first', 'Written second', ...answer ? [answer] : []];

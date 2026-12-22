@@ -19,7 +19,7 @@
   import Sidebar, { type RailPanel } from '../Sidebar.svelte';
   import RailPanelView from '../RailPanel.svelte';
   import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
-  import QuestionCard from '../QuestionCard.svelte'; import { chosen } from '../answer-target.svelte.ts';
+  import QuestionCard from '../QuestionCard.svelte'; import { chosen } from '../answer-target.svelte.ts'; import { spend } from '../drafts.svelte.ts';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
@@ -35,7 +35,7 @@
   import { downloadWiki, publication } from '../wikiLinks.ts'; import { identityReader } from '../identity.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
   import { asksOf, boardKeyOf, carry, forgetHeld, heldBy, nextThread, lacking, scopeHeaders, type Held, scopeOfPath, stillBuilding, threadOfPath, type Intent } from '../boardScope.ts';
-  import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
+  import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Sent, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide)); setContext('connected', () => connected);
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -142,7 +142,7 @@
         if (epoch !== connection) break;
         refused = false;
         delete failures[key];
-        if (!await send(command, key, openFrom) && !refused) break;
+        if (!await send(command, key, undefined, openFrom) && !refused) break;
         departing = departing.filter(item => item.key !== key);
       }
     } finally { departing = []; sending = false; if (first) void refresh('confirm'); release.settled(!written.length && (!pending || !!pending.committed)); }
@@ -232,9 +232,9 @@
   function sendFailure(key: string, detail: string) {
     if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail;
   }
-  async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), openFrom?: string) {
+  async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), draft?: Sent, openFrom?: string) {
     if (blocked || !shown) return false;
-    const submission = { input: { key, command }, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
+    const submission = { input: { key, command }, draft, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
     try { localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission)); }
     catch { sendFailure(key, 'Not sent. This browser could not save the request for retry.'); return false; }
     pending = submission;
@@ -265,7 +265,7 @@
       if (first && (result.key !== submission.input.key || result.actor !== submission.actor || !result.result?.thread)) throw new Error('Could not confirm the request receipt.');
       if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
       if (data && current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
-      submission.committed = true; forgetHeld(submission.input.key); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) first = asks.drawn(first, false); }
+      submission.committed = true; forgetHeld(submission.input.key); if (submission.draft) spend(submission.draft, submission.actor); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) first = asks.drawn(first, false); }
       if (received(!!first, current(), submission.input.command.operation === 'discuss')) {
         forget(submission); pending = null; receipt = true; return true;
       }

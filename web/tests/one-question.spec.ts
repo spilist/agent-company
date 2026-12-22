@@ -1,5 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { Fixture, pauseClock } from './workspace-fixture.ts';
+import { message, open, pane, started, toAnswer, toMessage } from './comment-fixture.ts';
 
 test.describe('decision replacement', () => {
   test('one decision survives replacement and old links explain closure', async ({ browser }, info) => {
@@ -215,4 +216,194 @@ test('a History tap survives an unavailable board and refuses a partial response
     await expect(history).toContainText('No past decisions in this view.');
     expect(attempt).toBe(3);
   } finally { await f.close(); }
+});
+
+const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
+const answer = (page: Page) => pane(page).getByLabel('Your answer', { exact: true });
+const control = (page: Page, name: string) => pane(page).getByRole('button', { name, exact: true });
+
+async function asked(page: Page) {
+  const f = await started(page, ['Alpha plan']);
+  const thread = (await f.state()).comments[0].thread;
+  await f.enroll();
+  const ask = async (body = 'Ship it now?', supersedes: string | null = null) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Later'], respondent: 'commander', affects: [], supersedes }) as { key: string }).key;
+  const question = await ask();
+  const said = async () => (await f.state()).comments.filter(c => c.thread === thread && c.actor === 'commander').map(c => c.body);
+  return { f, ask, question, said };
+}
+
+for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) test.describe(`what an input keeps at ${width}px`, () => {
+  test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+
+  for (const how of ['Comment', 'Note only']) for (const reopened of ['after', 'before']) test(`a ${how} confirmed ${reopened} its conversation opens again is not called unsent`, async ({ page }) => {
+    const { f, said } = await asked(page);
+    let arrive = () => {};
+    try {
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answer(page).fill('Check the price first');
+      const held = new Promise<void>(done => { arrive = done; });
+      await page.route('**/api/commands', async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
+      await control(page, how).click();
+      await expect.poll(said).toHaveLength(2);
+      await control(page, 'Close conversation').click();
+      await expect(pane(page)).toHaveCount(0);
+      const settle = async () => { arrive(); await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ac.pending.actor.commander') ?? '{}').committed)).toBe(true); };
+      if (reopened === 'after') await settle();
+      await open(page, 'Alpha plan');
+      if (reopened === 'before') { await expect(control(page, 'Answer the decision · not sent yet').or(answer(page))).toBeVisible(); await settle(); }
+      if (!await answer(page).count()) { await expect(control(page, 'Answer the decision')).toBeVisible(); await toAnswer(page); }
+      await expect(answer(page)).toHaveValue('');
+      await page.reload();
+      await expect(pane(page)).toBeVisible();
+      await expect(pane(page).getByRole('button', { name: /not sent yet/ })).toHaveCount(0);
+      expect(await said()).toEqual(['Alpha plan', 'Check the price first']);
+    } finally { arrive(); await f.closeRouted(page); }
+  });
+
+  for (const later of ['', 'Check the price first, then the date']) test(`a comment retried from the board leaves its input${later ? ' unless its words changed' : ''}`, async ({ page }) => {
+    const { f, said } = await asked(page);
+    try {
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answer(page).fill('Check the price first');
+      await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('connectionreset'); }, { times: 1 });
+      await control(page, 'Comment').click();
+      const retry = page.getByRole('button', { name: 'Retry saved submission', exact: true });
+      await expect(retry).toBeVisible();
+      if (later) await answer(page).fill(later);
+      await control(page, 'Close conversation').click();
+      await retry.click();
+      await expect(retry).toHaveCount(0);
+      await open(page, 'Alpha plan');
+      await expect(answer(page)).toHaveValue(later);
+      expect(await said()).toEqual(['Alpha plan', 'Check the price first']);
+    } finally { await f.closeRouted(page); }
+  });
+
+  test('words wait for their image before they go to the question that replaced theirs', async ({ page }) => {
+    const { f, ask, question } = await asked(page);
+    let arrive = () => {};
+    try {
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answer(page).fill('See the picture');
+      const held = new Promise<void>(done => { arrive = done; });
+      await page.route('**/api/images', async route => { await held; await route.continue(); });
+      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
+      await expect(pane(page).getByText('Uploading image 1 of 1…')).toBeVisible();
+      await ask('Ship it tomorrow?', question);
+      const go = control(page, 'Answer the new question');
+      await expect(go).toBeVisible();
+      await expect(control(page, 'Write a message')).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(go).toBeDisabled();
+      arrive();
+      await go.click();
+      await expect(pane(page).locator('.target')).toContainText('Ship it tomorrow?');
+      await expect(answer(page)).toHaveValue('See the picture');
+      await expect(pane(page).locator('.thumb img')).toHaveCount(1);
+    } finally { arrive(); await f.closeRouted(page); }
+  });
+
+  test('words this browser cannot save for the new question stay where they are', async ({ page }) => {
+    const { f, ask, question } = await asked(page);
+    try {
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answer(page).fill('Long and careful');
+      await expect.poll(() => page.evaluate(id => localStorage.getItem(`ac.answer.${id}`), question)).toBe('Long and careful');
+      await ask('Ship it tomorrow?', question);
+      const go = control(page, 'Answer the new question');
+      await expect(go).toBeEnabled();
+      await page.evaluate(() => {
+        const real = Storage.prototype.setItem;
+        Object.assign(window, { heal: () => { Storage.prototype.setItem = real; } });
+        Storage.prototype.setItem = function (key, value) { if (key.startsWith('ac.answer.')) throw new DOMException('Full', 'QuotaExceededError'); real.call(this, key, value); };
+      });
+      await go.click();
+      await expect(pane(page).getByText('This browser could not keep your words for the other input. They are still here.')).toBeVisible();
+      await expect(answer(page)).toHaveValue('Long and careful');
+      expect(await page.evaluate(id => localStorage.getItem(`ac.answer.${id}`), question)).toBe('Long and careful');
+      await page.evaluate(() => (window as unknown as { heal: () => void }).heal());
+      await go.click();
+      await expect(pane(page).locator('.target')).toContainText('Ship it tomorrow?');
+      await expect(answer(page)).toHaveValue('Long and careful');
+    } finally { await f.close(); }
+  });
+
+  test('a saved answer this browser cannot read leaves the conversation open to write in', async ({ page }) => {
+    const { f, question, said } = await asked(page);
+    try {
+      await page.evaluate(id => localStorage.setItem(`ac.answer.images.commander.${id}`, '{'), question);
+      await page.reload();
+      await open(page, 'Alpha plan');
+      await expect(control(page, 'Answer the decision · needs a look')).toBeVisible();
+      await toAnswer(page);
+      await expect(pane(page).getByText('The saved draft is unreadable.')).toBeVisible();
+      await toMessage(page);
+      await message(page).fill('Still able to write');
+      await pane(page).locator('button.send').click();
+      await expect.poll(said).toEqual(['Alpha plan', 'Still able to write']);
+    } finally { await f.close(); }
+  });
+
+  test('the send keys send nothing in the moment after the input turns', async ({ page }) => {
+    const { f, said } = await asked(page);
+    try {
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answer(page).fill('Half an answer');
+      await toMessage(page);
+      await expect(control(page, 'Answer the decision · not sent yet')).not.toHaveAttribute('aria-disabled', 'true');
+      const met = await pane(page).evaluate(async el => {
+        el.querySelector<HTMLElement>('.offered .aim')!.click();
+        while (!el.querySelector('[data-decision-composer]')) await new Promise(requestAnimationFrame);
+        const input = el.querySelector<HTMLTextAreaElement>(':scope > .composer textarea')!, off = el.querySelector<HTMLButtonElement>(':scope > .composer .send')!.disabled;
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+        return { off, words: input.value };
+      });
+      expect(met).toEqual({ off: true, words: 'Half an answer' });
+      await expect(control(page, 'Comment')).toBeEnabled();
+      await expect(answer(page)).toHaveValue('Half an answer');
+      expect(await said()).toEqual(['Alpha plan']);
+      await answer(page).press('Control+Shift+Enter');
+      await expect.poll(said).toEqual(['Alpha plan', 'Half an answer']);
+    } finally { await f.close(); }
+  });
+
+  test('an older draft that returns after an answer waits for a touch before it can be sent', async ({ page }) => {
+    const { f, said } = await asked(page);
+    const at = (x: number, y: number) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+    try {
+      await open(page, 'Alpha plan');
+      await message(page).fill('Old and unfinished');
+      await toAnswer(page);
+      await answer(page).fill('Yes');
+      const place = (await control(page, 'Send answer ↗').boundingBox())!, x = place.x + place.width / 2, y = place.y + place.height / 2;
+      await at(x, y);
+      await expect(message(page)).toHaveValue('Old and unfinished');
+      await expect(pane(page).getByText('What waits here was not sent.')).toBeVisible();
+      await page.waitForTimeout(1500);
+      await at(x, y);
+      await expect(pane(page).locator('button.send')).toBeDisabled();
+      await page.waitForTimeout(1000);
+      expect(await said()).toEqual(['Alpha plan', 'Yes']);
+      await message(page).click();
+      await expect(pane(page).getByText('What waits here was not sent.')).toHaveCount(0);
+      await pane(page).locator('button.send').click();
+      await expect.poll(said).toEqual(['Alpha plan', 'Yes', 'Old and unfinished']);
+    } finally { await f.close(); }
+  });
+
+  test('the focus stays with the input after a comment is sent', async ({ page }) => {
+    const { f, said } = await asked(page);
+    try {
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answer(page).fill('By hand');
+      await control(page, 'Comment').click();
+      await expect.poll(said).toEqual(['Alpha plan', 'By hand']);
+      await expect(touch ? control(page, 'Write a message') : answer(page)).toBeFocused();
+    } finally { await f.close(); }
+  });
 });

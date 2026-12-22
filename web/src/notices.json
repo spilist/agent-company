@@ -161,6 +161,12 @@
     "where": "Composer.svelte: a decision waits, or words are left for one that closed, while the input writes to the conversation",
     "disappears": "Cause: the person turns the input to that decision, or it closes with nothing written for it"
   },
+  "draft-returned": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte: unsent words come back in place of an answer that was just sent",
+    "disappears": "Cause: the person touches the input, attaches an image or turns the input"
+  },
   "question-evidence-unavailable": {
     "role": "status",
     "lifetime": { "kind": "cause" },

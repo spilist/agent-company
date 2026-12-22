@@ -1,6 +1,6 @@
 import { getContext, tick } from 'svelte';
 import { covers } from './boardScope.ts';
-import { answerKey, composeKey, keep, read, uploads } from './drafts.svelte.ts';
+import { answerKey, composeKey, keep, read, readable, uploads } from './drafts.svelte.ts';
 import { attachments, type ImageRef, type Outbox, type Question, type SavedSubmission, type Submit, type Workspace } from './workspace.ts';
 
 type Words = { body: string; images: ImageRef[] };
@@ -16,6 +16,7 @@ export class AnswerTarget {
   sending = $state('');
   typing = $state(false);
   settling = $state(false);
+  returned = $state(false);
   input = $state<Input>();
   private calm = () => {};
   private readonly source: () => Source;
@@ -26,10 +27,11 @@ export class AnswerTarget {
     this.settle();
   }
   private get asked() { return this.source().data.questions.filter(q => q.thread === this.source().thread); }
-  private kept(q: Question) { return read(answerKey(q.id), this.source().outbox.actor); }
   private left(q: Question) {
     if (this.sending === q.id) return false;
-    const { body, images } = this.kept(q), text = body.trim();
+    const kept = readable(answerKey(q.id), this.source().outbox.actor);
+    if (!kept) return true;
+    const { images } = kept, text = kept.body.trim();
     if (!text && !images.length) return false;
     const sent = q.answer && this.source().data.comments.find(c => c.id === q.answer);
     return !(sent && (sent.body === text || sent.body.endsWith(`\n\n${text}`)) && images.every(image => sent.images.some(one => one.id === image.id)));
@@ -59,21 +61,23 @@ export class AnswerTarget {
     const { outbox, thread } = this.source(), message = composeKey(outbox.actor, `thread.${thread}`), upload = uploads.get(question ? answerKey(question.id) : message);
     if (upload?.problem) return ' · needs a look';
     if (upload) return ' · not sent yet';
-    if (question) return this.left(question) ? ' · not sent yet' : '';
-    try { const { body, images } = read(message, outbox.actor); return body.trim() || images.length ? ' · not sent yet' : ''; }
-    catch { return ' · needs a look'; }
+    const kept = readable(question ? answerKey(question.id) : message, outbox.actor);
+    if (!kept) return ' · needs a look';
+    return (question ? this.left(question) : kept.body.trim() || kept.images.length) ? ' · not sent yet' : '';
   }
 
   async aim(id = '', carry = false) {
-    if (id === this.id) return;
+    if (id === this.id || (carry && uploads.get(answerKey(this.id))?.total)) return;
     const words = carry ? this.input?.words() : undefined;
-    if (words) this.input?.spend(words);
-    await this.input?.stow();
-    if (words?.body || words?.images.length) {
-      const { actor } = this.source().outbox, there = read(answerKey(id), actor);
-      keep(answerKey(id), actor, { ...there, body: [there.body, words.body].filter(Boolean).join('\n'), images: [...there.images, ...words.images] });
-    }
-    this.id = id; this.problem = '';
+    try {
+      if (words?.body || words?.images.length) {
+        const { actor } = this.source().outbox, there = read(answerKey(id), actor);
+        keep(answerKey(id), actor, { ...there, body: [there.body, words.body].filter(Boolean).join('\n'), images: [...there.images, ...words.images] });
+      }
+      if (words) this.input?.spend(words);
+      await this.input?.stow();
+    } catch { this.problem = 'This browser could not keep your words for the other input. They are still here.'; return; }
+    this.id = id; this.problem = ''; this.returned = false;
     this.remember();
     if (!id && new URLSearchParams(location.search).has('decision')) history.replaceState(history.state, '', location.pathname);
     this.settle();
@@ -101,35 +105,16 @@ export class AnswerTarget {
     this.problem = ''; this.sending = question;
     let sent = false;
     try {
-      sent = await this.source().send({ ...command, ...attachments(words?.images ?? []) });
-      if (sent) {
-        if (words) this.spend(question, words);
-        this.settle();
-      }
+      sent = await this.source().send({ ...command, ...attachments(words?.images ?? []) }, undefined, words && { key: answerKey(question), ...words });
+      if (sent) this.settle();
     } finally { this.sending = ''; }
-    if (sent) await this.finish(command);
+    if (sent) { await this.finish(command); this.input?.focus(); }
     return sent;
   }
-  private async finish(command: Record<string, unknown>) {
-    if (!this.id || (command.question !== this.id && !this.closed) || uploads.has(answerKey(this.id))) return;
+  async finish(command: Record<string, unknown>) {
+    if (this.sending || !this.id || (command.question !== this.id && !this.closed) || uploads.has(answerKey(this.id))) return;
     const words = this.input?.words();
-    if (words && !words.body.trim() && !words.images.length) await this.aim();
-  }
-  private spend(question: string, sent: Words) {
-    if (question === this.id) { this.input?.spend(sent, true); return; }
-    const { actor } = this.source().outbox, kept = read(answerKey(question), actor);
-    if (kept.body === sent.body) keep(answerKey(question), actor, { ...kept, body: '', images: kept.images.filter(image => !sent.images.some(one => one.id === image.id)) });
-  }
-
-  confirmed(command: Record<string, unknown>) {
-    if (this.sending) return;
-    const body = String(command.body ?? ''), images = (command.images as string[] | undefined) ?? [];
-    for (const q of this.asked) {
-      const words = q.id === this.id ? this.input?.words() : this.kept(q), text = words?.body.trim();
-      if (!words || !words.images.every(image => images.includes(image.id))) continue;
-      if (command.question ? command.question === q.id && (!text || body === text || body.endsWith(`\n\n${text}`)) : body === text && words.images.length === images.length) this.spend(q.id, words);
-    }
-    void this.finish(command);
+    if (words && !words.body.trim() && !words.images.length) { await this.aim(); this.returned = !this.id; }
   }
   leave() {
     this.calm();

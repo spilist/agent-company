@@ -192,6 +192,8 @@
   const arriving = $derived(keeping && !previewed(keeping.id) && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
   const sendable = $derived(ready && outbox.online && !settling && !decision?.closed);
   const total = $derived(outbox.items.length + (ready ? 1 : 0) + (arriving ? 1 : 0));
+  const untouched = $derived(!!decision?.returned && total > 0);
+  function take() { if (decision) decision.returned = false; }
   const elsewhere = $derived(outbox.items.length - mine.length);
   const hint = $props.id();
   const writeHint = 'Write · Ctrl / ⌘ + Enter';
@@ -224,7 +226,7 @@
     // Opening an editor must not write a stale read over another tab's newer draft.
     restored = { key, body, images, keeping, original, lost };
     cursorStart = cursorEnd = body.length;
-    detach = receive(key, { count: () => images.length, add: image => { images = [...images, image]; } });
+    detach = receive(key, { count: () => images.length, add: image => { images = [...images, image]; }, spend });
     loaded = true;
   }
   export async function stow() { finishInput(); await tick(); flushDraft(); }
@@ -232,7 +234,7 @@
   export function spend(sent: { body: string; images: ImageRef[] }, done = false) {
     if (body === sent.body) { body = ''; cursorStart = cursorEnd = 0; if (done && keyboardOpen) toggleKeyboard(); }
     if (!uploading) uploads.delete(key);
-    images = images.filter(image => !sent.images.includes(image));
+    images = images.filter(image => !sent.images.some(one => one.id === image.id));
   }
   export function focus() {
     const form = editor.form!, at = document.activeElement;
@@ -274,7 +276,7 @@
   });
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
-  const attach = (files: File[]) => arrive(key, actor, files, put);
+  const attach = (files: File[]) => { take(); return arrive(key, actor, files, put); };
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
   function write(posting = false) {
@@ -338,6 +340,7 @@
     const action = pressed(e);
     if (action === 'nothing') return;
     e.preventDefault();
+    if (action === 'send' && settling) return;
     if (action === 'send') void outbox.sendAll(save === write ? prepareSend : save);
     else void save();
   }
@@ -376,24 +379,25 @@
   {#if decision}
     {@const { offered, question, replacement, closed } = decision}
     {#if closed}<Notice id="decision-closed" tag="div" class="closed-target"><p>{question?.state === 'superseded' ? 'A new question replaced this decision.' : question?.state === 'answered' ? 'This decision is answered.' : 'This decision is closed.'}{ready ? ' Your words are kept and nothing is sent.' : ''}</p>
-      {#if ready || uploading}<button type="button" disabled={!ready || !outbox.online || settling} onclick={() => void decision!.comment()}>Send as a message</button>{/if}{#if replacement}<button type="button" disabled={settling} onclick={() => void decision!.aim(replacement.id, true)}>Answer the new question</button>{/if}</Notice>{/if}
+      {#if ready || uploading}<button type="button" disabled={!ready || !outbox.online || settling} onclick={() => void decision!.comment()}>Send as a message</button>{/if}{#if replacement}<button type="button" disabled={settling || uploading} onclick={() => void decision!.aim(replacement.id, true)}>Answer the new question</button>{/if}</Notice>{/if}
     {#if answering}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>{over ? `${over}:` : 'Answering'}</strong> {question?.body}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>{decision.waits() ? `Message${decision.waits()}` : 'Write a message'}</button>{/if}</div>
     {:else if offered}<Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-disabled={settling || undefined} aria-label={(offered.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision') + decision.waits(offered)} aria-describedby={hint + '-target'} onclick={() => { if (!settling) void decision!.aim(offered.id); }}><strong>{offered.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision'}{decision.waits(offered)}</strong> <span id={hint + '-target'}>{offered.body}</span></button></Notice>{/if}
+    {#if untouched}<Notice id="draft-returned" class="muted">What waits here was not sent. Tap the input before you send it.</Notice>{/if}
   {/if}
 {/snippet}
 {#snippet field()}
   <textarea class="text" aria-label={answering ? 'Your answer' : label} aria-describedby={answering ? hint + '-target' : undefined} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
-    onbeforeinput={finishInput} oninput={e => { if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
+    onbeforeinput={finishInput} oninput={e => { take(); if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
-      finishInput();
+      take(); finishInput();
       touch = e.pointerType === 'touch';
       if (touch) editor.inputMode = 'none';
     }}
     onselect={rememberCursor} onclick={() => {
-      rememberCursor();
+      take(); rememberCursor();
       if (touch && !keyboardOpen) toggleKeyboard();
     }} onkeyup={rememberCursor} rows="1" placeholder={over ? 'Write a message to continue.' : answering ? 'Your opinion (optional)' : placeholder} maxlength="65536" onpaste={paste}
-    onkeydown={e => { finishInput(); keyed(e, write); }}></textarea>
+    onkeydown={e => { take(); finishInput(); keyed(e, write); }}></textarea>
 {/snippet}
 {#snippet between()}
   {#if uploading}<Notice id="composer-uploading" class="composer-uploading">Uploading image {upload?.index} of {upload?.total}…</Notice>{/if}
@@ -412,7 +416,7 @@
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => void write())}>
       <span aria-hidden="true">{#if !grouped}✎{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z"/></svg>{/if}</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
     </button>
-    <button class="send action" type="submit" aria-label={sendLabel} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || uploading || !loaded || !total}
+    <button class="send action" type="submit" aria-label={sendLabel} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e)}>
       <span aria-hidden="true">{#if !grouped}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
