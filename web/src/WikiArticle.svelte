@@ -8,7 +8,7 @@
   import ReviewEvidence from './ReviewEvidence.svelte';
   import Notice from './Notice.svelte';
   import { conversation, publication, wikiAddress, wikiSource } from './wikiLinks.ts';
-  import type { Workspace } from './workspace.ts';
+  import { isCut, type Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
     root: string; data: Workspace | null; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
       url: URL; origin?: 'Files' | 'Links' | 'Back'; depth: number; links: ReturnType<typeof readerLinks>; token: string; boardFailed: boolean; loadImage: (id: string) => Promise<string>; ready: (el: HTMLElement) => void | (() => void);
@@ -180,7 +180,8 @@
               {@const source = conversation(data, root, decision.thread, decision.question)}
               <div class="answer">
                 <strong>{#if source}<a data-reader={full ? true : undefined} data-sveltekit-reload href={full ? readDecision(root, decision.question) : source.href}>{decision.question_body}</a>{:else}{decision.question_body}{/if}</strong>
-                <p>{decision.answer_body}</p>
+                {#if isCut(decision.question_body, decision.question_body_preview)}<p class="muted">The question is shortened here.</p>{/if}
+                <p>{decision.answer_body}</p>{#if isCut(decision.answer_body, decision.answer_body_preview)}<p class="muted">The answer is shortened here.</p>{/if}
               </div>
             {/each}
           </section>

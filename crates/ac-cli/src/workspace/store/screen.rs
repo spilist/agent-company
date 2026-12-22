@@ -177,7 +177,7 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
                 continue;
             }
             let open = selected.is_some_and(|id| row["thread"] == id);
-            for key in ["body", "grounds"] {
+            for (key, marker) in [("body", "body_preview"), ("grounds", "grounds_preview")] {
                 let most = match (open, key) {
                     (true, "grounds") => usize::MAX,
                     (true, _) => WHOLE_TEXT,
@@ -189,7 +189,7 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
                     let mut short: String = text.chars().take(512).collect();
                     short.push('…');
                     row.insert(key.into(), Value::String(short));
-                    row.insert(format!("{key}_preview"), Value::Bool(true));
+                    row.insert(marker.into(), Value::Bool(true));
                 }
             }
             for (key, marker) in [
@@ -215,14 +215,17 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
             let Some(row) = decision.as_object_mut() else {
                 return;
             };
-            for key in ["question_body", "answer_body"] {
+            for (key, marker) in [
+                ("question_body", "question_body_preview"),
+                ("answer_body", "answer_body_preview"),
+            ] {
                 if let Some(text) = row.get(key).and_then(Value::as_str)
                     && text.chars().count() > 512
                 {
                     let mut short: String = text.chars().take(512).collect();
                     short.push('…');
                     row.insert(key.into(), Value::String(short));
-                    row.insert(format!("{key}_preview"), Value::Bool(true));
+                    row.insert(marker.into(), Value::Bool(true));
                 }
             }
         };

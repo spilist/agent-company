@@ -28,7 +28,7 @@
     {#each goal.work as work, index (work.task)}
       <div class="work" data-phase={work.phase}>
         <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{index + 1}. {work.title}</b></button><span>{work.standing}{#if work.repository !== goal.repository}{` · in\u00a0${work.repository}`}{/if} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
-        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ol>
+        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}{#if condition.text_preview}{" "}<span class="muted">Shortened here</span>{/if}</span></li>{/each}</ol>
       </div>
     {/each}
     {#if products.length}

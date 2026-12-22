@@ -1,7 +1,7 @@
 <script lang="ts">
   import { productOfThread } from './products.ts';
   import { conversation } from './wikiLinks.ts';
-  import { actorName, isLandingRecord, type Workspace } from './workspace.ts';
+  import { actorName, isCut, isLandingRecord, type Workspace } from './workspace.ts';
   import LandingRecord from './LandingRecord.svelte';
   import { readDecision, type readerLinks } from './readerLinks.ts';
   import Notice from './Notice.svelte';
@@ -13,18 +13,19 @@
   const repo = $derived(thread && productOfThread(data, thread));
   const source = $derived(thread && conversation(data, root, thread, decision ? question?.id : undefined));
   const messages = $derived(data.comments.filter(c => c.thread === thread));
+  const asked = $derived(question?.body.endsWith('…') ? messages.find(m => m.id === question.id && !m.preview)?.body ?? question.body : question?.body);
   const answer = $derived(data.comments.find(c => c.id === question?.answer));
 </script>
 {#if source}
   {#if decision && question}
     <section data-decision-target={question.id}>
       <p class="muted">Decision · {question.state}</p>
-      <h1>{question.body.endsWith('…') ? messages.find(m => m.id === question.id && !m.preview)?.body ?? question.body : question.body}</h1>
-      {#if question.grounds}<p class="prose">{question.grounds}</p>{/if}
+      <h1>{asked}</h1>{#if isCut(asked, question.body_preview)}<p class="muted">The question is shortened here.</p>{/if}
+      {#if question.grounds}<p class="prose">{question.grounds}</p>{#if isCut(question.grounds, question.grounds_preview)}<p class="muted">The grounds are shortened here.</p>{/if}{/if}
       {#each links.decisionLinks(question) as subject}
         {#if subject.href}<p><a data-sveltekit-reload data-reader={subject.href.startsWith(root + '?') ? true : undefined} href={subject.href}>{subject.title}</a></p>{/if}
       {/each}
-      {#if answer}<strong>{actorName(data, answer.actor)}</strong><p class="prose">{answer.body}</p>{/if}
+      {#if answer}<strong>{actorName(data, answer.actor)}</strong><p class="prose">{answer.body}</p>{#if isCut(answer.body, answer.preview)}<p class="muted">The answer is shortened here.</p>{/if}{/if}
     </section>
   {:else}
     <h1>{source.title === messages.find(m => !isLandingRecord(m))?.body.trim().replace(/\s+/g, ' ').slice(0, 95) ? 'Conversation' : source.title}</h1>
@@ -39,6 +40,7 @@
         {/if}
       </section>
       {/if}
+      {#if isCut(message.body, message.preview)}<p class="muted">This message is shortened here.</p>{/if}
     {:else}<p>No messages.</p>{/each}
   {/if}
   <a data-sveltekit-reload href={source.href}>Open in conversation ↗</a>
