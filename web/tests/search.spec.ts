@@ -262,20 +262,21 @@ test('a phone opens on a marked first view and keeps the mark until a current on
 
 test('search says that the rest could not be loaded once a read fails, and reads on when the connection returns', async ({ page }) => {
   const f = new Fixture();
+  let release = () => {}; const gate = new Promise<void>(done => { release = done; });
   try {
     const { search, matches } = await heldInPart(f, page, sizes[1]!);
     let failing = false;
-    await page.route('**/api/state', route => failing ? route.abort('connectionrefused') : route.request().headers()['ac-thread'] ? new Promise<void>(() => {}) : route.continue());
+    await page.route('**/api/state', route => failing || route.request().headers()['ac-thread'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
     await search.fill('heliotrope');
     await expect(matches).toContainText('Still reading newer messages…');
     failing = true;
+    release();
     await expect(matches).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
     await expect(matches).not.toContainText('Still reading newer messages…');
     await page.unroute('**/api/state');
-    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
     await expect(matches.getByRole('link')).toContainText('heliotrope', { timeout: 20000 });
     await expect(matches).not.toContainText('could not be loaded');
-  } finally { await f.closeRouted(page); }
+  } finally { release(); await f.closeRouted(page); }
 });
 
 for (const leave of ['a matching board opens', 'Back leaves a conversation'] as const) {
