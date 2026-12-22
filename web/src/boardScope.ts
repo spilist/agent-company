@@ -1,5 +1,5 @@
 import { unsent } from './publicationReading.ts';
-import { screenHeaders, type First, type Listing, type Workspace } from './workspace.ts';
+import { isSettled, screenHeaders, type First, type Listing, type Workspace } from './workspace.ts';
 
 export type Intent = { kind: 'scope'; key: string; thread?: string } | { kind: 'whole' } | null;
 
@@ -54,3 +54,37 @@ export function nextThread(data: Workspace, held: Held, selected: string, spanni
   return lacking.some(t => t.id === shown) ? shown : lacking[0]?.id ?? shown;
 }
 export const partial = (held: Held, data: Workspace) => data.threads.some(lacks(held, data));
+
+const over = <T extends { id: string }>(rows: T[], before: T[] = []) => { const ids = new Set(rows.map(row => row.id)); return [...rows, ...before.filter(row => !ids.has(row.id))]; };
+const calls = (t: Workspace['threads'][number]) => t.status.needs_me || t.status.also_needs_me;
+export function carry(first: First | null, data: Workspace, selected: string): First {
+  const own = new Set([selected, ...data.boards.list.find(b => b.key === data.scope)?.threads ?? []]), said = new Set(data.comments.map(c => c.thread));
+  const drawn = new Set(first?.goals.filter(g => g.pulse).map(g => g.mission));
+  return {
+    ...first, view: 'first', written: first?.written ?? 0, actor: data.actor, decisions: data.decisions, boards: data.boards, labels: data.labels, repositories: data.repositories, home: data.home ?? first?.home,
+    goal_proposals: [...first?.goal_proposals?.filter(row => !own.has(row.thread)) ?? [], ...data.owed_replies?.filter(row => row.goal_proposal && own.has(row.thread)) ?? []],
+    questions: over(data.questions, first?.questions), threads: over(data.threads, first?.threads.filter(t => !calls(t))),
+    goals: data.goals.map(g => (g.closed && !g.work.length ? drawn.has(g.mission) : !isSettled(g)) ? g : { ...g, pulse: undefined }),
+    sessions: over<Listing['sessions'][number]>(data.sessions, first?.sessions), frames: over<Listing['frames'][number]>(data.frames, first?.frames),
+    comments: [...data.comments, ...first?.comments.filter(c => !said.has(c.thread)) ?? []],
+    journal: { tasks: over<Listing['journal']['tasks'][number]>(data.journal.tasks, first?.journal.tasks), missions: over(data.journal.missions, first?.journal.missions) },
+    wiki: { publications: over<Listing['wiki']['publications'][number]>(data.wiki.publications, first?.wiki.publications) },
+  };
+}
+export function asksOf() {
+  const asks = new Map<string, boolean>(), open = (id: string) => asks.get(id) !== false;
+  const proposals = (data: Listing) => data.goal_proposals ?? data.owed_replies ?? [];
+  return {
+    settled: (id: string) => { asks.set(id, false); },
+    drawn<T extends First | Workspace>(data: T, current: boolean): T {
+      if (current) {
+        for (const id of asks.keys()) asks.set(id, false);
+        for (const id of [...(data.decisions ?? []).map(d => d.question), ...proposals(data).map(p => p.comment), ...data.threads.filter(calls).map(t => t.id)]) asks.set(id, true);
+        return data;
+      }
+      const kept = <R extends { comment: string; goal_proposal?: unknown }>(rows?: R[]) => rows?.filter(row => !row.goal_proposal || open(row.comment));
+      return { ...data, decisions: data.decisions?.filter(d => open(d.question)), goal_proposals: kept((data as Listing).goal_proposals), owed_replies: kept((data as Listing).owed_replies),
+        threads: data.threads.map(t => calls(t) && !open(t.id) ? { ...t, status: { ...t.status, needs_me: false, also_needs_me: false } } : t) };
+    },
+  };
+}
