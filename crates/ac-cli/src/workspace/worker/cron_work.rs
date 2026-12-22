@@ -202,19 +202,44 @@ fn judged_path(state: &Path, task: &str) -> std::path::PathBuf {
     state.join(format!("cron-judge-{}", &digest[..32]))
 }
 
-/// A turn that fails to run through is tried this often before the report waits for a person.
+/// A turn that fails to run through is tried again at once this often, then once an hour, so a
+/// report outlives a usage limit or a lost login.
 const LIMIT: u32 = 3;
+const RETRY: std::time::Duration = std::time::Duration::from_secs(3600);
+const FINISHED: &str = "finished";
 
-/// How many of its `LIMIT` turns this report has used, when one was handed it before.
-fn tries(state: &Path, judging: &Judging) -> Option<u32> {
+/// What this machine recorded of this report and its latest correction: `finished`, or the number
+/// of turns launched on it.
+fn recorded(state: &Path, judging: &Judging) -> Option<String> {
     let record = std::fs::read_to_string(judged_path(state, &judging.task)).ok()?;
-    let (tries, basis) = record.split_once('\n')?;
-    (basis == judging.basis)
-        .then(|| tries.parse().ok())
-        .flatten()
+    let (end, basis) = record.split_once('\n')?;
+    (basis == judging.basis).then(|| end.to_owned())
 }
 
-pub(super) fn reports(state: &Path, board: &Value, busy: &dyn Fn(&str) -> bool) -> Reports {
+fn due(state: &Path, judging: &Judging, end: Option<&str>) -> bool {
+    let waited = || {
+        std::fs::metadata(judged_path(state, &judging.task))
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age >= RETRY)
+    };
+    match end {
+        None => true,
+        Some(FINISHED) => false,
+        Some(tries) => tries.parse().is_ok_and(|tries: u32| tries < LIMIT) || waited(),
+    }
+}
+
+/// `hidden`: a slot that may be on the task keeps it from a new turn. `judging`: a turn known to
+/// be on it keeps it out of what is shown as unjudged; a slot that recorded nothing hides no
+/// report from a person.
+pub(super) fn reports(
+    state: &Path,
+    board: &Value,
+    hidden: &dyn Fn(&str) -> bool,
+    judging: &dyn Fn(&str) -> bool,
+) -> Reports {
     let mut reports = Reports::default();
     for row in board["assess"].as_array().into_iter().flatten() {
         let text = |key: &str| row[key].as_str().unwrap_or("").to_owned();
@@ -223,31 +248,39 @@ pub(super) fn reports(state: &Path, board: &Value, busy: &dyn Fn(&str) -> bool) 
             report: text("report"),
             basis: text("basis"),
         };
-        if busy(&found.task) {
-            continue;
-        }
-        let tries = tries(state, &found);
-        if tries.is_some() {
+        let end = recorded(state, &found);
+        if end.is_some() && !judging(&found.task) {
             reports.unjudged.push(found.clone());
         }
-        if tries.is_none_or(|tries| tries < LIMIT) {
+        if !hidden(&found.task) && due(state, &found, end.as_deref()) {
             reports.fresh.push(found);
         }
     }
     reports
 }
 
-/// Records that a turn was handed this report. A turn that finished is not offered it again, so
-/// a report it left unjudged costs no further turn.
-pub(super) fn handed_report(state: &Path, handed: &Judging, ended: &Result<Ended>) -> Result<()> {
-    let tries = match ended {
-        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) => LIMIT,
-        _ => tries(state, handed).unwrap_or(0) + 1,
-    };
+fn record(state: &Path, judging: &Judging, end: &str) -> Result<()> {
     std::fs::write(
-        judged_path(state, &handed.task),
-        format!("{tries}\n{}", handed.basis),
+        judged_path(state, &judging.task),
+        format!("{end}\n{}", judging.basis),
     )?;
+    Ok(())
+}
+
+/// Counted before the launch, so a turn whose wake died is counted too.
+pub(super) fn launching_report(state: &Path, handed: &Judging) -> Result<()> {
+    let tries: u32 = recorded(state, handed)
+        .and_then(|end| end.parse().ok())
+        .unwrap_or(0);
+    record(state, handed, &(tries.saturating_add(1)).to_string())
+}
+
+/// A turn that finished is not offered the same report again, so a report it left unjudged costs
+/// no further turn.
+pub(super) fn handed_report(state: &Path, handed: &Judging, ended: &Result<Ended>) -> Result<()> {
+    if matches!(ended, Ok(Ended::Exit(Some(0)))) {
+        record(state, handed, FINISHED)?;
+    }
     Ok(())
 }
 
@@ -273,7 +306,7 @@ pub(super) fn show_unjudged(
                 .take(120)
                 .collect();
             let summary: String = format!(
-                "A judge turn was handed {} and recorded no verdict",
+                "A judge turn was handed {} and no verdict is recorded",
                 judging.report
             )
             .chars()

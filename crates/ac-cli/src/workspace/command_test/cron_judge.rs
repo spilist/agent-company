@@ -171,8 +171,16 @@ fn a_judge_wake_takes_the_waiting_report_before_new_work_and_shows_what_it_leave
     assert_eq!(first["unjudged"], json!(["ws-result-report"]), "{first}");
     assert_eq!(shown(&w), [format!("unjudged {id}")]);
 
+    w.apply(
+        "undecided",
+        "judge",
+        json!({"operation":"comment","thread":id,"body":"I cannot decide."}),
+    );
     let second = wake(&w, root, "judge");
-    assert!(second["judged"].is_null(), "no second turn: {second}");
+    assert!(
+        second["judged"].is_null(),
+        "the judge's own words buy no second turn: {second}"
+    );
     assert!(turns(root)[1].starts_with("Use the member skill"));
     assert_eq!(shown(&w), [format!("unjudged {id}")]);
 
@@ -314,6 +322,16 @@ fn a_live_judge_turn_hides_only_its_report_and_a_failing_one_is_retried_three_ti
     std::fs::remove_dir_all(root.join("state-judge")).unwrap();
 
     then(root, "exit 1");
+    let record = |root: &Path| {
+        let state = std::fs::read_dir(root.join("state-judge")).ok()?;
+        state.map(|entry| entry.unwrap().path()).find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("cron-judge-")
+        })
+    };
     for attempt in 1..=3 {
         let ran = wake(&w, root, "judge");
         assert_eq!(ran["judged"], "ws-result-report", "{attempt}: {ran}");
@@ -322,4 +340,35 @@ fn a_live_judge_turn_hides_only_its_report_and_a_failing_one_is_retried_three_ti
     let after = wake(&w, root, "judge");
     assert_eq!(after["act"], "idle", "{after}");
     assert_eq!(after["unjudged"], json!(["ws-result-report"]), "{after}");
+
+    let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3601);
+    std::fs::File::options()
+        .write(true)
+        .open(record(root).unwrap())
+        .unwrap()
+        .set_modified(hour_ago)
+        .unwrap();
+    then(root, "");
+    let recovered = wake(&w, root, "judge");
+    assert_eq!(recovered["judged"], "ws-result-report", "{recovered}");
+}
+
+#[test]
+fn a_stopped_task_of_the_judge_comes_before_a_report() {
+    let w = Workspace::new();
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    fixture(root);
+    session(&w, "judge");
+    reported(&w, "result", "worker-a", "judge");
+    let own = open(&w, "own", "judge", "commander");
+    grant(&w, "own-work", "judge", &own, json!(["work"]));
+    take(&w, "own-take", "judge", &own);
+    let ran = wake(&w, root, "judge");
+    assert!(ran["judged"].is_null(), "{ran}");
+    assert!(
+        turns(root)[0].contains(&format!("First continue the stopped task {own}")),
+        "{:?}",
+        turns(root)
+    );
 }

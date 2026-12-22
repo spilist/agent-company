@@ -181,6 +181,7 @@ fn assess(
         .iter()
         .filter(|task| {
             task.state.phase == Phase::Reported
+                && mains.may_judge(viewer, task)
                 && authority::may(grants, commissions, viewer, &task.id, Capability::Assess)
         })
         .map(|task| task.id.as_str())
@@ -200,10 +201,8 @@ fn assess(
     let records = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
     board::queue_steps(tx, None, &records, &mut goals, None)?;
     for work in goals.iter_mut().flat_map(|g| &mut g.work) {
-        if let Some(report) = journal
-            .tasks
-            .iter()
-            .find(|t| t.id == work.task)
+        if let Some(report) = records
+            .get(work.task.as_str())
             .and_then(|t| t.latest_report.as_deref())
         {
             work.hold_report(tx, &asked, report)?;

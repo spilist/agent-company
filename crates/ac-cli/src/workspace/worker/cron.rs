@@ -127,7 +127,7 @@ pub(super) fn judge_prompt(turn: &Turn, task: &str, report: &str) -> String {
         ..
     } = turn;
     format!(
-        "You are the judge of one delivered report: report {report} of task {task}. Do not take any task and change no file in the checkout.\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`. Read the task with `AC workspace task ENDPOINT KEY {task}`: its requirements with the original words they quote, the report and its evidence, and the full task conversation. Check the delivered result itself against them; the report's own claims are not proof. Then record one `assess` of that report, accept or reject, with the request `AC workspace describe assess` shows; a reject says what a member must fix. If you cannot decide, record no verdict, say why in one comment on the task conversation and end your turn.",
+        "You are the judge of one delivered report: report {report} of task {task}. Do not take any task and change no file in the checkout.\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`. Read the task with `AC workspace task ENDPOINT KEY {task}`: its requirements with the original words they quote, the report and its evidence, and the full task conversation. Check the delivered result itself against them; the report's own claims are not proof. The checkout is the repository's HEAD: when the report names a commit, inspect that commit. Then record one `assess` of that report, accept or reject, with the request `AC workspace describe assess` shows; a reject says what a member must fix. If you cannot decide, record no verdict, say why in one comment on the task conversation and end your turn.",
         ac.display(),
         key.display(),
     )
@@ -226,7 +226,8 @@ pub(super) fn tick(
     let stopped = super::cron_work::unoffered(state, continuable(&recovery, &board));
     let actor = board["actor"].as_str().unwrap_or_default().to_owned();
     let busy = |task: &str| recovery.holds(task);
-    let reports = super::cron_work::reports(state, current, &busy);
+    let judged = |task: &str| recovery.names(task);
+    let reports = super::cron_work::reports(state, current, &busy, &judged);
     let mut unshown =
         super::cron_work::show_unjudged(state, endpoint, key, &actor, &reports.unjudged).err();
     let owned = (stopped.len() + reports.fresh.len()) as u64;
@@ -321,6 +322,9 @@ pub(super) fn tick(
     if judging.is_some() {
         super::cron_recovery::judging(Path::new(&tree))?;
     }
+    if let Some(judging) = judging {
+        super::cron_work::launching_report(state, judging)?;
+    }
     let binding = super::progress::cron_file(Path::new(&tree), super::progress::CRON_MEMBER)
         .ok_or("Slot tree has no parent")?;
     if let Some(Stopped { task, sortie, .. }) = handed {
@@ -391,8 +395,7 @@ pub(super) fn tick(
     let after = crate::workspace::next_work::select_call(endpoint, &key);
     let mut unjudged = Vec::new();
     if let Ok(after) = &after {
-        // This turn's own slot is settled, so only another live turn hides a report.
-        let left = super::cron_work::reports(state, after, &|_| false).unjudged;
+        let left = super::cron_work::reports(state, after, &|_| false, &|_| false).unjudged;
         unshown = super::cron_work::show_unjudged(state, endpoint, &key, &actor, &left).err();
         unjudged = named(&left)
             .into_iter()

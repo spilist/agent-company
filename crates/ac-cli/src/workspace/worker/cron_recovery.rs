@@ -232,6 +232,10 @@ impl Recovery {
 
     /// Whether a slot that may still be working was handed or wrote this task, or covers
     /// everything because it recorded nothing.
+    pub(super) fn names(&self, task: &str) -> bool {
+        self.covers.iter().any(|c| c.named.contains(task))
+    }
+
     pub(super) fn holds(&self, task: &str) -> bool {
         self.covers
             .iter()

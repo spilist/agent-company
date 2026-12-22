@@ -310,7 +310,7 @@ Every worker of one operating-system user can read that key file, so this separa
 
 The wake reads `assess` from `select` and hands one report to a turn that takes no task.
 A stopped task of the session comes first, then a report, then ready work.
-A turn that finished is not offered the same report again until the report or its correction changes; a turn that failed to run through is tried three times.
+A turn that ran to its own end is not offered the same report again until the report or its correction changes; one that failed, stalled or hit the wall bound is tried three times at once and then once an hour.
 Every report a turn was handed and left unjudged is a condition of `judge-HOST`, `unjudged TASK` at level `attention`, which the next wake after a verdict removes.
 The wake replaces that session's whole set of readings, so a judge session reports nothing else.
 Conditions show on the board and message nobody.
