@@ -410,6 +410,8 @@ pub struct History {
 
 #[derive(Serialize)]
 pub struct View {
+    #[serde(skip)]
+    pub screen_progress: Option<super::store::ScreenProgress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
     #[serde(flatten)]

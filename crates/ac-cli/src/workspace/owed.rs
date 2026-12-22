@@ -24,6 +24,7 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
         thread,
         comment,
         body,
+        ..
     } = &request.command
         && comment.starts_with("mcp-")
         && super::mcp::check_edit(db, thread, comment, &request.key, body)?
