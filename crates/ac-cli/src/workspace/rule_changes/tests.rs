@@ -51,6 +51,17 @@ fn only_the_changed_judge_rows_become_the_korean_table() {
 }
 
 #[test]
+fn a_third_judge_row_fails_the_check() {
+    let side = |to| {
+        let row = |a, b| json!([a, b, b, false, to]);
+        let rows = [row(false, true), row(true, false), row(true, true)];
+        sampled(&[json!([words::JUDGE_RULE, rows])])
+    };
+    let shown = table::changed(&side(false), &side(true), &[], &[]);
+    assert!(shown.unwrap_err().contains("3 changed rows"));
+}
+
+#[test]
 fn nothing_uncompared_is_left_out() {
     let same = [judges(false)];
     assert_eq!(
@@ -162,13 +173,12 @@ fn rows_come_before_names_and_every_rule_without_a_row_is_counted() {
     let side = |result: bool| {
         (0..30)
             .map(|at| json!([format!("schedule::due_{at}"), [[["Claim"], result]]]))
-            .chain([judges(result)])
             .collect::<Vec<_>>()
     };
     let text = section(&side(true), &side(false), &["a/generated.rs"]);
     let rows = text.matches("| 예 | 아니요 |").count();
     assert!(rows > 0, "{text}");
-    let left = 31 - rows - usize::from(text.contains("| 평가자 자리 |"));
+    let left = 30 - rows;
     assert!(text.contains(&format!("바뀐 규칙 {left}개")), "{text}");
 }
 

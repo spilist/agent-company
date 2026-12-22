@@ -4,11 +4,11 @@ use serde_json::Value;
 
 const UNCOMPARED_WIDTH: usize = 210;
 pub(super) const CASE_WIDTH: usize = 460;
+pub(super) const JUDGE_RULE: &str = "workspace::judges";
 pub(super) const ACTION_RULE: &str = "journal::action_rule";
 
 pub(super) fn case_label(rule: &str, args: &[Value]) -> String {
-    if rule == "workspace::judges" && args.len() == 4 && args.iter().all(|value| value.is_boolean())
-    {
+    if rule == JUDGE_RULE && args.len() == 4 && args.iter().all(|value| value.is_boolean()) {
         return [
             if args[0].as_bool() == Some(true) {
                 "소비자 본인"
@@ -41,7 +41,7 @@ pub(super) fn case_label(rule: &str, args: &[Value]) -> String {
 }
 
 pub(super) fn result_label(rule: &str, result: &Value) -> String {
-    if rule == "workspace::judges"
+    if rule == JUDGE_RULE
         && let Some(value) = result.as_bool()
     {
         return if value {
@@ -158,7 +158,7 @@ pub(super) fn labels(names: &[&str]) -> Vec<String> {
 
 pub(super) fn rule_label(rule: &str) -> String {
     match rule {
-        "workspace::judges" => "평가자 자리",
+        JUDGE_RULE => "평가자 자리",
         ACTION_RULE => "과업 동작의 조건",
         "journal::action_word" => "과업 동작의 이름",
         "journal::advance" => "과업의 다음 상태",
