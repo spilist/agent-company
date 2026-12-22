@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { mergeScreen, screenHeaders, workspaceAccessKey, type Workspace } from '../src/workspace.ts';
@@ -692,4 +693,20 @@ test('screen discards a held proposal body when an omitted version changes diges
   const proposal = mergeScreen(before, after).wiki.proposals[0]!;
   expect(proposal.content).toBeUndefined();
   expect(proposal.html).toBeUndefined();
+});
+
+test('every mark for shortened or omitted content has a row in the contract and a reader on the page', () => {
+  const server = '../crates/ac-cli/src/workspace';
+  const source = ['screen', 'linked', 'scope', 'comments'].map(name => readFileSync(`${server}/store/${name}.rs`, 'utf8').split('#[cfg(test)]\nmod tests {')[0]).join('\n');
+  const sent = new Set([...source.matchAll(/"((?:[a-z_]+_)?(?:preview|omitted|elsewhere)|cut|screen_pending|scope)"/g)].map(found => found[1]!));
+  sent.delete('retro_omitted');
+  expect(source).not.toMatch(/\}_(preview|omitted|elsewhere)/);
+  const rows = [...readFileSync(`${server}/Workspace Contract.md`, 'utf8').split('| Mark | On | Page code |')[1]!.split('\n\n')[0]!.matchAll(/^\| `(\w+)` \|[^|]*\| ([^|]*) \|$/gm)];
+  expect(rows.map(row => row[1]).sort()).toEqual([...sent].sort());
+  for (const [, mark, readers] of rows) {
+    if (readers!.startsWith('none: ')) continue;
+    const files = [...readers!.matchAll(/`([\w.]+)`/g)].map(found => found[1]!);
+    expect(files, mark).not.toEqual([]);
+    for (const file of files) expect(readFileSync(`src/${file}`, 'utf8'), `${file} reads ${mark}`).toMatch(new RegExp(`\\.${mark}\\b`));
+  }
 });

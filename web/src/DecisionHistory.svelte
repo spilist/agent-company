@@ -1,7 +1,7 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
   import { conversation } from './wikiLinks.ts';
-  import { placeOf, repositoryOf, type Question, type Workspace } from './workspace.ts';
+  import { isCut, placeOf, repositoryOf, type Question, type Workspace } from './workspace.ts';
 
   let { data, root, repository, navigate }: {
     data: Workspace; root: string; repository: string;
@@ -48,11 +48,11 @@
           <p class="prose"><strong>{q.recognition.choice}</strong> · recorded by {q.recognition.actor}</p>
           {#if q.recognition.rationale}<p class="prose">{q.recognition.rationale}</p>{/if}
         {/if}
-        {#if answer}<p class="prose">{answer.body}</p>{:else if data.partial?.length}<p class="prose">Loading…</p>{:else}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
+        {#if answer}<p class="prose">{answer.body}</p>{#if isCut(answer.body, answer.preview)}<p class="muted">The answer is shortened here.</p>{/if}{:else if data.partial?.length}<p class="prose">Loading…</p>{:else}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
       {:else if q.withdrawal}<p class="prose">{q.withdrawal.reason}</p>
-      {:else if next}<p class="prose">Replacement question · {next.body}</p>{/if}
-      {#if q.body_preview && !data.partial?.length}<p class="muted">The question is shortened here.</p>{/if}
-      {#if q.grounds}<p class="prose">Grounds · {q.grounds}</p>{/if}
+      {:else if next}<p class="prose">Replacement question · {next.body}</p>{#if isCut(next.body, next.body_preview)}<p class="muted">The replacement question is shortened here.</p>{/if}{/if}
+      {#if isCut(q.body, q.body_preview)}<p class="muted">The question is shortened here.</p>{/if}
+      {#if q.grounds}<p class="prose">Grounds · {q.grounds}</p>{#if isCut(q.grounds, q.grounds_preview)}<p class="muted">The grounds are shortened here.</p>{/if}{/if}
       {#if source}<a href={source.href} onclick={event => navigate(event, source.href, q)}>Open in conversation ↗</a>{:else}<Notice id="decision-history-unavailable">Conversation unavailable</Notice>{/if}
     </details>
   {:else}

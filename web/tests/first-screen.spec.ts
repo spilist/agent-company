@@ -1775,3 +1775,65 @@ for (const known of [true, false]) test(`an edit names the text it replaces ${kn
     await expect(pane(page).getByRole('textbox', { name: 'Edit message' })).toHaveCount(0);
   } finally { await f.close(); }
 });
+
+test('History, a published page and the reader say when grounds, a question or an answer is shortened', async ({ browser }) => {
+  test.setTimeout(120000);
+  const f = new Fixture(), context = await browser.newContext();
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    const page = await context.newPage(), codex = (command: Record<string, unknown> & { operation: string }) => f.apply('fixture-codex', command);
+    await f.openAuthenticated(page);
+    await f.whole(page);
+    await page.getByRole('button', { name: 'History', exact: true }).first().click();
+    const history = page.getByRole('region', { name: 'Decision history' });
+    await expect(history).toBeVisible();
+    let fill = () => {}; const filling = new Promise<void>(resolve => { fill = resolve; });
+    await page.route('**/api/state', async route => { if (route.request().headers()['ac-thread'] === beta.task) await filling; await route.fallback(); });
+    await page.context().setOffline(true);
+    const thread = beta.task;
+    await codex({ operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which door?', grounds: `${'The red door sticks. '.repeat(50)}Except on Sunday.`, options: ['Red'], respondent: 'commander', affects: [], supersedes: null });
+    const door = (await f.state()).questions.find(q => q.body === 'Which door?')!;
+    await f.apply('commander', { operation: 'answer', thread, question: door.id, basis: door.response_basis, body: `${'Red it is. '.repeat(100)}But not on Sunday.` });
+    for (let n = 0; n < 4; n++) await codex({ operation: 'comment', thread, body: `Then ${n}` });
+    await page.context().setOffline(false);
+    const row = history.locator('details', { hasText: 'Which door?' }).first();
+    await row.locator('summary').click({ timeout: 15000 });
+    await expect(row).toContainText('The red door sticks.');
+    await expect(row).not.toContainText('Except on Sunday.');
+    await expect(row).toContainText('The grounds are shortened here.');
+    fill();
+    await expect(row).toContainText('Except on Sunday.', { timeout: 15000 });
+    await expect(row).toContainText('But not on Sunday.');
+    await expect(row).not.toContainText('shortened here');
+
+    const proposal = await codex({ operation: 'propose', thread: alpha.task, basis: (await f.thread(alpha.task)).basis, title: 'Handbook', markdown: 'Words.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+    const published = (await codex({ operation: 'publish', thread: alpha.task, proposal: proposal.key, digest: proposal.result.digest })).key as string;
+    await page.unrouteAll({ behavior: 'wait' });
+    await page.route('**/api/state', async route => {
+      const response = await route.fetch(); if (response.status() !== 200) return route.fulfill({ response });
+      const board = await response.json(), cut = (text: string) => `${text.slice(0, 512)}…`;
+      for (const q of board.questions ?? []) if (q.id === door.id) Object.assign(q, { grounds: cut(q.grounds), grounds_preview: true });
+      for (const c of board.comments ?? []) if (c.body.startsWith('Red it is.')) Object.assign(c, { body: cut(c.body), preview: true });
+      for (const p of board.wiki?.publications ?? []) if (p.id === published) p.decisions = [{ thread, question: door.id, question_body: cut('Long question. '.repeat(50)), question_body_preview: true, answer: 'x', answer_body: cut('Long answer. '.repeat(50)), answer_body_preview: true }];
+      await route.fulfill({ response, json: board });
+    });
+    await page.goto(`${f.origin}/agent-company/?wiki=${published}`);
+    const made = page.getByRole('region', { name: 'Decisions Made' });
+    await expect(made).toContainText('The question is shortened here.');
+    await expect(made).toContainText('The answer is shortened here.');
+    await page.goto(`${f.origin}/agent-company/?read=decision&id=${door.id}`);
+    const read = page.locator(`[data-decision-target="${door.id}"]`);
+    await expect(read).toContainText('The grounds are shortened here.');
+    await expect(read).toContainText('The answer is shortened here.');
+    await expect(read).not.toContainText('The question is shortened here.');
+
+    await page.route('**/api/state', async route => {
+      const response = await route.fetch(); if (response.status() !== 200) return route.fulfill({ response });
+      const board = await response.json();
+      for (const goal of board.goals ?? []) for (const work of goal.work ?? []) for (const condition of work.conditions ?? []) Object.assign(condition, { text: 'A long condition…', text_preview: true });
+      await route.fulfill({ response, json: board });
+    });
+    await page.goto(`${f.origin}${goalPath(beta.mission)}`);
+    await expect(page.locator('.conds li').first()).toContainText('A long condition… Shortened here');
+  } finally { await context.close(); await f.close(); }
+});
