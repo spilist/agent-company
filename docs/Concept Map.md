@@ -50,20 +50,18 @@ The synchronization map below answers a different question: what follows or is c
 Two concepts can move together without a need: a retry after a lost reply synchronizes Correction across channels with Request replay, yet neither needs the other.
 A need can also have no synchronization, as Session needs Conversation.
 
-| Concept | Needs | Through those | Why |
-|---|---|---|---|
-| Mission | none | none | It needs no other concept. |
-| Area | Mission | none | An area is read through the goals placed in it; with no goals it sorts nothing. |
-| Task | Mission | none | Every task here is a contribution to a recorded goal, and its changes name that goal’s revision. |
-| Report | Task | Mission | A report is the evidence for one sortie of a task. |
-| Verdict | Report | Mission, Task | A verdict judges a delivered report; with none there is nothing to accept or reject. |
-| Landing | Report, Conversation | Mission, Task | It publishes the commit that a report names. Its install step reads the choices recorded there; a change that needs none installs without one. |
-| Cron wake | Task, Session | Mission, Conversation | A wake looks for tasks that can move. The CLI it starts works as the machine’s registered standing session. |
-| Session | Conversation | none | The identity is for receiving messages, which conversations hold. |
-| Relief | Session | Conversation | The main role passes from one registered session to another. |
-| Correction across channels | Session | Conversation | What is due depends on the text a session already holds. Relief extends this to a successor, but it works with one fixed main. |
-| Request replay | Conversation | none | A receipt needs a command to protect. Receipts cover every workspace command; the relayed message described here is one, so this is the loosest need. |
-| Conversation | none | none | It needs no other concept. |
+- Mission needs no other concept.
+- Area needs Mission. An area is read through the goals placed in it; with no goals it sorts nothing.
+- Task needs Mission. Every task here is a contribution to a recorded goal, and its changes name that goal’s revision.
+- Report needs Task (indirectly Mission). A report is the evidence for one sortie of a task.
+- Verdict needs Report (indirectly Mission, Task). A verdict judges a delivered report; with none there is nothing to accept or reject.
+- Landing needs Report, Conversation (indirectly Mission, Task). It publishes the commit that a report names. Its install step reads the choices recorded in conversations; a change that needs none installs without one.
+- Cron wake needs Task, Session (indirectly Mission, Conversation). A wake looks for tasks that can move. The CLI it starts works as the machine’s registered standing session.
+- Session needs Conversation. The identity is for receiving messages, which conversations hold.
+- Relief needs Session (indirectly Conversation). The main role passes from one registered session to another.
+- Correction across channels needs Session (indirectly Conversation). What is due depends on the text a session already holds. Relief extends this to a successor, but it works with one fixed main.
+- Request replay needs Conversation. A receipt needs a command to protect. Receipts cover every workspace command; the relayed message described here is one, so this is the loosest need.
+- Conversation needs no other concept.
 
 ## Map
 

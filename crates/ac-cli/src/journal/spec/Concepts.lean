@@ -163,7 +163,7 @@ def concepts : List Concept := [
   { id := "landing", name := "Landing", alias := "queue, merge, install", vocabulary := none,
     purpose := "Publish a verified commit to main so that what is merged is what was tested, and install only what the decisions allow."
     needs := [⟨"report", "It publishes the commit that a report names."⟩,
-      ⟨"conversation", "Its install step reads the choices recorded there; a change that needs none installs without one."⟩]
+      ⟨"conversation", "Its install step reads the choices recorded in conversations; a change that needs none installs without one."⟩]
     state := [⟨"reported head", "The commit a report names."⟩,
       ⟨"tested merge", "The merge of that head and the base that CI ran on."⟩,
       ⟨"CI result", "Success, failure or still running."⟩,
@@ -414,11 +414,11 @@ def needsText : String :=
   "The synchronization map below answers a different question: what follows or is constrained when an action happens.\n" ++
   "Two concepts can move together without a need: a retry after a lost reply synchronizes Correction across channels with Request replay, yet neither needs the other.\n" ++
   "A need can also have no synchronization, as Session needs Conversation.\n\n" ++
-  "| Concept | Needs | Through those | Why |\n|---|---|---|---|\n" ++
   String.join (concepts.map fun c =>
     let direct := c.needs.map (·.name)
-    "| " ++ c.name ++ " | " ++ named direct ++ " | " ++ named (c.reach.filter (!direct.contains ·)) ++ " | " ++
-      (if direct.isEmpty then "It needs no other concept." else String.intercalate " " (c.needs.map (·.says))) ++ " |\n") ++ "\n"
+    let rest := c.reach.filter (!direct.contains ·)
+    "- " ++ c.name ++ (if direct.isEmpty then " needs no other concept." else " needs " ++ named direct ++
+      (if rest.isEmpty then "" else " (indirectly " ++ named rest ++ ")") ++ ". " ++ String.intercalate " " (c.needs.map (·.says))) ++ "\n") ++ "\n"
 
 /-- Rules open to this many phases or more are listed under the diagram instead of drawn. -/
 def broad : Nat := 4
