@@ -1,4 +1,4 @@
-use super::hook_fault::{age, copy_dir, told};
+use super::hook_fault::{copy_dir, told};
 use super::{OWN, age_reply, begun, bind_main, handed, hook_in, pane, said};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -65,7 +65,6 @@ fn a_route_repaired_while_another_stays_held_is_told_again_when_it_breaks() {
         "{first}"
     );
     repair(&review);
-    age(&review);
     let partial_recovery = pre(&review);
     assert!(
         told(&partial_recovery).is_some_and(|m| m.contains(&b) && !m.contains(&a)),
@@ -94,7 +93,6 @@ fn a_route_repaired_while_another_stays_held_is_told_again_when_it_breaks() {
     let persistent = scenario("persistent");
     assert!(told(&stop(&persistent)).is_some());
     repair(&persistent);
-    age(&persistent);
     assert!(told(&pre(&persistent)).is_some());
     let still_held = stop(&persistent);
     assert!(
@@ -105,7 +103,6 @@ fn a_route_repaired_while_another_stays_held_is_told_again_when_it_breaks() {
     let quiet_persistent = scenario("continuation-persistent");
     assert!(told(&stop(&quiet_persistent)).is_some());
     repair(&quiet_persistent);
-    age(&quiet_persistent);
     let pruned = call(&quiet_persistent, "Stop", json!({"stop_hook_active":true}));
     assert!(told(&pruned).is_none(), "{pruned}");
     let kept = stop(&quiet_persistent);
@@ -137,7 +134,6 @@ fn a_route_repaired_while_another_stays_held_is_told_again_when_it_breaks() {
     let continuation = scenario("continuation");
     assert!(told(&stop(&continuation)).is_some());
     repair(&continuation);
-    age(&continuation);
     let quiet = call(&continuation, "Stop", json!({"stop_hook_active":true}));
     assert!(told(&quiet).is_none(), "{quiet}");
     r#break(&continuation);

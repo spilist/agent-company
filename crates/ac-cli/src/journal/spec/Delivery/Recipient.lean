@@ -16,15 +16,6 @@ def recipientEligible (assigned mainAnswer returnedUnread : Bool) : Bool := assi
 theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnswer returnedUnread : Bool) :
     recipientEligible assigned mainAnswer returnedUnread = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true := by simp [recipientEligible, or_assoc]
 
-/-- The one rule by which a hook forgets a told fault, whatever its kind:
-it was seen to succeed and was last seen ten minutes or more ago. -/
-def faultForgotten (succeeded : Bool) (age : Nat) : Bool :=
-  succeeded && decide (600 ≤ age)
-
-theorem fault_forgotten_exact (succeeded : Bool) (age : Nat) :
-    faultForgotten succeeded age = true ↔ succeeded = true ∧ 600 ≤ age := by
-  simp [faultForgotten]
-
 /-- Reconnect an interrupted read within its original two seconds. Times are
 absolute milliseconds since the first attempt, never a new request budget.
 The main session's hook passes fresh at Stop or when its error marker is empty. -/
