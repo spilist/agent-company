@@ -48,7 +48,7 @@ fn reproduced_regression_opens_below_an_inflated_history_and_stays_until_fixed()
     state.record(Some("origin"), Some(&same), &fixed, true, false, false);
     assert_eq!(events(&state).last(), Some(&("fixed", true)));
     assert!(state.active.is_none());
-    let recovery = state.pending.last().unwrap().recovery_body();
+    let recovery = state.pending.last().unwrap().recovery_body(true);
     assert!(recovery.contains("(2515.000 ms)"), "{recovery}");
     assert!(recovery.contains("history does not show"), "{recovery}");
 }

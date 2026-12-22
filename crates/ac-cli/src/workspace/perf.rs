@@ -169,9 +169,12 @@ fn read_rows(file: &Path) -> Result<Vec<Row>> {
     std::io::read_to_string(crate::storage::open_regular(file, false)?)?
         .lines()
         .map(|line| {
-            let row: Row = serde_json::from_str(line)?;
+            let mut row: Row = serde_json::from_str(line)?;
             if !row.ms.is_finite() || row.ms <= 0.0 {
                 return Err("Invalid stored measurement".into());
+            }
+            if let Some(state) = row.state.as_mut() {
+                state.reopen_unpaired();
             }
             Ok(row)
         })

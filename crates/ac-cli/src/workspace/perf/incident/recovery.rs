@@ -1,6 +1,20 @@
 use super::*;
 
 impl State {
+    pub(in crate::workspace::perf) fn reopen_unpaired(&mut self) {
+        for event in self.pending.iter_mut().rev() {
+            if event.recovered && !event.paired {
+                event.recovered = false;
+                event.unproven = true;
+                let base = self.active.get_or_insert_with(|| {
+                    self.deferred = None;
+                    event.baseline.clone()
+                });
+                base.noted |= base.id == event.baseline.id;
+            }
+        }
+    }
+
     pub(in crate::workspace::perf) fn supersede_recovery(
         &mut self,
         root: &Path,
@@ -32,21 +46,71 @@ impl State {
 }
 
 pub(in crate::workspace::perf) fn recovery_current(
+    db: &rusqlite::Connection,
     root: &Path,
     key: &str,
     task: &str,
 ) -> Result<bool> {
     let rows = read_rows(&series_file(root))?;
-    Ok(head(&rows).is_some_and(|event| {
-        event.recovered
-            && event.close_key() == key
-            && task == format!("ws-{PREFIX}{}", event.baseline.id)
-    }))
+    let Some(event) = head(&rows) else {
+        return Ok(false);
+    };
+    Ok(event.recovered
+        && event.close_key() == key
+        && task == format!("ws-{PREFIX}{}", event.baseline.id)
+        && event.closes(root, db)?)
 }
 
 impl Event {
+    pub(super) fn follow_up(
+        &self,
+        db: &rusqlite::Connection,
+        done: bool,
+    ) -> Result<SampleDelivery> {
+        let task = format!("ws-{PREFIX}{}", self.baseline.id);
+        let closed: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+            [self.close_key()],
+            |row| row.get(0),
+        )?;
+        let phase: Option<String> = db
+            .query_row(
+                "SELECT json_extract(document, '$.state.phase') FROM tasks WHERE id=?1",
+                [&task],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let open = phase
+            .as_deref()
+            .is_some_and(|phase| matches!(phase, "ready" | "running" | "waiting"));
+        Ok(if closed || !open || self.unproven && done {
+            SampleDelivery::Acknowledge
+        } else {
+            SampleDelivery::Send
+        })
+    }
+
     pub(super) fn close_key(&self) -> String {
         format!("perf-close-{}", self.id)
+    }
+
+    fn closes(&self, root: &Path, db: &rusqlite::Connection) -> Result<bool> {
+        let measured = match pending_at(root) {
+            Some((.., attempt)) => attempt.as_deref() == Some(&self.id),
+            None => !pending_file(root).try_exists()?,
+        };
+        if !self.paired || !measured || installed_rev(root).as_deref() != Some(&self.rev) {
+            return Ok(false);
+        }
+        let untouched: Option<Option<bool>> = db
+            .query_row(
+                "SELECT json_extract(document,'$.state.phase')='ready'
+                    AND json_array_length(document,'$.sorties')=0 FROM tasks WHERE id=?1",
+                [format!("ws-{PREFIX}{}", self.baseline.id)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(untouched.flatten().unwrap_or(false))
     }
 
     fn close_denied_key(&self) -> String {
@@ -74,7 +138,7 @@ impl Event {
                     "command": {
                         "operation": "comment",
                         "thread": task,
-                        "body": self.recovery_body()
+                        "body": self.recovery_body(self.closes(root, &db)?)
                     }
                 })),
             )?;
@@ -85,17 +149,7 @@ impl Event {
             [self.close_key()],
             |row| row.get(0),
         )?;
-        let phase: Option<String> = db
-            .query_row(
-                "SELECT json_extract(document, '$.state.phase') FROM tasks WHERE id=?1",
-                [&task],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let open = phase
-            .as_deref()
-            .is_some_and(|phase| matches!(phase, "ready" | "running" | "waiting"));
-        if closed || !open {
+        if closed || !self.closes(root, &db)? {
             return Ok(SampleDelivery::Acknowledge);
         }
         if authority::find(
@@ -145,17 +199,22 @@ impl Event {
                     "operation": "cancel",
                     "task": task,
                     "expected": expected,
-                    "reason": format!("State-build recovered; the confirmation is recorded above. {}", self.recovery_body())
+                    "reason": format!("State-build recovered; the confirmation is recorded above. {}", self.recovery_body(true))
                 }
             })),
         )?;
         Ok(SampleDelivery::Acknowledge)
     }
 
-    pub(super) fn recovery_body(&self) -> String {
+    pub(super) fn recovery_body(&self, closing: bool) -> String {
         let base = &self.baseline;
+        let verdict = if closing {
+            "confirmed"
+        } else {
+            "measured, but this task stays open for main to decide"
+        };
         format!(
-            "Recovery confirmed. Installed state-build {} at {} measured {:.3} ms against {}. A same-host comparison shows this release clearly faster than the previous one. {} Sample {}.",
+            "Recovery {verdict}. Installed state-build {} at {} measured {:.3} ms against {}. A same-host comparison shows this release clearly faster than the previous one. {} Sample {}.",
             self.rev,
             self.at,
             self.ms,
@@ -182,15 +241,18 @@ pub(in crate::workspace) fn recovery_guard(
 }
 
 pub(in crate::workspace) fn check_recovery(
+    db: &rusqlite::Connection,
     root: &Path,
     request: &crate::workspace::types::Request,
 ) -> Result<()> {
     if let crate::workspace::types::Command::Cancel { task, .. } = &request.command
         && automatic(task)
         && request.key.starts_with("perf-close-")
-        && !recovery_current(root, &request.key, task)?
+        && !recovery_current(db, root, &request.key, task)?
     {
-        return Err("Performance recovery was superseded by a newer sample".into());
+        return Err(
+            "Performance recovery was superseded by a newer sample, release or take".into(),
+        );
     }
     Ok(())
 }

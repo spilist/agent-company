@@ -4,6 +4,8 @@ mod contention;
 use crate::{delivery::until, upgrade_test::fixture_link};
 #[path = "performance/delay.rs"]
 mod delay;
+#[path = "performance/legacy.rs"]
+mod legacy;
 #[path = "performance/origin.rs"]
 mod origin;
 #[path = "performance/unresolved.rs"]
@@ -416,7 +418,7 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
         let mut row = latest(&series);
         let baseline =
             json!({"origin":origin,"id":opening,"rev":"previous","ms":row["ms"],"at":row["at"]});
-        let event = |id: &str, ms, recovered| json!({"id":id,"rev":"installed","at":row["at"],"ms":ms,"baseline":baseline,"recovered":recovered});
+        let event = |id: &str, ms, recovered| json!({"id":id,"rev":"installed","at":row["at"],"ms":ms,"baseline":baseline,"recovered":recovered,"paired":recovered});
         let pending = json!([event(&opening, 900, false), event(&recovery, 550, true)]);
         row["state"] = json!({"paused":false,"active":null,"pending":pending});
         // The state rides on the latest sample's row, here the recovery.
