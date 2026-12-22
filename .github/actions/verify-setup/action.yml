@@ -1,11 +1,11 @@
 name: Verify setup
-description: Restore the shared tool caches, and set up Node when asked.
+description: Restore the shared Cargo and Lean caches, and set up Node when asked.
 
 inputs:
   tool-cache:
-    description: Select the workspace archive, Cargo downloads only, or none.
+    description: Select the Cargo downloads or none.
     required: false
-    default: 'workspace'
+    default: 'none'
   lookup-only:
     description: Check for an exact Lean key without downloading caches.
     required: false
@@ -36,18 +36,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - if: inputs.tool-cache == 'workspace' && inputs.lookup-only != 'true'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      id: tools
-      with:
-        path: |
-          .tools
-          ~/.elan/toolchains
-          ~/.cargo/registry
-          ~/.cargo/git
-          target
-        key: verify-${{ runner.os }}-noinc-${{ hashFiles('tools/xtask/pins.rs', 'tools/Cargo.lock', 'rust-toolchain.toml', 'lean-toolchain', 'Cargo.toml', 'Cargo.lock') }}
-        restore-keys: verify-${{ runner.os }}-
     - if: inputs.tool-cache == 'cargo-sources' && inputs.lookup-only != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: cargo-sources
@@ -70,14 +58,3 @@ runs:
         node-version-file: .node-version
         cache: npm
         cache-dependency-path: web/package-lock.json
-    - name: Save the tool cache (main only, on a miss)
-      if: github.event_name == 'push' && steps.tools.outcome == 'success' && steps.tools.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      with:
-        path: |
-          .tools
-          ~/.elan/toolchains
-          ~/.cargo/registry
-          ~/.cargo/git
-          target
-        key: ${{ steps.tools.outputs.cache-primary-key }}
