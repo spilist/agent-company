@@ -134,10 +134,19 @@ pub fn requests(
     threads: &[ThreadView],
     questions: &[super::QuestionView],
 ) -> super::Result<Vec<String>> {
+    use rusqlite::OptionalExtension;
+    crate::workspace::delivery::main_history::ensure_binds(db)?;
     let mut said = db.prepare(
-        "SELECT max(max(c.recorded_at,coalesce((SELECT max(a.recorded_at)
-         FROM workspace_amendments a WHERE a.comment=c.id),'')))
-         FROM workspace_comments c WHERE c.thread=?1 AND c.actor='commander'",
+        "WITH said AS (SELECT c.id,max(c.recorded_at,coalesce((SELECT max(a.recorded_at)
+             FROM workspace_amendments a WHERE a.comment=c.id),'')) AS at
+             FROM workspace_comments c WHERE c.thread=?1 AND c.actor='commander'
+             ORDER BY at DESC LIMIT 1)
+         SELECT at FROM said
+         WHERE NOT EXISTS(SELECT 1 FROM delivery_posts p
+             WHERE p.thread=?1 AND p.recorded_at>said.at AND p.main_author)
+         AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o
+             JOIN workspace_requests r ON r.key=o.id
+             WHERE o.source=said.id AND json_extract(r.receipt,'$.recorded_at')>said.at)",
     )?;
     let mut found = Vec::new();
     for view in threads.iter().rev() {
@@ -150,7 +159,7 @@ pub fn requests(
         {
             continue;
         }
-        let latest: Option<String> = said.query_row([id], |r| r.get(0))?;
+        let latest: Option<String> = said.query_row([id], |r| r.get(0)).optional()?;
         let unworked = latest.is_some_and(|at| {
             view.derived
                 .iter()
