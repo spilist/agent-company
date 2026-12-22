@@ -100,7 +100,7 @@ fn an_omitted_row_whose_id_appears_in_another_row_is_not_a_retro_look() {
     w.apply(
         "effect-improved",
         "commander",
-        json!({"operation":"comment","thread":target,"body":format!("ac:effect:improved {target} timing compared")}),
+        json!({"operation":"comment","thread":target,"body":format!("ac:effect:improved {target} 9/12->1/10 timing compared")}),
     );
     let standing = standing_of(&w, &target);
     assert!(standing.contains("비교 기회 없음"), "{standing}");

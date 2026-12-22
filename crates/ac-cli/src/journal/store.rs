@@ -5,6 +5,7 @@ use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
 pub(crate) const SCHEMA_VERSION: u32 = 29;
+pub(super) const GOAL_OUTCOMES_VERSION: usize = 29;
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -25,12 +26,7 @@ pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
 
 pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
     crate::workspace::return_rules(connection)?;
-    let outcomes_recorded: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='mission_outcomes')",
-        [],
-        |row| row.get(0),
-    )?;
-    let transaction = storage::transaction(
+    let (transaction, previous) = storage::upgrade(
         connection,
         "journal",
         &[
@@ -63,10 +59,10 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/report_gate.sql"),
             "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;",
             "CREATE TABLE IF NOT EXISTS workspace_issue_watches (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), repository TEXT NOT NULL, number INTEGER NOT NULL CHECK(number > 0), baseline TEXT NOT NULL CHECK(json_valid(baseline)), stopped_at TEXT, stop_reason TEXT, attempted_at INTEGER NOT NULL DEFAULT 0, failed_attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT) STRICT; CREATE INDEX IF NOT EXISTS workspace_issue_watches_open ON workspace_issue_watches(stopped_at) WHERE stopped_at IS NULL; PRAGMA user_version = 28;",
-            "CREATE TABLE IF NOT EXISTS mission_outcomes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, mission TEXT NOT NULL REFERENCES missions(id), outcome TEXT NOT NULL CHECK(outcome IN ('achieved','stopped','legacy')), reason TEXT NOT NULL, evidence TEXT NOT NULL CHECK(json_valid(evidence)), actor TEXT NOT NULL, recorded_at TEXT NOT NULL, work_key TEXT NOT NULL, superseded_at TEXT) STRICT; CREATE INDEX IF NOT EXISTS mission_outcomes_mission ON mission_outcomes(mission); PRAGMA user_version = 29;",
+            super::outcomes::SCHEMA,
         ],
     )?;
-    if !outcomes_recorded {
+    if previous < GOAL_OUTCOMES_VERSION {
         super::outcomes::migrate_legacy(&transaction)?;
     }
     Ok(transaction)

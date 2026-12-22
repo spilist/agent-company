@@ -8,6 +8,48 @@ fn claim(effect: Effect, sequence: Option<i64>) -> Record {
         at: "2026-12-20T00:00:00.000Z".into(),
         sequence,
         actor: "commander".into(),
+        main: false,
+    }
+}
+
+#[test]
+fn an_improvement_opens_with_counts_that_show_fewer_occurrences() {
+    use super::counted;
+    for enough in ["9/12->1/10", "9/12→1/10 nudges per day", "3/3->0/3"] {
+        assert!(counted(enough), "{enough}");
+    }
+    for unknown in [
+        "timing compared",
+        "nudges 9/12->1/10",
+        "9->1",
+        "9/12",
+        "9/12->x/10",
+        "1/7->0/2",
+        "2/2->0/9",
+        "9/10->8/10",
+        "0/10->0/10",
+        "1/10->9/12",
+    ] {
+        assert!(!counted(unknown), "{unknown}");
+    }
+}
+
+#[test]
+fn a_long_accepted_row_still_names_the_problem() {
+    use super::layout::{ROW_LIMIT, compact_accepted_row};
+    let id = format!("ws-{}", "k".repeat(96));
+    let title = format!("재촉이 잦다 {}", "가".repeat(100));
+    let mut record = claim(Effect::Recurred, Some(1));
+    record.evidence = "근거".repeat(100);
+    record.actor = "a".repeat(500);
+    for record in [None, Some(record)] {
+        let line = compact_accepted_row(&id, &title, Effect::Recurred, &record);
+        assert!(
+            line.starts_with(&format!("\n- {id} · 재촉이 잦다 ")),
+            "{line}"
+        );
+        assert!(line.contains(" · 과제 수락 · 재발"), "{line}");
+        assert!(line.len() <= ROW_LIMIT, "{}", line.len());
     }
 }
 
@@ -18,9 +60,9 @@ fn claims_tied_in_the_clock_without_an_exact_order_count_as_none_whatever_their_
         claim(Effect::Recurred, None),
         claim(Effect::Improved, Some(5)),
     ];
-    assert!(latest(&all, "judge").is_none());
+    assert!(latest(&all, |_| true).is_none());
     let reversed = [all[2].clone(), all[1].clone(), all[0].clone()];
-    assert!(latest(&reversed, "judge").is_none());
+    assert!(latest(&reversed, |_| true).is_none());
 }
 
 #[test]
@@ -29,9 +71,9 @@ fn exact_sequence_orders_unamended_claims_and_agreeing_ties_stand() {
         claim(Effect::Recurred, Some(3)),
         claim(Effect::Improved, Some(5)),
     ];
-    assert_eq!(latest(&ordered, "judge").unwrap().effect, Effect::Improved);
+    assert_eq!(latest(&ordered, |_| true).unwrap().effect, Effect::Improved);
     let agreeing = [claim(Effect::Stopped, None), claim(Effect::Stopped, None)];
-    assert_eq!(latest(&agreeing, "judge").unwrap().effect, Effect::Stopped);
+    assert_eq!(latest(&agreeing, |_| true).unwrap().effect, Effect::Stopped);
 }
 
 #[test]
@@ -51,6 +93,7 @@ fn compact_rows_bound_maximum_length_inputs_and_fit_two_in_the_slice() {
         at: "2026-12-20T00:00:00.000Z".into(),
         sequence: Some(1),
         actor: "a".repeat(500),
+        main: false,
     });
     let id = format!("ws-{}", "k".repeat(96));
     let prefix = format!("\n- {id} · 과제 수락 · ");

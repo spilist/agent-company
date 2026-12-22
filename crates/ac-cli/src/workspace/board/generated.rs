@@ -97,18 +97,36 @@ pub enum Effect {
     Stopped,
 }
 
-/// An improvement counts only when a retro after the first one that listed the acceptance was
-/// posted before the claim (`compared`), so the first look never settles it; an unproven one reads as no chance yet.
+/// Whether the problem occurred less, from how often it occurred and how many chances it had, before
+/// and after the change. Both sides need three chances, and the later count must be at least three below
+/// what the earlier rate predicts for the later chances, so a spell too short to tell never counts.
+/// The translation has no products, so the caller compares both counts over the same chances:
+/// `needed` is `(after + 3) * beforeChances` and `predicted` is `before * afterChances`.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn effect_seen(claimed: Effect, compared: bool) -> Effect {
-    if compared {
-        claimed
-    } else {
-        match claimed {
-            Effect::Improved => Effect::NotYet,
-            other => other,
+pub fn fewer(before_chances: u64, after_chances: u64, needed: u64, predicted: u64) -> bool {
+    ((3 <= before_chances) && (3 <= after_chances)) && (needed <= predicted)
+}
+
+/// How a claim reads. An improvement needs counts showing fewer occurrences (`counted`), else its
+/// effect stays unobserved, and a retro after the first one that listed the acceptance, posted before
+/// the claim (`compared`), else it reads as no chance yet.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn effect_seen(claimed: Effect, compared: bool, counted: bool) -> Effect {
+    match claimed {
+        Effect::Improved => {
+            if counted {
+                if compared {
+                    Effect::Improved
+                } else {
+                    Effect::NotYet
+                }
+            } else {
+                Effect::Unobserved
+            }
         }
+        other => other,
     }
 }
 
@@ -1422,7 +1440,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retro_interval" => retro_interval(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
-        "effect_seen" => effect_seen(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "fewer" => fewer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "effect_seen" => effect_seen(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "effect_open" => effect_open(Case::read(&args[0])).show(),
         "retro_action" => retro_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),

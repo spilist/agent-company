@@ -2,7 +2,7 @@ use super::support::{listed, next_retro, standing_of};
 use super::{Workspace, json, until};
 use std::time::Duration;
 
-fn setup() -> (Workspace, String) {
+pub(super) fn setup() -> (Workspace, String) {
     let mut w = Workspace::new();
     w.apply(
         "retro-early",
@@ -35,21 +35,21 @@ fn setup() -> (Workspace, String) {
     (w, thread)
 }
 
-fn mission(w: &Workspace) -> String {
+pub(super) fn mission(w: &Workspace) -> String {
     w.show()["journal"]["missions"][0]["id"]
         .as_str()
         .unwrap()
         .to_owned()
 }
 
-fn link(w: &Workspace, thread: &str, mission: &str, key: &str, title: &str) -> String {
+pub(super) fn link(w: &Workspace, thread: &str, mission: &str, key: &str, title: &str) -> String {
     w.apply(key,"commander",json!({"operation":"work","thread":thread,"basis":super::super::delegation::basis(w,thread),"mission":mission,"mission_revision":1,"title":title,"requirements":"Compare the next run","consumer":"commander","session":"worker-a"}))["result"]["object"]
         .as_str()
         .unwrap()
         .to_owned()
 }
 
-fn accept(w: &Workspace, task: &str, key: &str) {
+pub(super) fn accept(w: &Workspace, task: &str, key: &str) {
     let taken = w.apply(
         &format!("{key}-take"),
         "worker-a",
@@ -102,11 +102,11 @@ fn full_retros_with_open_work_keep_listing_accepted_until_improved() {
     w.apply(
         "improved",
         "commander",
-        json!({"operation":"comment","thread":target,"body":format!("ac:effect:improved {target} timing compared")}),
+        json!({"operation":"comment","thread":target,"body":format!("ac:effect:improved {target} 9/12->1/10 timing compared")}),
     );
     let standing = standing_of(&w, &target);
     assert!(
-        standing.starts_with("Complete · 효과 확인 · 근거 timing compared (commander)"),
+        standing.starts_with("Complete · 효과 확인 · 근거 9/12->1/10 timing compared (commander)"),
         "{standing}"
     );
 
@@ -158,7 +158,7 @@ fn fresh_overflow_and_awaiting_rotation_keep_second_looks() {
     w.apply(
         "improved-early",
         "commander",
-        json!({"operation":"comment","thread":waiting_first,"body":format!("ac:effect:improved {waiting_first} compared timing")}),
+        json!({"operation":"comment","thread":waiting_first,"body":format!("ac:effect:improved {waiting_first} 9/12->1/10 compared timing")}),
     );
     let standing = standing_of(&w, &waiting_first);
     assert!(standing.contains("효과 확인"), "{standing}");

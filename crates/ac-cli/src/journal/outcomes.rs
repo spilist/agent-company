@@ -3,12 +3,47 @@ use super::types::{GoalOutcome, MissionOutcome, Task};
 use rusqlite::{Connection, params};
 use std::collections::{HashMap, HashSet};
 
+pub const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS mission_outcomes (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL UNIQUE,
+    mission TEXT NOT NULL REFERENCES missions(id),
+    outcome TEXT NOT NULL CHECK(outcome IN ('achieved','stopped','legacy')),
+    reason TEXT NOT NULL,
+    evidence TEXT NOT NULL CHECK(json_valid(evidence)),
+    actor TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    work_key TEXT NOT NULL,
+    superseded_at TEXT
+) STRICT;
+CREATE INDEX IF NOT EXISTS mission_outcomes_mission ON mission_outcomes(mission);
+-- Acceptances an earlier retro already consumed were never asked for an effect.
+INSERT OR IGNORE INTO workspace_settings(key,value)
+SELECT 'retro_effect_sequence',value FROM workspace_settings WHERE key='retro_journal_sequence';
+PRAGMA user_version = 29;
+";
+
 pub fn work_key<'a>(tasks: impl Iterator<Item = &'a Task>) -> String {
     let mut parts: Vec<String> = tasks
         .map(|t| format!("{}:{}:{:?}", t.id, t.state.revision, t.state.phase))
         .collect();
     parts.sort();
-    parts.join("|")
+    crate::storage::digest(parts.join("|").as_bytes())
+}
+
+pub fn awaiting(db: &Connection, mission: &str) -> Result<Option<String>> {
+    let tasks: Vec<Task> = super::store::query(
+        db,
+        "SELECT document FROM tasks WHERE mission=?1 ORDER BY id",
+        [mission],
+    )?;
+    let phases: Vec<_> = tasks.iter().map(|task| task.state.phase).collect();
+    if phases.is_empty() || !crate::workspace::work_finished(&phases) {
+        return Ok(None);
+    }
+    let key = work_key(tasks.iter());
+    let concluded = applied(&query(db, Some(mission))?, mission, &key).is_some();
+    Ok((!concluded).then_some(key))
 }
 
 pub fn applied<'a>(
@@ -161,4 +196,35 @@ pub fn migrate_legacy(db: &Connection) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn two_processes_can_upgrade_the_same_store_at_once() {
+    use crate::journal::store::{GOAL_OUTCOMES_VERSION, begin};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("journal.sqlite3");
+    let open = || crate::storage::database(&path).unwrap();
+    let mut db = open();
+    begin(&mut db).unwrap().commit().unwrap();
+    db.execute_batch(
+        r#"INSERT INTO missions(id,document) VALUES ('m1','{"id":"m1","revisions":[]}');
+           INSERT INTO tasks(id,mission,document) VALUES ('t1','m1','{"id":"t1","mission":"m1","revisions":[],"state":{"phase":"cancelled","revision":1,"generation":1},"current_sortie":null,"latest_report":null,"sorties":[],"reports":[],"assessments":[]}');
+           DROP TABLE mission_outcomes;"#,
+    )
+    .unwrap();
+    db.pragma_update(None, "user_version", (GOAL_OUTCOMES_VERSION - 1) as i64)
+        .unwrap();
+    let first = begin(&mut db).unwrap();
+    std::thread::scope(|scope| {
+        let second = scope.spawn(|| {
+            let mut other = open();
+            begin(&mut other)
+                .map(|transaction| transaction.commit().unwrap())
+                .map_err(|error| error.to_string())
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        first.commit().unwrap();
+        assert_eq!(second.join().unwrap(), Ok(()));
+    });
+    assert_eq!(query(&open(), Some("m1")).unwrap().len(), 1);
 }

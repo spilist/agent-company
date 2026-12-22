@@ -1,6 +1,8 @@
 use super::{Workspace, duty::until};
 use serde_json::json;
 
+#[path = "retro/effect.rs"]
+mod effect;
 #[path = "retro/omitted.rs"]
 mod omitted;
 #[path = "retro/slice.rs"]
@@ -259,7 +261,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         third.contains("마지막 보고 ws-comparison-result") && !third.contains("반려"),
         "{third}"
     );
-    w.apply("early-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} claimed before the measure was accepted")}));
+    w.apply("early-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} 9/12->1/10 claimed before the measure was accepted")}));
     w.apply("approve-trial","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":"ws-comparison-result","verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}));
     assert!(
         standing_of(&w, &task).ends_with("효과 미확인"),
@@ -281,7 +283,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         .unwrap()
     };
     assert_eq!(counts(), 1);
-    w.apply("premature-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} looked fine right away")}));
+    w.apply("premature-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} 9/12->1/10 looked fine right away")}));
     let fourth = next_retro(&mut w);
     assert!(
         follow_up(&fourth).contains("과제 수락")
@@ -354,7 +356,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
             .any(|c| c["body"] == prior && c["retro_omitted"]["answers"] == json!(["confirmed"]))
     );
     let effect = |w: &Workspace, key: &str, kind: &str| {
-        w.apply(key,"commander",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:{kind} {task} timing compared")}));
+        w.apply(key,"commander",json!({"operation":"comment","thread":thread,"body":format!("ac:effect:{kind} {task} 9/12->1/10 timing compared")}));
     };
     effect(&w, "effect-recurred", "recurred");
     let sixth = next_retro(&mut w);
@@ -383,7 +385,8 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     effect(&w, "effect-improved", "improved");
     let standing = |w: &Workspace| standing_of(w, &task);
     assert!(
-        standing(&w).starts_with("Complete · 효과 확인 · 근거 timing compared (commander)"),
+        standing(&w)
+            .starts_with("Complete · 효과 확인 · 근거 9/12->1/10 timing compared (commander)"),
         "{}",
         standing(&w)
     );

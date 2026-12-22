@@ -90,9 +90,21 @@ pub(super) fn accepted_row(
     if full.len() <= ROW_LIMIT {
         return full;
     }
-    let prefix = format!("\n- {} · 과제 수락 · ", task.id);
-    let room = ROW_LIMIT.saturating_sub(prefix.len());
-    format!("{prefix}{}", compact_accepted(effect, record, room))
+    compact_accepted_row(&task.id, title, effect, record)
+}
+
+pub(super) fn compact_accepted_row(
+    task: &str,
+    title: &str,
+    effect: Effect,
+    record: &Option<Record>,
+) -> String {
+    let head = format!(
+        "\n- {task} · {} · 과제 수락 · ",
+        cut_bytes(title, ROW_LIMIT / 4)
+    );
+    let room = ROW_LIMIT.saturating_sub(head.len());
+    format!("{head}{}", compact_accepted(effect, record, room))
 }
 
 pub(super) fn open_row(

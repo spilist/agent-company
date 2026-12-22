@@ -28,7 +28,7 @@ fn revision_of(w: &Workspace, mission: &str) -> u64 {
         .unwrap()
 }
 
-fn goal<'a>(view: &'a Value, mission: &str) -> &'a Value {
+pub(super) fn goal<'a>(view: &'a Value, mission: &str) -> &'a Value {
     view["goals"]
         .as_array()
         .unwrap()
@@ -37,7 +37,7 @@ fn goal<'a>(view: &'a Value, mission: &str) -> &'a Value {
         .unwrap()
 }
 
-fn take_report(w: &Workspace, key: &str, task: &str, actor: &str) {
+pub(super) fn take_report(w: &Workspace, key: &str, task: &str, actor: &str) {
     let expected = || thread(w, task)["basis"]["task"]["expected"].clone();
     let take = w.apply(
         &format!("{key}-take"),
@@ -52,7 +52,7 @@ fn take_report(w: &Workspace, key: &str, task: &str, actor: &str) {
     );
 }
 
-fn accept(w: &Workspace, key: &str, task: &str) {
+pub(super) fn accept(w: &Workspace, key: &str, task: &str) {
     let expected = thread(w, task)["basis"]["task"]["expected"].clone();
     let report = w.show()["journal"]["tasks"]
         .as_array()
@@ -70,7 +70,7 @@ fn accept(w: &Workspace, key: &str, task: &str) {
     );
 }
 
-fn open_goal(w: &Workspace, key: &str, title: &str) -> (String, String) {
+pub(super) fn open_goal(w: &Workspace, key: &str, title: &str) -> (String, String) {
     let task = w.apply(
         key,
         "commander",
@@ -143,7 +143,7 @@ fn conclusion(
     json!({"operation":"conclude_goal","mission":mission,"mission_revision":mission_revision,"work_key":work_key,"outcome":outcome,"reason":"Verified the goal result against the original request.","evidence":evidence})
 }
 
-fn conclude(w: &Workspace, key: &str, mission: &str, outcome: &str) -> Value {
+pub(super) fn conclude(w: &Workspace, key: &str, mission: &str, outcome: &str) -> Value {
     let request = conclusion(
         w,
         mission,

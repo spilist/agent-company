@@ -52,3 +52,10 @@ export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string
   if (Array.isArray(incoming.decisions)) out.decisions = mergeDecisions(before.decisions, incoming.decisions);
   return out;
 };
+export const commentDigest = (row: Record<string, unknown>) => {
+  const amended = row.amended as { digest?: string } | undefined;
+  const source = row.source as { snapshot?: string } | undefined;
+  return amended?.digest ?? source?.snapshot ?? '';
+};
+export const correction = (row: Record<string, unknown>) => (row.amended as { sequence?: number } | undefined)?.sequence ?? 0;
+export const maxCursors = (before: Record<string, string> | undefined, next: Record<string, string>) => { const out = { ...before }; for (const [key, value] of Object.entries(next)) if (!out[key] || Number(value) > Number(out[key])) out[key] = value; return out; };

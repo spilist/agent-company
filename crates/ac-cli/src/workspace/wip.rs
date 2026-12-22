@@ -29,6 +29,10 @@ pub fn limit(db: &Connection) -> Result<u64> {
 
 /// Open goals counted from the journal: a mission whose work is not closed is open.
 pub fn open_count(db: &Connection) -> Result<u64> {
+    Ok(open_goals(db)?.0)
+}
+
+fn open_goals(db: &Connection) -> Result<(u64, Vec<String>)> {
     let missions: Vec<Mission> =
         crate::journal::store::query(db, "SELECT document FROM missions ORDER BY id", [])?;
     let tasks: Vec<Task> =
@@ -36,6 +40,7 @@ pub fn open_count(db: &Connection) -> Result<u64> {
     let outcomes = crate::journal::outcomes::query(db, None)?;
     let applied = crate::journal::outcomes::grouped(&outcomes, &tasks);
     let mut open = 0u64;
+    let mut awaiting = Vec::new();
     for mission in &missions {
         let phases: Vec<_> = tasks
             .iter()
@@ -49,19 +54,30 @@ pub fn open_count(db: &Connection) -> Result<u64> {
             .map(|row| row.outcome);
         if !super::board::generated::goal_closed(outcome, &phases) {
             open += 1;
+            if !phases.is_empty() && super::board::generated::work_finished(&phases) {
+                awaiting.push(mission.id.clone());
+            }
         }
     }
-    Ok(open)
+    Ok((open, awaiting))
 }
 
 /// Refuse a new goal when the open count has reached the limit. The message names
 /// both numbers and the two ways forward: close one goal first, or raise the limit.
 pub fn require_room(db: &Connection) -> Result<()> {
     let limit = limit(db)?;
-    let open = open_count(db)?;
+    let (open, awaiting) = open_goals(db)?;
     if !wip_room(open, limit) {
+        let finished = if awaiting.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " Work is finished on {}; close it with `conclude_goal`.",
+                awaiting.join(", ")
+            )
+        };
         return Err(format!(
-            "Open goals are at the WIP limit ({open} open, limit {limit}). No new goals are opened until one closes; add work under an existing goal with `work` or raise the limit with the `wip` operation."
+            "Open goals are at the WIP limit ({open} open, limit {limit}). No new goals are opened until one closes; add work under an existing goal with `work` or raise the limit with the `wip` operation.{finished}"
         )
         .into());
     }

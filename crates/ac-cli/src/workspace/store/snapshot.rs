@@ -202,7 +202,7 @@ fn project(
         starts.clone(),
         &mains,
     );
-    retro::actions::annotate(tx, &journal, &mut goals)?;
+    retro::actions::annotate(tx, &journal, &mut goals, &mains)?;
     let wip = wip::view(tx, &goals)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());

@@ -39,18 +39,43 @@ inductive Effect where
   | unobserved | improved | recurred | notYet | stopped
   deriving Repr, DecidableEq
 
-/-- An improvement counts only when a retro after the first one that listed the acceptance was
-posted before the claim (`compared`), so the first look never settles it; an unproven one reads as no chance yet. -/
-def effectSeen (claimed : Effect) (compared : Bool) : Effect :=
-  if compared then claimed else match claimed with | .improved => .notYet | other => other
+/-- Whether the problem occurred less, from how often it occurred and how many chances it had, before
+and after the change. Both sides need three chances, and the later count must be at least three below
+what the earlier rate predicts for the later chances, so a spell too short to tell never counts.
+The translation has no products, so the caller compares both counts over the same chances:
+`needed` is `(after + 3) * beforeChances` and `predicted` is `before * afterChances`. -/
+def fewer (beforeChances afterChances needed predicted : Nat) : Bool :=
+  3 ≤ beforeChances && 3 ≤ afterChances && needed ≤ predicted
 
-theorem an_improvement_needs_a_comparison_after_the_first_look (claimed : Effect) :
-    effectSeen claimed false = .improved → False := by
-  cases claimed <;> simp [effectSeen]
+theorem fewer_means_a_lower_rate_over_enough_chances
+    (before beforeChances after afterChances : Nat)
+    (h : fewer beforeChances afterChances ((after + 3) * beforeChances) (before * afterChances) = true) :
+    3 ≤ beforeChances ∧ 3 ≤ afterChances ∧
+      after * beforeChances < before * afterChances := by
+  simp only [fewer, Bool.and_eq_true, decide_eq_true_eq, Nat.add_mul] at h
+  omega
 
-theorem a_compared_claim_is_read_as_made (claimed : Effect) :
-    effectSeen claimed true = claimed := by
-  cases claimed <;> simp [effectSeen]
+example : fewer 12 10 ((1 + 3) * 12) (9 * 10) = true := by decide
+example : fewer 7 2 ((0 + 3) * 7) (1 * 2) = false := by decide
+example : fewer 10 10 ((8 + 3) * 10) (9 * 10) = false := by decide
+example : fewer 10 10 ((0 + 3) * 10) (0 * 10) = false := by decide
+
+/-- How a claim reads. An improvement needs counts showing fewer occurrences (`counted`), else its
+effect stays unobserved, and a retro after the first one that listed the acceptance, posted before
+the claim (`compared`), else it reads as no chance yet. -/
+def effectSeen (claimed : Effect) (compared counted : Bool) : Effect :=
+  match claimed with
+  | .improved => if counted then (if compared then .improved else .notYet) else .unobserved
+  | other => other
+
+theorem an_improvement_needs_counts_and_a_comparison (claimed : Effect) (compared counted : Bool) :
+    effectSeen claimed compared counted = .improved ↔
+      claimed = .improved ∧ compared = true ∧ counted = true := by
+  cases claimed <;> cases compared <;> cases counted <;> simp [effectSeen]
+
+theorem any_other_claim_is_read_as_made (claimed : Effect) (compared counted : Bool)
+    (h : claimed ≠ .improved) : effectSeen claimed compared counted = claimed := by
+  cases claimed <;> simp_all [effectSeen]
 
 /-- Whether the effect still needs a comparison; an acceptance of the measure is not one. -/
 def effectOpen : Effect → Bool

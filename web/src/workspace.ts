@@ -2,7 +2,7 @@ import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
-import { mergeQuestion, mergeWikiRow } from './screenMerge.ts';
+import { commentDigest, correction, maxCursors, mergeQuestion, mergeWikiRow } from './screenMerge.ts';
 import type { GoalOutcome } from './outcome.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
@@ -227,12 +227,6 @@ const keptSummary = (before: Record<string, unknown>, row: Record<string, unknow
   delete row.body_preview;
   return row;
 };
-const commentDigest = (row: Record<string, unknown>) => {
-  const amended = row.amended as { digest?: string } | undefined;
-  const source = row.source as { snapshot?: string } | undefined;
-  return amended?.digest ?? source?.snapshot ?? '';
-};
-const correction = (row: Record<string, unknown>) => (row.amended as { sequence?: number } | undefined)?.sequence ?? 0;
 const mergeComment = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
   if (correction(incoming) < correction(before)) return before;
   const preview = incoming.preview === true, beforePreview = before.preview === true, same = commentDigest(before) === commentDigest(incoming);
@@ -249,7 +243,6 @@ const mergeComment = (before: Record<string, unknown>, row: Record<string, unkno
   if (Array.isArray(before.images) && before.images.length && !(Array.isArray(incoming.images) && incoming.images.length)) out.images = before.images;
   return out;
 };
-const maxCursors = (before: Record<string, string> | undefined, next: Record<string, string>) => { const out = { ...before }; for (const [key, value] of Object.entries(next)) if (!out[key] || Number(value) > Number(out[key])) out[key] = value; return out; };
 const mergeTask = (before: Record<string, unknown>, next: Record<string, unknown>) => {
   const out: Record<string, unknown> = { ...before, ...next };
   for (const key of ['revisions', 'reports', 'assessments', 'sorties']) {
