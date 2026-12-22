@@ -29,7 +29,6 @@ fn fault_path(
         .join(place)
 }
 
-// An empty message records a success.
 pub(super) fn first_notice(
     provider: &str,
     session: Option<&str>,

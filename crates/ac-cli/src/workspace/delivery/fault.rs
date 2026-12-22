@@ -57,13 +57,18 @@ pub(super) fn stop_limit(session: &str, identity: &str, unanswered: &[String]) -
     } else {
         0
     };
+    let unnamed: Vec<&str> = unanswered
+        .iter()
+        .map(String::as_str)
+        .filter(|item| !told.contains(item))
+        .collect();
     let limit = if count < 3 {
         Limit::Block
-    } else if unanswered.iter().any(|item| !told.contains(&item.as_str())) {
-        told = unanswered.iter().map(String::as_str).collect();
-        Limit::Tell
-    } else {
+    } else if unnamed.is_empty() {
         Limit::Quiet
+    } else {
+        told.extend(unnamed);
+        Limit::Tell
     };
     let next = count.saturating_add(1).min(4);
     let mut text = format!("{identity} {next}\n");

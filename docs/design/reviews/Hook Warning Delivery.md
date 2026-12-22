@@ -96,7 +96,7 @@ Post-header failures other than a stall, remote proxies and concurrent marker ra
 While the reply check succeeded, “Workspace input check failed. Controller timed out after 2 seconds.” returned after ordinary tool calls.
 The input claim was the one failure that [ask](../../../crates/ac-cli/src/workspace/delivery/hook.rs) reported without recording it as a fault, so every slow claim warned again.
 Recording it alone would still repeat, because a slow controller answers some claims between timeouts and each success cleared the memory.
-A timeout now ends only at a success with no recorded timeout in the preceding ten minutes. Other failures still end at the next success.
+A timeout now ends only at a success with no recorded timeout in the preceding ten minutes. Other failures then still ended at the next success, until the one forgetting rule below.
 At Stop this failure no longer asks for the continuation described above. The claim may have taken effect, the hook does not send it again, and an extra turn cannot settle it.
 The [process test](../../../crates/ac-cli/src/workspace/command_test/hook_input_fault.rs) alternates timeouts and answers, then checks recovery, recurrence, one request per hook and an uninterrupted Stop.
 A recurrence stays hidden when the only successes came within ten minutes of the last sighting. The slow read itself is outside this repair.

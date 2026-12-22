@@ -1,6 +1,6 @@
 use super::{
     OWN, begun, check_warning,
-    hook_fault::{age, told},
+    hook_fault::{age, copy_dir, told},
     hook_in, said,
 };
 
@@ -175,4 +175,61 @@ fn a_refusal_alternating_with_successes_is_told_once() {
     for status in [200, 409, 200, 409] {
         assert_eq!(call(status), "", "{status}");
     }
+}
+
+#[test]
+fn a_shrunk_and_restored_unanswered_set_does_not_name_the_limit_again() {
+    let (mut w, _stand, good) = begun("claude", vec![]);
+    super::bind_main(&w);
+    w.apply("second", "commander", json!({"operation":"open","title":"Second","body":"Body","requirements":"x","session":"worker-a","consumer":"commander"}));
+    w.stop();
+    w.start();
+    let _ = super::handed(&w);
+    let other = w.show()["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_owned())
+        .find(|id| *id != good)
+        .unwrap();
+    let run = w.directory.path().join("run/agent-company");
+    let partial = w.directory.path().join("shrinking");
+    std::fs::create_dir_all(partial.join("agent-company/pending")).unwrap();
+    std::fs::copy(
+        run.join("pending").join(OWN),
+        partial.join("agent-company/pending").join(OWN),
+    )
+    .unwrap();
+    let route = |thread: &str| {
+        copy_dir(
+            &run.join("replies").join(thread),
+            &partial.join("agent-company/replies").join(thread),
+        );
+    };
+    let stop = || {
+        said(hook_in(
+            &w,
+            "Stop",
+            json!({"stop_hook_active":false}),
+            &partial,
+        ))
+    };
+    let limit = |output: &str| told(output).is_some_and(|m| m.contains("Stop limit reached"));
+    let blocks = || {
+        for _ in 0..3 {
+            let output: Value = serde_json::from_str(&stop()).unwrap();
+            assert_eq!(output["decision"], "block", "{output}");
+        }
+    };
+    route(&good);
+    route(&other);
+    blocks();
+    assert!(limit(&stop()));
+    std::fs::remove_dir_all(partial.join("agent-company/replies").join(&other)).unwrap();
+    blocks();
+    let shrunk = stop();
+    assert!(!limit(&shrunk), "{shrunk}");
+    route(&other);
+    blocks();
+    assert_eq!(stop(), "", "every message here was already named");
 }
