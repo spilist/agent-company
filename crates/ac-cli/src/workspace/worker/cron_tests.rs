@@ -262,3 +262,74 @@ fn an_endless_turn_meets_the_wall_bound() {
     .unwrap();
     assert_eq!(ended, Ended::Wall);
 }
+
+#[test]
+fn stall_helper() {
+    let Some(root) = std::env::var_os("AC_STALL_TEST_ROOT") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    let claim = crate::slots::claim(&root.join("repo"), "cron2-t:claude", "HEAD").unwrap();
+    let log = root.join("log");
+    fs::write(&log, "").unwrap();
+    let mut silent = Command::new("sleep").arg("30").spawn().unwrap();
+    let launcher = i32::try_from(silent.id()).unwrap();
+    let mut check = stall_check(
+        claim["token"].as_str().unwrap().to_owned(),
+        PathBuf::from(claim["tree"].as_str().unwrap()),
+        root.join("record"),
+        log,
+        1000,
+    );
+    let now = u64::try_from(std::time::UNIX_EPOCH.elapsed().unwrap().as_millis()).unwrap();
+    let first = check(launcher, now);
+    let second = check(launcher, now + 61_000);
+    silent.kill().unwrap();
+    silent.wait().unwrap();
+    assert_eq!(
+        (first, second),
+        (false, true),
+        "a baseline stops nothing and a second quiet sample does"
+    );
+}
+
+#[test]
+fn the_stall_check_of_a_real_turn_stops_a_silent_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=fixture",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "init",
+        ][..],
+    ] {
+        let status = Command::new("git").arg("-C").arg(&repo).args(args).status();
+        assert!(status.unwrap().success());
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "workspace::worker::cron::tests::stall_helper",
+            "--nocapture",
+        ])
+        .env("AC_STALL_TEST_ROOT", dir.path())
+        .env("AC_SLOTS", dir.path().join("slots"))
+        .env("AC_SLOT_COUNT", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

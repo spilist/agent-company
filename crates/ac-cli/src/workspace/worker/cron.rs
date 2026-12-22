@@ -1,6 +1,7 @@
 use super::cron_recovery::Disposition;
 use super::cron_work::Stopped;
 use super::*;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -320,7 +321,6 @@ pub(super) fn tick(
         .ok_or("Slot tree has no parent")?;
     let bound = u64::try_from(limits.stall.as_millis()).unwrap_or(u64::MAX);
     let group = super::cron_recovery::group_file(Path::new(&tree))?;
-    let mut checked = 0;
     let ended = run_bounded(
         command,
         &log,
@@ -332,29 +332,13 @@ pub(super) fn tick(
             }
             guard.take();
         },
-        |launcher, now| {
-            if now < checked + 1000 {
-                return false;
-            }
-            checked = now;
-            let claim = super::progress::Claim {
-                token: &token,
-                tree: Path::new(&tree),
-                record: record.clone(),
-                launcher: Some(launcher),
-                excluded: Vec::new(),
-                log: Some(log.clone()),
-                turn: None,
-                started: None,
-                sortie: None,
-            };
-            super::progress::confirm_stop(
-                super::progress::observe(&claim, None, now).ok(),
-                || super::progress::observe_now(&claim, now + 1).ok(),
-                now + 1,
-                bound,
-            )
-        },
+        stall_check(
+            token.clone(),
+            PathBuf::from(&tree),
+            record,
+            log.clone(),
+            bound,
+        ),
     );
     guard.take();
     let limit = match &ended {
@@ -380,6 +364,39 @@ pub(super) fn tick(
             Err(error) => Some(error.to_string()),
         },
     }))
+}
+
+fn stall_check(
+    token: String,
+    tree: PathBuf,
+    record: PathBuf,
+    log: PathBuf,
+    bound: u64,
+) -> impl FnMut(i32, u64) -> bool {
+    let mut checked = 0;
+    move |launcher, now| {
+        if now < checked + 1000 {
+            return false;
+        }
+        checked = now;
+        let claim = super::progress::Claim {
+            token: &token,
+            tree: &tree,
+            record: record.clone(),
+            launcher: Some(launcher),
+            excluded: Vec::new(),
+            log: Some(log.clone()),
+            turn: None,
+            started: None,
+            sortie: None,
+        };
+        super::progress::confirm_stop(
+            super::progress::observe(&claim, None, now).ok(),
+            || super::progress::observe_now(&claim, now + 1).ok(),
+            now + 1,
+            bound,
+        )
+    }
 }
 
 #[cfg(test)]
