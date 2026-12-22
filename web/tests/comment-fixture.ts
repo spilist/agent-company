@@ -16,6 +16,11 @@ export async function toAnswer(page: Page) {
   await pane(page).getByRole('button', { name: /^Answer the decision/ }).click();
   await expect(pane(page).getByRole('form', { name: 'Decision answer composer', exact: true })).toBeVisible();
 }
+/** The same input, turned back to the conversation by the person. */
+export async function toMessage(page: Page) {
+  await pane(page).getByRole('button', { name: /^(Write a message|Message · )/ }).click();
+  await expect(message(page)).toBeVisible();
+}
 /** The composer's send button, whatever it currently says it sends. */
 export const send = (page: Page) => pane(page).locator('button.send');
 

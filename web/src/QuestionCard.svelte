@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { shiftConversation, syncConversationLayout } from './reading.ts';
   import { answerTarget } from './answer-target.svelte.ts';
-  import { answerDraft, answerKey, uploads } from './drafts.svelte.ts';
+  import { answerKey, read, uploads } from './drafts.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
   import Notice from './Notice.svelte';
   import { actorName, hasGrounds, type Listing, type Question, type Target } from './workspace.ts';
@@ -35,7 +35,7 @@
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
   const adding = $derived(uploads.get(answerKey(question.id)));
-  const saved = () => { const { body, images } = answerDraft(question.id, data.actor); return body || images.length; };
+  const saved = () => { const { body, images } = read(answerKey(question.id), data.actor); return body || images.length; };
   $effect(() => {
     if (reading?.id !== id) return;
     showGrounds = true;
@@ -93,7 +93,7 @@
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}
     <p class="muted">Answers close this decision. Main reviews comments. Notes keep it open.</p>
-    <div class="options" class:pinned bind:this={options}>{#each question.options as option}<button disabled={disabled || !!adding?.total} onclick={() => void answers?.answer(option, question)}>{option}</button>{/each}</div>
+    <div class="options" class:pinned bind:this={options}>{#each question.options as option}<button disabled={disabled || !!answers?.settling || !!adding?.total} onclick={() => void answers?.answer(option, question)}>{option}</button>{/each}</div>
     {#if adding?.total && answers?.id !== question.id}<Notice id="composer-uploading" class="muted">The choices wait for the image on your answer: uploading {adding.index} of {adding.total}…</Notice>{/if}
     {/if}
   {/if}

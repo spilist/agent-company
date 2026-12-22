@@ -329,6 +329,33 @@ async function login(page: Page, f: Fixture, token = f.token) {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
 }
 
+test('a poll that a tap overtakes is given up without a failure', async ({ browser }) => {
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: BODY, options: ['Installation only'], respondent: 'commander', grounds: GROUNDS, affects: [], supersedes: null })).key as string;
+    const touch = await phone.newPage();
+    await login(touch, f);
+    const card = touch.locator(`[data-decision="${id}"]`);
+    await card.getByRole('link', { name: 'Read grounds' }).tap();
+    const answer = card.getByRole('button', { name: 'Answer in the conversation ↗', exact: true });
+    await expect(answer).toBeVisible();
+    const reads = recordState(touch), polled = Promise.withResolvers<void>();
+    await touch.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] !== 'first') return route.continue();
+      polled.resolve();
+    });
+    await polled.promise;
+    await answer.tap();
+    await expect(touch.getByRole('form', { name: 'Decision answer composer', exact: true })).toBeVisible();
+    await expectState(reads, 'board');
+    expect(reads[0]!.cancelled).toBe(true);
+  } finally { await phone.close(); await f.close(); }
+});
+
 test('a phone first reads only its decisions and boards, and the rest when it is asked for', async ({ page, browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();

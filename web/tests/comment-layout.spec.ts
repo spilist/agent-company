@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { Fixture } from './workspace-fixture.ts';
-import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer } from './comment-fixture.ts';
+import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 const box = async (target: Locator) => (await target.boundingBox())!;
@@ -212,8 +212,10 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await opinion.fill('Not today.');
       await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
       await expect.poll(async () => (await f.state()).questions.find(q => q.thread === thread)?.state).toBe('answered');
+      await expect(opinion).toHaveValue('');
+      await expect(answering.getByText('This decision is answered.')).toBeVisible();
+      await toMessage(page);
       await expect(answering).toHaveCount(0);
-      await expect(writing).toBeVisible();
       await expect(message(page)).toHaveValue('Words not yet sent');
       expect(await rect(writing)).toEqual(where);
     } finally { await context.close(); await f.close(); }
@@ -287,7 +289,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       expect(await shape(answering), 'the decision answer has the same frame shape as the top-level request').toEqual(requestShape);
       await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
       const writing = pane(page).getByRole('form', { name: 'Message composer', exact: true });
-      await expect(writing).toBeVisible();
+      await toMessage(page);
       expect(await shape(writing), 'Message has the same frame shape as the top-level request').toEqual(requestShape);
       expect(await bottom(writing, pane(page)), 'Message ends at the bottom of its pane').toBeLessThanOrEqual(1);
       expect((await writing.boundingBox())!.y + (await writing.boundingBox())!.height).toBeLessThanOrEqual(height);
@@ -624,7 +626,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const element = await theInput(page), place = await box(answerSend(page));
       if (how === 'answered') await closed(question);
       else await ask('Ship it tomorrow?', ['Tomorrow'], question);
-      const told = pane(page).getByRole('status').filter({ hasText: how === 'answered' ? 'This decision is already answered.' : 'A new question replaced this decision.' });
+      const told = pane(page).getByRole('status').filter({ hasText: how === 'answered' ? 'This decision is answered.' : 'A new question replaced this decision.' });
       await expect(told).toBeVisible();
       expect(await isInput(page, element)).toBe(true);
       await type(page, 'so');
@@ -643,6 +645,8 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       } else {
         await press(page, 'Send as a message');
         await expect.poll(said).toEqual([...before, 'becauseso']);
+        await expect(answerInput(page)).toHaveValue('');
+        await toMessage(page);
         await expect(message(page)).toHaveValue('');
       }
     } finally { await f.close(); }
@@ -676,6 +680,175 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.close(); }
   });
 
+  const twice = async (page: Page, target: Locator) => { const place = await box(target); await at(page, place); await page.waitForTimeout(250); await at(page, place); };
+  const quiet = (page: Page) => page.waitForTimeout(1500);
+
+  test('reload and Back keep the input on what the person last chose, and a decision opened anew turns it again', async ({ page }) => {
+    const { f, ask, said, decision } = await conversation(page);
+    try {
+      const question = await ask();
+      await open(page, 'Alpha plan');
+      const plain = page.url(), named = `${plain}?decision=${question}`;
+      await page.goto(named);
+      await expect(answerInput(page)).toBeVisible();
+      await press(page, 'Close conversation');
+      await open(page, 'Alpha plan');
+      await message(page).fill('For main: ');
+      await message(page).blur();
+      await page.goBack();
+      await page.goBack();
+      await expect(message(page), 'an address opened before the choice does not undo it').toHaveValue('For main: ');
+      expect(page.url()).toBe(plain);
+      await page.goto(named);
+      await expect(answerInput(page), 'a link opened anew does').toBeVisible();
+      await toMessage(page);
+      expect(page.url()).toBe(plain);
+      await page.reload();
+      await expect(message(page)).toHaveValue('For main: ');
+      await at(page, await box(message(page)));
+      await message(page).press('End');
+      await page.keyboard.type('what does it cost?');
+      await send(page).click();
+      await expect.poll(said).toEqual(['Alpha plan', 'For main: what does it cost?']);
+      expect(await decision()).toBe('yours');
+    } finally { await f.close(); }
+  });
+
+  for (const how of ['Send answer ↗', 'Later', 'Comment', 'Send'] as const) test(`a double tap on ${how} sends once and leaves the input where it was`, async ({ page }, info) => {
+    const { f, thread, ask, said, decision } = await conversation(page, ['Alpha plan', 'Beta plan']);
+    try {
+      const other = (await f.state()).threads.find(t => t.id !== thread)!.id;
+      await ask();
+      await open(page, 'Alpha plan');
+      if (how !== 'Send') {
+        await f.keep('commander', '0f8fad5b-d9cb-469f-a165-70867728950e', 0, { operation: 'comment', thread: other, body: 'Written elsewhere' });
+        await message(page).fill('UNFINISHED');
+      }
+      await toAnswer(page);
+      await write(page, 'Because');
+      if (how === 'Send') { await hide(page); await toMessage(page); await message(page).fill('Because'); }
+      await expect(pane(page).getByRole('button', { name: how, exact: true })).toBeEnabled();
+      await twice(page, pane(page).getByRole('button', { name: how, exact: true }));
+      await quiet(page);
+      expect(await said()).toEqual(['Alpha plan', how === 'Later' ? 'Later\n\nBecause' : 'Because']);
+      expect((await f.state()).comments.filter(c => c.thread === other && c.actor === 'commander')).toHaveLength(1);
+      const answered = how === 'Send answer ↗' || how === 'Later';
+      expect(await decision()).toBe(answered ? 'answered' : 'yours');
+      if (how === 'Send') { await expect(message(page)).toHaveValue(''); return; }
+      await expect(answerInput(page)).toHaveValue('');
+      await expect(answerSend(page)).toBeDisabled();
+      if (answered) await expect(pane(page).getByText('This decision is answered.')).toBeVisible();
+      await shot(page, info, `w${width}-after-${how.split(' ')[0]!.toLowerCase()}`);
+      if (await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).count()) await hide(page);
+      await toMessage(page);
+      await expect(message(page)).toHaveValue('UNFINISHED');
+    } finally { await f.close(); }
+  });
+
+  test('a double tap on the control that turns the input turns it once', async ({ page }) => {
+    const { f, ask } = await conversation(page);
+    try {
+      await ask();
+      await open(page, 'Alpha plan');
+      const answer = pane(page).getByRole('button', { name: 'Answer the decision', exact: true }), back = pane(page).getByRole('button', { name: 'Write a message', exact: true });
+      await expect(answer).toBeEnabled();
+      await twice(page, answer);
+      await expect(back).toBeEnabled();
+      await twice(page, back);
+      await expect(answer).toBeEnabled();
+      await expect(message(page)).toBeVisible();
+    } finally { await f.close(); }
+  });
+
+  test('a tap that opens a conversation cannot also send or choose what appears under it', async ({ page }) => {
+    const { f, ask, said, decision } = await conversation(page);
+    try {
+      await ask();
+      await open(page, 'Alpha plan');
+      await message(page).fill('UNFINISHED');
+      await expect(choice(page)).toBeAttached();
+      await press(page, 'Close conversation');
+      const note = page.getByRole('button', { name: 'Open conversation: Alpha plan', exact: true }).or(page.getByRole('link', { name: 'Open conversation: Alpha plan', exact: true }));
+      const met = await note.evaluate(async el => {
+        (el as HTMLElement).click();
+        for (;;) {
+          const found = [...document.querySelectorAll<HTMLButtonElement>('.pane > .composer .send, .pane .options button')];
+          if (found.length === 3) { const off = found.map(button => button.disabled); for (const button of found) button.click(); return off; }
+          await new Promise(requestAnimationFrame);
+        }
+      });
+      expect(met).toEqual([true, true, true]);
+      await expect(send(page)).toBeEnabled();
+      await quiet(page);
+      expect(await said()).toEqual(['Alpha plan']);
+      expect(await decision()).toBe('yours');
+    } finally { await f.close(); }
+  });
+
+  test('words sent for a decision are never called unsent, whoever sent them and wherever the input is', async ({ page }) => {
+    const { f, ask, said } = await conversation(page);
+    try {
+      let question = await ask();
+      await open(page, 'Alpha plan');
+      const settled = async () => { await expect(answerInput(page)).toHaveCount(0); await expect(pane(page).getByRole('button', { name: /not sent yet/ })).toHaveCount(0); };
+      // The input turns away while the answer is on its way.
+      await toAnswer(page);
+      await answerInput(page).fill('First reason');
+      let arrive = () => {};
+      const held = new Promise<void>(done => { arrive = done; });
+      await page.route('**/api/commands', async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
+      await press(page, 'Send answer ↗');
+      await toMessage(page);
+      arrive();
+      await expect(choice(page)).toHaveCount(0);
+      await settled();
+      // A comment whose receipt was lost is retried after the input turned away.
+      question = await ask('Second?');
+      await toAnswer(page);
+      await answerInput(page).fill('Second reason');
+      await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('connectionreset'); }, { times: 1 });
+      await press(page, 'Comment');
+      const retry = pane(page).getByRole('button', { name: 'Retry saved submission', exact: true });
+      await expect(retry).toBeVisible();
+      await toMessage(page);
+      await retry.click();
+      await expect(retry).toHaveCount(0);
+      await settled();
+      // The installed page kept the words that went with a choice.
+      await press(page, 'Later');
+      await expect(choice(page)).toHaveCount(0);
+      await page.evaluate(key => localStorage.setItem(key, 'Later'), `ac.answer.${question}`);
+      await page.reload();
+      await expect(message(page)).toBeVisible();
+      await settled();
+      await page.evaluate(key => localStorage.setItem(key, 'Never sent'), `ac.answer.${question}`);
+      await page.reload();
+      await expect(pane(page).getByRole('button', { name: 'Words for a closed decision · not sent yet', exact: true })).toBeVisible();
+      expect(await said()).toEqual(['Alpha plan', 'First reason', 'Second reason', 'Later']);
+    } finally { await f.closeRouted(page); }
+  });
+
+  test('only the question that replaced a decision takes its words, and the keyboard leaves no way to turn by accident', async ({ page }, info) => {
+    const { f, ask, closed } = await conversation(page);
+    try {
+      const question = await ask('이번 분기 안에 결제 화면을 새 구조로 옮기면서 저장된 카드 정보를 그대로 유지할지 결정해 주세요.');
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await write(page, 'because');
+      const input = await box(answerInput(page));
+      if (touch) {
+        await expect(pane(page).getByRole('button', { name: /^(Write a message|Message · )/ })).toHaveCount(0);
+        for (const [x, y] of [[input.width - 50, 2], [input.width - 50, -8], [50, -8]] as const) { await page.touchscreen.tap(input.x + x, input.y + y); await expect(answerInput(page)).toHaveValue('because'); }
+        await shot(page, info, `w${width}-answer-keyboard`);
+      } else expect((await box(pane(page).getByRole('button', { name: 'Write a message', exact: true }))).y).toBeLessThan(input.y - 40);
+      await closed(question);
+      await ask('An unrelated question?', ['Yes']);
+      await expect(pane(page).getByRole('button', { name: 'Yes', exact: true })).toBeAttached();
+      await expect(pane(page).getByRole('button', { name: 'Send as a message', exact: true })).toBeVisible();
+      await expect(pane(page).getByRole('button', { name: 'Answer the new question', exact: true })).toHaveCount(0);
+    } finally { await f.close(); }
+  });
+
   test('an answer sent as its decision closes elsewhere is refused with its words kept', async ({ page }) => {
     const { f, ask, thread, said } = await conversation(page);
     try {
@@ -688,7 +861,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
         await route.continue();
       }, { times: 1 });
       await answerSend(page).click();
-      await expect(pane(page).getByText('This decision is already answered.')).toBeVisible();
+      await expect(pane(page).getByText('This decision is answered.')).toBeVisible();
       await expect(answerInput(page)).toHaveValue('Because of cost');
       expect(await said()).toEqual(['Alpha plan', 'Later']);
     } finally { await f.closeRouted(page); }
@@ -732,6 +905,23 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
 test.describe('at a desk', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
+  test('an unsent answer stays where the earlier page reads it', async ({ page }) => {
+    const { f, ask } = await conversation(page);
+    try {
+      const question = await ask();
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answerInput(page).fill('{ my words }');
+      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
+      await expect(pane(page).locator('.thumb img')).toBeVisible();
+      const stored = () => page.evaluate(id => [localStorage.getItem(`ac.answer.${id}`), JSON.parse(localStorage.getItem(`ac.answer.images.commander.${id}`) ?? '[]').length], question);
+      await expect.poll(stored).toEqual(['{ my words }', 1]);
+      await page.reload();
+      await expect(answerInput(page)).toHaveValue('{ my words }');
+      await expect(pane(page).locator('.thumb img')).toBeVisible();
+    } finally { await f.close(); }
+  });
+
   test('an answer saved by the earlier page is shown whole when its decision card opens it', async ({ page }) => {
     const { f, ask } = await conversation(page);
     try {
@@ -768,7 +958,7 @@ test.describe('at a desk', () => {
       await whole('decision target');
       await answerInput(page).fill('Because');
       await closed(question);
-      await expect(pane(page).getByText('This decision is already answered.')).toBeVisible();
+      await expect(pane(page).getByText('This decision is answered.')).toBeVisible();
       await whole('closed target');
     } finally { await context.close(); await f.close(); }
   });
@@ -849,8 +1039,8 @@ test.describe('at a desk', () => {
       await expect(answerInput(page)).toHaveValue('Because of cost');
       await pane(page).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
       await expect.poll(decision).toBe('answered');
-      await expect(message(page)).toBeVisible();
-      await expect(answerInput(page)).toHaveCount(0);
+      await expect(answerInput(page)).toHaveValue('');
+      await expect(answerSend(page)).toBeDisabled();
     } finally { await f.closeRouted(page); }
   });
 

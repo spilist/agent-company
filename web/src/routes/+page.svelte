@@ -20,6 +20,7 @@
   import RailPanelView from '../RailPanel.svelte';
   import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
   import QuestionCard from '../QuestionCard.svelte';
+  import { chosen } from '../answer-target.svelte.ts';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
@@ -69,7 +70,7 @@
   const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, activeSubmission) : []);
   const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
   const readerNav = readerRoute(), readingPage = $derived(readerNav.active);
-  let landing = $state<string[] | null>(null), lost = $state(false), showCompany = $state(false), filesRepo = $state('');
+  let visited = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type !== 'navigate'; let landing = $state<string[] | null>(null), lost = $state(false), showCompany = $state(false), filesRepo = $state('');
   let settings = $state<AppSettings>(loadLocalSettings());
   function updateSettings(next: AppSettings) { settings = next; saveLocalSettings(next); if (data?.overlord) void pushSettingsToHosts([data.overlord], next); }
   let wipLimit = $state<number>(), wipReason = $state('');
@@ -350,8 +351,10 @@
     dismissPanel();
     const known = segmentOf(data!, parts[0]) === 'repository';
     const [slug, board, id] = known ? parts : ['', ...parts];
-    const query = new URLSearchParams(location.search); const decision = query.get('decision');
+    const query = new URLSearchParams(location.search), asked = query.get('decision');
     const thread = id ? data!.threads.find(t => t.id === id) : undefined;
+    // An address the person comes back to gives way to what they turned the input to since; a link or notification just opened does not.
+    const decision = asked && (!visited || !thread || [null, asked].includes(chosen(thread.id))) ? asked : null;
     const found = !!board && data!.boards.list.some(b => b.key === board && (!slug || b.repository === slug));
     lost = id ? !thread : !!board && !found;
     if (thread) { open(thread.id, decision ?? undefined); zoomed = placeOf(data!, thread); repo = repositoryOf(data!, zoomed); }
@@ -370,7 +373,7 @@
     loaded = true; reconnect('normal');
     const wake = () => { if (!document.hidden) reconnect('normal'); };
     const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
-    const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if ((scope || intent?.kind === 'scope') && !landing.length && !location.search) { landing = null; selected = ''; zoomed = ''; leaveScope(); } else if (landing.length || location.search) need(undefined, false, scopeFor(scopeOfPath(landing)), threadOfPath(landing) || undefined); } };
+    const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { visited = true; landing = here(); if ((scope || intent?.kind === 'scope') && !landing.length && !location.search) { landing = null; selected = ''; zoomed = ''; leaveScope(); } else if (landing.length || location.search) need(undefined, false, scopeFor(scopeOfPath(landing)), threadOfPath(landing) || undefined); } };
     const pushed = (event: MessageEvent) => {
       const message = pushTargetMessage(event); if (!message) return;
       const matches = !!token && !needsLogin && !readingPage && pushTargetMatches(message.target, root, location.origin, location.pathname, address);
