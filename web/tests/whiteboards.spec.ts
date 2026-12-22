@@ -498,3 +498,29 @@ test.describe('access key form', () => {
     } finally { await f.closeRouted(page); }
   });
 });
+
+test('a rejected stored key is named at once and offered again while the identity read cannot connect', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await page.route('**/api/identity', route => route.abort('connectionrefused'));
+    await page.route('**/__stored__', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+    await f.openAuthenticated(page, '/agent-company/');
+    await page.goto(f.origin + '/__stored__');
+    await page.evaluate(good => { for (const key of Object.keys(sessionStorage)) if (sessionStorage.getItem(key) === good) sessionStorage.setItem(key, 'no-longer-valid'); }, f.token);
+    await page.goto(f.origin + '/agent-company/');
+    const told = page.getByText('The access key was not accepted.');
+    await expect(told).toBeVisible();
+    const offer = page.getByRole('button', { name: 'Enter an access key', exact: true });
+    await expect(offer).toBeVisible({ timeout: 4000 });
+    await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+    await offer.click();
+    await page.getByLabel('Access key', { exact: true }).fill('also-wrong');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(told).toBeVisible();
+    await page.getByLabel('Access key', { exact: true }).fill(f.token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'New request', exact: true })).toBeVisible();
+    await expect(told).toHaveCount(0);
+  } finally { await f.closeRouted(page); }
+});
