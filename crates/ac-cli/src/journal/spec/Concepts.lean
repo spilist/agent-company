@@ -323,8 +323,8 @@ def syncs : List Sync := [
     "Before choosing work and after a turn, the wake tries to return each task conversation the session still holds whose task is " ++
       phasesWhere AcWorker.cronReturn ++ ".", .lean ``AcWorker.cronReturn⟩,
   ⟨"message-wakes", "conversation.comment", "wake.select",
-    "An unread message from the commander or main, written or amended after the take, lets the wake continue the session’s own task in these phases: " ++ phasesWhere (AcWorker.cronResume · · true) ++
-      ". A message already offered in one resumed turn wakes a waiting task no more. Open prerequisites that a wait names still hold it. Without such a message the phases are: " ++ phasesWhere (AcWorker.cronResume · · false) ++ ".", .lean ``AcWorker.cronResume⟩,
+    "An unread message from anyone but the session, written or amended after the take, lets the wake continue the session’s own task in these phases: " ++ phasesWhere (AcWorker.cronResume · · true) ++
+      ". A message offered in three resumed turns wakes a waiting task no more. Open prerequisites that a wait names still hold it. Without such a message the phases are: " ++ phasesWhere (AcWorker.cronResume · · false) ++ ".", .lean ``AcWorker.cronResume⟩,
   ⟨"relay-enters-thread", "memory.relay", "conversation.comment",
     "A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations.",
     .code "crates/ac-cli/src/workspace/owed_messages.rs"⟩,

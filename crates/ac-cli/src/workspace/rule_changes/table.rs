@@ -8,7 +8,6 @@ use super::{Result, Samples};
 type Rows = BTreeMap<String, Vec<Value>>;
 
 pub(super) const RESULT_WIDTH: usize = 270;
-const CASE_WIDTH: usize = 460;
 const DETAIL_ROWS: usize = 12;
 const WHOLE_BYTES: usize = 4000;
 const LISTED_WIDTH: usize = 480;
@@ -148,10 +147,14 @@ impl Section<'_> {
         self.written(&shown, false)
     }
 
+    fn quiet(&self) -> bool {
+        let changed = |c: &Change| c.kind == Kind::ResultsChanged || c.unseen;
+        !self.changes.iter().any(changed)
+    }
+
     fn compact(&self) -> String {
         let none: Vec<&[String]> = vec![&[]; self.changes.len()];
-        let results = |change: &Change| change.kind == Kind::ResultsChanged;
-        let quiet = self.compared > 0 && !self.changes.iter().any(results);
+        let quiet = self.compared > 0 && self.quiet();
         let compared = self.compared;
         let quiet = quiet.then(|| format!("※ 비교한 규칙 {compared}개에서 바뀐 결과 없음"));
         let files = self.generated.len();
@@ -205,9 +208,12 @@ impl Section<'_> {
         let mut uncompared: usize = self.unsampled.iter().map(Vec::len).sum();
         let (mut changed, mut named) = (0, Vec::new());
         for (change, rows) in self.changes.iter().zip(shown) {
+            let apart = change.unseen && change.kind != Kind::ResultsChanged;
             if !change.actions.is_empty() {
                 named.extend(change.actions.iter().skip(rows.len()).cloned());
-            } else if rows.is_empty() && change.all.is_empty() {
+            } else if rows.is_empty() && apart && !change.summary.is_empty() {
+                named.push(rule_label(&change.name));
+            } else if rows.is_empty() && (apart || change.all.is_empty()) {
                 uncompared += 1;
             } else if rows.is_empty() {
                 changed += 1;
@@ -240,10 +246,7 @@ impl Section<'_> {
             }
             (count > 0).then(|| format!("※ {text} {count}개{list}"))
         };
-        let quiet = !self
-            .changes
-            .iter()
-            .any(|change| change.kind == Kind::ResultsChanged);
+        let quiet = self.quiet();
         let mut parts = Vec::new();
         if quiet && self.compared > 0 {
             let compared = self.compared;
@@ -320,6 +323,7 @@ fn rows(text: &str) -> Result<Rows> {
 fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
     let mut detail = Vec::new();
     let mut listed = Vec::new();
+    let mut aside = [Vec::new(), Vec::new()];
     let (mut moved, mut fresh) = (Vec::new(), Vec::new());
     let mut first = None;
     let mut named = Vec::new();
@@ -349,6 +353,10 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
             (was, now) => {
                 inputs += 1;
                 if !LISTS_ITSELF.contains(&name) {
+                    if let Some(result) = was.or(now) {
+                        let result = excerpt(&result_label(name, result), 0, limit);
+                        aside[usize::from(was.is_none())].push((case, result));
+                    }
                     continue;
                 }
                 let missing = if was.is_none() {
@@ -379,6 +387,36 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
         return None;
     }
     let unseen = inputs > listed.len();
+    let sides = aside[0].len() + aside[1].len();
+    let moved_inputs = results == 0 && aside.iter().all(|side| !side.is_empty());
+    let mut sampled = None;
+    if moved_inputs && sides <= DETAIL_ROWS {
+        let cells = aside.each_ref().map(|side| {
+            let text = side
+                .iter()
+                .map(|(case, result)| format!("{case}: {result}"));
+            escaped(&excerpt(
+                &text.collect::<Vec<_>>().join(", "),
+                0,
+                RESULT_WIDTH,
+            ))
+        });
+        for (old, (case, result)) in (aside.into_iter().enumerate())
+            .flat_map(|(at, side)| side.into_iter().map(move |row| (at == 0, row)))
+        {
+            let apart = String::from("비교 안 함");
+            listed.push(if old {
+                (case, result, apart)
+            } else {
+                (case, apart, result)
+            });
+        }
+        let label = escaped(&rule_label(name));
+        let [was, now] = cells;
+        sampled = Some(format!(
+            "| {label} | 입력이 달라 비교 안 함 | {was} | {now} |\n"
+        ));
+    }
     detail.append(&mut listed);
     let all = marked(name, &detail);
     let detail = if name == ACTION_RULE || detail.len() > DETAIL_ROWS || unseen && results == 1 {
@@ -410,7 +448,7 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
         };
         moved.iter().map(short).unzip()
     } else {
-        (Vec::new(), summary.into_iter().collect())
+        (Vec::new(), sampled.or(summary).into_iter().collect())
     };
     Some(Change {
         name: name.into(),
@@ -425,70 +463,4 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
         actions,
         unseen,
     })
-}
-
-fn marked(name: &str, rows: &[(String, String, String)]) -> Vec<String> {
-    let parts: Vec<Vec<String>> = rows
-        .iter()
-        .map(|(case, _, _)| {
-            let case = excerpt(case, 0, CASE_WIDTH);
-            let split = if case.contains(" · ") { " · " } else { ", " };
-            case.split(split).map(escaped).collect()
-        })
-        .collect();
-    let differs = |at: usize| parts.iter().any(|other| other.get(at) != parts[0].get(at));
-    let longest = parts.iter().map(Vec::len).max().unwrap_or(0);
-    let telling = (0..longest).filter(|at| differs(*at)).count() == 1;
-    rows.iter()
-        .zip(&parts)
-        .map(|((case, was, now), own)| {
-            let split = if case.contains(" · ") { " · " } else { ", " };
-            let marked = own.iter().enumerate().map(|(at, part)| {
-                if telling && differs(at) {
-                    format!("**{part}**")
-                } else {
-                    part.clone()
-                }
-            });
-            row(name, &marked.collect::<Vec<_>>().join(split), was, now)
-        })
-        .collect()
-}
-
-fn row(name: &str, case: &str, was: &str, now: &str) -> String {
-    let label = escaped(&rule_label(name));
-    let (was, now) = (escaped(was), changed_items(was, now));
-    format!("| {label} | {case} | {was} | {now} |\n")
-}
-
-fn differing(name: &str, was: &Value, now: &Value) -> (String, String) {
-    let mut labels = match (was.as_array(), now.as_array()) {
-        (Some(old), Some(new)) if name == ACTION_RULE && old.len() == new.len() => {
-            let changed = |at: usize| old[at] != new[at];
-            (action_rule(old, changed), action_rule(new, changed))
-        }
-        _ => (result_label(name, was), result_label(name, now)),
-    };
-    if labels.0 == labels.1 {
-        labels = (was.to_string(), now.to_string());
-    }
-    let limit = result_width(name);
-    let common = labels
-        .0
-        .chars()
-        .zip(labels.1.chars())
-        .take_while(|(old, new)| old == new)
-        .count();
-    let start = if [&labels.0, &labels.1]
-        .iter()
-        .all(|label| width(label) <= limit)
-    {
-        0
-    } else {
-        common.saturating_sub(8)
-    };
-    (
-        excerpt(&labels.0, start, limit),
-        excerpt(&labels.1, start, limit),
-    )
 }

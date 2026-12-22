@@ -259,3 +259,23 @@ fn a_refusal_back_long_after_a_quick_success_is_told_again() {
         "a fault with no success since is the same one"
     );
 }
+
+#[test]
+fn a_warning_nobody_read_is_told_by_the_next_hook() {
+    let (w, _stand, _thread) = begun("claude", vec![]);
+    let endpoint = controller_whose_claims_answer(
+        Arc::new(AtomicU16::new(409)),
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicU16::new(200)),
+    );
+    let (runtime, _) = slow_runtime(&w, &endpoint);
+    let call = || hook_in(&w, "PostToolBatch", json!({}), &runtime);
+    let mut unread = call();
+    drop(unread.stdout.take());
+    assert!(!unread.wait().unwrap().success());
+    assert!(told(&said(call())).is_some_and(|text| text.contains("HTTP 409")));
+    assert_eq!(said(call()), "");
+}
+
+#[path = "hook_launcher.rs"]
+mod launched;

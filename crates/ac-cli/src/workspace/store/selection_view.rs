@@ -108,8 +108,7 @@ impl Reader {
                     .map(|t| t.id.as_str())
                     .collect();
                 let said = (threads.as_slice(), comments.as_slice());
-                let readers = (viewer, self.main.as_deref());
-                let unread = worker::selection::unread(task, &journal.tasks, said, readers);
+                let unread = worker::selection::unread(task, &journal.tasks, said, viewer);
                 (!threads.is_empty()).then(|| {
                     json!({"id": task.id, "state": task.state, "current_sortie": task.current_sortie,
                         "latest_report": task.latest_report,

@@ -93,7 +93,7 @@ pub(crate) fn unread(
     task: &Task,
     tasks: &[Task],
     (threads, comments): (&[&str], &[Comment]),
-    (viewer, main): (&str, Option<&str>),
+    viewer: &str,
 ) -> Vec<String> {
     if !prerequisites::message_continues(task, prerequisites::among(tasks)) {
         return Vec::new();
@@ -109,7 +109,6 @@ pub(crate) fn unread(
             let amended = c.amended.as_ref().and_then(|a| millis(&a.at));
             threads.contains(&c.thread.as_str())
                 && c.actor != viewer
-                && (c.actor == "commander" || c.main_at_write || Some(c.actor.as_str()) == main)
                 && millis(&c.recorded_at).max(amended) > taken
                 && !c.acknowledged_by.iter().any(|reader| reader == viewer)
         })

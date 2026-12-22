@@ -3,6 +3,7 @@ use super::table::RESULT_WIDTH;
 use serde_json::Value;
 
 const UNCOMPARED_WIDTH: usize = 210;
+pub(super) const CASE_WIDTH: usize = 460;
 pub(super) const ACTION_RULE: &str = "journal::action_rule";
 
 pub(super) fn case_label(rule: &str, args: &[Value]) -> String {
@@ -188,7 +189,7 @@ pub(super) fn action_cells(was: &Value, now: &Value) -> Option<(String, String)>
             found.map(text).collect::<Vec<_>>().join(", ")
         };
         let (removed, added) = (only(was, now), only(now, was));
-        if removed.is_empty() && added.is_empty() {
+        if removed.is_empty() && added.is_empty() && was.len() == now.len() {
             before.push("조건 순서".to_owned());
             after.push("조건 순서만 바뀜".to_owned());
             continue;
@@ -261,4 +262,70 @@ pub(super) fn some_of(items: &[String]) -> String {
         text = format!("{text} 외 {}개", items.len() - fitting);
     }
     text
+}
+
+pub(super) fn marked(name: &str, rows: &[(String, String, String)]) -> Vec<String> {
+    let parts: Vec<Vec<String>> = rows
+        .iter()
+        .map(|(case, _, _)| {
+            let case = excerpt(case, 0, CASE_WIDTH);
+            let split = if case.contains(" · ") { " · " } else { ", " };
+            case.split(split).map(escaped).collect()
+        })
+        .collect();
+    let differs = |at: usize| parts.iter().any(|other| other.get(at) != parts[0].get(at));
+    let longest = parts.iter().map(Vec::len).max().unwrap_or(0);
+    let telling = (0..longest).filter(|at| differs(*at)).count() == 1;
+    rows.iter()
+        .zip(&parts)
+        .map(|((case, was, now), own)| {
+            let split = if case.contains(" · ") { " · " } else { ", " };
+            let marked = own.iter().enumerate().map(|(at, part)| {
+                if telling && differs(at) {
+                    format!("**{part}**")
+                } else {
+                    part.clone()
+                }
+            });
+            row(name, &marked.collect::<Vec<_>>().join(split), was, now)
+        })
+        .collect()
+}
+
+pub(super) fn differing(name: &str, was: &Value, now: &Value) -> (String, String) {
+    let mut labels = match (was.as_array(), now.as_array()) {
+        (Some(old), Some(new)) if name == ACTION_RULE && old.len() == new.len() => {
+            let changed = |at: usize| old[at] != new[at];
+            (action_rule(old, changed), action_rule(new, changed))
+        }
+        _ => (result_label(name, was), result_label(name, now)),
+    };
+    if labels.0 == labels.1 {
+        labels = (was.to_string(), now.to_string());
+    }
+    let limit = result_width(name);
+    let common = labels
+        .0
+        .chars()
+        .zip(labels.1.chars())
+        .take_while(|(old, new)| old == new)
+        .count();
+    let start = if [&labels.0, &labels.1]
+        .iter()
+        .all(|label| width(label) <= limit)
+    {
+        0
+    } else {
+        common.saturating_sub(8)
+    };
+    (
+        excerpt(&labels.0, start, limit),
+        excerpt(&labels.1, start, limit),
+    )
+}
+
+pub(super) fn row(name: &str, case: &str, was: &str, now: &str) -> String {
+    let label = escaped(&rule_label(name));
+    let (was, now) = (escaped(was), changed_items(was, now));
+    format!("| {label} | {case} | {was} | {now} |\n")
 }

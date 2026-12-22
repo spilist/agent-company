@@ -18,6 +18,7 @@ pub(super) enum Mark {
     Refresh,
     Dispatch,
 }
+pub(crate) use fault::{RECEIPT, replay};
 pub use hook::{ask, hand, replies};
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
