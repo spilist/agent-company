@@ -21,6 +21,7 @@ pub(in crate::workspace::server) fn start(app: Arc<App>) {
                         app.overlord.as_ref().map(|(base, _)| base.as_str()),
                         &direct,
                         &app.push_lock,
+                        || app.views.announce("commander"),
                     )
                 };
                 let wait = match pass() {
