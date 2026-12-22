@@ -8,15 +8,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod keep;
 mod respond;
+pub(super) use keep::{follow, keep_open};
 pub(super) use respond::respond;
 
 const MAX_STALE: Duration = Duration::from_secs(600);
 const REBUILD_WAIT: Duration = Duration::from_millis(100);
-const DRAWN_WAIT: Duration = Duration::from_secs(2);
+const DRAWN_WAIT: Duration = Duration::from_secs(8);
 const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
-const WARM_EVERY: Duration = Duration::from_secs(60);
+const FOLLOWED: Duration = Duration::from_secs(15);
 
 type Failure = (StatusCode, Value);
 
@@ -102,6 +104,7 @@ struct Slot {
     failure: Option<(u64, Failure)>,
     waiters: usize,
     used: Instant,
+    page: Option<(Instant, Arc<Source>)>,
     done: tokio::sync::watch::Sender<u64>,
 }
 
@@ -115,6 +118,7 @@ impl Slot {
             failure: None,
             waiters: 0,
             used: Instant::now(),
+            page: None,
             done: tokio::sync::watch::channel(0).0,
         }
     }
@@ -298,6 +302,31 @@ impl Views {
         }))
     }
 
+    fn follow(&self, seen: i64) {
+        let inner = &self.0;
+        for (key, slot) in lock(inner).iter_mut() {
+            let Some((_, source)) = slot
+                .page
+                .as_ref()
+                .filter(|(read, _)| read.elapsed() < FOLLOWED)
+            else {
+                continue;
+            };
+            let source = source.clone();
+            if slot
+                .flights
+                .iter()
+                .all(|flight| flight.revision < Some(seen))
+            {
+                slot.requested += 1;
+                if slot.flights.is_empty() {
+                    let ticket = slot.requested;
+                    start(inner, key, &source, slot, ticket);
+                }
+            }
+        }
+    }
+
     pub(super) fn wrote(&self, actor: &str) {
         let mut writes = self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
         writes.retain(|_, at| at.elapsed() < 2 * self.0.expiry);
@@ -377,6 +406,9 @@ impl Views {
                     start(inner, key, &source, slot, ticket);
                 }
             }
+            if known.is_some() && patience == Wait::Held {
+                slot.page = Some((Instant::now(), source.clone()));
+            }
             slot.waiters += 1;
             let done = slot.done.subscribe();
             let drawn = slots[key].usable(floor, inner.expiry);
@@ -395,7 +427,7 @@ impl Views {
                     }
                     if let Some(held) = slot.usable(floor, inner.expiry)
                         && patience == Wait::Held
-                        && (late || (drawn && !shown(held)))
+                        && late
                         && follows(&slots, held)
                     {
                         return Ok((held.clone(), true));
@@ -442,18 +474,6 @@ pub(super) async fn read(
     app.views
         .read(&format!("{kind} {}", actor.0), reader, source)
         .await
-}
-
-pub(super) async fn keep_open(app: Arc<App>) {
-    let commander = Actor("commander".into());
-    loop {
-        let began = Instant::now();
-        for kind in ["board", "first"] {
-            let _ = read(&app, &commander, kind, None, Wait::Fresh).await;
-        }
-        let rest = WARM_EVERY.max(10 * began.elapsed());
-        let _ = tokio::time::timeout(rest, app.views.0.wake.notified()).await;
-    }
 }
 
 pub(super) fn refuse((status, body): Failure) -> (StatusCode, Json<Value>) {

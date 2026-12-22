@@ -258,6 +258,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .layer(middleware::from_fn_with_state(policy, headers::apply));
     runtime.block_on(async {
         println!("Workspace listening on {address} at /agent-company; browser origin {origin}");
+        tokio::spawn(views::follow(kept.clone()));
         tokio::spawn(views::keep_open(kept));
         axum::serve(
             listener,

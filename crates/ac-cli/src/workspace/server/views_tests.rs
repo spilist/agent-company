@@ -158,24 +158,63 @@ fn cold_readers_share_one_build_that_goes_on_when_they_leave() {
 }
 
 #[test]
-fn a_slow_build_shows_the_held_answer_and_a_reader_that_has_it_gets_the_next() {
+fn a_reader_that_has_the_held_answer_gets_the_change_from_its_next_read() {
     run_test(async {
         let fake = Fake::held(Duration::from_millis(30));
         fake.free();
         assert_eq!(fake.read("k").await, Ok((1, false)));
         fake.state.store(2, SeqCst);
-        assert_eq!(fake.read("k").await, Ok((1, true)));
+        let slow = fake.ask("k", Some("\"1\""), Wait::Held);
         fake.built(2).await;
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert!(!slow.is_finished(), "a build of 2.5 seconds was missed");
+        assert_eq!(fake.read("k").await, Ok((1, true)));
         fake.state.store(3, SeqCst);
-        let drawn = fake.ask("k", Some("\"1\""), Wait::Held);
+        let later = fake.ask("k", Some("\"1\""), Wait::Held);
         until(|| lock(&fake.views.0)["k"].requested == 3).await;
+        fake.free();
+        assert_eq!(slow.await.unwrap(), Ok((2, false)));
         pause().await;
-        assert!(!drawn.is_finished(), "the reader was told nothing changed");
+        assert!(!later.is_finished(), "the read lacks a change before it");
         fake.free();
-        assert_eq!(drawn.await.unwrap(), Ok((2, true)));
+        assert_eq!(later.await.unwrap(), Ok((3, false)));
+    });
+}
+
+#[test]
+fn a_change_is_built_before_an_open_page_asks_and_for_nobody_else() {
+    run_test(async {
+        let fake = Fake::quick();
+        fake.read("k").await.unwrap();
+        fake.state.store(2, SeqCst);
+        fake.views.follow(2);
+        pause().await;
+        assert_eq!(fake.builds.load(SeqCst), 1);
+        let known = fake.ask("k", Some("\"1\""), Wait::Held);
+        assert_eq!(known.await.unwrap(), Ok((2, false)));
+        fake.state.store(3, SeqCst);
+        fake.views.follow(3);
+        fake.built(3).await;
+        until(|| lock(&fake.views.0)["k"].idle()).await;
+        assert_eq!(fake.read("k").await, Ok((3, false)));
+        assert_eq!(fake.builds.load(SeqCst), 3);
+    });
+}
+
+#[test]
+fn a_reader_that_has_the_held_answer_waits_no_longer_than_its_limit() {
+    run_test(async {
+        let mut views = limits(Duration::ZERO, MAX_STALE);
+        assert!(views.0.drawn > Duration::from_secs(5) && views.0.drawn < Duration::from_secs(10));
+        Arc::get_mut(&mut views.0).unwrap().drawn = Duration::from_millis(40);
+        let fake = Fake::new(views, true, 0);
         fake.free();
-        fake.finished(3).await;
-        assert_eq!(fake.read("k").await.unwrap().0, 3);
+        fake.read("k").await.unwrap();
+        fake.state.store(2, SeqCst);
+        let known = fake.ask("k", Some("\"1\""), Wait::Held);
+        assert_eq!(known.await.unwrap(), Ok((1, true)));
+        fake.built(2).await;
+        fake.free();
     });
 }
 
