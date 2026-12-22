@@ -163,7 +163,7 @@ def concepts : List Concept := [
   { id := "landing", name := "Landing", alias := "queue, merge, install", vocabulary := none,
     purpose := "Publish a verified commit to main so that what is merged is what was tested, and install only what the decisions allow."
     needs := [⟨"report", "It publishes the commit that a report names."⟩,
-      ⟨"conversation", "Its install step reads the choices recorded in conversations; a change that needs none installs without one."⟩]
+      ⟨"conversation", "Every landing needs main’s review decision, recorded as a conversation comment; any install choice is recorded there too."⟩]
     state := [⟨"reported head", "The commit a report names."⟩,
       ⟨"tested merge", "The merge of that head and the base that CI ran on."⟩,
       ⟨"CI result", "Success, failure or still running."⟩,
@@ -234,12 +234,12 @@ def concepts : List Concept := [
       .code "crates/ac-cli/src/workspace/delivery/unread.rs", .design "docs/Roadmap.md"] },
   { id := "replay", name := "Request replay", alias := "workspace_requests, replay", vocabulary := none,
     purpose := "Recover a lost AC reply without applying the same workspace command twice."
-    needs := [⟨"conversation", "A receipt needs a command to protect. Receipts cover every workspace command; the relayed message described here is one, so this is the loosest need."⟩]
-    state := [⟨"key", "The relay key binds the thread and tool to the source conversation, event and revision."⟩,
+    needs := []
+    state := [⟨"key", "Chosen by the caller for one request. A relay binds it to the thread, tool, source conversation, event and revision."⟩,
       ⟨"receipt", "AC stores the encoded request and its result under the request key."⟩]
-    actions := [⟨"retry", "Reuse the key and identical request to recover the stored receipt. A new source revision has a different key."⟩,
-      ⟨"refuse", "Refuse changed relay input under a used key. Only a question can replay changed bytes when request fields match and command differences are confined to basis and supersedes."⟩]
-    principle := "A retry can recover one recorded correction. A workspace receipt alone cannot establish that an external product change happened exactly once."
+    actions := [⟨"retry", "Reuse the key and identical request to recover the stored receipt. A relay gives a new source revision a different key."⟩,
+      ⟨"refuse", "Refuse changed input under a used key. Only a question can replay changed bytes when request fields match and command differences are confined to basis and supersedes."⟩]
+    principle := "Repeating a request under its key returns the stored receipt instead of applying it again. A workspace receipt alone cannot establish that an external product change happened exactly once."
     evidence := [.lean ``AcWorkspace.replays, .lean ``AcWorkspace.a_changed_decision_never_replays,
       .code "crates/ac-cli/src/workspace/store/replay.rs"] },
   { id := "conversation", name := "Conversation", alias := "thread, comment, inbox", vocabulary := some "thread",
@@ -396,12 +396,17 @@ def named (ids : List String) : String :=
   let found := (concepts.filter (ids.contains ·.id)).map (·.name)
   if found.isEmpty then "none" else String.intercalate ", " found
 
-/-- An arrow points at what is needed. Line breaks, node order and spacing keep it clear on a phone. -/
-def needsMermaid : String := "%%{init: {\"flowchart\": {\"rankSpacing\": 50}}}%%\nflowchart TD\n" ++
-  String.join (concepts.reverse.map fun c =>
+/-- An arrow points at what is needed. Line breaks, node order and spacing keep it clear on a phone:
+a concept with no arrow is declared after the arrows, so that it takes no column of its own. -/
+def needsMermaid : String :=
+  let alone (c : Concept) := c.needs.isEmpty && !concepts.any (·.needs.any (·.name == c.id))
+  let draw (c : Concept) :=
     let label := "[\"" ++ c.name.replace " " "<br/>" ++ "\"]"
-    "    " ++ c.id ++ (if c.needs.isEmpty then "(" ++ label ++ ")" else label) ++ "\n") ++
+    "    " ++ c.id ++ (if c.needs.isEmpty then "(" ++ label ++ ")" else label) ++ "\n"
+  "%%{init: {\"flowchart\": {\"rankSpacing\": 50}}}%%\nflowchart TD\n" ++
+  String.join ((concepts.reverse.filter (!alone ·)).map draw) ++
   String.join (concepts.flatMap fun c => c.needs.map fun n => "    " ++ c.id ++ " --> " ++ n.name ++ "\n") ++
+  String.join ((concepts.filter alone).map draw) ++
   "    classDef smallest fill:#d8e6f7,stroke:#2f5d8d,stroke-width:3px\n" ++
   "    class " ++ String.intercalate "," (smallest.map (·.id)) ++ " smallest\n"
 

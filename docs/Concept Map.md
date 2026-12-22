@@ -11,7 +11,7 @@ Not covered yet: the product apps, and vocabulary entries for Area, Landing, Cro
 ## Dependencies
 
 An arrow points from a concept to one it cannot do without in this product, after the dependency diagram in Daniel Jackson’s *The Essence of Software*.
-Rounded concepts need no other: Mission, Conversation. That does not make them enough alone; a mission closes only once it has work.
+Rounded concepts need no other: Mission, Request replay, Conversation. That does not make them enough alone; a mission closes only once it has work.
 Thick blue concepts are the smallest set that carries work to a judged end: Mission, Task, Report, Verdict.
 People judged the needs, their reasons and the choice of Verdict. Lean checks their form: names exist, no need is circular and none is repeated or already implied.
 
@@ -19,7 +19,6 @@ People judged the needs, their reasons and the choice of Verdict. Lean checks th
 %%{init: {"flowchart": {"rankSpacing": 50}}}%%
 flowchart TD
     conversation(["Conversation"])
-    replay["Request<br/>replay"]
     memory["Correction<br/>across<br/>channels"]
     relief["Relief"]
     session["Session"]
@@ -41,7 +40,7 @@ flowchart TD
     session --> conversation
     relief --> session
     memory --> session
-    replay --> conversation
+    replay(["Request<br/>replay"])
     classDef smallest fill:#d8e6f7,stroke:#2f5d8d,stroke-width:3px
     class mission,task,report,verdict smallest
 ```
@@ -55,12 +54,12 @@ A need can also have no synchronization, as Session needs Conversation.
 - Task needs Mission. Every task here is a contribution to a recorded goal, and its changes name that goal’s revision.
 - Report needs Task (indirectly Mission). A report is the evidence for one sortie of a task.
 - Verdict needs Report (indirectly Mission, Task). A verdict judges a delivered report; with none there is nothing to accept or reject.
-- Landing needs Report, Conversation (indirectly Mission, Task). It publishes the commit that a report names. Its install step reads the choices recorded in conversations; a change that needs none installs without one.
+- Landing needs Report, Conversation (indirectly Mission, Task). It publishes the commit that a report names. Every landing needs main’s review decision, recorded as a conversation comment; any install choice is recorded there too.
 - Cron wake needs Task, Session (indirectly Mission, Conversation). A wake looks for tasks that can move. The CLI it starts works as the machine’s registered standing session.
 - Session needs Conversation. The identity is for receiving messages, which conversations hold.
 - Relief needs Session (indirectly Conversation). The main role passes from one registered session to another.
 - Correction across channels needs Session (indirectly Conversation). What is due depends on the text a session already holds. Relief extends this to a successor, but it works with one fixed main.
-- Request replay needs Conversation. A receipt needs a command to protect. Receipts cover every workspace command; the relayed message described here is one, so this is the loosest need.
+- Request replay needs no other concept.
 - Conversation needs no other concept.
 
 ## Map
@@ -483,17 +482,17 @@ Status: cites Lean names that resolve.
 
 ### State
 
-- key: The relay key binds the thread and tool to the source conversation, event and revision.
+- key: Chosen by the caller for one request. A relay binds it to the thread, tool, source conversation, event and revision.
 - receipt: AC stores the encoded request and its result under the request key.
 
 ### Actions
 
-- retry: Reuse the key and identical request to recover the stored receipt. A new source revision has a different key.
-- refuse: Refuse changed relay input under a used key. Only a question can replay changed bytes when request fields match and command differences are confined to basis and supersedes.
+- retry: Reuse the key and identical request to recover the stored receipt. A relay gives a new source revision a different key.
+- refuse: Refuse changed input under a used key. Only a question can replay changed bytes when request fields match and command differences are confined to basis and supersedes.
 
 ### Operational principle
 
-A retry can recover one recorded correction. A workspace receipt alone cannot establish that an external product change happened exactly once.
+Repeating a request under its key returns the stored receipt instead of applying it again. A workspace receipt alone cannot establish that an external product change happened exactly once.
 
 ### Evidence
 
