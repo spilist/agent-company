@@ -296,3 +296,86 @@ fn a_prompt_queued_after_a_block_does_not_bring_the_rejected_text_back() {
         assert!(!input.contains(ASK), "{engine}: {input}");
     }
 }
+
+#[test]
+fn a_turn_holding_an_older_or_undated_line_is_not_sent() {
+    for engine in ["claude", "codex"] {
+        let (w, _, mock) = setup(engine);
+        for at in [json!("2020-01-01T00:00:00Z"), json!("soon"), Value::Null] {
+            let mut log = log(&w, engine);
+            log.says(ASK);
+            log.says("Done.");
+            let line = log
+                .rows
+                .iter()
+                .position(|row| row.to_string().contains(ASK))
+                .unwrap();
+            log.rows[line]["timestamp"] = at.clone();
+            let answer = log.stop();
+            assert!(answer.get("decision").is_none(), "{engine} {at}: {answer}");
+            assert!(mock.requests().is_empty(), "{engine} {at}");
+        }
+    }
+}
+
+#[test]
+fn simultaneous_stops_all_block_and_ask_the_judge_once() {
+    let (w, _, mock) = setup("claude");
+    let path = claude_transcript(&w, "same.jsonl", &[("assistant", ASK)]);
+    mock.push(0.9);
+    let children: Vec<_> = (0..5)
+        .map(|_| {
+            super::super::hook_for(
+                &w,
+                "Stop",
+                json!({"transcript_path":path}),
+                &w.directory.path().join("run"),
+                "claude",
+            )
+        })
+        .collect();
+    for child in children {
+        let answer: Value = serde_json::from_str(&super::super::said(child)).unwrap();
+        assert_eq!(answer["decision"], "block", "{answer}");
+    }
+    assert_eq!(mock.requests().len(), 1);
+}
+
+#[test]
+fn tool_results_do_not_start_a_new_turn() {
+    let (w, _, mock) = setup("claude");
+    let mut log = log(&w, "claude");
+    log.says(ASK);
+    log.row(json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}));
+    log.row(json!({"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}));
+    log.says("Logs are clean.");
+    mock.push(0.9);
+    log.blocked();
+    let input = mock.requests()[0].body["input"].to_string();
+    assert!(
+        input.contains(ASK) && input.contains("Logs are clean."),
+        "{input}"
+    );
+}
+
+#[test]
+fn an_unverified_codex_row_does_not_start_a_new_turn() {
+    let (w, _, mock) = setup("codex");
+    let mut log = log(&w, "codex");
+    log.says(ASK);
+    log.turn += 1;
+    log.codex(
+        "user",
+        "input_text",
+        json!({"type":"unverified"}),
+        "generated",
+    );
+    log.says("Logs are clean.");
+    mock.push(0.9);
+    log.blocked();
+    let input = mock.requests()[0].body["input"].to_string();
+    assert!(
+        input.contains(ASK) && input.contains("Logs are clean."),
+        "{input}"
+    );
+}

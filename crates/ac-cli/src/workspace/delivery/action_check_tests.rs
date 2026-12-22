@@ -214,3 +214,37 @@ fn guard_and_local_segment_helpers_are_measured() {
         "Add a line to the Tailscale rule."
     ));
 }
+
+#[test]
+fn a_line_that_says_nothing_is_left_is_not_a_request_in_any_markup() {
+    for text in [
+        "**하실 일은 없습니다.**",
+        "- 하실 일은 없습니다.",
+        "1. 하실 일은 없습니다.",
+        "현재 하실 일은 없습니다.",
+        "사령관님께서 하실 일은 없습니다.",
+        "- **현재 사령관님께서 하실 일은 없습니다.**",
+        "하실 일은 현재 없습니다.",
+    ] {
+        assert!(!requests_action(text), "{text}");
+    }
+    for text in [
+        "**하실 일은 없습니다. 콘솔에서 키를 등록해 주세요.**",
+        "- 현재 하실 일은 없습니다만 콘솔에서 키를 등록해 주세요.",
+        "사령관이 하실 일:\n- 대기 중인 승인 요청을 취소합니다.",
+    ] {
+        assert!(requests_action(text), "{text}");
+    }
+}
+
+#[test]
+fn a_cancellation_named_as_the_commanders_task_is_not_a_withdrawal() {
+    for text in [
+        "하실 일: 콘솔에서 대기 중인 승인 요청을 취소합니다.",
+        "**하실 일:** 콘솔에서 대기 중인 승인 요청을 취소합니다.",
+        "사령관님께서 하실 일: 콘솔에서 대기 중인 승인 요청을 취소합니다.",
+    ] {
+        assert!(requests_action(text), "{text}");
+    }
+    assert!(!requests_action("앞의 요청은 취소합니다."));
+}

@@ -3,7 +3,7 @@ A key in the vault does not turn it on, and no installation or setup command wri
 The Stop hook, the controller and the adapter each read it, so while it is off the hook opens no transcript, the action check does not run and nothing is blocked.
 Turn it on with `echo on > ~/.config/agent-company/decisions-send` and off by removing the file.
 The file's change time is when sending began. Callers pass the time of the oldest text in a request, and the adapter refuses text that is not newer or has no readable time.
-A main turn is dated by its prompt, so a turn begun while off is not checked. An older board question is left out of the request and reported to the judge as unknown coverage.
+A main turn is dated by its earliest line, the prompt included, so a turn begun while off is not checked. Neither is a turn with a line that has no readable time. An older board question is left out of the request and reported to the judge as unknown coverage.
 Rewriting the file moves the start later, never earlier.
 
 `ac_cli::decisions` is the only outbound Decisions HTTP adapter, and the commander permits raw text behind its boundary under [Who decides](<../../../../docs/Landing.md#who-decides>). Every `evaluate` and
@@ -41,6 +41,9 @@ percent and backslash decoding. These forms are refused, each with a test at the
 base64 in either alphabet at any offset, URL encoding, JSON escapes, another letter case, a value
 split over lines or messages in pieces of at least four letters or digits, and one line of a
 multi-line value. Hexadecimal and any run of twelve letters or digits from a value are refused too.
+A part of a structured value is refused on its own from eight letters or digits: the user name and
+password in a URL, a field whose name contains `pass`, `pwd`, `secret`, `token`, `key` or
+`credential`, and any part between separators that mixes letters and digits.
 Text over 512 KiB is refused because it cannot be checked within the hook's time.
 
 Vault writes add a private scope marker beside each ciphertext. The inventory requires a one-to-
@@ -60,7 +63,8 @@ A caller that shortens its input must call `screen` on the whole text first. A c
 a prefix or suffix of a vault value, which the check after encoding no longer recognises. The
 commander-action Stop check does so, and it treats every failure of the outside judge (withheld,
 timeout, HTTP error, refusal, malformed answer) the same way: no probability, so the local
-structural decision still runs and an outage never switches the check off. With no probability the
+structural decision still runs and an outage never switches the check off. Repeated blocks have no
+upper limit: while the rejected text stands and the board is unchanged, every Stop is blocked. With no probability the
 check also treats any directed action or choice that the cue detector recognises and no valid open
 question covers as a mismatch, so an outage on an empty board still blocks those turns; phrasing
 the detector does not know passes, which is why the outside judge is the primary check. The hook
@@ -85,10 +89,12 @@ compressed, reversed, spelled out in words or shown in an image; other encodings
 ROT13, full-width letters, HTML character references, octal or braced escapes, or hexadecimal with
 a prefix on every byte; base64 applied twice, or to a value already changed in case, escaped or
 stored as UTF-16;
-base64 of a value under five bytes; a part of a value shorter than twelve letters or digits that
-is not a whole line; a line with fewer than four; a value of fewer than eight split by other
+base64 of a value under five bytes; a password or other part under eight letters or digits inside a
+longer value; a part of eight to eleven that is only letters or only digits and is neither URL user
+information nor in a field named as above, or that is not set off by separators; a line with fewer than four; a value of fewer than eight split by other
 words, or a longer one cut into pieces under four; and a changed or split form of a value made mostly of
 punctuation. A secret that is not in this machine's vault is unknown to the guard.
 The guard also refuses ordinary text. A short or common vault value (`1`, `true`, `main`) also occurs
 in the judge's own instructions, so nothing is sent while it is in the vault. A value that starts
-like a common address refuses text with that address. The local decision applies then.
+like a common address refuses text with that address, and one holding a user name such as `postgres`
+or a region such as `us-east-1a` refuses text with that word. The local decision applies then.

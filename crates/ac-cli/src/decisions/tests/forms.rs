@@ -84,3 +84,67 @@ fn one_line_of_a_multi_line_key_is_not_sent() {
         ],
     );
 }
+
+#[test]
+fn a_hexadecimal_value_is_not_sent() {
+    let hex: String = TOKEN.bytes().map(|byte| format!("{byte:02x}")).collect();
+    let inputs = [hex.clone(), hex.to_uppercase()].map(|text| json!(format!("dump {text} end")));
+    withheld_for(&format!("TOKEN='{TOKEN}'\n"), &inputs);
+}
+
+#[test]
+fn a_run_of_twelve_from_a_value_is_not_sent_and_eleven_is_the_stated_limit() {
+    let long = "Qm4Zt8Lw2Xc6Vb1Np5Rk";
+    let document = format!("TOKEN='{long}'\n");
+    withheld_for(&document, &[json!(format!("see {} here", &long[4..16]))]);
+    let (_home, home) = with_vault(A);
+    vault_mod::import_for_test(&home, SLUG, "forms", document.as_bytes()).unwrap();
+    let mock = Mock::start();
+    mock.push(Reply::Json(ok_body(0.5)));
+    judge(
+        &home,
+        &mock.url,
+        &json!(format!("see {} here", &long[4..15])),
+    )
+    .unwrap();
+    assert_eq!(mock.seen().len(), 1);
+}
+
+#[test]
+fn a_short_secret_inside_a_longer_value_is_not_sent() {
+    let document = "DB='postgres://app:hunter2pw@host/db'\n\
+        WORD='mysql://reporter:swordfish@host/db'\n\
+        ESCAPED='redis://app:hun%2Fter3pw@host/0'\n\
+        ONLY='https://k7m2p9x4@host/repo'\n\
+        QUERY='https://host/hook?id=1&token=dolphins'\n\
+        DSN='host=db user=app password=lanterns'\n\
+        PAIR='app;b8n3v6c1;eu'\n\
+        DOC='{\"client_secret\": \"meadowed\"}'\n";
+    let inputs = [
+        "hunter2pw",
+        "HUNTER2PW",
+        "aHVudGVyMnB3",
+        "swordfish",
+        "reporter",
+        "hun/ter3pw",
+        "k7m2p9x4",
+        "dolphins",
+        "lanterns",
+        "b8n3v6c1",
+        "meadowed",
+    ]
+    .map(|text| json!(format!("the value is {text} there")));
+    withheld_for(document, &inputs);
+}
+
+#[test]
+fn ordinary_words_of_a_longer_value_are_still_sent() {
+    let (_home, home) = with_vault(A);
+    let document = "DB='https://app:hunter2pw@host/internal/example/database?mode=readonly'\n";
+    vault_mod::import_for_test(&home, SLUG, "forms", document.as_bytes()).unwrap();
+    let mock = Mock::start();
+    mock.push(Reply::Json(ok_body(0.5)));
+    let text = json!("the internal database example is readonly");
+    judge(&home, &mock.url, &text).unwrap();
+    assert_eq!(mock.seen().len(), 1);
+}

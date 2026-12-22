@@ -5,6 +5,8 @@ use std::collections::HashSet;
 const DECODE_ROUNDS: usize = 4;
 const PIECE: usize = 4;
 const FRAGMENT: usize = 12;
+/// The shortest part of a structured value that is looked for on its own.
+const COMPONENT: usize = 8;
 
 struct Needles {
     exact: Vec<String>,
@@ -75,7 +77,12 @@ fn needles(secret: &str) -> Needles {
             .lines()
             .filter(|line| !line.trim().is_empty())
             .collect();
-        for part in std::iter::once(view.as_str()).chain(lines) {
+        let components = components(&view);
+        let components = components.iter().map(String::as_str);
+        for part in std::iter::once(view.as_str())
+            .chain(lines)
+            .chain(components)
+        {
             for form in [part.to_owned(), hex(part.as_bytes())]
                 .into_iter()
                 .chain(base64_cores(part.as_bytes()))
@@ -90,6 +97,40 @@ fn needles(secret: &str) -> Needles {
     }
     exact.retain(|value| !value.is_empty());
     Needles { exact, plain }
+}
+
+/// Parts of a URL, connection string or document that can be a secret on their own: both halves of
+/// URL user information, a field whose name says so, and any part mixing letters and digits.
+/// Other words (`database`, `readonly`) are left out, or ordinary text would be refused.
+fn components(value: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    for (at, mark) in value.match_indices("://") {
+        let rest = &value[at + mark.len()..];
+        let url = rest.split(char::is_whitespace).next().unwrap_or(rest);
+        let authority = url.split(['/', '?', '#']).next().unwrap_or(url);
+        // A password written without encoding can itself hold a slash.
+        let user = authority.rsplit_once('@').or_else(|| url.rsplit_once('@'));
+        if let Some((user, _)) = user {
+            parts.extend(user.splitn(2, ':'));
+        }
+    }
+    let structure = |c: char| c.is_whitespace() || ":/?#@&=;,|\"'`<>()[]{}\\".contains(c);
+    let mut named = false;
+    for part in value.split(structure).filter(|part| !part.is_empty()) {
+        let has = |test: fn(char) -> bool| part.chars().any(test);
+        if named || has(char::is_numeric) && has(char::is_alphabetic) {
+            parts.push(part);
+        }
+        let name = part.to_lowercase();
+        named = ["pass", "pwd", "secret", "token", "key", "credential"]
+            .iter()
+            .any(|word| name.contains(word));
+    }
+    parts
+        .into_iter()
+        .flat_map(decoded)
+        .filter(|part| normal(part).len() >= COMPONENT)
+        .collect()
 }
 
 fn normal(text: &str) -> Vec<char> {

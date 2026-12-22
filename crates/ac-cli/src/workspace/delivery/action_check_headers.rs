@@ -59,21 +59,56 @@ pub(super) fn commander_no_task(lower: &str) -> bool {
     !other_action && !other_choice
 }
 
-/// The line without the sentences that take a request back or say nothing is left to do.
-pub(super) fn standing(line: &str) -> std::borrow::Cow<'_, str> {
+/// The line without the sentences that say nothing is left to do or, if `cancellable`, take a
+/// request back.
+pub(super) fn standing(line: &str, cancellable: bool) -> std::borrow::Cow<'_, str> {
+    let clears = |sentence: &str| nothing_left(sentence) || cancellable && takes_back(sentence);
     let sentences: Vec<&str> = line.split_inclusive(['.', '!', '?', '。']).collect();
-    if !sentences.iter().any(|sentence| takes_back(sentence)) {
+    if !sentences.iter().any(|sentence| clears(sentence)) {
         return line.into();
     }
     let kept: String = sentences
         .into_iter()
-        .filter(|sentence| !takes_back(sentence))
+        .filter(|sentence| !clears(sentence))
         .collect();
     kept.trim().to_owned().into()
 }
 
-/// Only a sentence that names the request it takes back, or says plainly that nothing is left.
-/// `기존 구독을 취소합니다` can be a step for the commander, so a bare cancellation is not enough.
+fn letters(sentence: &str) -> String {
+    let lower = sentence.to_lowercase();
+    lower.chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// The whole sentence says the commander has nothing to do, with no exception or question.
+fn nothing_left(sentence: &str) -> bool {
+    const WHEN: &[&str] = &[
+        "지금은",
+        "현재는",
+        "아직은",
+        "지금",
+        "현재",
+        "아직",
+        "이제",
+        "따로",
+        "더",
+    ];
+    const WHO: &[&str] = &["사령관님께서", "사령관께서", "사령관님이", "사령관이"];
+    let plain = letters(sentence);
+    let skip = |text: &str, words: &[&str]| {
+        let rest = words.iter().find_map(|word| text.strip_prefix(word));
+        rest.unwrap_or(text).to_owned()
+    };
+    let rest = skip(&skip(&skip(&plain, WHEN), WHO), WHEN);
+    let what = ["하실일은", "하실것은", "할일은", "할일이"];
+    let Some(rest) = what.iter().find_map(|what| rest.strip_prefix(what)) else {
+        return false;
+    };
+    let none = skip(rest, WHEN);
+    !sentence.contains('?') && ["없습니다", "없다", "없어요", "없음"].contains(&none.as_str())
+}
+
+/// Only a sentence that names the request it takes back. `기존 구독을 취소합니다` can be a step
+/// for the commander, so a bare cancellation is not enough, and neither is one named as their task.
 fn takes_back(sentence: &str) -> bool {
     let lower = sentence.to_lowercase();
     let quoted = ["주세요라고", "주세요라는", "주세요\"라고", "주세요\"라는"];
@@ -82,42 +117,31 @@ fn takes_back(sentence: &str) -> bool {
         .fold(lower.clone(), |text, quote| text.replace(quote, ""));
     let asks = ACTION_CUES
         .iter()
-        .filter(|cue| !matches!(**cue, "하실 일" | "하실 것"))
         .chain(IMPERATIVE_CHOICE_CUES)
         .chain(INTERROGATIVE_CHOICE_CUES)
         .chain(&[
             "?", "외에", "외엔", "말고", "제외", "빼고", "밖에", "except", "but ",
         ])
         .any(|cue| own.contains(cue));
-    let plain: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
-    let ends = |tails: &[&str]| tails.iter().any(|tail| plain.ends_with(tail));
+    let plain = letters(sentence);
     let cancels = (own != lower || lower.contains("요청"))
-        && ends(&[
+        && [
             "취소합니다",
             "취소했습니다",
             "취소하겠습니다",
             "철회합니다",
             "철회했습니다",
             "철회하겠습니다",
-        ]);
-    let nothing = ["", "더", "따로", "지금", "이제", "사령관이", "사령관님이"]
+        ]
         .iter()
-        .any(|who| {
-            ["하실일은", "하실것은", "할일은", "할일이"]
-                .iter()
-                .any(|what| {
-                    ["없습니다", "없다", "없어요", "없음"]
-                        .iter()
-                        .any(|none| plain == format!("{who}{what}{none}"))
-                })
-        });
+        .any(|tail| plain.ends_with(tail));
     let english = [
         "iwithdrawtherequest",
         "iwithdrawmyrequest",
         "iwithdrawthatrequest",
     ]
     .contains(&plain.as_str());
-    !asks && (cancels || nothing || english)
+    !asks && (cancels || english)
 }
 
 pub(super) fn heading_only(trimmed: &str, lower: &str) -> bool {

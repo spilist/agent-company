@@ -102,17 +102,21 @@ pub(in crate::workspace) fn mark(
     Ok((waiting, marked))
 }
 
-/// The least a claim may be held to, enough to name a message too long to include.
+/// The least room a claim needs, enough to name a message too long to include. With less, the
+/// messages stay unclaimed for a later hook, since a claim records them as delivered.
 const LEAST_ROOM: u64 = 2_000;
 /// How much of an owed message a reminder quotes beside a block.
 const QUOTED: usize = 400;
 
 pub fn hand(root: &Path, actor: &str, provider: &str, room: Option<u64>) -> Result<Value> {
+    if room.is_some_and(|room| room < LEAST_ROOM) {
+        return Ok(json!({"text": null}));
+    }
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let adapter = ac_agents::agent(&store::load_session(&db, actor)?.engine);
     let limit = adapter.and_then(|agent| agent.limit());
     let limit = limit.ok_or("This session's adapter has no mid-turn channel")?;
-    let limit = room.map_or(limit, |room| limit.min(room.max(LEAST_ROOM)));
+    let limit = room.map_or(limit, |room| limit.min(room));
     let known = generated::Receiver::Ready;
     let channel = Channel::Hook(limit);
     let text = attempts::claim(&mut db, root, (actor, provider, None), known, channel)?;
