@@ -175,6 +175,7 @@ pub fn change(
                 evidence: evidence.clone(),
                 commit: commit.clone(),
                 gate: None,
+                after: vec![],
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());
@@ -185,8 +186,12 @@ pub fn change(
             resume_when,
             uncertain,
             commit,
+            after,
             ..
         } => {
+            if after.is_some() {
+                return Err("This build cannot hold a wait until other tasks are accepted. Name them in resume_when instead of after.".into());
+            }
             text(reason, "Waiting reason")?;
             text(resume_when, "Observable resumption condition")?;
             checkpoint(commit)?;
@@ -205,6 +210,7 @@ pub fn change(
                 evidence: vec![],
                 commit: commit.clone(),
                 gate: None,
+                after: vec![],
                 recorded_at: at.into(),
             });
             task.latest_report = Some(request.key.clone());

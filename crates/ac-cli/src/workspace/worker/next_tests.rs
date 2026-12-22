@@ -342,6 +342,7 @@ fn assess_requires_the_reported_consumer_and_its_authority() {
         evidence: vec![],
         commit: None,
         gate: None,
+        after: vec![],
         recorded_at: "2026-12-20T00:00:00Z".into(),
     });
     let j = journal(vec![t]);
