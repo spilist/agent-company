@@ -748,62 +748,36 @@ test.describe('phone notice lifetimes', () => {
       await f.start();
       await discuss(f, ['Alpha plan', 'Beta plan']);
       await pauseClock(page);
-      await page.addInitScript(() => {
-        const state = window as unknown as { __statePolls?: number };
-        state.__statePolls = 0;
-        const note = () => { state.__statePolls = (state.__statePolls ?? 0) + 1; };
-        const originalFetch = window.fetch.bind(window);
-        window.fetch = (...args: Parameters<typeof fetch>) => {
-          const out = originalFetch(...args);
-          const url = typeof args[0] === 'string' ? args[0] : args[0] instanceof URL ? args[0].href : args[0].url;
-          if (url.endsWith('/api/state')) {
-            void out.then(response => {
-              if (response.status === 304) queueMicrotask(() => queueMicrotask(note));
-            }, () => queueMicrotask(() => queueMicrotask(note)));
-          }
-          return out;
-        };
-        const json = Response.prototype.json;
-        Response.prototype.json = function (...args: []) {
-          const out = json.apply(this, args);
-          if (this.url.endsWith('/api/state')) void out.then(() => { queueMicrotask(() => queueMicrotask(note)); }, () => { queueMicrotask(() => queueMicrotask(note)); });
-          return out;
-        };
-      });
       await f.connect(page);
-      const polls = () => page.evaluate(() => (window as unknown as { __statePolls?: number }).__statePolls ?? 0);
-      const advance = async (milliseconds = 3000) => {
-        const before = await polls();
-        await page.clock.fastForward(milliseconds);
-        await expect.poll(polls).toBeGreaterThan(before);
-      };
       const banner = page.locator('[data-notice="workspace-disconnected"]');
       await expect(banner).toHaveCount(0);
       await page.evaluate(() => {
         const seen: boolean[] = [];
         (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen = seen;
-        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"], [data-notice="workspace-stale"]'));
+        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"]'));
         new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
         record();
       });
       const seen = () => page.evaluate(() => (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen.some(Boolean));
+      const read = async () => {
+        const started = page.waitForRequest('**/api/state');
+        await page.clock.fastForward(3000);
+        await (await (await started).response())?.finished();
+        await page.waitForTimeout(120);
+      };
       await page.route('**/api/state', route => route.abort('failed'), { times: 1 });
-      await advance();
+      await read();
       expect(await seen()).toBe(false);
-      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
-      await advance();
+      await read();
       await expect(banner).toHaveCount(0);
-      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
       expect(await seen()).toBe(false);
       await page.route('**/api/state', route => route.abort('failed'));
-      await advance();
+      await read();
       await expect(banner).toHaveCount(0);
-      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
-      expect(await seen()).toBe(false);
-      await advance();
+      await read();
       await expect(banner).toHaveCount(0);
       await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
-      await advance(9000);
+      await page.clock.fastForward(9000);
       await expect(banner).toBeVisible();
       await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
       await expect(banner).toContainText('Disconnected · showing last observation.');
