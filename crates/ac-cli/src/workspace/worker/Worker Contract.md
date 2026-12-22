@@ -295,22 +295,45 @@ A delivered report waits for the session its task names as consumer, and a [cron
 The session is separate from the machine's `cron-HOST`: members run under that name, and no wake hands a session its own report.
 A report whose judge is main stays with the live main; while the seat is vacant nobody judges it.
 
-Set up one judge per machine. Main or the commander runs the first three steps, once:
-
-1. Register the session `judge-HOST`, as `cron-HOST` is registered, and write its credential file with `ac workspace key STORE judge-HOST`.
-2. Grant it `assess`, and no other capability, on the targets the commander's source covers (`grant` with `session` `judge-HOST`, `capabilities` `["assess"]`).
-3. Name `judge-HOST` as `consumer` when opening or revising a task it should judge.
-4. On the machine, add a second timer beside the member's, with its own state folder and key:
+Set up one judge per machine. Main or the commander runs this once, on the machine that holds the store; `STORE` is the workspace store, `ADMIN` its `commander.key` and `HOST` the short host name of the judge's machine (`hostname -s`, systemd's `%l`).
+`SOURCE` is the ID of the commander comment whose words allow this judge.
 
 ```sh
-ac worker cron ~/.local/state/agent-company/judge ENDPOINT ~/.local/share/agent-company/credentials/judge-HOST.key REPOSITORY claude
+E=http://127.0.0.1:4817/agent-company
+jq -n --arg s judge-HOST '{key:($s+"-register"),command:{operation:"register",session:$s,engine:"claude",provider_session:$s,label:$s}}' > register.json
+ac workspace apply "$E" "$ADMIN" register.json
+ac workspace show "$E" "$ADMIN" | jq --arg s judge-HOST --arg c "$SOURCE" '{key:($s+"-grant"),command:{operation:"grant",session:$s,scope:{kind:"company"},capabilities:["assess"],source:(.comments[]|select(.id==$c)|.source),reason:"Judge delivered reports from a cron wake"}}' > grant.json
+ac workspace apply "$E" "$ADMIN" grant.json
+(umask 077; mkdir -p ~/.local/share/agent-company/credentials; ac workspace key "$STORE" judge-HOST > ~/.local/share/agent-company/credentials/judge-HOST.key)
 ```
+
+For another machine, send the last command's output there as [Install](<../../../../../docs/Install.md>) sends a session credential.
+`company` scope lets the judge assess any task that names it; where the commander's words cover less, use `{kind:"target",key:"task:TASK"}` once per task, under its own request `key`.
+No other scope covers a task, and `assess` is the only capability to give.
+
+Then name `judge-HOST` as `consumer` when opening or revising each task it should judge.
+A task a cron wake opens by itself names main or the commander, so this judge never sees it.
+
+On the judge's machine, make its timer from the member's units, which keeps the same slot count, path and repository, and gives the judge its own state folder and key:
+
+```sh
+cd ~/codes/agent-company
+mkdir -p ~/.config/systemd/user
+sed -e 's|/state/agent-company/member |/state/agent-company/judge |' -e 's|/cron-%l\.key|/judge-%l.key|' -e 's|member wake|judge wake|' deploy/agent-company-member@.service > ~/.config/systemd/user/agent-company-judge@.service
+sed 's/member/judge/g' deploy/agent-company-member@.timer > ~/.config/systemd/user/agent-company-judge@.timer
+systemctl --user daemon-reload
+instance=1
+systemctl --user enable --now "agent-company-judge@$instance.timer"
+```
+
+A judge turn takes a work slot, so it waits while every slot is held.
 
 Every worker of one operating-system user can read that key file, so this separates who is offered a report, not what a process could do.
 
 The wake reads `assess` from `select` and hands one report to a turn that takes no task.
 A stopped task of the session comes first, then a report, then ready work.
-A turn that ran to its own end is not offered the same report again until the report or its correction changes; one that failed, stalled or hit the wall bound is tried three times at once and then once an hour.
+A turn that ran to its own end is not offered the same report again until the report or its correction changes; one that failed, stalled or hit the wall bound is tried three times at once and then an hour after each attempt ends.
+Reports not yet tried go first, then the least recently tried, so one that keeps failing starves no other.
 Every report a turn was handed and left unjudged is a condition of `judge-HOST`, `unjudged TASK` at level `attention`, which the next wake after a verdict removes.
 The wake replaces that session's whole set of readings, so a judge session reports nothing else.
 Conditions show on the board and message nobody.

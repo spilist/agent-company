@@ -348,9 +348,16 @@ fn a_live_judge_turn_hides_only_its_report_and_a_failing_one_is_retried_three_ti
         .unwrap()
         .set_modified(hour_ago)
         .unwrap();
+    let later = reported(&w, "later", "worker-a", "judge");
+    let untried = wake(&w, root, "judge");
+    assert_eq!(
+        untried["judged"], "ws-later-report",
+        "a report that keeps failing starves no other: {untried}"
+    );
     then(root, "");
     let recovered = wake(&w, root, "judge");
     assert_eq!(recovered["judged"], "ws-result-report", "{recovered}");
+    assert_eq!(task(&w, &later)["state"]["phase"], "reported");
 }
 
 #[test]

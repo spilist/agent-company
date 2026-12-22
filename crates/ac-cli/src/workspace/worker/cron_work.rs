@@ -191,7 +191,7 @@ pub(super) struct Judging {
 
 #[derive(Debug, Default)]
 pub(super) struct Reports {
-    /// Reports no turn here has finished with, oldest first.
+    /// Reports due for a turn: untried ones oldest first, then the least recently tried.
     pub(super) fresh: Vec<Judging>,
     /// Reports a turn here was handed that are still unjudged.
     pub(super) unjudged: Vec<Judging>,
@@ -218,9 +218,7 @@ fn recorded(state: &Path, judging: &Judging) -> Option<String> {
 
 fn due(state: &Path, judging: &Judging, end: Option<&str>) -> bool {
     let waited = || {
-        std::fs::metadata(judged_path(state, &judging.task))
-            .and_then(|meta| meta.modified())
-            .ok()
+        touched(state, judging)
             .and_then(|at| at.elapsed().ok())
             .is_some_and(|age| age >= RETRY)
     };
@@ -256,7 +254,17 @@ pub(super) fn reports(
             reports.fresh.push(found);
         }
     }
+    // A report that keeps failing must not keep the others from their turn.
     reports
+        .fresh
+        .sort_by_cached_key(|judging| recorded(state, judging).and(touched(state, judging)));
+    reports
+}
+
+fn touched(state: &Path, judging: &Judging) -> Option<std::time::SystemTime> {
+    std::fs::metadata(judged_path(state, &judging.task))
+        .and_then(|meta| meta.modified())
+        .ok()
 }
 
 fn record(state: &Path, judging: &Judging, end: &str) -> Result<()> {
@@ -276,12 +284,16 @@ pub(super) fn launching_report(state: &Path, handed: &Judging) -> Result<()> {
 }
 
 /// A turn that finished is not offered the same report again, so a report it left unjudged costs
-/// no further turn.
+/// no further turn. A failed one is stamped again, so its wait starts when it ends.
 pub(super) fn handed_report(state: &Path, handed: &Judging, ended: &Result<Ended>) -> Result<()> {
-    if matches!(ended, Ok(Ended::Exit(Some(0)))) {
-        record(state, handed, FINISHED)?;
+    let end = match ended {
+        Ok(Ended::Exit(Some(0))) => Some(FINISHED.to_owned()),
+        _ => recorded(state, handed),
+    };
+    match end {
+        Some(end) => record(state, handed, &end),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Shows a person, among the workspace's conditions, the reports a turn left unjudged. It replaces
