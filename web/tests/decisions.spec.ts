@@ -142,7 +142,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const choice = detail.getByRole('button', { name: 'Installation only', exact: true });
     let held = false;
     await page.route('**/api/commands', async route => { held = await choice.isDisabled(); await f.apply('fixture-codex', { operation: 'revise', task: secondTask, expected: (await f.thread(secondTask)).basis.task!.expected, title: 'Second observation', requirements: 'Changed criteria after the question.', consumer: 'fixture-claude', reason: 'The requirements changed.' }); await route.continue(); }, { times: 1 });
-    await choice.click();
+    await (await stood(choice)).click();
     await expect(detail.getByRole('status')).toContainText('must be asked again');
     expect(held).toBe(true);
     await expect(cards(page)).toHaveCount(2);
