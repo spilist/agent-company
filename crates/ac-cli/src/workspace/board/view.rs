@@ -100,6 +100,10 @@ pub struct GoalWork {
     /// Why ready work is not offered although the journal keeps it ready (Lean `workLabel`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<StartHold>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resumes_by: Option<crate::journal::prerequisites::By>,
+    #[serde(skip)]
+    pub resumer: Option<Option<String>>,
 }
 
 /// A ready task a new start would refuse: the holder `resume::already_held` finds in the slot or
@@ -219,6 +223,8 @@ pub struct PulseTurn {
     pub next: generated::Next,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pickup: bool,
     /// The resume condition of a waiting task, as its latest report names it.
     pub why: Option<String>,
     pub since: Option<String>,

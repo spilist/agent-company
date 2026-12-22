@@ -1,8 +1,8 @@
-use super::{Result, Value, json, storage};
+use super::{Result, Value, json, selection_view::Reader, storage};
 use crate::journal::{Journal, generated::Phase};
 use crate::workspace::{
     board, conversation, lifecycle, repositories, retro, threads,
-    types::{Target, Thread},
+    types::{Session, Target, Thread},
     worker,
 };
 use rusqlite::Connection;
@@ -13,6 +13,8 @@ pub(in crate::workspace) struct WakeReads {
     journal: Journal,
     every: Vec<Thread>,
     mains: lifecycle::Mains,
+    reader: Reader,
+    sessions: Vec<Session>,
     tasks: Value,
     threads: Value,
 }
@@ -39,11 +41,15 @@ impl WakeReads {
                 json!({"id": t.id, "session": t.session, "generation": t.generation, "target": t.target})
             });
         let (tasks, threads) = (tasks.collect(), routed.collect());
+        let reader = Reader::open(&db)?;
+        let sessions = super::sessions(&db)?;
         Ok(Self {
             db,
             journal,
             every,
             mains,
+            reader,
+            sessions,
             tasks,
             threads,
         })
@@ -70,6 +76,13 @@ impl WakeReads {
             Some(viewer),
         )?;
         let comments = self.unread(viewer)?;
+        let own = (self.reader).own(
+            db,
+            journal,
+            (&goals, &self.sessions),
+            (every, &asked),
+            viewer,
+        )?;
         Ok(json!({
             "view": "wake",
             "schema": "ac.workspace.v3",
@@ -78,6 +91,9 @@ impl WakeReads {
             "threads": self.threads,
             "uncovered": uncovered,
             "comments": comments,
+            "selection": own.selection,
+            "rest": worker::selection::rest(&own.selection),
+            "own": {"tasks": own.tasks, "threads": own.threads},
         }))
     }
 

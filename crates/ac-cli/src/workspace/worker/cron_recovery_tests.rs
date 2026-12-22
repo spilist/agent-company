@@ -453,16 +453,16 @@ fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
     fs::remove_dir_all(tree.join(".git")).unwrap();
     assert_eq!(covered(), [true; 4]);
 }
-
 fn stopped(task: &str, sortie: &str, fresh: bool) -> Stopped {
     Stopped {
+        report: None,
         task: task.to_owned(),
         sortie: sortie.to_owned(),
         handoff: format!("h-{task}"),
         fresh,
+        unread: vec![],
     }
 }
-
 struct Stray {
     group: bool,
 }

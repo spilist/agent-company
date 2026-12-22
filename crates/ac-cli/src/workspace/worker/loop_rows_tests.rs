@@ -194,7 +194,8 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
         let restarts = |view: &Value| -> Vec<String> {
             let tasks = list(&view["journal"], "tasks");
             let asked = tasks.iter().filter_map(|task| {
-                let work = resume::asked(&f.db, task, "main-a").unwrap()?;
+                let all = crate::journal::prerequisites::decoded(&tasks);
+                let work = resume::asked(&f.db, task, &all, "main-a").unwrap()?;
                 let sessions = tempfile::tempdir().unwrap();
                 let name = resume::reserve(
                     sessions.path(),
@@ -319,6 +320,47 @@ fn each_loop_decides_the_same_on_its_own_rows_as_on_every_row() {
                 "{name}"
             );
         }
+    });
+}
+
+#[test]
+fn an_answered_wait_starts_again_only_when_the_accepted_work_it_named_is_read() {
+    in_a_child(|root| {
+        let f = Fixture::new(root);
+        for (key, after) in [("named", json!([RUNNING])), ("plain", json!([]))] {
+            f.apply(key, "waiter", json!({"operation":"wait","task":WAITING,"expected":f.expected(WAITING),"sortie":f.sortie(WAITING),"reason":"Need an answer","resume_when":"Main replies","uncertain":false,"after":after}));
+        }
+        f.answer();
+        let starts = |view: &Value| {
+            let tasks = list(&view["journal"], "tasks");
+            let all = crate::journal::prerequisites::decoded(&tasks);
+            let task = tasks.iter().find(|task| task["id"] == WAITING).unwrap();
+            resume::asked(&f.db, task, &all, "main-a")
+                .unwrap()
+                .is_some()
+        };
+        let both = || {
+            let rows = f.rows(&WorkerRows::Resume);
+            let whole = store::workers_view(root, "main-a").unwrap();
+            part_of(&whole, &rows);
+            (starts(&whole), starts(&rows))
+        };
+        assert_eq!(both(), (false, false), "the named work still runs");
+        f.apply("done", "runner", json!({"operation":"report","task":RUNNING,"expected":f.expected(RUNNING),"sortie":f.sortie(RUNNING),"summary":"Done","evidence":[{"reference":"fixture","observation":"Seen"}]}));
+        f.apply("accept", "commander", json!({"operation":"assess","task":RUNNING,"expected":f.expected(RUNNING),"report":"ws-done","verdict":"accept","summary":"Fine","evidence":[{"reference":"fixture","observation":"Counterexample: Not done.\nRuled out by reading it."}]}));
+        assert_eq!(both(), (true, true), "the named work is accepted");
+        let goals: Vec<String> = [WAITING, RUNNING]
+            .iter()
+            .map(|task| {
+                let sql = "SELECT json_extract(document,'$.mission') FROM tasks WHERE id=?1";
+                f.db.query_row(sql, [task], |r| r.get(0)).unwrap()
+            })
+            .collect();
+        assert_ne!(goals[0], goals[1], "the named work serves another goal");
+        f.apply("reopen", "commander", json!({"operation":"revise","task":RUNNING,"expected":f.expected(RUNNING),"title":"Look again","requirements":"1. Check it","consumer":"commander","reason":"Fixture"}));
+        assert_eq!(both(), (false, false), "the named work is open again");
+        f.apply("cancel", "commander", json!({"operation":"cancel","task":RUNNING,"expected":f.expected(RUNNING),"reason":"Fixture"}));
+        assert_eq!(both(), (false, false), "the named work is cancelled");
     });
 }
 
