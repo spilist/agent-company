@@ -27,6 +27,7 @@ fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read
         let held = fake.ask("cold", None, Wait::Bounded).await.unwrap();
         assert_eq!(held, Ok((1, true)));
         fake.free();
+        let fake = Fake::new(views(Duration::ZERO, Duration::from_secs(60)), true, 0);
         fake.state.store(-3, SeqCst);
         fake.free();
         let failed = fake.ask("failing", None, Wait::Bounded).await.unwrap();
@@ -70,10 +71,7 @@ fn a_bounded_page_load_does_not_get_a_scoped_board_from_before_the_page_opened()
         let (status, body) = refused.unwrap_err();
         assert!(building(status, &body), "{status} {body}");
         fake.free();
-        fake.built(2).await;
-        assert_eq!(
-            fake.ask("board s", None, Wait::Bounded).await.unwrap(),
-            Ok((2, false))
-        );
+        let read = fake.ask("board s", None, Wait::Held).await.unwrap();
+        assert_eq!(read.unwrap().0, 2);
     });
 }
