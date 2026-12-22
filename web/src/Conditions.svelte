@@ -10,7 +10,7 @@
   const when = (value: string) => new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const state = { attention: 'Needs attention', unknown: 'Unknown', ok: 'Fine' };
   function note(c: Condition): string {
-    if (c.stale) return `No report since ${when(c.observed_at)}; last reported ${c.reported === 'ok' ? 'as fine' : c.reported === 'attention' ? 'as needing attention' : 'as unknown'}.`;
+    if (c.stale && c.observed_at) return `No report since ${when(c.observed_at)}; last reported ${c.reported === 'ok' ? 'as fine' : c.reported === 'attention' ? 'as needing attention' : 'as unknown'}.`;
     return c.summary || (c.level === 'unknown' ? 'The check could not tell.' : '');
   }
 </script>

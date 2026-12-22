@@ -1831,3 +1831,39 @@ test('a goal read alone on a phone shows that its outcome is awaited, then the o
     expect(whole).toEqual([]);
   } finally { await context.close(); await f.close(); }
 });
+
+for (const [name, view] of [['a phone at 390', handset], ['a desktop at 1280', { viewport: { width: 1280, height: 800 } }]] as const) {
+  test(`An open goal downloads nothing for a repeated report and shows a new message at its next read on ${name}`, async ({ browser }) => {
+    test.setTimeout(90000);
+    const f = new Fixture(), context = await browser.newContext(view);
+    try {
+      const { alpha } = await twoGoals(f, browser);
+      const report = (summary: string) => f.apply('fixture-claude', { operation: 'observe', valid_seconds: 600, readings: [{ subject: 'build', level: 'attention', summary }] });
+      await report('Broken');
+      await f.receiverRecorded();
+      const page = await context.newPage();
+      const reads: { scope: string; status: number }[] = [];
+      page.on('response', response => {
+        const headers = response.request().headers();
+        if (response.url().endsWith('/api/state') && headers['ac-view'] === 'board') reads.push({ scope: headers['ac-scope'] ?? '', status: response.status() });
+      });
+      await f.openAuthenticated(page, `/agent-company/ac/mission:${alpha.mission}`);
+      await expect(heading(page, 'Alpha works')).toBeVisible();
+      await expect.poll(() => reads.slice(-2).map(read => read.status), { timeout: 30000 }).toEqual([304, 304]);
+      const settled = reads.length;
+      for (let round = 1; round <= 3; round++) {
+        await report('Broken');
+        await expect.poll(() => reads.length, { timeout: 30000 }).toBeGreaterThanOrEqual(settled + 2 * round);
+      }
+      const repeated = reads.slice(settled);
+      expect(repeated.map(read => read.status)).toEqual(repeated.map(() => 304));
+      if (name.includes('390')) expect(new Set(repeated.map(read => read.scope))).toEqual(new Set([`mission:${alpha.mission}`]));
+      await page.locator(`article[data-thread="${alpha.task}"] .note-content`).click();
+      await expect(pane(page)).toBeVisible();
+      await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: 'A new message in the open goal.' });
+      const said = reads.length;
+      await expect(pane(page)).toContainText('A new message in the open goal.', { timeout: 15000 });
+      expect(reads.slice(said).filter(read => read.status === 200).length).toBeLessThanOrEqual(2);
+    } finally { await context.close(); await f.close(); }
+  });
+}

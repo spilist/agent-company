@@ -7,33 +7,46 @@ const FAST: Compression = Compression::new(2);
 #[derive(Default)]
 pub(super) struct Packer {
     start: Vec<u8>,
-    large: Option<GzEncoder<Vec<u8>>>,
+    encoder: Option<GzEncoder<Vec<u8>>>,
 }
 
 impl Packer {
     pub fn finish(self) -> Result<Vec<u8>> {
-        if let Some(encoder) = self.large {
+        if let Some(encoder) = self.encoder {
             return encoder.finish();
         }
         let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
         encoder.write_all(&self.start)?;
         encoder.finish()
     }
+
+    pub fn mark(&mut self) -> Result<&[u8]> {
+        if self.encoder.is_none() {
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+            encoder.write_all(&std::mem::take(&mut self.start))?;
+            self.encoder = Some(encoder);
+        }
+        let Some(encoder) = &mut self.encoder else {
+            return Ok(&[]);
+        };
+        encoder.flush()?;
+        Ok(encoder.get_ref())
+    }
 }
 
 impl Write for Packer {
     fn write(&mut self, part: &[u8]) -> Result<usize> {
-        if self.large.is_none() {
+        if self.encoder.is_none() {
             self.start.extend_from_slice(part);
             if self.start.len() <= LARGE {
                 return Ok(part.len());
             }
             let encoder = GzEncoder::new(Vec::new(), FAST);
             let start = std::mem::take(&mut self.start);
-            self.large.insert(encoder).write_all(&start)?;
+            self.encoder.insert(encoder).write_all(&start)?;
             return Ok(part.len());
         }
-        self.large.as_mut().map_or(Ok(0), |e| e.write(part))
+        self.encoder.as_mut().map_or(Ok(0), |e| e.write(part))
     }
 
     fn flush(&mut self) -> Result<()> {
