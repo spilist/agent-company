@@ -151,7 +151,8 @@ The entry starts only on a loopback address, with a session credential, an exist
 - The [connected projection](store/connected.rs) reads one SQLite transaction per default HTTP read on the authenticated look route.
   It reuses the board’s goal, pulse and thread rules and supplies the bridge with the selected conversation for evidence and decisions.
   The target is at most one second at p95 per default read on loopback, excluding the opt-in full board and external proxy transit.
-  Elapsed time depends on the machine, so the [HTTP regression](command_test/mcp_summary.rs) checks the work instead: all three default reads answer with current data while another conversation is unreadable, which fails any read that loads the whole store.
+  Elapsed time depends on the machine, so the [HTTP regression](command_test/mcp_summary.rs) checks the work instead: all three default reads answer with current data while another conversation is unreadable, which fails any read that loads that conversation’s comments, as a whole-store read does.
+  No automated check times a read, so other work that grows with the store would pass it.
   Delivery notices are refreshed from every thread, so a paused notice stays paused in the narrow status.
   Upgrade the controller before the bridge. The default status and health check require the summary fields, even when the lists are empty.
   Only an explicit full board accepts the earlier detailed status.

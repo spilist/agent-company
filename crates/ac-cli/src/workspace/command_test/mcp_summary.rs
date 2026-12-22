@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn coordination_reads_are_current_scoped_and_load_only_the_connected_conversation() {
+fn coordination_reads_are_current_scoped_and_skip_other_comments() {
     let w = Workspace::new();
     let main = start(&w);
     create_work(&w, &main);
@@ -74,7 +74,7 @@ fn coordination_reads_are_current_scoped_and_load_only_the_connected_conversatio
         .collect();
     assert_eq!(read("evidence", json!({})), json!(expected));
     // Elapsed time depends on the machine, so this pins the work instead: with another
-    // conversation unreadable, any read that loads the whole store fails.
+    // conversation unreadable, a read that loads its comments, as a whole-store read does, fails.
     let other = w.apply(
         "other",
         "commander",
