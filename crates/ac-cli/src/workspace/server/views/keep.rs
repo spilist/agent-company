@@ -90,8 +90,12 @@ pub(super) fn start(
     tokio::spawn(async move {
         let waited = turn.is_none();
         let turn = match turn {
-            Some(turn) => Ok(turn),
-            None => inner.builds.clone().acquire_owned().await,
+            Some(turn) => Some(turn),
+            None => {
+                let next = inner.builds.clone().acquire_owned();
+                let next = tokio::time::timeout(inner.expiry / 20, next).await;
+                next.ok().and_then(Result::ok)
+            }
         };
         tokio::task::spawn_blocking(move || {
             let _turn = turn;

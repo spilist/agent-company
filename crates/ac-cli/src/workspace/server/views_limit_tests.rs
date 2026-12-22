@@ -60,6 +60,34 @@ fn different_views_share_one_small_limit_of_builds_and_a_waiting_build_is_joined
 }
 
 #[test]
+fn builds_that_hang_in_every_turn_do_not_stop_another_view() {
+    run_test(async {
+        let fake = Fake::new(limits(LONG, Duration::from_secs(4)), true, 0);
+        let hung: Vec<_> = (0..MAX_BUILDS)
+            .map(|n| fake.ask(&format!("hung {n}"), None, Wait::Held))
+            .collect();
+        until(|| fake.views.0.builds.available_permits() == 0).await;
+        let other = Fake::quick();
+        let views = fake.views.clone();
+        let source = other.source.clone();
+        let reader = Reader {
+            actor: "reader",
+            known: None,
+            after: None,
+            patience: Wait::Held,
+            ahead: true,
+        };
+        assert!(views.read("other", reader, source).await.is_ok());
+        for _ in &hung {
+            fake.free();
+        }
+        for reader in hung {
+            reader.await.unwrap().unwrap();
+        }
+    });
+}
+
+#[test]
 fn a_build_that_hangs_does_not_hide_behind_the_held_answer() {
     run_test(async {
         let fake = Fake::new(limits(Duration::ZERO, Duration::from_secs(20)), true, 0);
