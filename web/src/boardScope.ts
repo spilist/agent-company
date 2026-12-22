@@ -1,3 +1,4 @@
+import { unsent } from './publicationReading.ts';
 import { screenHeaders, type First, type Listing, type Workspace } from './workspace.ts';
 
 export type Intent = { kind: 'scope'; key: string; thread?: string } | { kind: 'whole' } | null;
@@ -41,7 +42,7 @@ export function heldBy(before: Held, answer: Workspace, screen: boolean, selecte
   return answer.screen_pending ? before : { ...before, ...of(answer.threads.filter(t => t.id === selected)) };
 }
 const lacks = (held: Held, data: Workspace) => {
-  const cut = new Set(data.comments.filter(c => c.preview).map(c => c.thread));
+  const cut = new Set([...data.comments.filter(c => c.preview), ...data.wiki.publications.filter(unsent)].map(row => row.thread));
   return (t: Workspace['threads'][number]) => held[t.id] !== t.coverage.digest || cut.has(t.id);
 };
 export function nextThread(data: Workspace, held: Held, selected: string, spanning: boolean, search: URLSearchParams): string {

@@ -195,12 +195,16 @@ fn elsewhere(mut labels: Value, value: &Value) -> Value {
             .collect()
     };
     let (threads, tasks) = (held(&value["threads"]), held(&value["journal"]["tasks"]));
+    let said = |id: &str| {
+        let mut rows = value["comments"].as_array().into_iter().flatten();
+        rows.any(|row| row["thread"] == id)
+    };
     for list in ["threads", "tasks"] {
         if let Some(rows) = labels[list].as_array_mut() {
             rows.retain(|row| {
                 let id = row["id"].as_str().unwrap_or_default();
                 match list {
-                    "threads" => !threads.contains(id),
+                    "threads" => !threads.contains(id) || !said(id),
                     _ => !tasks.contains(id) || (row["open"] == true && !threads.contains(id)),
                 }
             });
@@ -222,37 +226,6 @@ fn finished_detail(value: &mut Value, selected: Option<&str>) {
         task.as_str()
             .is_some_and(|id| picked.as_deref() == Some(id) || selected == Some(id))
     };
-    let folded: BTreeSet<String> = value["threads"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|thread| {
-            thread["done"] == true && thread["target"]["kind"] == "task" && !chosen(&thread["id"])
-        })
-        .filter_map(|thread| thread["id"].as_str().map(str::to_owned))
-        .collect();
-    if let Some(comments) = value["comments"].as_array_mut() {
-        let mut last = BTreeMap::new();
-        let mut said = BTreeMap::new();
-        for (index, comment) in comments.iter().enumerate() {
-            let thread = comment["thread"].as_str().unwrap_or_default();
-            if folded.contains(thread) {
-                if comment["landing_review"].is_null() {
-                    last.insert(thread.to_owned(), index);
-                }
-                if comment["actor"] == "commander" {
-                    said.insert(thread.to_owned(), index);
-                }
-            }
-        }
-        let kept: BTreeSet<usize> = last.into_values().chain(said.into_values()).collect();
-        let mut index = 0;
-        comments.retain(|comment| {
-            index += 1;
-            !folded.contains(comment["thread"].as_str().unwrap_or_default())
-                || kept.contains(&(index - 1))
-        });
-    }
     let shown: BTreeSet<String> = value["comments"]
         .as_array()
         .into_iter()

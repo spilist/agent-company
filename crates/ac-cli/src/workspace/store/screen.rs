@@ -3,6 +3,8 @@ use super::linked::{linked_tasks, trim_tasks};
 use crate::workspace::types::View;
 use serde_json::{Value, json};
 
+const WHOLE_TEXT: usize = 8 * 1024;
+
 #[derive(Clone, Default)]
 pub struct ScreenProgress {
     pub selected: Option<String>,
@@ -171,13 +173,15 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
             {
                 continue;
             }
-            let open = row.get("thread").and_then(Value::as_str) == selected;
+            let open = selected.is_some_and(|id| row["thread"] == id);
             for key in ["body", "grounds"] {
-                if key == "grounds" && open {
-                    continue;
-                }
+                let most = match (open, key) {
+                    (true, "grounds") => usize::MAX,
+                    (true, _) => WHOLE_TEXT,
+                    _ => 512,
+                };
                 if let Some(text) = row.get(key).and_then(Value::as_str)
-                    && text.chars().count() > 512
+                    && text.chars().count() > most
                 {
                     let mut short: String = text.chars().take(512).collect();
                     short.push('…');
@@ -189,13 +193,13 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
                 ("body_html", "body_preview"),
                 ("grounds_html", "grounds_preview"),
             ] {
-                if !(key == "grounds_html" && open)
-                    && row.get(key).and_then(Value::as_str).is_some()
+                if row.get(key).and_then(Value::as_str).is_some()
                     && (row.get(marker) == Some(&Value::Bool(true))
-                        || row
-                            .get(key)
-                            .and_then(Value::as_str)
-                            .is_some_and(|html| html.chars().count() > 512))
+                        || !open
+                            && row
+                                .get(key)
+                                .and_then(Value::as_str)
+                                .is_some_and(|html| html.chars().count() > 512))
                 {
                     row.remove(key);
                     row.insert(marker.into(), Value::Bool(true));
@@ -255,16 +259,13 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
             }
         }
     }
-    if let Some(replies) = value["owed_replies"].as_array_mut() {
-        for reply in replies {
-            if let Some(body) = reply["body"].as_str()
-                && body.chars().count() > 512
-            {
-                let mut short: String = body.chars().take(512).collect();
-                short.push('…');
-                reply["body"] = Value::String(short);
-                reply["body_preview"] = Value::Bool(true);
-            }
+    for reply in value["owed_replies"].as_array_mut().into_iter().flatten() {
+        if let Some(body) = reply["body"].as_str()
+            && body.chars().count() > WHOLE_TEXT
+        {
+            let short: String = body.chars().take(512).collect();
+            reply["body"] = Value::String(short + "…");
+            reply["body_preview"] = Value::Bool(true);
         }
     }
     trim_tasks(value, selected, target.as_ref(), &linked);

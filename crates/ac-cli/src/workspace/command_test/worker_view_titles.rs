@@ -95,7 +95,7 @@ fn narrow_boards_keep_the_first_and_last_words_the_full_board_shows() {
             let id = id.as_str().unwrap();
             for (name, view) in [("refresh", &screen), ("scoped", &scoped)] {
                 let (shown, expected) = (ends(view, id), ends(&full, id));
-                if shown.1 != expected.1 || (name == "refresh" && shown.0 != expected.0) {
+                if shown != expected {
                     wrong.push(format!("{name} {id}: {shown:?} instead of {expected:?}"));
                 }
             }

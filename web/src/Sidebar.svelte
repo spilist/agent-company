@@ -62,7 +62,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">{!full ? 'Loading conversations…' : full.partial ? 'No match yet.' : 'Nothing matches.'}</p>{/each}{#if full?.partial}<p class="muted">Still reading newer messages…</p>{/if}</section>
       {:else if view === 'recent'}
-        {#if full}<Recent data={full} {root} {open} />{:else}<p class="muted">Loading conversations…</p>{/if}
+        {#if full}<Recent data={full} {root} {open} />{#if full.partial}<p class="muted">Still reading newer messages…</p>{/if}{:else}<p class="muted">Loading conversations…</p>{/if}
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}

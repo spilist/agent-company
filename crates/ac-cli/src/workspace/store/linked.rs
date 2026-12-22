@@ -117,11 +117,12 @@ pub(super) fn trim_tasks(
             && let Some(last) = assessments.last().cloned()
         {
             let keys = ["id", "report", "verdict", "consumer", "recorded_at"];
-            *assessments = vec![if whole.contains(&text(&last["report"])) {
-                last
-            } else {
-                short(&last, &keys)
-            }];
+            let mut kept = last;
+            if !whole.contains(&text(&kept["report"])) {
+                kept = short(&kept, &keys);
+                kept["cut"] = Value::Bool(true);
+            }
+            *assessments = vec![kept];
         }
     }
 }
@@ -138,7 +139,7 @@ mod tests {
     #[test]
     fn an_open_conversation_keeps_its_decisions_grounds_and_its_task_whole() {
         let long = "g".repeat(800);
-        let question = |id: &str, thread: &str| json!({"id": id, "thread": thread, "state": "answered", "body": "Which day?", "grounds": long, "grounds_html": format!("<p>{long}</p>")});
+        let question = |id: &str, thread: &str| json!({"id": id, "thread": thread, "state": "answered", "body": long, "body_html": long, "grounds": long, "grounds_html": format!("<p>{long}</p>")});
         let page = |thread: &str| json!({"thread": thread, "decisions": [{"question_body": long, "answer_body": long}]});
         let task = |id: &str| json!({"id": id, "mission": "m", "sorties": [], "reports": [{"id": "r1", "summary": long, "evidence": []}, {"id": "r2", "summary": long, "evidence": []}]});
         let mut value = json!({
@@ -146,11 +147,13 @@ mod tests {
             "questions": [question("q1", "open"), question("q2", "shut")],
             "wiki": {"publications": [page("open"), page("shut")]},
             "journal": {"tasks": [task("work"), task("rest")]},
+            "owed_replies": [{"body": long}],
         });
         let whole = value.clone();
         trim(&mut value, Some("open"));
         for part in [
             "/questions/0",
+            "/owed_replies",
             "/wiki/publications/0/decisions",
             "/journal/tasks/0",
         ] {
@@ -199,6 +202,7 @@ mod tests {
             800
         );
         assert_eq!(open[0]["assessments"][0]["summary_preview"], true);
+        assert_eq!(open[0]["assessments"][0]["cut"], true);
         assert!(open.to_string().len() < 100_000);
         let shut = read(None);
         assert!(rows(&shut, true).iter().all(|row| row.1));

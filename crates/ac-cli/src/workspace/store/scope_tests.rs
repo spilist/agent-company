@@ -80,7 +80,7 @@ fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
             .iter()
             .filter(|id| id.starts_with("t1-"))
             .collect::<Vec<_>>(),
-        ["t1-c0005"]
+        ["t1-c0000", "t1-c0005"]
     );
     assert!(
         shown.iter().all(|id| id.starts_with('t')),

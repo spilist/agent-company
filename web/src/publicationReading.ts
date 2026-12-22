@@ -19,13 +19,17 @@ export function rememberReading(root: string, token: string, id: string, digest:
   return () => document.removeEventListener('visibilitychange', record);
 }
 
+export const unsent = (page: Publication) => page.html === undefined && page.observation === 'matching' && page.state === 'published';
+
 export function publicationLabel(page: Publication) {
+  if (unsent(page)) return 'Loading…';
   if (page.observation !== 'matching' || page.html == null) return 'Unavailable';
   const status = page.current ? page.status : page.status.replace(/^In progress · /, '');
   return status.split(' · ')[0];
 }
 
 export function excerpt(page: Publication) {
+  if (unsent(page)) return 'Loading…';
   if (page.observation !== 'matching' || page.html == null) return 'Verified text unavailable';
   const template = document.createElement('template');
   template.innerHTML = page.html;

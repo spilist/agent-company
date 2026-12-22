@@ -50,13 +50,13 @@ export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
-export interface Question { recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread' | 'issue'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
+export interface Question { body_preview?: boolean; recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread' | 'issue'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
 export function hasGrounds(question: Question) {
   return !!question.grounds_html || !!question.evidence_present || !!question.images?.length;
 }
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
 export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
-export interface OwedReply { goal_proposal?: { title: string; intent: string }; actor?: string; thread: string; comment: string; session: string; body: string; recorded_at: string }
+export interface OwedReply { goal_proposal?: { title: string; intent: string }; actor?: string; thread: string; comment: string; session: string; body: string; body_preview?: boolean; recorded_at: string }
 /** A repository of the company: its record, and what the server reads of the checkout it keeps for it. */
 export interface ReleaseTarget {
   key: string; host: string; executor: string; settings: Record<string, boolean>;
@@ -128,7 +128,7 @@ export interface Home { promises: HomePromise[]; recent: HomeResult | null; goal
 export interface Workspace {
   labels?: Labels; amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
-  screen_pending?: boolean;
+  screen_pending?: boolean; pending_thread?: string;
   message_state?: { thread: string; readers: { session: string; comments: string[] }[]; uncovered: string[]; recent: string[] };
   partial?: boolean;
   scope?: string;
@@ -219,11 +219,7 @@ const keptSummary = (before: Record<string, unknown>, row: Record<string, unknow
   if (row.summary_preview === true && typeof before.summary === 'string' && typeof row.summary === 'string' && before.summary.startsWith(row.summary.replace(/…$/, ''))) {
     row = { ...row, summary: before.summary };
   }
-  if (row.body_preview === true && typeof before.body === 'string' && typeof row.body === 'string' && before.body.startsWith(row.body.replace(/…$/, ''))) {
-    row = { ...row, body: before.body };
-  }
   delete row.summary_preview;
-  delete row.body_preview;
   return row;
 };
 const commentDigest = (row: Record<string, unknown>) => {
@@ -274,6 +270,7 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   if (next.amendment_cursors) merged.amendment_cursors = maxCursors(current.amendment_cursors, next.amendment_cursors);
   if (next.comment_cursors) merged.comment_cursors = maxCursors(current.comment_cursors, next.comment_cursors);
   merged.screen_pending = next.screen_pending === true;
+  merged.pending_thread = next.message_state?.thread;
   if (Array.isArray(update.comments)) {
     merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));
@@ -283,13 +280,6 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
     const { thread, readers, ...marks } = next.message_state, by = new Map<string, string[]>(), uncovered = new Set(marks.uncovered), recent = new Set(marks.recent);
     for (const { session, comments } of readers) for (const id of comments) by.set(id, [...by.get(id) ?? [], session]);
     merged.comments = (merged.comments as Workspace['comments']).filter(row => next.screen_pending || row.thread !== thread || !row.preview).map(row => row.thread === thread ? { ...row, acknowledged_by: by.get(row.id) ?? [], mark: uncovered.has(row.id) ? 'uncovered' : recent.has(row.id) ? 'recent' : 'covered' } : row);
-  }
-  if (Array.isArray(update.owed_replies)) {
-    const oldOwed = new Map(((current.owed_replies ?? []) as unknown as Record<string, unknown>[]).map(row => [JSON.stringify(row.comment), row]));
-    merged.owed_replies = (update.owed_replies as unknown as Record<string, unknown>[]).map(row => {
-      const before = oldOwed.get(JSON.stringify(row.comment));
-      return before ? keptSummary(before, { ...before, ...row }) : row;
-    });
   }
   if (update.wiki && typeof update.wiki === 'object') {
     const before = current.wiki, after = update.wiki as Workspace['wiki'];
@@ -419,6 +409,8 @@ export function threadTitle(data: Listing, thread: Thread): string {
   if (thread.target.kind === 'task' && thread.target.id === thread.id) return parentTitle(data, thread.target);
   const first = data.comments.find(c => c.thread === thread.id && !isLandingRecord(c));
   if (first?.body) return first.body.trim().replace(/\s+/g, ' ').slice(0, 95);
+  const label = data.labels?.threads.find(t => t.id === thread.id)?.title;
+  if (label) return label;
   const target = thread.target;
   if (target.kind === 'task' || target.kind === 'mission') return parentTitle(data, target);
   if (target.kind === 'session') return data.sessions.find(s => s.id === target.id)?.label ?? target.id;

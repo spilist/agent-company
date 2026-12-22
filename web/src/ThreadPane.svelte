@@ -72,7 +72,7 @@
     if (!visibleReady || digest === undefined || revision === undefined) return;
     if (active) acknowledge(); else firstOpen = false;
   });
-  const filling = $derived(data.screen_pending === true || data.comments.some(c => c.thread === thread.id && c.preview === true));
+  const filling = $derived((data.screen_pending === true && (data.pending_thread ?? thread.id) === thread.id) || data.comments.some(c => c.thread === thread.id && c.preview === true));
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
   let pane: HTMLElement;
@@ -99,7 +99,8 @@
   $effect(() => { if (reading) mode = 'conversation'; });
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });
 </script>
-{#snippet referenceLink(text: string, repository: string | null | undefined)}
+
+{#snippet wholeTask(id: string, what: string)}{@const whole = conversation(data, root, id)}{#if whole && id !== thread.id}<p class="muted">Shortened here. <a href={whole.href} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); open(id); }}>Read the whole {what} ↗</a></p>{/if}{/snippet}{#snippet referenceLink(text: string, repository: string | null | undefined)}
   {#if !text.startsWith('/') && references.prose(text, repository).some(part => part.link)}
     <code><LinkedText {text} links={references} {data} {root} repo={repository} /></code>
   {:else if fileLink(data, text, here)}
@@ -132,7 +133,7 @@
             <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
               <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
               <p class="prose"><LinkedText text={card.summary} links={references} {data} {root} repo={taskRepo} /></p>
-              {#if card.cut && one.id !== thread.id}{@const whole = conversation(data, root, one.id)}{#if whole}<p class="muted">Shortened here. <a href={whole.href} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); open(one.id); }}>Read the whole report ↗</a></p>{/if}{/if}
+              {#if card.cut}{@render wholeTask(one.id, 'report')}{/if}
               {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
               {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</p>{/each}
@@ -149,8 +150,8 @@
               <Composer context={`thread.${thread.id}.report.${card.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label={`Reply on report ${card.id}`} placeholder="Reply on this report…" report={card.id} sendLabel="Send reply" />
             </article>
           {/each}
-          {#each one.assessments.slice(-1) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>
-            {#each assessment.evidence as record}
+          {#each one.assessments.slice(-1) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>{#if assessment.cut}{@render wholeTask(one.id, 'assessment')}{/if}
+            {#each assessment.evidence ?? [] as record}
               {#if record.reference.startsWith('ac:product:')}<p class="evidence">{record.observation}<br /><code>{record.reference}</code></p>{/if}
             {/each}
           {/each}</section>
