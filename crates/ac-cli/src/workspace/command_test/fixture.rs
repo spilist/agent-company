@@ -42,6 +42,17 @@ impl Workspace {
         if let Some(mut child) = self.server.take() {
             child.kill().unwrap();
             child.wait().unwrap();
+            self.await_lock_kept_by_unexecuted_children();
+        }
+    }
+    fn await_lock_kept_by_unexecuted_children(&self) {
+        let lock = self.store.join("controller.lock");
+        if lock.exists() {
+            let _ = Command::new("flock")
+                .args(["--wait", "10"])
+                .arg(lock)
+                .arg("true")
+                .status();
         }
     }
     pub(super) fn credential(&self, actor: &str) -> PathBuf {
@@ -91,13 +102,14 @@ impl Workspace {
         self.show_in_view(actor, "full")
     }
     pub(super) fn show_in_view(&self, actor: &str, view: &str) -> Value {
-        let response = self
-            .http
-            .get(format!("{}/api/state", self.endpoint))
-            .header("Authorization", self.authorization(actor))
-            .header("AC-View", view)
-            .call()
-            .unwrap();
+        let response = current(|| {
+            self.http
+                .get(format!("{}/api/state", self.endpoint))
+                .header("Authorization", self.authorization(actor))
+                .header("AC-View", view)
+                .call()
+                .unwrap()
+        });
         workspace_json(response, actor)
     }
     pub(super) fn stored_proposal(&self, id: &str) -> Value {
@@ -196,4 +208,38 @@ fn http_fixture_and_cli_observe_the_same_receipt_and_actor_state() {
         }
         assert_eq!(http["actor"], actor);
     }
+}
+
+pub(super) fn current(
+    mut read: impl FnMut() -> ureq::http::Response<ureq::Body>,
+) -> ureq::http::Response<ureq::Body> {
+    let started = std::time::Instant::now();
+    loop {
+        let response = read();
+        if !response.headers().contains_key("ac-stale") {
+            return response;
+        }
+        assert!(
+            started.elapsed().as_secs() < 30,
+            "the view stayed on an earlier build"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_stopped_server_leaves_its_store_free_after_its_last_child_lets_go() {
+    let mut w = Workspace::empty();
+    std::fs::create_dir_all(&w.store).unwrap();
+    let path = w.store.join("controller.lock");
+    let child_copy = std::fs::File::create(&path).unwrap();
+    child_copy.lock().unwrap();
+    w.server = Some(Command::new("sleep").arg("60").spawn().unwrap());
+    let child = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        drop(child_copy);
+    });
+    w.stop();
+    std::fs::File::open(&path).unwrap().try_lock().unwrap();
+    child.join().unwrap();
 }
