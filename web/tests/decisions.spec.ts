@@ -910,6 +910,19 @@ test.describe('answering where the grounds are open', () => {
     await expect(card(page, question)).toContainText('근거 40.');
     await expect(choice(page, question, '오늘 밤 켠다')).toBeInViewport({ ratio: 1 });
     await expect(card(page, question).getByRole('button', { name: /grounds/ })).toHaveCount(0);
+    // A finger that starts on a choice and scrolls, slowly or in a flick, moves the page and chooses nothing.
+    await expect(choice(page, question, '오늘 밤 켠다')).toBeEnabled();
+    const sent: string[] = [], cdp = await page.context().newCDPSession(page), stage = page.getByRole('main');
+    page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.url()); });
+    for (const [distance, steps] of [[-300, 20], [-500, 4], [200, 10]] as const) {
+      const box = (await choice(page, question, '오늘 밤 켠다').boundingBox())!, before = await stage.evaluate(el => el.scrollTop), x = box.x + box.width / 2, y = box.y + box.height / 2;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let step = 1; step <= steps; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + distance * step / steps }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(async () => Math.sign(before - await stage.evaluate(el => el.scrollTop))).toBe(Math.sign(distance));
+    }
+    await page.waitForTimeout(300);
+    expect(sent).toEqual([]);
     await choice(page, question, '오늘 밤 켠다').tap();
     await page.getByRole('button', { name: 'Open it ↗', exact: true }).tap();
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
