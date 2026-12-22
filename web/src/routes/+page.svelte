@@ -34,9 +34,9 @@
   import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki, publication } from '../wikiLinks.ts'; import { identityReader } from '../identity.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { asksOf, boardKeyOf, carry, forgetHeld, heldBy, nextThread, partial, scopeHeaders, type Held, scopeOfPath, stillBuilding, threadOfPath, type Intent } from '../boardScope.ts';
+  import { asksOf, boardKeyOf, carry, forgetHeld, heldBy, nextThread, lacking, scopeHeaders, type Held, scopeOfPath, stillBuilding, threadOfPath, type Intent } from '../boardScope.ts';
   import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
-  const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
+  const dock = setContext(KeyboardDock, new KeyboardDock(() => wide)); setContext('connected', () => connected);
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
   const asks = asksOf(); let first = $state.raw<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void; from?: string; need?: string } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; a control used outside them (not a notice), Back, Write, Send or another identity drops them
@@ -195,8 +195,8 @@
         forget(pending); pending = null;
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
-      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(held, answer, screen, active); snapshot.partial = partial(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) first = known; } } else { scope = ''; first = null; firstTag = ''; } if (intent === wanted) intent = null;
-      if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (spans && snapshot.partial?.length && nextThread(snapshot, held, selected, true, new URLSearchParams(readingPage ? location.search : '')) !== active))) refreshAfterCommit = true;
+      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) first = known; } } else { scope = ''; first = null; firstTag = ''; } if (intent === wanted) intent = null;
+      if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (spans && snapshot.lacking?.size && nextThread(snapshot, held, selected, true, new URLSearchParams(readingPage ? location.search : '')) !== active))) refreshAfterCommit = true;
       const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { if (scoped) run(); else void tick().then(run); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
       if (scoped) void tick().then(() => { if (scope && !place.length && !lost && !landing && !intent) leaveScope(); });
     } catch (cause) {

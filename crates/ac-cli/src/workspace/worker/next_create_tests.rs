@@ -75,13 +75,16 @@ fn task(requirements: &str) -> Task {
     }
 }
 
-fn closed_goal() -> Goal {
+fn finished_goal() -> Goal {
     Goal {
         area: None,
         mission: "m1".into(),
         repository: "ac".into(),
         title: "Goal".into(),
-        closed: true,
+        closed: false,
+        outcome: None,
+        awaiting_outcome: true,
+        work_key: String::new(),
         met: 1,
         dropped: 0,
         untouched: false,
@@ -129,6 +132,7 @@ fn journal(missions: Vec<Mission>, tasks: Vec<Task>) -> Journal {
         observed_at: "2026-12-20T00:00:00Z".into(),
         missions,
         tasks,
+        outcomes: vec![],
         entries: vec![],
     }
 }
@@ -140,7 +144,7 @@ const REMAINING: &str = "Counterexample: remaining condition. Ruled out by creat
 #[test]
 fn a_condition_the_finished_work_never_quoted_is_found() {
     let j = journal(vec![mission(TWO)], vec![task("1. old condition")]);
-    assert_eq!(first(&j, &closed_goal()), Some((1, REMAINING.to_owned())));
+    assert_eq!(first(&j, &finished_goal()), Some((1, REMAINING.to_owned())));
 }
 
 #[test]
@@ -149,10 +153,10 @@ fn paraphrasing_one_result_cannot_hide_another() {
         vec![mission("1. Export CSV\n2. Reject invalid dates")],
         vec![task("1. Download comma-separated records")],
     );
-    assert_eq!(first(&j, &closed_goal()), Some((1, "Export CSV".into())));
+    assert_eq!(first(&j, &finished_goal()), Some((1, "Export CSV".into())));
     j.tasks.push(task("1. Export CSV"));
     assert_eq!(
-        first(&j, &closed_goal()),
+        first(&j, &finished_goal()),
         Some((1, "Reject invalid dates".into()))
     );
 }
@@ -166,7 +170,7 @@ fn titles_substrings_and_superseded_requirements_are_not_coverage() {
     latest.requirements = "1. Export CSV".into();
     t.revisions.push(latest);
     let j = journal(vec![mission("1. Export CSV\n2. Export")], vec![t]);
-    assert_eq!(first(&j, &closed_goal()), Some((1, "Export".into())));
+    assert_eq!(first(&j, &finished_goal()), Some((1, "Export".into())));
 }
 
 #[test]
@@ -177,7 +181,7 @@ fn adopting_a_revision_cannot_hide_its_new_condition() {
     adoption.mission_revision = 2;
     adopted.revisions.push(adoption);
     let j = journal(vec![revised("1. old condition", TWO)], vec![adopted]);
-    assert_eq!(first(&j, &closed_goal()), Some((2, REMAINING.into())));
+    assert_eq!(first(&j, &finished_goal()), Some((2, REMAINING.into())));
 }
 
 #[test]
@@ -190,7 +194,7 @@ fn a_task_opened_for_one_condition_hides_no_other_condition_of_its_revision() {
         vec![task("1. old condition"), opened],
     );
     assert_eq!(
-        first(&j, &closed_goal()),
+        first(&j, &finished_goal()),
         Some((
             1,
             "Counterexample: a third condition. Ruled out by its own task.".to_owned()
@@ -201,16 +205,36 @@ fn a_task_opened_for_one_condition_hides_no_other_condition_of_its_revision() {
 #[test]
 fn open_undecided_or_amended_goals_stay_with_main() {
     let j = journal(vec![mission(TWO)], vec![task("1. old condition")]);
-    let mut open = closed_goal();
-    open.closed = false;
+    let mut open = finished_goal();
+    open.awaiting_outcome = false;
     assert_eq!(first(&j, &open), None, "work still open: main plans");
-    let mut undecided = closed_goal();
+    let mut undecided = finished_goal();
     undecided.work[0].undecided = true;
     assert_eq!(first(&j, &undecided), None, "a decision is pending");
     let mut amended = mission(TWO);
     amended.revisions[0].amended = Some(serde_json::json!({"body": "withdrawn"}));
     let j = journal(vec![amended], vec![task("1. old condition")]);
-    assert_eq!(first(&j, &closed_goal()), None, "the cited message changed");
+    assert_eq!(
+        first(&j, &finished_goal()),
+        None,
+        "the cited message changed"
+    );
+}
+
+#[test]
+fn a_recorded_judgement_ends_planning_but_a_legacy_closure_does_not() {
+    let j = journal(vec![mission(TWO)], vec![task("1. old condition")]);
+    for (outcome, planned) in [
+        (GoalOutcome::Achieved, false),
+        (GoalOutcome::Stopped, false),
+        (GoalOutcome::Legacy, true),
+    ] {
+        let mut goal = finished_goal();
+        goal.closed = true;
+        goal.awaiting_outcome = false;
+        goal.outcome = Some(outcome);
+        assert_eq!(first(&j, &goal).is_some(), planned, "{outcome:?}");
+    }
 }
 
 #[test]

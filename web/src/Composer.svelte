@@ -102,6 +102,7 @@
   const around = answerTarget();
   const settling = $derived(!!around?.settling);
   const answering = $derived(decision?.id ?? '');
+  const over = $derived(decision?.closed && (decision.question?.state === 'answered' ? 'Answered' : 'Closed'));
   $effect(() => { if (decision) decision.typing = keyboardOpen && !!answering; });
   function followEnd() {
     if (editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
@@ -376,7 +377,7 @@
     {@const { offered, question, replacement, closed } = decision}
     {#if closed}<Notice id="decision-closed" tag="div" class="closed-target"><p>{question?.state === 'superseded' ? 'A new question replaced this decision.' : question?.state === 'answered' ? 'This decision is answered.' : 'This decision is closed.'}{ready ? ' Your words are kept and nothing is sent.' : ''}</p>
       {#if ready || uploading}<button type="button" disabled={!ready || !outbox.online || settling} onclick={() => void decision!.comment()}>Send as a message</button>{/if}{#if replacement}<button type="button" disabled={settling} onclick={() => void decision!.aim(replacement.id, true)}>Answer the new question</button>{/if}</Notice>{/if}
-    {#if answering}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>Answering</strong> {question?.body}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>{decision.waits() ? `Message${decision.waits()}` : 'Write a message'}</button>{/if}</div>
+    {#if answering}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>{over ? `${over}:` : 'Answering'}</strong> {question?.body}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>{decision.waits() ? `Message${decision.waits()}` : 'Write a message'}</button>{/if}</div>
     {:else if offered}<Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-disabled={settling || undefined} aria-label={(offered.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision') + decision.waits(offered)} aria-describedby={hint + '-target'} onclick={() => { if (!settling) void decision!.aim(offered.id); }}><strong>{offered.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision'}{decision.waits(offered)}</strong> <span id={hint + '-target'}>{offered.body}</span></button></Notice>{/if}
   {/if}
 {/snippet}
@@ -391,7 +392,7 @@
     onselect={rememberCursor} onclick={() => {
       rememberCursor();
       if (touch && !keyboardOpen) toggleKeyboard();
-    }} onkeyup={rememberCursor} rows="1" placeholder={answering ? 'Your opinion (optional)' : placeholder} maxlength="65536" onpaste={paste}
+    }} onkeyup={rememberCursor} rows="1" placeholder={over ? 'Write a message to continue.' : answering ? 'Your opinion (optional)' : placeholder} maxlength="65536" onpaste={paste}
     onkeydown={e => { finishInput(); keyed(e, write); }}></textarea>
 {/snippet}
 {#snippet between()}
@@ -447,6 +448,7 @@
   .target { display: flex; align-items: center; gap: var(--g3); min-width: 0; border-left: 3px solid var(--need); padding-left: var(--g3); font-size: var(--fs-ui); }
   .target p, :global(.offered) .aim span { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .target.tight { height: var(--g8); margin-bottom: calc(-1 * var(--g1)); }
+  :global(.composer) .aim[aria-disabled] { opacity: var(--off); }
   .target button { flex: none; min-height: var(--tap); padding: 0 var(--g3); }
   :global(.offered) .aim { width: 100%; display: flex; gap: var(--g2); align-items: center; min-height: var(--tap); text-align: left; border: 1px solid var(--need); background: var(--need-bg); font-size: var(--fs-ui); }
   :global(.closed-target) { display: flex; flex-wrap: wrap; gap: var(--g2) var(--g3); font-size: var(--fs-ui); }

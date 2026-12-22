@@ -15,7 +15,7 @@ pub use view::*;
 
 use super::repositories::{Shown, generated as repository, placement};
 use super::{Result, delivery, types::*, wiki::Wiki};
-use crate::journal::Journal;
+use crate::journal::{Journal, outcomes};
 use generated::Asking;
 use rusqlite::Connection;
 use serde_json::Value;
@@ -269,10 +269,7 @@ pub fn threads(
         .collect();
     let commander = sources.actor == Some("commander");
     let seen = fold::Seen::load(db, commander)?;
-    let latest: HashMap<String, i64> = db
-        .prepare_cached("SELECT thread,MAX(sequence) FROM workspace_comments GROUP BY thread")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+    let latest = fold::latest_sequences(db)?;
     threads
         .into_iter()
         .map(|thread| {
@@ -447,21 +444,17 @@ pub fn goals<C>(
     mains: &crate::workspace::lifecycle::Mains,
 ) -> Vec<Goal> {
     let asks = asks(threads, questions);
-    let mut by_mission: HashMap<&str, Vec<_>> = HashMap::new();
-    for task in &journal.tasks {
-        by_mission
-            .entry(task.mission.as_str())
-            .or_default()
-            .push(task);
-    }
+    let mut by_mission = outcomes::by_mission(&journal.tasks);
     journal
         .missions
         .iter()
         .map(|mission| {
-            let work: Vec<_> = by_mission
-                .remove(mission.id.as_str())
+            let tasks = by_mission.remove(mission.id.as_str()).unwrap_or_default();
+            let work_key = outcomes::work_key(tasks.iter().copied());
+            let outcome =
+                outcomes::applied(&journal.outcomes, &mission.id, &work_key).map(|row| row.outcome);
+            let work: Vec<_> = tasks
                 .into_iter()
-                .flatten()
                 .map(|task| {
                     work_row(
                         task,
@@ -474,13 +467,18 @@ pub fn goals<C>(
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
+            let closed = generated::goal_closed(outcome, &phases);
+            let awaiting = !closed && !phases.is_empty() && generated::work_finished(&phases);
             let area = placements.remove(&mission.id);
             Goal {
                 title: placement::title(area.as_ref(), mission),
                 area,
                 repository: repository::repository_of(&None, &mission.repository),
                 mission: mission.id.clone(),
-                closed: generated::goal_closed(&phases),
+                closed,
+                outcome: if closed { outcome } else { None },
+                awaiting_outcome: awaiting,
+                work_key,
                 met: generated::met(&phases),
                 dropped: generated::dropped(&phases),
                 untouched: generated::untouched(work.iter().any(|w| w.undecided), &phases),

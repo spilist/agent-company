@@ -1,4 +1,5 @@
 import { getContext, tick } from 'svelte';
+import { covers } from './boardScope.ts';
 import { answerKey, composeKey, keep, read, uploads } from './drafts.svelte.ts';
 import { attachments, type ImageRef, type Outbox, type Question, type SavedSubmission, type Submit, type Workspace } from './workspace.ts';
 
@@ -53,7 +54,7 @@ export class AnswerTarget {
     const { pending } = this.source();
     return !!this.id && this.question?.state !== 'yours' && !this.sending && !(pending && !pending.committed && pending.input.command.question === this.id);
   }
-  get offered() { return this.id ? undefined : this.open ?? this.asked.findLast(q => this.left(q)); }
+  get offered() { const { data, thread } = this.source(); return this.id ? undefined : this.open ?? (covers(data, thread) ? this.asked.findLast(q => this.left(q)) : undefined); }
   waits(question?: Question) {
     const { outbox, thread } = this.source(), message = composeKey(outbox.actor, `thread.${thread}`), upload = uploads.get(question ? answerKey(question.id) : message);
     if (upload?.problem) return ' · needs a look';

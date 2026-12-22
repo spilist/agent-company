@@ -1,7 +1,7 @@
 //! One durable sample per due run. A notice key belongs to a journal event across
 //! samples, including temporary holds and changes of main.
 use super::{Result, generated};
-use crate::journal::generated::Phase;
+use crate::journal::{generated::Phase, outcomes};
 use crate::workspace::{
     board, conversation, duty, landing, retro, task_time, threads,
     types::{QuestionView, Thread},
@@ -11,60 +11,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
+mod recorded;
+mod unconcluded;
+pub(super) use recorded::{Latest, failure, latest, latest_attempt};
+
 pub(super) const DEVICE: &str = "goal-premortem";
-
-pub(super) enum Latest {
-    Sample(Value),
-    Failed,
-    None,
-}
-
-pub(super) fn failure(error: &str) -> (String, String) {
-    (
-        format!("Premortem sample failed: {error}"),
-        json!({"failed":{"error":error}}).to_string(),
-    )
-}
-
-pub(super) fn latest_attempt(db: &Connection) -> Result<Latest> {
-    let result: Option<String> = db
-        .query_row(
-            "SELECT result FROM workspace_schedule_runs WHERE device=?1 AND finished_at IS NOT NULL ORDER BY due_at DESC LIMIT 1",
-            [DEVICE],
-            |r| r.get(0),
-        )
-        .optional()?
-        .flatten();
-    let Some(value) = result.and_then(|s| serde_json::from_str::<Value>(&s).ok()) else {
-        return Ok(Latest::None);
-    };
-    if value["goals"].is_object() {
-        Ok(Latest::Sample(value))
-    } else if value["failed"].is_object() {
-        Ok(Latest::Failed)
-    } else {
-        Ok(Latest::None)
-    }
-}
-
-pub(super) fn latest(db: &Connection) -> Result<Option<Value>> {
-    let mut statement = db.prepare(
-        "SELECT result FROM workspace_schedule_runs WHERE device=?1 AND finished_at IS NOT NULL ORDER BY due_at DESC",
-    )?;
-    let mut rows = statement.query([DEVICE])?;
-    while let Some(row) = rows.next()? {
-        let Some(result) = row.get::<_, Option<String>>(0)? else {
-            continue;
-        };
-        let Ok(value) = serde_json::from_str::<Value>(&result) else {
-            continue;
-        };
-        if value["goals"].is_object() {
-            return Ok(Some(value));
-        }
-    }
-    Ok(None)
-}
 
 fn pickup(task: &str, revision: u64, generation: u64) -> String {
     let basis = json!([task, revision, generation]);
@@ -152,12 +103,18 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     )?;
     let main = duty::ensure_main_conversation(db)?;
     let prior = latest(db)?.unwrap_or_default();
-    let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"goals":{},"reports":{},"checks":{},"departures":{}});
+    let prior_cursor = prior["outcome_cursor"].as_i64().unwrap_or(0);
+    let cursor = outcomes::last_sequence(&journal.outcomes);
+    let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"outcome_cursor":cursor,"goals":{},"reports":{},"checks":{},"departures":{},"unconcluded":{}});
+    let applied = outcomes::grouped(&journal.outcomes, &journal.tasks);
     let mut risks = 0;
     for goal in goals {
         let id = &goal.mission;
         let before = &prior["goals"][id]["accepted"];
-        if !generated::include_goal(goal.closed, prior["goals"][id]["closed"] == false) {
+        let outcome = applied.get(id.as_str()).copied().flatten();
+        let new_outcome = outcome.is_some_and(|row| outcomes::judged_after(row, prior_cursor));
+        let was_open = prior["goals"][id]["closed"] == false;
+        if !generated::include_goal(goal.closed, was_open, new_outcome) {
             continue;
         }
         let tasks = journal.tasks.iter().filter(|t| t.mission == *id);
@@ -335,8 +292,15 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 "landing":queue,"next":action, "latest_main_comment":response
             });
         }
+        if goal.awaiting_outcome {
+            let (main, at) = (main.as_deref(), &journal.observed_at);
+            let (event, row) = unconcluded::sample(db, &goal, mission.revision, main, at)?;
+            sample["unconcluded"][event] = row;
+            risks += 1;
+        }
         sample["goals"][id] = json!({
             "source":mission.source,"revision":mission.revision,"closed":goal.closed,
+            "outcome":goal.outcome,"outcome_at":outcome.map(|row| &row.recorded_at),"outcome_seq":outcome.map(|row| row.seq),
             "previous":before,"accepted":goal.met,"latest_acceptance":accepted,
             "previous_acceptance":previous["latest_acceptance"],
             "previous_open":previous["open"],"open":open,
@@ -401,6 +365,15 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
         } else {
             &key["premortem-".len()..]
         };
+        if event.starts_with(unconcluded::PREFIX) {
+            if current.is_none() {
+                current = latest(db)?;
+            }
+            if unconcluded::live(db, current.as_ref(), event)? {
+                db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
+            }
+            continue;
+        }
         let (task, phase, field, report, ready) = if idle {
             (thread, "running", "$.current_sortie", "", false)
         } else if crate::workspace::perf::automatic(thread) {

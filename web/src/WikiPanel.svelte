@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import WikiArticle from './WikiArticle.svelte';
   import Notice from './Notice.svelte';
+  import Rest from './Rest.svelte';
+  import { covers } from './boardScope.ts';
   import ProposalRow from './ProposalRow.svelte';
   import { wikiAddress } from './wikiLinks.ts';
   import type { Submit, Thread, Workspace } from './workspace.ts';
@@ -30,7 +32,8 @@
   {/if}
   {#if head}
     <WikiArticle {root} {data} id={head.id} {disabled} {download} />
-  {:else}<div class="empty"><h3>Knowledge grows from the conversation.</h3><p>No conclusion has been adopted here yet. Ask main to find existing knowledge or explain what this conversation changes.</p></div>{/if}
+  {:else if covers(data, thread.id)}<div class="empty"><h3>Knowledge grows from the conversation.</h3><p>No conclusion has been adopted here yet. Ask main to find existing knowledge or explain what this conversation changes.</p></div>{/if}
+  {#if !head || head.html != null}<Rest {data} thread={thread.id} />{/if}
   {#each proposals.filter(p => !publications.some(pub => pub.proposal === p.id)) as proposal (proposal.id)}
     <ProposalRow {root} {token} {proposal} {data} />
   {/each}

@@ -124,7 +124,8 @@ pub fn execute(
         | Command::WithdrawQuestion { .. }
         | Command::Interpret { .. }
         | Command::Work { .. }
-        | Command::Reconcile { .. } => {
+        | Command::Reconcile { .. }
+        | Command::ConcludeGoal { .. } => {
             super::conversation::execute(db, root, request, at, issue_baseline)
         }
         Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),

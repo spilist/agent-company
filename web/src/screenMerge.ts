@@ -1,5 +1,5 @@
 const mergePreviewField = (before: Record<string, unknown>, out: Record<string, unknown>, incoming: Record<string, unknown>, field: string, htmlField: string) => {
-  if (incoming[`${field}_preview`] !== true) return;
+  if (incoming[`${field}_preview`] !== true) { delete out[`${field}_preview`]; return; }
   const old = before[field], next = out[field], wasPreview = before[`${field}_preview`] === true;
   if (typeof old === 'string' && typeof next === 'string' && old.length >= next.length && old.startsWith(next.replace(/…$/, ''))) {
     out[field] = old;
@@ -16,7 +16,7 @@ export const mergeQuestion = (before: Record<string, unknown>, row: Record<strin
 const mergeDecisionRow = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
   const out = { ...before, ...row };
   for (const field of ['question_body', 'answer_body']) {
-    if (incoming[`${field}_preview`] !== true) continue;
+    if (incoming[`${field}_preview`] !== true) { delete out[`${field}_preview`]; continue; }
     const old = before[field], next = out[field], wasPreview = before[`${field}_preview`] === true;
     if (typeof old === 'string' && typeof next === 'string' && old.length >= next.length && old.startsWith(next.replace(/…$/, ''))) {
       out[field] = old;
@@ -49,6 +49,7 @@ export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string
       delete out.html_omitted;
     }
   }
+  if (!('reviews' in incoming) && incoming.reviews_digest && before.reviews_digest !== incoming.reviews_digest) delete out.reviews;
   if (!('html' in incoming) && out.html === null && out.observation === 'matching' && out.state === 'published') delete out.html;
   if (Array.isArray(incoming.decisions)) {
     const unread = !incoming.decisions.length && before.html != null && !('html' in incoming) && incoming.html_omitted !== true;

@@ -401,11 +401,11 @@
     "where": "ThreadPane.svelte: commit preview failed",
     "disappears": "Cause: files become available or the commit changes"
   },
-  "thread-filling": {
+  "conversation-rest": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "ThreadPane.svelte: the conversation shows shortened messages until its own read arrives",
-    "disappears": "Cause: the whole messages arrive"
+    "where": "Rest.svelte: a view of a conversation, decision or proposal that is not all here",
+    "disappears": "Cause: the whole conversation arrives"
   },
   "thread-jump": {
     "role": "status",

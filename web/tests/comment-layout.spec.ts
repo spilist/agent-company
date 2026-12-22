@@ -638,8 +638,9 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       expect(await said()).toEqual(before);
       await expect(answerSend(page)).toBeDisabled();
       if (how === 'superseded') {
+        await expect(pane(page).locator('.target')).toContainText('Closed: Ship it now?');
         await press(page, 'Answer the new question');
-        await expect(pane(page).locator('.target')).toContainText('Ship it tomorrow?');
+        await expect(pane(page).locator('.target')).toContainText('Answering Ship it tomorrow?');
         await expect(answerInput(page)).toHaveValue('becauseso');
         expect(await said()).toEqual(before);
       } else {
@@ -737,7 +738,12 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       if (how === 'Send') { await expect(message(page)).toHaveValue(''); return; }
       await expect(answerInput(page)).toHaveValue('');
       await expect(answerSend(page)).toBeDisabled();
-      if (answered) await expect(pane(page).getByText('This decision is answered.')).toBeVisible();
+      if (answered) {
+        await expect(pane(page).getByText('This decision is answered.')).toBeVisible();
+        await expect(pane(page).locator('.target')).toContainText('Answered: Ship it now?');
+        await expect(answerInput(page)).toHaveAttribute('placeholder', 'Write a message to continue.');
+        expect((await box(answerInput(page))).height, 'the placeholder takes one line').toBeLessThanOrEqual(touch ? 44 : 43);
+      }
       await shot(page, info, `w${width}-after-${how.split(' ')[0]!.toLowerCase()}`);
       if (await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).count()) await hide(page);
       await toMessage(page);
