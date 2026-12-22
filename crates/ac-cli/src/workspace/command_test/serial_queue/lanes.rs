@@ -32,7 +32,7 @@ impl Lane {
 
 impl Queue {
     fn start(names: &[&str]) -> (Self, Vec<String>) {
-        let (w, reports) = review_wait::setup_with(names, true);
+        let (w, reports) = review_wait::setup_with(names, true, "none");
         let root = w.directory.path().canonicalize().unwrap();
         let repo = root.join("builtin-checkout");
         let base = run(&repo, &["rev-parse", "main"]);

@@ -86,10 +86,10 @@ fn reviewed_off_lane(w: &mut Workspace) {
 }
 
 pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
-    setup_with(names, false)
+    setup_with(names, false, "none")
 }
 
-pub(super) fn setup_with(names: &[&str], lanes: bool) -> (Workspace, Vec<String>) {
+pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspace, Vec<String>) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -123,7 +123,7 @@ pub(super) fn setup_with(names: &[&str], lanes: bool) -> (Workspace, Vec<String>
         fs::rename(tmp, root.join(file)).unwrap();
     };
     save("repositories.json", json!({"ac":repo}));
-    fs::write(root.join("arrival-fixture"), "none").unwrap();
+    fs::write(root.join("arrival-fixture"), arrival).unwrap();
     fs::write(
         root.join("state-home"),
         root.join("state").to_str().unwrap(),
@@ -204,7 +204,7 @@ fn scans(root: &std::path::Path, db: &rusqlite::Connection) {
 fn exercise(mode: &str) {
     let names = ["manual", "first", "third"];
     let count = if mode == "fresh" { 2 } else { 3 };
-    let (mut w, reports) = setup(&names[..count]);
+    let (mut w, reports) = setup_with(&names[..count], false, "");
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let git = |args: &[&str]| run(&repo, args);

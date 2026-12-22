@@ -153,7 +153,9 @@ test('capture owns the headless shell where full Chromium is absent', async () =
     process.kill(-Number(await readFile(process.env.OWNER, 'utf8')), 0);
     await browser.close();`;
   try {
-    const shell = dirname(dirname(chromium.executablePath())).replace('chromium-', 'chromium_headless_shell-');
+    let full = chromium.executablePath();
+    while (!basename(full).startsWith('chromium-')) full = dirname(full);
+    const shell = join(dirname(full), basename(full).replace('chromium-', 'chromium_headless_shell-'));
     await symlink(shell, join(dir, basename(shell)));
     await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
       cwd: join(import.meta.dirname, '..'),
