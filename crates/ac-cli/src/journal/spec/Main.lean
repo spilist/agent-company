@@ -13,7 +13,7 @@ import Rotation
 import Compose
 import Repository
 import Promise
-import Concepts
+import Concepts.Map
 import Lean
 open AcJournal Lean
 

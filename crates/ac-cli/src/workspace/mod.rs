@@ -25,6 +25,7 @@ mod lifecycle;
 mod links;
 pub mod look;
 mod mcp;
+mod next_work;
 mod officer;
 mod operations;
 mod owed;
@@ -44,6 +45,8 @@ mod work_index;
 pub(crate) use repository_rules::return_rules;
 mod repositories;
 mod retro;
+mod rule_changes;
+mod rule_decision;
 mod schedule;
 mod server;
 mod settings;
@@ -115,11 +118,13 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID | --about issue:https://github.com/OWNER/REPO/issues/NUMBER] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
+       ac workspace rule-evidence BASE REPORT_COMMIT
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE [--omit SECTIONS]
        ac workspace waits ENDPOINT CREDENTIAL_FILE
        ac workspace task ENDPOINT CREDENTIAL_FILE TASK
        ac workspace look ENDPOINT CREDENTIAL_FILE
+       ac workspace select ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
        ac workspace upload-image ENDPOINT CREDENTIAL_FILE FILE
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
@@ -311,6 +316,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ["ask", thread, body, tail @ ..] => {
             ask_command::run(thread, body, tail)?;
         }
+        ["rule-evidence", base, commit] => {
+            print(&rule_changes::evidence(Path::new("."), base, commit)?)?
+        }
         ["ask", ..] => {
             return Err(HELP.into());
         }
@@ -370,54 +378,8 @@ pub fn run(args: &[String]) -> Result<()> {
         ["show", e, k, tail @ ..] => print(&show::run(e, k, tail)?)?,
         ["waits", e, k] => print(&brief::waits(&client::call(e, k.as_ref(), "state", None)?)?)?,
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
-        ["look", endpoint, credential] => {
-            let view = client::board_call(endpoint, Path::new(credential))?;
-            let offer = &view["idle_offer"];
-            let capacity = crate::slots::availability().ok();
-            let mut lines = board_text::board_lines(&view, endpoint, credential);
-            let offer_drill = "'.idle_offer'";
-            lines.push(match capacity {
-                Some((free, limit)) => {
-                    format!("empty slots {free} of {limit} (this CLI, ac slot list)")
-                }
-                None => "empty slots unknown (this CLI, check ac slot list)".to_owned(),
-            });
-            let availability =
-                crate::slots::generated::vacancy_note(capacity.map(|(free, _)| free as u64));
-            match offer["goals"].as_array() {
-                Some(goals) if !goals.is_empty() => {
-                    for goal in goals {
-                        let seconds = goal["idle_seconds"]
-                            .as_u64()
-                            .map_or("기록 없음".to_owned(), |n| format!("{n} seconds"));
-                        for candidate in goal["candidates"].as_array().into_iter().flatten() {
-                            lines.push(format!(
-                                "candidate {} {}{availability} idle {seconds} since {} goal {} {offer_drill}",
-                                candidate["task"].as_str().unwrap_or("?"),
-                                candidate["title"].as_str().unwrap_or(""),
-                                goal["idle_since"].as_str().unwrap_or("기록 없음"),
-                                goal["goal"].as_str().unwrap_or("?"),
-                            ));
-                        }
-                    }
-                }
-                _ => lines.push(format!("candidate 없음 {offer_drill}")),
-            }
-            match offer["held"].as_array() {
-                Some(held) if !held.is_empty() => {
-                    for item in held {
-                        lines.push(format!(
-                            "held {} {} by {} {offer_drill}",
-                            item["task"].as_str().unwrap_or("?"),
-                            item["title"].as_str().unwrap_or(""),
-                            item["by"].as_str().unwrap_or("기록 없음"),
-                        ));
-                    }
-                }
-                _ => lines.push(format!("held 없음 {offer_drill}")),
-            }
-            println!("{}", lines.join("\n"));
-        }
+        ["look", endpoint, credential] => next_work::look(endpoint, credential)?,
+        ["select", e, k] => print(&next_work::select_call(e, Path::new(k))?)?,
         ["admin-apply", root, file] => print(&apply(
             Path::new(root),
             &serde_json::from_slice(&fs::read(file)?)?,

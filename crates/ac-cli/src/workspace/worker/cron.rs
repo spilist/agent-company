@@ -1,5 +1,5 @@
 use super::cron_recovery::Disposition;
-use super::cron_work::Stopped;
+use super::cron_work::{Stopped, listed};
 use super::*;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -10,16 +10,6 @@ const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this
 pub(super) struct Limits {
     pub wall: Duration,
     pub stall: Duration,
-}
-
-pub(super) fn ready(board: &Value) -> Vec<String> {
-    board["journal"]["tasks"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|task| task["state"]["phase"] == "ready")
-        .filter_map(|task| task["id"].as_str().map(str::to_owned))
-        .collect()
 }
 
 pub(super) fn argv(cli: &str, prompt: &str) -> Option<Vec<String>> {
@@ -85,16 +75,9 @@ pub(super) fn run_bounded(
     let launcher = i32::try_from(child.id()).unwrap_or(0);
     let group = rustix::process::Pid::from_raw(launcher);
     loop {
-        if let Some(status) = child.try_wait()? {
-            if let Some(group) = group {
-                match rustix::process::kill_process_group(group, rustix::process::Signal::KILL) {
-                    Ok(()) | Err(rustix::io::Errno::SRCH) => (),
-                    Err(error) => return Err(error.into()),
-                }
-            }
-            return Ok(Ended::Exit(status.code()));
-        }
-        let ended = if began.elapsed() >= limits.wall {
+        let ended = if let Some(status) = child.try_wait()? {
+            Some(Ended::Exit(status.code()))
+        } else if began.elapsed() >= limits.wall {
             Some(Ended::Wall)
         } else if stop(launcher, now_ms()) {
             Some(Ended::Stalled)
@@ -142,6 +125,7 @@ pub(super) struct Turn<'a> {
     pub scratch: &'a str,
     pub stopped: Option<&'a Stopped>,
     pub tasks: &'a [String],
+    pub not_now: &'a [String],
 }
 
 pub(super) fn prompt(turn: &Turn) -> String {
@@ -152,6 +136,7 @@ pub(super) fn prompt(turn: &Turn) -> String {
         scratch,
         stopped,
         tasks,
+        not_now,
     } = turn;
     let (opening, resume) = match stopped {
         Some(Stopped {
@@ -162,20 +147,24 @@ pub(super) fn prompt(turn: &Turn) -> String {
         }) => (
             LINE.to_owned(),
             format!(
-                "First continue the stopped task {task} with its existing sortie {sortie} from the saved commits of its handoff branch {branch}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting with that sortie; do not take it again."
+                "First continue the stopped task {task} with its existing sortie {sortie} from the saved commits of its handoff branch {branch}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting with that sortie; do not take it again."
             ),
         ),
         None => (
             LINE.replace(" (or continue one that stopped)", ""),
-            "Take only a ready task.".to_owned(),
+            "Take only a ready task. Read its full task conversation and acknowledge each incoming current digest before reporting or waiting.".to_owned(),
         ),
     };
     format!(
-        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. {resume} Leave every other running or waiting task alone: a live member may hold it. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now ({}): {}.",
+        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. {resume} Leave every other running or waiting task alone: a live member may hold it. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Takeable now, best first by the shared selection (first {} of {}): {}. A listed released wait is ready too: take it and continue from the commit its wait names. Not takeable now, so do not take: {}. If a take is refused, read `{} workspace select {endpoint} {}` again and take its first candidate.",
         ac.display(),
         key.display(),
+        tasks.len().min(8),
         tasks.len(),
-        tasks.join(", ")
+        listed(tasks),
+        listed(not_now),
+        ac.display(),
+        key.display(),
     )
 }
 
@@ -203,29 +192,41 @@ pub(super) fn tick(
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
-    let board = client::wake_call(endpoint, key)?;
+    let read = crate::workspace::next_work::cron_call(endpoint, key);
     let recovery = super::cron_recovery::recover()?;
-    let routes = super::cron_work::returnable(&board);
-    let (first, rest) = routes.split_at(routes.len().min(super::cron_work::BEFORE_CLAIM));
-    let hand_back = |routes: &[(String, u64)]| {
-        super::cron_work::give_back(endpoint, key, &board, routes)
-            .map_or_else(|error| vec![error.to_string()], |(_, refused)| refused)
+    let (board, reread, mut early, later) = match read
+        .and_then(|board| super::cron_work::settle_routes(endpoint, key, board))
+    {
+        Ok(read) => read,
+        Err(error) => {
+            return Ok(json!({
+                "act": "unreadable", "reason": error.to_string(), "live": recovery.live,
+                "unknown": recovery.unknown, "recovered": recovery.released, "held": recovery.held
+            }));
+        }
     };
-    let mut early = hand_back(first);
-    let mut tasks = ready(&board);
-    let stopped = continuable(&recovery, &board);
+    let current = reread.as_ref().unwrap_or(&board);
+    let (mut tasks, mut not_now) = super::cron_work::ready(current);
+    let mut rest = current["rest"].clone();
+    let stopped = super::cron_work::unoffered(state, continuable(&recovery, &board));
+    let (owned, pending) = (stopped.len() as u64, recovery.pending as u64);
+    let admit = |ready: &[String]| generated::cron_admit(owned, ready.len() as u64, pending);
     let mut opened = Value::Null;
-    if stopped.is_empty() && tasks.len() <= recovery.pending {
+    if !admit(&tasks) && !super::cron_work::withheld(current) {
         let after;
-        (opened, after) = super::cron_work::open_uncovered(endpoint, key, &board);
-        tasks = after.as_ref().map_or(tasks, ready);
+        (opened, after) = super::cron_work::open_uncovered(endpoint, key, current);
+        if let Some(after) = after {
+            (tasks, not_now) = super::cron_work::ready(&after);
+            rest = after["rest"].clone();
+        }
     }
-    if stopped.is_empty() && tasks.len() <= recovery.pending {
+    if !admit(&tasks) {
         // Nothing waits for this wake, so it may take its time without holding up the next one.
         guard.take();
-        early.extend(hand_back(rest));
+        early.extend(super::cron_work::give_back_or_say(endpoint, key, &board, &later).1);
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
+            "not_now": not_now, "rest": rest,
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
             "route_return": early, "opened": opened,
         }));
@@ -308,6 +309,7 @@ pub(super) fn tick(
         scratch: &scratch,
         stopped: handed,
         tasks: &tasks,
+        not_now: &not_now,
     });
     let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
     let mut command = Command::new(&ac);
@@ -331,7 +333,8 @@ pub(super) fn tick(
         limits,
         || {
             let waited = Instant::now();
-            while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
+            while generated::cron_hold(group.exists(), waited.elapsed() >= Duration::from_secs(10))
+            {
                 std::thread::sleep(Duration::from_millis(20));
             }
             guard.take();
@@ -351,7 +354,9 @@ pub(super) fn tick(
     };
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = client::wake_call(endpoint, &key).and_then(|board| {
+    let after = crate::workspace::next_work::cron_call(endpoint, &key);
+    let offered = super::cron_work::offered(state, handed, &ended, after.as_ref().ok());
+    let returned = after.and_then(|board| {
         let routes = super::cron_work::returnable(&board);
         super::cron_work::give_back(endpoint, &key, &board, &routes)
     });
@@ -360,6 +365,7 @@ pub(super) fn tick(
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
+        "offer_unsaved": offered.err().map(|error| error.to_string()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },
         "released": matches!(disposition, Ok(Disposition::Released)),
         "release": match disposition {

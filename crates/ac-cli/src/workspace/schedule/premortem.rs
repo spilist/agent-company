@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 mod recorded;
+mod resumable;
 mod unconcluded;
 pub(super) use recorded::{Latest, failure, latest, latest_attempt};
 
@@ -153,9 +154,19 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             open[&task.id] = super::observed::observation(task, work, &threads, &facts);
 
             // A rejection can return a new generation to the same revision.
-            let ready = task.state.phase == Phase::Ready;
+            let wait = resumable::released(task, &journal.tasks).filter(|_| !work.undecided);
+            let ready = task.state.phase == Phase::Ready || wait.is_some();
             let pickup_id;
             let (bucket, event, since, report) = match task.state.phase {
+                Phase::Waiting => {
+                    let seen = (&prior["at"], &previous["open"][&task.id], &open[&task.id]);
+                    let Some((event, since)) = resumable::pickup(task, wait, &journal.tasks, seen)
+                    else {
+                        continue;
+                    };
+                    pickup_id = event;
+                    ("checks", pickup_id.as_str(), since, "")
+                }
                 Phase::Reported => {
                     let r = task.reports.last().ok_or("Reported task lacks a report")?;
                     (
@@ -251,13 +262,8 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 let previous = before
                     .as_u64()
                     .map_or_else(|| "unknown".into(), |n| n.to_string());
-                let observation = if let Some(start) = work.start.as_ref().filter(|_| ready) {
-                    format!(
-                        "is ready but held by an earlier start ({}), ready since {since}",
-                        start.grounds
-                    )
-                } else if ready {
-                    format!("has been ready without a take since {since}")
+                let observation = if ready {
+                    resumable::untaken(wait.is_some(), work.start.as_ref(), since)
                 } else if report.is_empty() {
                     format!(
                         "sortie {event} owned by {} still running without a report since the {since} sample",
@@ -285,7 +291,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 )
                 .optional()?;
             sample[bucket][event] = json!({
-                "pickup":ready,
+                "pickup":ready, "resumable":wait.map(|w| &w.id),
                 "goal":id, "task":task.id, "judge":judge, "since":since,
                 "age_seconds":age, "state":state, "pause":paused,
                 "notice":idle.or_else(||(told||state=="outstanding").then_some(key)),
@@ -391,6 +397,9 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
             let Some(view) = current.as_ref() else {
                 continue;
             };
+            if resumable::refresh(db, threads, &mut questions, (view, event, key))? {
+                continue;
+            }
             let (bucket, phase, field, report) = if view["checks"][event].is_object() {
                 ("checks", "running", "$.current_sortie", "")
             } else {

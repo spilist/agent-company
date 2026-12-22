@@ -1,6 +1,10 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
 use super::{Result, client, generated, holdings, pass, resume_unreachable, start, sweep};
-use crate::{slots, storage, workspace::delivery::overlord};
+use crate::{
+    journal::{prerequisites, types::Task},
+    slots, storage,
+    workspace::delivery::overlord,
+};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::{
@@ -258,7 +262,7 @@ pub(crate) fn valid_trigger(
     };
     let repair = trigger == repair_key(task, report);
     let operation = if repair { "report" } else { "wait" };
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main, operation], |r| r.get(0))?)
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence AND (?5='report' OR json_array_length(w.request,'$.command.after') IS NULL OR json_array_length(w.request,'$.command.after')=0))", params![key, trigger, task, main, operation], |r| r.get(0))?)
 }
 
 pub(super) fn waiting_owner(tasks: &[Value], owner: &str, task: &str) -> bool {
@@ -288,6 +292,7 @@ pub(super) struct Asked<'a> {
 pub(super) fn asked<'a>(
     db: &rusqlite::Connection,
     task: &'a Value,
+    tasks: &[Task],
     main: &str,
 ) -> Result<Option<Asked<'a>>> {
     let (Some(id), Some(report), Some(generation)) = (
@@ -297,7 +302,8 @@ pub(super) fn asked<'a>(
     ) else {
         return Ok(None);
     };
-    let waiting = task["state"]["phase"] == "waiting";
+    let current = prerequisites::among(tasks);
+    let waiting = current(id).is_some_and(|t| prerequisites::message_continues(t, &current));
     let repair = task["state"]["phase"] == "reported";
     let commit = task["reports"]
         .as_array()
@@ -392,6 +398,7 @@ pub(super) fn tick_under(
     if allow_starts {
         let active = held_all(store)?;
         let policy = super::machines::pull::policy(store)?;
+        let decoded = prerequisites::decoded(tasks);
         for task in tasks {
             let Some(id) = task["id"].as_str() else {
                 continue;
@@ -400,7 +407,7 @@ pub(super) fn tick_under(
                 rest = TICK;
                 continue;
             }
-            let Some(work) = asked(&db, task, &main)? else {
+            let Some(work) = asked(&db, task, &decoded, &main)? else {
                 continue;
             };
             let old_owner = resume_unreachable::old_owner(task);

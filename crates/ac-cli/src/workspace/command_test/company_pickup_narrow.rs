@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_wake_chooses_the_same_work_from_the_wake_read_as_from_the_whole_one() {
+fn a_wake_reads_only_the_wake_answer_and_refuses_one_without_selection_rows() {
     for whole in [false, true] {
         let w = Workspace::new();
         w.open();
@@ -95,6 +95,25 @@ fn a_wake_chooses_the_same_work_from_the_wake_read_as_from_the_whole_one() {
         fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
         fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
         let (endpoint, reads) = recorded(&w.endpoint, whole);
+        if whole {
+            let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["worker", "cron"])
+                .arg(root.join("wake-state"))
+                .arg(&endpoint)
+                .arg(w.credential("worker-a"))
+                .arg(&repo)
+                .arg("claude")
+                .env("AC_SLOTS", root.join("slots"))
+                .env("AC_SLOT_COUNT", "1")
+                .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+                .output()
+                .unwrap();
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(result["act"], "unreadable", "{result}");
+            assert!(!root.join("slots/1/tree").exists());
+            assert!(!reads.lock().unwrap().is_empty());
+            continue;
+        }
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["worker", "cron"])
             .arg(root.join("wake-state"))
@@ -129,10 +148,8 @@ fn a_wake_chooses_the_same_work_from_the_wake_read_as_from_the_whole_one() {
         let stopped =
             "continue the stopped task ws-request-task with its existing sortie ws-pickup";
         assert!(prompt.contains(stopped), "{prompt}");
-        assert!(
-            prompt.contains(&format!("Ready now (1): {ready}.")),
-            "{prompt}"
-        );
+        let takeable = format!("(first 1 of 1): {ready} (");
+        assert!(prompt.contains(&takeable), "{prompt}");
         assert_ne!(thread(&w, &finished)["session"], "worker-a");
         assert!(!reads.lock().unwrap().is_empty());
     }
@@ -190,6 +207,11 @@ pub(in super::super::super) fn compare(w: &Workspace) {
     assert_eq!(unread(&narrow), unread(&full));
     assert_eq!(tasks(&narrow), tasks(&full));
     assert_eq!(routes(&narrow), routes(&full));
+    let select = read(w, "state?select=true");
+    assert_eq!(narrow["selection"], select["selection"]);
+    assert_eq!(narrow["rest"], select["rest"]);
+    assert_eq!(narrow["own"]["tasks"], select["journal"]["tasks"]);
+    assert_eq!(narrow["own"]["threads"], select["threads"]);
 }
 
 fn read(w: &Workspace, route: &str) -> Value {

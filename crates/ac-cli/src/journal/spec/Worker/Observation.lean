@@ -2,6 +2,13 @@ import Lean
 
 namespace AcWorker
 
+def loadAdmits (loadPerMille : Nat) : Bool := loadPerMille ≤ 2000
+theorem load_admits_iff (loadPerMille : Nat) :
+    loadAdmits loadPerMille = true ↔ loadPerMille ≤ 2000 := by simp [loadAdmits]
+def loadFresh (ageMs aheadMs : Nat) : Bool := ageMs ≤ 60000 && aheadMs ≤ 120000
+theorem load_fresh_iff (ageMs aheadMs : Nat) :
+    loadFresh ageMs aheadMs = true ↔ ageMs ≤ 60000 ∧ aheadMs ≤ 120000 := by simp [loadFresh]
+
 def cronQuiet (live unknown : Bool) : Bool := !live && !unknown
 
 theorem cron_quiet_exact (live unknown : Bool) :
@@ -22,6 +29,38 @@ theorem cron_covers_exact (gone tracked named recording later fresh : Bool) :
         (recording = false ∧ later = true ∧ fresh = true)) := by
   cases gone <;> cases tracked <;> cases named <;> cases recording <;> cases later <;>
     cases fresh <;> decide
+
+/-- Hold the admission lock during the bounded wait for group registration. -/
+def cronHold (registered expired : Bool) : Bool := !registered && !expired
+
+/-- Whether this wake may launch. `stopped` tasks are already clear of every slot that may be on
+them, so only `ready` tasks are weighed against launches still too young to have taken one. -/
+def cronAdmit (stopped ready pending : Nat) : Bool := 0 < stopped || pending < ready
+
+/-- Called only after validating the slot record and observing process activity. -/
+def cronRelease (groupBusy treeBusy : Bool) : Bool := !groupBusy && !treeBusy
+
+def cronReturn (running waiting : Bool) : Bool := !running && !waiting
+
+/-- `answered`: the server found an unread message that may continue the wait. -/
+def cronResume (running waiting answered : Bool) : Bool := running || (waiting && answered)
+
+theorem cron_admit_exact (stopped ready pending : Nat) :
+    cronAdmit stopped ready pending = true ↔ 0 < stopped ∨ pending < ready := by simp [cronAdmit]
+
+theorem cron_hold_exact (registered expired : Bool) :
+    cronHold registered expired = true ↔ registered = false ∧ expired = false := by
+  cases registered <;> cases expired <;> decide
+
+theorem cron_release_exact (groupBusy treeBusy : Bool) :
+    cronRelease groupBusy treeBusy = true ↔ groupBusy = false ∧ treeBusy = false := by
+  cases groupBusy <;> cases treeBusy <;> decide
+
+theorem cron_route_partition (running waiting answered : Bool) :
+    (cronReturn running waiting = true ↔ running = false ∧ waiting = false) ∧
+    (cronResume running waiting answered = true ↔
+      running = true ∨ (waiting = true ∧ answered = true)) := by
+  cases running <;> cases waiting <;> cases answered <;> decide
 
 /-- Where a session stands. -/
 inductive Standing where

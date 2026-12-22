@@ -30,6 +30,7 @@ impl Question {
             supersedes,
             recorded_at,
             grounds: String::new(),
+            rule_changes: String::new(),
             images: Vec::new(),
             evidence_html: String::new(),
             withdrawal: None,
@@ -38,4 +39,12 @@ impl Question {
             tailscale_approval_digest: None,
         }
     }
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct RuleView {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub rule_changes_html: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rule_table: bool,
 }

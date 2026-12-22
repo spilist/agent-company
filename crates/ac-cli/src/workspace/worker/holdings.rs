@@ -3,7 +3,7 @@
 //! give the same holder, grounds and next action.
 use super::machines::host::{Reservation, open};
 use super::{Result, resume, window};
-use crate::journal::{Journal, generated::Phase};
+use crate::journal::{Journal, generated::Phase, prerequisites};
 use crate::slots;
 use crate::workspace::board::StartHold;
 use serde_json::Value;
@@ -175,10 +175,10 @@ fn blocker(
 /// saved, so it never waits for a claim preparing its tree: the hold a new start would find, or,
 /// when the ledgers cannot be read, that each is unread.
 pub(crate) fn starts(store: &Path, journal: &Journal) -> HashMap<String, StartHold> {
-    let ready = journal
-        .tasks
-        .iter()
-        .filter(|task| task.state.phase == Phase::Ready);
+    let ready = journal.tasks.iter().filter(|task| {
+        task.state.phase == Phase::Ready
+            || prerequisites::released(task, prerequisites::among(&journal.tasks))
+    });
     let read = slots::peek().and_then(|list| Holdings::read(store, slot_holders(&list)?));
     match read {
         Ok(holdings) => ready

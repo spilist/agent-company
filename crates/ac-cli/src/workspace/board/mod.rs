@@ -10,10 +10,9 @@ mod fold;
 mod home;
 pub use home::*;
 mod mark;
+mod resumer;
 pub use mark::mark;
-mod row;
-#[cfg(test)]
-pub(in crate::workspace) use row::conditions_of;
+pub(in crate::workspace) mod row;
 pub(in crate::workspace) use row::{asks, work_row};
 mod view;
 pub use view::*;
@@ -457,6 +456,7 @@ pub fn goals<C>(
                         starts.remove(&task.id),
                         mains,
                     )
+                    .with_wait_step(task, journal)
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
