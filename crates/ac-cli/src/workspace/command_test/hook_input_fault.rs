@@ -233,3 +233,29 @@ fn a_shrunk_and_restored_unanswered_set_does_not_name_the_limit_again() {
     blocks();
     assert_eq!(stop(), "", "every message here was already named");
 }
+
+#[test]
+fn a_refusal_back_long_after_a_quick_success_is_told_again() {
+    let (w, _stand, _thread) = begun("claude", vec![]);
+    let answer = Arc::new(AtomicU16::new(409));
+    let endpoint = controller_whose_claims_answer(
+        answer.clone(),
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicU16::new(200)),
+    );
+    let (runtime, _) = slow_runtime(&w, &endpoint);
+    let call = |status| {
+        answer.store(status, Ordering::SeqCst);
+        said(hook_in(&w, "PostToolBatch", json!({}), &runtime))
+    };
+    assert!(told(&call(409)).is_some());
+    assert_eq!(call(200), "");
+    age(&runtime);
+    assert!(told(&call(409)).is_some_and(|text| text.contains("HTTP 409")));
+    age(&runtime);
+    assert_eq!(
+        call(409),
+        "",
+        "a fault with no success since is the same one"
+    );
+}

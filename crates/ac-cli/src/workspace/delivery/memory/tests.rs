@@ -59,3 +59,12 @@ fn each_channel_is_told_and_a_success_on_one_clears_both() {
     assert_eq!(fresh, seen(&["refused"]));
     assert_eq!(at(&text, &[], 2000).0, "");
 }
+
+#[test]
+fn a_fault_back_long_after_a_quick_success_is_told_as_new() {
+    let (text, _) = at("", &["refused"], 1000);
+    let (text, _) = at(&text, &[], 1300);
+    let (text, fresh) = at(&text, &["refused"], 19000);
+    assert_eq!(fresh, seen(&["refused"]));
+    assert!(at(&text, &["refused"], 30000).1.is_empty(), "{text}");
+}
