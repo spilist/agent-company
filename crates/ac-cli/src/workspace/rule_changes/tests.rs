@@ -199,6 +199,14 @@ fn a_change_selects_its_suite_and_a_shared_or_unknown_one_is_never_skipped() {
     };
     let journal = "crates/ac-cli/src/journal/spec/Workspace/변경.lean";
     assert_eq!(names(&[journal]).unwrap(), ["journalspec"]);
+    let top = [
+        "crates/ac-cli/src/journal/spec/Workspace.lean",
+        "crates/ac-cli/src/journal/spec/Main.lean",
+    ];
+    for path in top {
+        assert_eq!(names(&[path]).unwrap(), ["journalspec"]);
+    }
+    assert_eq!(names(&[top[0], journal]).unwrap(), ["journalspec"]);
     let build = "crates/ac-cli/src/docs/spec/lakefile.toml";
     assert_eq!(names(&[build]).unwrap(), ["docspec"]);
     assert_eq!(generated(&["docs/Concept Map.md"]).len(), 1);
