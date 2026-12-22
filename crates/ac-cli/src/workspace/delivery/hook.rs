@@ -115,7 +115,14 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 
-pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> Result<Value> {
+/// What a hook may prescribe: whether it lists peers, and whether it names the exact text.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Prescribes {
+    pub peers: bool,
+    pub exact: bool,
+}
+
+pub fn replies(root: &Path, actor: &str, provider: &str, hook: Prescribes) -> Result<Value> {
     let conn = storage::read_database(&root.join("journal.sqlite3"))?;
     let db = conn.unchecked_transaction()?;
     let session = store::load_session(&db, actor)?;
@@ -133,8 +140,14 @@ pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> 
         .is_none_or(|age| age < Duration::from_secs(180));
     let mut entries = Vec::new();
     for reply in crate::workspace::owed::for_session(&db, actor)? {
-        // Older hooks prescribe an untargeted reply, which could clear commander input.
-        if !peer_replies && reply.actor != "commander" {
+        // An older hook prescribes a plain reply. Tell it only what that reply can settle,
+        // or it would ask again after every answer. The board and reminder keep the rest.
+        let told = if reply.actor == "commander" {
+            hook.exact || reply.plain
+        } else {
+            hook.peers
+        };
+        if !told {
             continue;
         }
         let age: Option<i64> = db.query_row(
@@ -265,7 +278,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             |route, payload| client::hook(endpoint, credential.as_ref(), route, payload, recover);
         let response = query(
             "hook-replies",
-            json!({"session":hook.session,"peer_replies":true}),
+            json!({"session":hook.session,"peer_replies":true,"exact_replies":true}),
         )
         .and_then(|r| {
             if r["owed"].is_array() {

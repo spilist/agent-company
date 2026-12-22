@@ -61,7 +61,7 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
         .as_str()
         .unwrap();
     assert!(
-        reason.contains(&format!("ac workspace reply {good} ")),
+        reason.contains(&format!("ac workspace reply --to {good} ")),
         "{reason}"
     );
     assert!(!reason.contains(&format!("reply {held} ")), "{reason}");

@@ -66,10 +66,11 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         "commander",
         json!({"operation":"amend","thread":thread,"comment":"brief-b","body":"sonnet 금지, no Codex outside main (final)"}),
     );
+    let read = instruction(&w.show(), "brief-b")["digest"].clone();
     w.apply(
         "brief-promise",
         "worker-a",
-        json!({"operation":"promise","thread":thread,"body":"I will keep the constraint","source":"brief-b","deadline":"2030-01-01T00:00:00Z"}),
+        json!({"operation":"promise","thread":thread,"body":"I will keep the constraint","source":"brief-b","reply_digest":read,"deadline":"2030-01-01T00:00:00Z"}),
     );
     let view = w.show();
     assert_eq!(instruction(&view, "brief-main")["standing"], "superseded");

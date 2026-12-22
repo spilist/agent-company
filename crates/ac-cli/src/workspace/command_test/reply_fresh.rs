@@ -328,7 +328,7 @@ fn a_legacy_link_can_identify_an_unamended_follow_up_but_not_a_corrected_version
     assert_eq!(w.show()["owed_replies"], json!([a]), "the original target has one known text");
     w.apply("read-a", "worker-a", json!({"operation":"acknowledge","thread":thread,"comment":"intent","digest":a["digest"]}));
     w.apply("legacy-a", "worker-a", json!({"operation":"comment","thread":thread,"in_reply_to":"intent","body":"No version named."}));
-    w.apply("promise-a", "worker-a", json!({"operation":"promise","thread":thread,"source":"intent","body":"Verify this.","deadline":"2099-01-01T00:00:00Z"}));
+    w.reject("promise-a", "worker-a", json!({"operation":"promise","thread":thread,"source":"intent","body":"Verify this.","deadline":"2099-01-01T00:00:00Z"}));
     assert_eq!(w.show()["owed_replies"], json!([a]), "a server snapshot cannot supply the version the author read");
 }
 

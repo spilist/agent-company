@@ -110,7 +110,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace mcp-check TARGET TOKEN_FILE THREAD [read|write [SESSION]]
        ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write
        ac workspace reply [--request] THREAD TEXT
-       ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
+       ac workspace reply --promise THREAD COMMENT [DIGEST] UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace reply --decline THREAD COMMENT DIGEST REASON TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID | --about issue:https://github.com/OWNER/REPO/issues/NUMBER] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
@@ -317,6 +317,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["reply", thread, body]
         | ["reply", "--promise", thread, _, _, body]
+        | ["reply", "--promise", thread, _, _, _, body]
         | ["reply", "--request", thread, body]
         | ["reply", "--to", thread, _, _, body]
         | ["reply", "--decline", thread, _, _, _, body]

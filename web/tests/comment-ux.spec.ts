@@ -213,7 +213,7 @@ test.describe(name, () => {
 
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Answer to the original text.', in_reply_to: original.id, reply_digest: original.source.snapshot });
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Legacy answer without a digest.', in_reply_to: original.id });
-      await f.apply('fixture-codex', { operation: 'promise', thread: original.thread, source: original.id, body: 'Promise without a read version.', deadline: '2099-01-01T00:00:00Z' });
+      await f.apply('fixture-codex', { operation: 'promise', thread: original.thread, source: original.id, reply_digest: original.source.snapshot, body: 'Promise for the original text.', deadline: '2099-01-01T00:00:00Z' });
       expect((await f.state()).owed_replies?.some(o => o.comment === original.id && o.body === now.body)).toBe(true);
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'Untargeted legacy answer.' });
       await page.reload();

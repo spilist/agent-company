@@ -50,6 +50,22 @@ pub fn latest(db: &Connection, comment: &str) -> Result<Option<Amended>> {
     statement.query([comment])?.next()?.map_or(Ok(None), read)
 }
 
+/// The digest of the text a promise answers. Only an uncorrected message has one text to mean.
+pub fn named(db: &Connection, comment: &str, digest: Option<&str>) -> Result<String> {
+    if let Some(digest) = digest {
+        version(db, comment, digest)?;
+        return Ok(digest.into());
+    }
+    if latest(db, comment)?.is_some() {
+        return Err("This message was corrected, so a promise must name the text it answers with reply_digest: ac workspace reply --promise THREAD COMMENT DIGEST UTC_DEADLINE TEXT".into());
+    }
+    Ok(db.query_row(
+        "SELECT digest FROM workspace_comments WHERE id=?1",
+        [comment],
+        |r| r.get(0),
+    )?)
+}
+
 /// The number of the text of a message that has this digest: zero for the original, else its
 /// amendment's. A digest of no text of the message is refused.
 pub fn version(db: &Connection, comment: &str, digest: &str) -> Result<u64> {

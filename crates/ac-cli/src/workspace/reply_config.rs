@@ -226,6 +226,9 @@ pub(super) fn command(args: &[&str], thread: &str, body: &str) -> serde_json::Va
         ["reply", "--promise", _, source, deadline, _] => {
             serde_json::json!({"operation":"promise","thread":thread,"source":source,"deadline":deadline,"body":body})
         }
+        ["reply", "--promise", _, source, digest, deadline, _] => {
+            serde_json::json!({"operation":"promise","thread":thread,"source":source,"reply_digest":digest,"deadline":deadline,"body":body})
+        }
         ["reply", "--request", _, _] => {
             serde_json::json!({"operation":"comment", "thread":thread, "body":body, "request_reply":true})
         }

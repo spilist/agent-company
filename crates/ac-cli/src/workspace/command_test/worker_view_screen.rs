@@ -1,4 +1,7 @@
 use super::*;
+#[path = "worker_view_screen_replies.rs"]
+mod replies;
+
 #[path = "worker_view_screen_cursor.rs"]
 mod cursor;
 #[path = "worker_view_scoped.rs"]

@@ -59,7 +59,8 @@ A receipt alone leaves [reply obligations](../owed.rs) open.
 Main's responses while bound and reasoned resolutions for the exact text count across relief.
 An unresolved reply follows the new holder through the reminder, hook and page.
 Each explicit peer request names its sender in the hook and idle reminder and stays open until main answers that version or resolves it. A peer request and its answer leave the commander's message pending.
-The hook requests peer entries with `peer_replies: true`.
+The hook requests peer entries with `peer_replies: true` and says that it names the exact text with `exact_replies: true`.
+An older hook prescribes a plain reply, so without `exact_replies` the controller lists only the commander messages that one plain reply would settle. The reminder and the page keep the others.
 The hook capability is `workspace-reply-resolve-v2`.
 An older `ac` at the PATH name is warned and the gate remains open instead of prescribing a plain reply that cannot settle a versioned message.
 Both commander and peer lines name the exact `--to THREAD COMMENT DIGEST TEXT` reply.

@@ -20,8 +20,7 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
         "SELECT o.thread,o.source,o.kind,o.reference,o.reason,
                 COALESCE(json_extract(r.request,'$.command.reply_digest'),
                          json_extract(r.request,'$.command.digest'),
-                         (SELECT p.source_digest FROM workspace_promises p JOIN workspace_comments c ON c.id=p.source
-                          WHERE p.id=o.id AND p.source_digest=c.digest)),
+                         (SELECT source_digest FROM workspace_promises WHERE id=o.id)),
                 o.kind IN ('answered','declined') AND EXISTS (
                     SELECT 1 FROM workspace_comments c WHERE c.id=o.reference AND c.thread=o.thread
                     AND CASE

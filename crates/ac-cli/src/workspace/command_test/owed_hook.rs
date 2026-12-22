@@ -18,7 +18,9 @@ fn asked(w: &Workspace, actor: &str) -> Vec<Value> {
     let mut answer = agent
         .post(format!("{}/api/hook-replies", w.endpoint))
         .header("authorization", format!("Bearer {}", secret.trim()))
-        .send_json(json!({"session":format!("fixture-{actor}"),"peer_replies":true}))
+        .send_json(
+            json!({"session":format!("fixture-{actor}"),"peer_replies":true,"exact_replies":true}),
+        )
         .unwrap();
     let body: Value = answer.body_mut().read_json().unwrap();
     body["owed"].as_array().unwrap().clone()

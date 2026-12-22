@@ -118,13 +118,13 @@ impl App {
         &self,
         actor: String,
         provider: String,
-        peer_replies: bool,
+        hook: super::super::delivery::Prescribes,
     ) -> Result<Value> {
         // Sample before the read. A concurrent commit can cause a miss,
         // never stamp a previous empty list with a newer version.
         let key = self
             .revision()
-            .map(|v| (v, actor.clone(), provider.clone(), peer_replies));
+            .map(|v| (v, actor.clone(), provider.clone(), hook));
         if let Some(k) = &key
             && self
                 .empty
@@ -133,7 +133,7 @@ impl App {
         {
             return Ok(json!({"owed":[]}));
         }
-        let answer = super::super::delivery::replies(&self.root, &actor, &provider, peer_replies)?;
+        let answer = super::super::delivery::replies(&self.root, &actor, &provider, hook)?;
         if answer["owed"].as_array().is_some_and(Vec::is_empty)
             && let Ok(mut saved) = self.empty.lock()
         {

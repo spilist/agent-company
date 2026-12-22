@@ -47,7 +47,7 @@ mod views;
 pub(super) struct App {
     pub(super) root: PathBuf,
     monitor: std::sync::Mutex<rusqlite::Connection>,
-    empty: std::sync::Mutex<Option<(i64, String, String, bool)>>,
+    empty: std::sync::Mutex<Option<(i64, String, String, super::delivery::Prescribes)>>,
     origin: String,
     commander_login: Option<String>,
     proxy_uid: u32,
@@ -366,8 +366,11 @@ async fn hook_replies(
     Json(claim): Json<Value>,
 ) -> ApiResult {
     let provider = claim["session"].as_str().unwrap_or_default().to_owned();
-    let peer_replies = claim["peer_replies"] == true;
-    blocking(move || app.replies(actor.0, provider, peer_replies)).await
+    let hook = super::delivery::Prescribes {
+        peers: claim["peer_replies"] == true,
+        exact: claim["exact_replies"] == true,
+    };
+    blocking(move || app.replies(actor.0, provider, hook)).await
 }
 
 #[derive(serde::Deserialize)]

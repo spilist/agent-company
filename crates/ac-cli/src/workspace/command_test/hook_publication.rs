@@ -87,7 +87,7 @@ fn one_unpublishable_route_holds_only_its_thread_through_commands_and_a_restart(
     assert_eq!(value["decision"], "block", "{output}");
     let reason = value["reason"].as_str().unwrap();
     assert!(
-        reason.contains(&format!("ac workspace reply {good} ")),
+        reason.contains(&format!("ac workspace reply --to {good} ")),
         "{reason}"
     );
     assert!(!reason.contains(&format!("reply {held} ")), "{reason}");

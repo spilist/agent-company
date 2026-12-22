@@ -17,7 +17,7 @@ pub(super) enum Mark<'a> {
     Refresh,
     Dispatch(Option<&'a str>),
 }
-pub use hook::{ask, hand, replies};
+pub use hook::{Prescribes, ask, hand, replies};
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;

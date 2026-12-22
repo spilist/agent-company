@@ -1,10 +1,9 @@
 use super::{
-    Result, generated, threads,
+    Result, generated,
     types::{Command, Request},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
 
 #[derive(Serialize)]
 pub struct OwedReply {
@@ -17,6 +16,9 @@ pub struct OwedReply {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_proposal: Option<serde_json::Value>,
     pub recorded_at: String,
+    /// A plain reply written now would settle it.
+    #[serde(skip)]
+    pub plain: bool,
 }
 
 pub fn check_request(db: &Connection, request: &Request, session: bool) -> Result<()> {
@@ -86,147 +88,6 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     Ok(())
 }
 
-fn commander_settlements(
-    db: &Connection,
-    only: Option<&str>,
-) -> Result<HashMap<String, (u64, u64)>> {
-    let mut events = db.prepare(&format!(
-        "WITH scope AS (SELECT id FROM workspace_threads WHERE ?1 IS NULL OR session=?1),
-         base_events AS (
-             SELECT 'ws-' || key || '-task' AS thread, sequence,
-                    json_extract(request,'$.command.session') IS NULL AS main_route,
-                    json_extract(request,'$.command.session') AS session
-             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='open'
-             UNION ALL
-             SELECT 'ws-' || key || '-thread', sequence,
-                    json_extract(request,'$.command.session') IS NULL
-                      AND COALESCE(json_extract(request,'$.command.target.kind'),'')<>'session',
-                    COALESCE(json_extract(request,'$.command.session'),
-                      CASE WHEN json_extract(request,'$.command.target.kind')='session'
-                           THEN json_extract(request,'$.command.target.id') END)
-             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='discuss'
-             UNION ALL
-             SELECT json_extract(receipt,'$.result.object'), sequence,
-                    json_extract(request,'$.command.session') IS NULL,
-                    json_extract(request,'$.command.session')
-             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='work'
-             UNION ALL
-             SELECT json_extract(request,'$.command.thread'), sequence, 0,
-                    json_extract(request,'$.command.session')
-             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='assign'
-             UNION ALL
-             SELECT json_extract(request,'$.command.thread'), sequence, 1, NULL
-             FROM workspace_requests WHERE json_extract(request,'$.command.operation')='return_thread'
-         ),
-         route_events AS (
-             SELECT thread, sequence, main_route, session FROM base_events
-             UNION ALL
-             SELECT json_extract(r.request,'$.command.task'), r.sequence, 0,
-                    json_extract(r.request,'$.actor')
-             FROM workspace_requests r
-             WHERE json_extract(r.request,'$.command.operation')='take'
-               AND (
-                 NOT EXISTS(SELECT 1 FROM main_binds b
-                            WHERE b.session=json_extract(r.request,'$.actor')
-                              AND b.sequence<r.sequence AND r.sequence<b.until)
-                 OR COALESCE((SELECT CASE WHEN re.main_route=1 THEN 1 ELSE 0 END
-                              FROM base_events re
-                              WHERE re.thread=json_extract(r.request,'$.command.task')
-                                AND re.sequence<=r.sequence
-                              ORDER BY re.sequence DESC LIMIT 1),0)=0
-               )
-         )
-         SELECT c.thread, r.sequence, CASE WHEN c.actor='commander' THEN 'post'
-                     WHEN json_type(c.source,'$.record.receiver') IS NULL THEN 'legacy' ELSE 'plain' END,
-                c.id,c.digest,c.actor
-         FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
-         WHERE c.thread IN (SELECT thread FROM workspace_comments WHERE actor='commander' AND thread IN scope)
-         AND (c.actor='commander' OR (
-            COALESCE(json_extract(c.source,'$.record.receiver'),
-              (SELECT CASE WHEN re.main_route=1 THEN c.main_author ELSE c.actor IS re.session END
-               FROM route_events re WHERE re.thread=c.thread AND re.sequence<=r.sequence
-               ORDER BY re.sequence DESC LIMIT 1),
-              responder(c.route_role IS 'main',c.main_author,c.actor IS c.receiver))
-            AND json_extract(r.request,'$.command.reply_digest') IS NULL
-            AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o WHERE o.id=c.id AND o.reference=c.id)
-            AND json_extract(r.request,'$.command.request_reply') IS NOT 1
-            AND json_extract(r.request,'$.command.operation')='comment' AND {message}))
-         UNION ALL
-         SELECT c.thread,r.sequence,'edit',c.id,a.digest,c.actor
-         FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment
-         JOIN workspace_requests r ON r.key=a.id WHERE c.actor='commander' AND c.thread IN scope
-         UNION ALL
-         SELECT o.thread,r.sequence,o.kind,o.source,
-                CASE WHEN o.kind='resolved' THEN json_extract(r.request,'$.command.digest')
-                     ELSE COALESCE(json_extract(r.request,'$.command.reply_digest'),
-                         (SELECT digest FROM workspace_comments WHERE id=o.source)) END,NULL
-         FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
-         JOIN workspace_threads t ON t.id=o.thread
-         WHERE o.thread IN scope AND ((o.kind IN ('answered','declined') AND EXISTS(
-             SELECT 1 FROM delivery_posts d WHERE d.id=o.reference AND d.thread=o.thread
-               AND COALESCE(json_extract(d.source,'$.record.receiver'),
-                 (SELECT CASE WHEN re.main_route=1 THEN d.main_author ELSE d.actor IS re.session END
-                  FROM route_events re WHERE re.thread=d.thread
-                    AND re.sequence<=(SELECT sequence FROM workspace_requests WHERE key=d.id)
-                  ORDER BY re.sequence DESC LIMIT 1),
-                 responder(t.route_role IS 'main',d.main_author,d.actor IS t.session))))
-            OR (o.kind='resolved' AND length(trim(o.reason))>0))
-         ORDER BY 1,2",
-        message = threads::MESSAGE
-    ))?;
-    let mut rows = events.query([only])?;
-    let mut settled = HashMap::new();
-    let mut pending = BTreeMap::<String, (String, bool)>::new();
-    let mut thread = String::new();
-    let mut versions = 0_u64;
-    while let Some(row) = rows.next()? {
-        let current: String = row.get(0)?;
-        if current != thread {
-            thread = current;
-            versions = 0;
-            pending.clear();
-        }
-        let order = u64::try_from(row.get::<_, i64>(1)?)?;
-        let kind: String = row.get(2)?;
-        if kind == "plain" || kind == "legacy" {
-            if let Some((id, (_, edited))) = pending.first_key_value()
-                && generated::plain_reply_settles(
-                    pending.len() as u64,
-                    versions == 1,
-                    kind == "legacy" && !edited,
-                )
-            {
-                settled.insert(id.clone(), (order, 0));
-                pending.clear();
-            }
-            continue;
-        }
-        let id: String = row.get(3)?;
-        let Some(digest): Option<String> = row.get(4)? else {
-            continue;
-        };
-        if kind == "post" || kind == "edit" {
-            if kind == "post" {
-                pending.clear();
-            }
-            versions += 1;
-            pending.insert(id, (digest, kind == "edit"));
-        } else if let Some((current, _)) = pending.get_mut(&id)
-            && generated::reply_matches(&id, current, &id, &digest)
-        {
-            pending.remove(&id);
-            settled.insert(
-                id,
-                if kind == "resolved" {
-                    (0, order)
-                } else {
-                    (order, 0)
-                },
-            );
-        }
-    }
-    Ok(settled)
-}
 fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -> Result<()> {
     let routed: bool = db.query_row(
         "SELECT route_role IS 'main' AND session IS NOT NULL FROM workspace_threads WHERE id=?1",
@@ -246,6 +107,8 @@ fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -
 #[path = "owed_messages.rs"]
 mod messages;
 use messages::MESSAGES;
+#[path = "owed_settlements.rs"]
+mod settlements;
 
 pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
     owed(db, None)
@@ -259,7 +122,7 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure_binds(db)?;
     let main = super::lifecycle::main_session(db)?;
     let peers = only.is_none_or(|only| main.as_deref() == Some(only));
-    let settled = commander_settlements(db, only)?;
+    let settled = settlements::read(db, only)?;
     let mut owed = Vec::new();
     let mut messages = db.prepare(MESSAGES)?;
     let mut rows = messages.query(params![only, peers])?;
@@ -300,7 +163,7 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
                 .query_row(params![thread, comment, session, digest], |r| r.get(0))?;
             (reply, u64::try_from(resolution)?)
         } else {
-            settled.get(&comment).copied().unwrap_or_default()
+            settled.orders.get(&comment).copied().unwrap_or_default()
         };
         if generated::reply_owed(true, message, reply, resolution) {
             let body: String = row.get(4)?;
@@ -310,6 +173,7 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
                 None
             };
             owed.push(OwedReply {
+                plain: settled.plain.contains(&comment),
                 thread: thread.clone(),
                 comment,
                 digest,

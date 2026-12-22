@@ -43,7 +43,7 @@ pub fn reply(thread: &str, commander: bool, owed: bool) -> String {
         "\n{answer}\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
     );
     if commander {
-        reply.push_str("For unfinished work link the task with in_reply_to. For a deferred check use ac workspace reply --promise {thread} SOURCE YYYY-MM-DDTHH:MM:SSZ 'TEXT'.\n");
+        reply.push_str(&format!("For unfinished work link the task with in_reply_to. For a deferred check use ac workspace reply --promise {thread} COMMENT DIGEST YYYY-MM-DDTHH:MM:SSZ 'TEXT'.\n"));
     }
     reply
 }

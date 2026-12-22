@@ -64,6 +64,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             thread,
             body,
             source,
+            reply_digest,
             deadline,
             outcome_kind,
             outcome_reference,
@@ -94,7 +95,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             if !valid {
                 return Err("Deadline must be UTC in YYYY-MM-DDTHH:MM:SSZ format".into());
             }
-            let source_digest: String = db.query_row("SELECT COALESCE((SELECT digest FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.digest) FROM workspace_comments c WHERE id=?1", [source], |r| r.get(0))?;
+            let source_digest = super::amendments::named(db, source, reply_digest.as_deref())?;
             operations::append_comment(db, request, thread, body, at)?;
             db.execute(
                 "INSERT INTO workspace_promises(id,source,source_digest,deadline,outcome_kind,outcome_reference,outcome_phase) VALUES (?1,?2,?3,?4,?5,?6,?7)",
