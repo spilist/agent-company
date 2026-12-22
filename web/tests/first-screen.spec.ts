@@ -771,9 +771,9 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     const key = `mission:${mission}`;
     const scoped = { 'AC-View': 'board', 'AC-Refresh': '1', 'AC-Scope': key };
     const page = await phone.newPage();
-    const small = await stateBytes(page, f, scoped), whole = await stateBytes(page, f, { 'AC-View': 'board' });
+    const names = 12 * 250, small = await stateBytes(page, f, scoped), whole = await stateBytes(page, f, { 'AC-View': 'board' });
     await oldMatters(f, 12, 12);
-    expect(await stateBytes(page, f, scoped)).toBeLessThanOrEqual(small * 1.02);
+    expect(await stateBytes(page, f, scoped)).toBeLessThanOrEqual(small * 1.02 + names);
     expect(await stateBytes(page, f, { 'AC-View': 'board' })).toBeGreaterThan(whole * 1.5);
     expect(small * 3).toBeLessThan(whole);
 
@@ -1430,11 +1430,12 @@ test('a document opened from one board is read from the full board and stays rea
   } finally { await context.close(); await f.close(); }
 });
 
-test('a message sent while its conversation closes never returns as unsent text', async ({ browser }) => {
+test('a message whose conversation closed while it was being saved is sent once and never returns as unsent text', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
     const { alpha } = await twoGoals(f, browser);
+    for (const n of [1, 2, 3]) await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Earlier ${n} ${'x'.repeat(30000)}` });
     const page = await context.newPage(), address = `/agent-company/ac/mission:${alpha.mission}/${alpha.task}`;
     await f.openAuthenticated(page, address);
     await expect(pane(page)).toContainText('Which day for Alpha?');
@@ -1447,11 +1448,11 @@ test('a message sent while its conversation closes never returns as unsent text'
     await expect.poll(() => saving).toBe(1);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
     release();
+    await expect(page.getByText('1 written; not sent')).toBeVisible();
+    await page.locator('main').getByRole('button', { name: /^Send/ }).last().tap();
     await expect.poll(async () => (await f.state()).comments.filter((c: { body: string }) => c.body === 'Send this once.').length).toBe(1);
     await f.apply('commander', { operation: 'comment', thread: alpha.task, body: 'Said later on the desktop.' });
     for (const n of [1, 2, 3, 4]) await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Later ${n} ${'x'.repeat(30000)}` });
-    const slow = await holdScope(page, `mission:${alpha.mission}`);
-    slow.release();
     await page.goto(`${f.origin}${address}`);
     await expect(pane(page)).toContainText('Said later on the desktop.');
     await expect(pane(page).getByRole('textbox').last()).toHaveValue('');

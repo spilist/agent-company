@@ -103,7 +103,7 @@
     write: (command, id = crypto.randomUUID(), posting) => settle(async () => { carried = [];
       if (posting) departing = [{ key: id, command, saving: true }];
       const kept = await draft(id, 0, command);
-      if (kept) written = [...written.filter(w => w.id !== id), kept];
+      if (kept) { written = [...written.filter(w => w.id !== id), kept]; forgetHeld(id); }
       return !!kept;
     }),
     revise: (id, body) => settle(async () => {
