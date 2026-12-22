@@ -178,21 +178,27 @@ Never run manual land or install alongside the queue.
 journalctl --user -u agent-company-workspace.service -f
 ```
 
-The supervisor publishes and checks one integration at a time against the current base.
+The supervisor publishes and checks up to two integrations at once, each on the current base, and merges one at a time.
+One that fails frees only its own lane, after the single rerun of its failed jobs. A merge or installation in flight pauses the other lane.
+Once that installation finishes, the other report is integrated, checked and reviewed again on the new main. No earlier approval carries over.
+When main records a blocker, or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane without waiting for the run or its external review. The lane stays held while GitHub refuses the request, has not listed the run yet, or has not shown a rerun the queue asked for. The hold log names which.
+The same applies to a report withdrawn during Verify.
+A report withdrawn before its PR was seen is checked against GitHub on every pass. If its PR is listed, its run is stopped first. If no PR was ever requested, the lane is free at once. If a requested PR is still not listed after half an hour, the lane is freed and its `landing-github-pr-create-*` file stays for inspection.
+Set `AC_LANDING_LANES=1` in the service settings to claim one lane at a time. Do this and let the queue drain to one before installing a version older than the two-lane queue, which stops on a second lane.
+Before that installation, also move aside any `landing-github-pr-create-*` file whose report was withdrawn and whose lane is already free. The older version reads such a file as a merge in progress.
 After a changed check, a completed screen capture, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
 The follow-up selects work again under a new lock. Pending CI and uncertain results keep the usual polling interval.
-During Verify, main can judge a complete external review while the integration keeps its turn.
+During Verify, main can judge a complete external review. A pass keeps the lane, a blocker frees it.
 After a pass on a decision report, check both old and new paths for [screen inputs](#decision-and-merge).
 If no comparison is needed and the evidence is complete, record the [separate installation choice](#who-decides) for that integration now.
 Waiting for the installation notice can yield the turn and cost a new integration if another report advances main.
 The queue checks the changed files and the current review again after Verify succeeds. A new reply invalidates the earlier judgment.
-A report waiting on an installation choice or repair yields the publication lane to the next report.
+A report waiting on an installation choice or repair yields its publication lane to the next report.
 A [completed external review](<design/reviews/Review Wait Investigation.md>) also yields after successful verification when its discussion is stable and main has made no decision.
 While it waits, a new pass or blocker naming other evidence makes the queue read the discussion once more. It counts only if it names what was read; otherwise the report waits again.
 A decision recorded during that read still counts as new. An edited decision or an unknown never starts a read.
 An explicit unknown verdict, an incomplete external review, an uncertain publication or a run, merge or installation in flight keeps the lane.
-A publication whose bound base main has moved past yields once its own Verify run and external review have finished, and its report is integrated again on the current base; each such move costs at most one new publication of the lane holder.
-Main's verdict on the superseded integration is not awaited, since no earlier approval carries over to the new one, and a bound PR that is no longer open keeps the lane for reconciliation.
+Each move of main costs at most one new publication per stranded lane. Main's verdict on a superseded integration is not awaited, but a blocker already recorded on it still sends the report to repair. A superseded PR that was merged keeps the lane for reconciliation. One closed without merging frees it after its run is stopped.
 A pre-upgrade publisher without a recorded integration identity requires reconciliation before the queue can publish again.
 A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
 Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.
@@ -239,6 +245,13 @@ Keep the original merge hold in place.
 The installer reservation records the receipt used for launch, so later replies cannot change the installation evidence or trigger another launch.
 Watch Verify on the actual merge and then `$STORE/landing-install.json` for the unit name.
 Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
+When the unit fails, the queue reports it as failed and posts one notice on the task with the failing step, its exit status and a fixed word for the kind of failure (missing file, permission, disk, memory, network) when known; the diagnostic text itself stays on the host. A failure outside the installer's child processes names the upgrade phase (checks, clearing the stage, install, cleanup); when no step was recorded, the notice carries the unit's exit status.
+Use the journalctl command in the notice on the install host to read the diagnostic. Raw output and checkout paths stay on that host.
+It starts the same unit again for the same merge, for at most two failed runs.
+Before each start request it records the failed run and the request in the reservation, so a lost reply or a service restart never spends a second rerun on one failure, and a repeated request leaves a rerun that already began alone.
+After the last rerun, or three requests that never started the unit, the report stays held and the queue posts a second notice; nothing clears that hold by hand.
+Then run only the install block of [Install the held merge](#install-the-held-merge) for the same merge, not its cleanup, and do not start it while a rerun is running.
+The queue confirms that install once `runtime/current/revision` names the merge, `runtime/upgrade-pending` is gone and the unit is not running, then removes its own holds, finishes the report and moves to the next.
 Inspect installed captures and assess as under **Install the held merge**.
 The queue removes its own holds on confirmation and may start the next report before assessment.
 Only after assessment remove the local worker branch and comparison folder.
@@ -266,7 +279,7 @@ Leave an uncertain merge with main even if a later review blocks it.
 Main investigates failed checks and missing evidence on the integrated PR.
 For an uncertain PR creation inspect the corresponding `landing-github-pr-create-*` file in the store and the remote branch before any retry.
 On a lost merge reply the queue only reads back the held PR.
-A mismatched merge, older push, red marker or unknown unit cannot release the queue.
+A mismatched merge, older push, red marker, unknown unit or failed unit cannot release the queue; only the reserved merge installed by the unit or by hand can.
 Follow **Installation and recovery** for investigation.
 Preserve the holds across service restarts.
 GitHub can only condition the request on the head, so an outside writer during the request can require manual reconciliation.
@@ -667,7 +680,7 @@ It installs the locked web dependencies in a private stage while rebuilding the 
 Both must succeed before the context hook rebuild.
 It then builds the locked Rust release alongside the staged web application and checks the checkout again before switching.
 The staged web build leaves modules linked from active workers in place.
-One operator runs upgrades serially.
+Where `flock` exists, `./install.sh` holds `runtime/upgrade.lock` for the whole run, so a second upgrade, manual or a queue rerun, stops before it rewrites the pending marker or the stage.
 The next attempt removes any interrupted stage.
 The installer saves the affected units in `runtime/upgrade-units` before stopping them and includes them on retries even when they are no longer active.
 The installer requires `agent-company-workspace.service` in the active list or the saved retry list before switching releases.
@@ -680,7 +693,7 @@ An older controller first gains this board indication on installing a build that
 On any failure preserve the hold and inspect the [upgrade and rollback instructions](../web/Workspace.md).
 If the controller itself is down, restore service first and inspect `$STORE/runtime/upgrade-pending` locally.
 Resolve missing units or dependencies and repeat the block for the held merge.
-Never infer installation from a moved release link or a passed PR alone.
+Never infer installation from a moved release link or a passed PR alone; the queue accepts the link only together with the cleared pending marker and a unit that is not running.
 
 ### First switch from Make
 
@@ -735,6 +748,7 @@ Only the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace 
 To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.
 Check its substance against the originals even when the wording matches.
 After recording the confirmed installation and resolving any stop, run `rm .git/ac-landing-pending` and follow [branch and temporary file cleanup](Development.md#working).
+Skip that removal when the automatic queue owns the hold: the queue removes its own holds, and the file may already name the next report.
 
 ### Recover the first switch
 

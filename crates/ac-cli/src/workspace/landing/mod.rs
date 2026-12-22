@@ -105,18 +105,6 @@ pub(crate) fn queue_blocked(check: &Value) -> bool {
     block::parked(check)
 }
 
-pub(super) fn publication_pending(store: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(store) else {
-        return true;
-    };
-    entries.flatten().any(|entry| {
-        entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with("landing-github-pr-create-")
-    })
-}
-
 fn invoke(store: &Path, provider: &Path, request: &Value) -> Result<Value> {
     let seconds = std::env::var("AC_LANDING_PROVIDER_SECONDS")
         .ok()
@@ -400,6 +388,7 @@ pub fn pass_observed(
     if operation == Some("enqueue") {
         return Ok(json!({"action":"reserve_enqueue", "task":work.task, "report":work.report}));
     }
+    let mut install_notices = Value::Null;
     if operation == Some("install")
         && std::env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
     {
@@ -433,7 +422,8 @@ pub fn pass_observed(
                     json!({"action":"wait", "task":work.task, "report":work.report, "merged":true, "queue":queue}),
                 );
             }
-            let state = installer::status(store, Path::new(&systemctl))?;
+            let state = installer::supervise(store, Path::new(&systemctl))?;
+            install_notices = installer::notices(store, work, merged, &state)?;
             if state["status"] == "installed" {
                 if invoke(
                     store,
@@ -473,6 +463,7 @@ pub fn pass_observed(
         }
     }
     Ok(
-        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt}),
+        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt,
+        "install_notices":install_notices}),
     )
 }
