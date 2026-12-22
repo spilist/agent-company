@@ -131,7 +131,9 @@ Local verification reuses a pass under a day old while those are [unchanged](../
 - A failure replaces the kept pass. The same inputs are never kept again, even after another version passed in between.
 - Inputs that change during the run leave nothing kept.
 - A lock covers each read and write of a record.
-- A tree on which a model failed and then passed gets no whole-tree marker. A marker built from reused passes counts only while every model's pass still stands.
+- A tree on which a model failed and then passed gets no whole-tree marker.
+- The marker of a full verification counts only while every model's pass still stands, even if that run reused none. A later failure, a missing or unreadable record and a pass over a day old all make verification run again.
+- The marker of a documentation-only pass does not depend on the models.
 - The last line and the marker say how many models ran and how many were reused. A run that reused any records no verification time.
 - `AC_VERIFY_NO_REUSE=1` runs them all. `cargo xtask model-check` always does.
 

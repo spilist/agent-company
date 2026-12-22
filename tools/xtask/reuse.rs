@@ -217,39 +217,64 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> 
     if !not_forced || super::passed::hosted() {
         return Ok(false);
     }
-    let Some((saved_tree, saved_fingerprint, millis, saved_scope)) =
-        read_marker(&directory()?, tree)
-    else {
-        return Ok(false);
+    let seen = Now {
+        fingerprint: || fingerprint_for(slot, scope),
+        clean: || super::clean_tree().as_ref() == Some(tree),
+        models: super::formal::kept,
     };
-    let Some(fingerprint) = fingerprint_for(slot, scope) else {
-        return Ok(false);
-    };
-    if reuse_ok(
-        &saved_tree,
-        tree,
-        &saved_fingerprint,
-        &fingerprint,
-        super::clean_tree().as_ref() == Some(tree),
-        not_forced,
-    ) && saved_scope == scope
-        && (!built_on_reuse(&millis) || super::formal::kept()?)
-    {
+    Ok(seen.stands(&directory()?, tree, scope))
+}
+
+struct Now<F, C, M> {
+    fingerprint: F,
+    clean: C,
+    models: M,
+}
+
+impl<F, C, M> Now<F, C, M>
+where
+    F: Fn() -> Option<String>,
+    C: Fn() -> bool,
+    M: Fn() -> Result<bool>,
+{
+    fn stands(&self, dir: &Path, tree: &str, scope: &str) -> bool {
+        let Some((saved_tree, saved_fingerprint, millis, saved_scope)) = read_marker(dir, tree)
+        else {
+            return false;
+        };
+        let Some(fingerprint) = (self.fingerprint)() else {
+            return false;
+        };
+        let clean = (self.clean)();
+        if saved_scope != scope
+            || !reuse_ok(
+                &saved_tree,
+                tree,
+                &saved_fingerprint,
+                &fingerprint,
+                clean,
+                true,
+            )
+            || (scope != super::docscope::DOCS_SCOPE && !self.models_stand())
+        {
+            return false;
+        }
         eprintln!(
-            "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis}) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
-            scope
+            "== Local verification reuse ==\nReused passing {scope} for tree {tree} (recorded {millis}) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again."
         );
-        return Ok(true);
+        true
     }
-    Ok(false)
+
+    fn models_stand(&self) -> bool {
+        (self.models)().unwrap_or_else(|error| {
+            eprintln!("The kept model results cannot be read, so verification runs again: {error}");
+            false
+        })
+    }
 }
 
 fn took(millis: u128, ran: usize, reused: usize) -> String {
     format!("{millis} ms; models: {ran} ran, {reused} reused")
-}
-
-fn built_on_reuse(took: &str) -> bool {
-    took.contains(" reused") && !took.contains(", 0 reused")
 }
 
 pub(super) fn record(
@@ -263,21 +288,65 @@ pub(super) fn record(
     if fingerprint_for(slot, scope).as_ref() != Some(&key) {
         return Ok(());
     }
-    let dir = directory()?;
-    fs::create_dir_all(&dir)?;
-    let file = tempfile::NamedTempFile::new_in(&dir)?;
     let counts = super::passed::counts();
     let took = took(millis, counts.ran, counts.reused);
+    write_marker(&directory()?, tree, &key, &took, scope)
+}
+
+fn write_marker(dir: &Path, tree: &str, key: &str, took: &str, scope: &str) -> Result {
+    fs::create_dir_all(dir)?;
+    let file = tempfile::NamedTempFile::new_in(dir)?;
     fs::write(file.path(), format!("{tree}\n{key}\n{took}\n{scope}\n"))?;
     file.persist(dir.join(&tree[..2]))?;
     Ok(())
 }
 
+fn model_cases() -> Result {
+    use super::{docscope::DOCS_SCOPE, passed::Book};
+    let temp = tempfile::tempdir()?;
+    let (markers, records) = (temp.path().join("markers"), temp.path().join("records"));
+    let tree = "a".repeat(40);
+    let book = || -> Result<Book> { Ok(Book::at(&records, false, false)?.expect("A local book")) };
+    let model = |passes: bool| {
+        let work = || {
+            passes
+                .then_some(())
+                .ok_or_else(|| "found a violation".into())
+        };
+        book()?.check("a/b", false, || Ok("inputs".into()), work)
+    };
+    let skips = |scope| {
+        let seen = Now {
+            fingerprint: || Some("key".into()),
+            clean: || true,
+            models: || book()?.stands("a/b", "inputs"),
+        };
+        seen.stands(&markers, &tree, scope)
+    };
+    let mark = |scope| write_marker(&markers, &tree, "key", &took(9, 1, 0), scope);
+    let full = full_scope();
+
+    mark(full)?;
+    assert!(!skips(full), "no model record");
+    model(true)?;
+    assert!(skips(full), "a full pass and its own records");
+    assert!(!skips(DOCS_SCOPE), "another scope");
+    assert!(model(false).is_err());
+    assert!(!skips(full), "a model failed after the full pass");
+    model(true)?;
+    assert!(!skips(full), "a model passed only after failing");
+    mark(DOCS_SCOPE)?;
+    assert!(skips(DOCS_SCOPE), "documentation reads no model");
+    mark(full)?;
+    fs::write(records.join("a-b.json"), "cut off")?;
+    assert!(!skips(full), "an unreadable model record");
+    Ok(())
+}
+
 pub(super) fn cases() -> Result {
+    model_cases()?;
     let tree = "a".repeat(40);
     let other = "b".repeat(40);
-    assert!(built_on_reuse(&took(9, 0, 89)) && built_on_reuse(&took(9, 88, 1)));
-    assert!(!built_on_reuse(&took(9, 89, 0)) && !built_on_reuse(&took(9, 0, 0)));
     let dir = tempfile::tempdir()?;
     let marker = dir.path().join(&tree[..2]);
     fs::write(&marker, format!("{tree}\nfp1\n123\nfull verification\n"))?;
