@@ -94,6 +94,17 @@ pub fn initialize(root: &Path) -> Result<()> {
          WHERE json_extract(request,'$.command.operation') IN ('assign','return_thread','take')",
     )?;
     tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_comment_routing
+         ON workspace_comments(thread,sequence,id,actor,
+             json_extract(source,'$.kind'),json_extract(source,'$.record.main'));
+         DROP INDEX IF EXISTS workspace_task_comments;
+         CREATE INDEX IF NOT EXISTS workspace_delivery_seen ON workspace_deliveries(session,seen_at)",
+    )?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_task_phase
+         ON tasks(json_extract(document,'$.state.phase'))",
+    )?;
+    tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_dispositions_by_review ON workspace_dispositions(review)",
     )?;
     // The first retro follows the first scheduled KST time after install, so

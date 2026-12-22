@@ -16,9 +16,11 @@ const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM 
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
 const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_at) FROM workspace_amendments m WHERE m.comment=c.id ORDER BY m.sequence DESC LIMIT 1)";
+mod backlog;
 mod pending;
 mod prior;
 mod selection;
+pub(in crate::workspace) use backlog::Backlog;
 pub(super) use pending::Waiting;
 pub(super) use pending::pending_for;
 pub(in crate::workspace) use selection::check_report;
@@ -266,33 +268,25 @@ pub fn tick(
     base: Option<&str>,
     endpoint: &str,
     primary: bool,
+    backlog: &Backlog,
 ) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
-    let (mut waiting, marked, open);
+    let (mut waiting, marked, nudging, mut open);
     {
         let db = storage::read_database(&path)?;
-        let main = super::super::lifecycle::main_session(&db)?;
+        let selected = backlog.read(&db, root, endpoint)?;
+        let main = selected.main;
         if primary && main.is_none() {
-            return Ok(Some(Duration::MAX));
+            return Ok(Some(selected.recheck));
         }
         let belongs = |id: &str| (main.as_deref() == Some(id)) == primary;
-        let watched: Vec<Delivery> =
-            journal::store::query(&db, &format!("SELECT document {WATCHED}"), [])?;
-        open = watched
-            .into_iter()
-            .filter(|d| belongs(&d.session))
-            .collect::<Vec<_>>();
-        let nudging = primary
-            && super::super::owed::all(&db)?
-                .iter()
-                .any(|o| belongs(&o.session));
-        let idle = open.is_empty() && !nudging;
-        let only_if_pending = main.as_deref().filter(|_| primary && idle);
-        (waiting, marked) =
-            hook::mark(&db, root, endpoint, super::Mark::Dispatch(only_if_pending))?;
+        open = selected.open;
+        open.retain(|d| belongs(&d.session));
+        (waiting, marked) = (selected.waiting, selected.marked);
+        nudging = primary && selected.nudging;
         waiting.retain(|id, _| belongs(id));
-        if waiting.is_empty() && idle {
-            return Ok(Some(Duration::MAX));
+        if waiting.is_empty() && open.is_empty() && !nudging {
+            return Ok(Some(selected.recheck));
         }
     }
     let hosts = read_hosts(base);
@@ -308,7 +302,7 @@ pub fn tick(
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
     }
-    if primary
+    if nudging
         && let Some(local) = hosts.first()
         && let Some(panes) = &local.panes
     {

@@ -310,7 +310,7 @@ fn settling_reads_only_what_follows_each_last_commander_message() {
     assert!(
         events
             .iter()
-            .any(|line| line.contains("workspace_task_comments (thread=? AND sequence>?)")),
+            .any(|line| line.starts_with("SEARCH c ") && line.contains("(thread=? AND sequence>?)")),
         "{events:?}"
     );
     assert!(
