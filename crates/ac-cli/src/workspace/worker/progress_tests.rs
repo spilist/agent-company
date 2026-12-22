@@ -456,3 +456,32 @@ fn a_process_of_unknown_place_started_after_the_launcher_makes_the_sample_incomp
     assert!(make(old).complete_for(tree, Some(10), &[]));
     assert!(!make(late).complete_for(tree, Some(10), &[]));
 }
+
+#[test]
+fn one_burst_followed_by_silence_dates_the_member_at_the_burst() {
+    let at = |ticks| sample(10, "a", &[((7, 1), ticks)]);
+    let mut state = State::begin("1.1");
+    assert!(state.fold(&at(0), 10 * MIN));
+    for minute in 11..=31 {
+        assert!(state.fold(&at(100), minute * MIN));
+    }
+    assert_eq!(
+        (state.advanced_at, state.class(31 * MIN)),
+        (11 * MIN, Progress::Candidate),
+        "the window still holds the burst, but nothing ran after it"
+    );
+}
+
+#[test]
+fn slow_work_that_keeps_gaining_ticks_keeps_advancing() {
+    let at = |ticks| sample(10, "a", &[((7, 1), ticks)]);
+    let mut state = State::begin("1.1");
+    assert!(state.fold(&at(0), 10 * MIN));
+    for minute in 11..=40 {
+        assert!(state.fold(&at(30 * (minute - 10)), minute * MIN));
+    }
+    assert_eq!(
+        (state.advanced_at, state.class(40 * MIN)),
+        (40 * MIN, Progress::Running)
+    );
+}

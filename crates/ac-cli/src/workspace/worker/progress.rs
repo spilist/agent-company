@@ -300,7 +300,7 @@ impl State {
             .find(|(at, _)| at.saturating_add(WINDOW_MS) <= time)
             .or(self.history.first())
             .map_or(gained, |&(_, total)| total);
-        if gained.saturating_sub(reference) >= WINDOW_TICKS {
+        if gained > self.gained && gained.saturating_sub(reference) >= WINDOW_TICKS {
             kinds.push(Kind::Cpu);
         }
         kinds
