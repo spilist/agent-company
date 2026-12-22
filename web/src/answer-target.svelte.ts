@@ -17,6 +17,7 @@ export class AnswerTarget {
   typing = $state(false);
   settling = $state(false);
   returned = $state(false);
+  edited = false;
   input = $state<Input>();
   private calm = () => {};
   private readonly source: () => Source;
@@ -39,7 +40,7 @@ export class AnswerTarget {
   private remember() { sessionStorage.setItem(memory(this.source().thread), this.id); }
   private settle() {
     this.calm();
-    this.settling = true;
+    this.settling = true; this.edited = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => { timer = setTimeout(() => { this.settling = false; }, 500); });
     this.calm = () => { cancelAnimationFrame(frame); clearTimeout(timer); };

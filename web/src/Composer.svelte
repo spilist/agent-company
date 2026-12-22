@@ -340,7 +340,7 @@
     const action = pressed(e);
     if (action === 'nothing') return;
     e.preventDefault();
-    if (action === 'send' && settling) return;
+    if (action === 'send' && settling && !around?.edited) return;
     if (action === 'send') void outbox.sendAll(save === write ? prepareSend : save);
     else void save();
   }
@@ -387,7 +387,7 @@
 {/snippet}
 {#snippet field()}
   <textarea class="text" aria-label={answering ? 'Your answer' : label} aria-describedby={answering ? hint + '-target' : undefined} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
-    onbeforeinput={finishInput} oninput={e => { take(); if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
+    onbeforeinput={finishInput} oninput={e => { take(); if (around) around.edited = true; if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
       take(); finishInput();
       touch = e.pointerType === 'touch';

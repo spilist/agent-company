@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Fixture, pauseClock } from './workspace-fixture.ts';
-import { message, open, pane, started, toAnswer, toMessage } from './comment-fixture.ts';
+import { message, open, pane, started, toAnswer, toMessage, turned } from './comment-fixture.ts';
 
 test.describe('decision replacement', () => {
   test('one decision survives replacement and old links explain closure', async ({ browser }, info) => {
@@ -368,6 +368,17 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       expect(await said()).toEqual(['Alpha plan']);
       await answer(page).press('Control+Shift+Enter');
       await expect.poll(said).toEqual(['Alpha plan', 'Half an answer']);
+      await toMessage(page);
+      await turned(page);
+      await pane(page).evaluate(async el => {
+        el.querySelector<HTMLElement>('.offered .aim')!.click();
+        while (!el.querySelector('[data-decision-composer]')) await new Promise(requestAnimationFrame);
+        const input = el.querySelector<HTMLTextAreaElement>(':scope > .composer textarea')!;
+        input.value = 'Typed at once';
+        input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+      });
+      await expect.poll(said).toEqual(['Alpha plan', 'Half an answer', 'Typed at once']);
     } finally { await f.close(); }
   });
 
