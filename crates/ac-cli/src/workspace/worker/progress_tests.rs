@@ -1,6 +1,7 @@
 use super::*;
 use crate::workspace::worker::generated::Progress;
 use crate::workspace::worker::progress::members::turn;
+use crate::workspace::worker::progress::processes::Process;
 use std::collections::BTreeMap;
 
 pub(super) const MIN: u64 = 60_000;
@@ -10,7 +11,18 @@ pub(super) fn sample(log: u64, head: &str, cpu: &[((i32, u64), u64)]) -> Evidenc
         log: Some(log),
         head: Some(head.to_owned()),
         turn: None,
-        cpu: cpu.iter().copied().collect(),
+        cpu: cpu
+            .iter()
+            .map(|&(id, own)| {
+                (
+                    id,
+                    Usage {
+                        own,
+                        ..Usage::default()
+                    },
+                )
+            })
+            .collect(),
         supported: true,
         readable: true,
         since: Some(1_000),
@@ -296,6 +308,8 @@ fn process(pid: i32, parent: i32, cwd: &str) -> Process {
         parent,
         start: pid as u64,
         ticks: 100,
+        waited: 0,
+        ended: false,
         cwd: Some(cwd.into()),
     }
 }
@@ -315,22 +329,15 @@ fn only_the_members_own_processes_count_and_never_the_agent_itself() {
         ],
         readable: true,
     };
-    let found: Vec<i32> = processes
-        .members(Path::new("/slot/tree"), Some(10), &[40])
-        .keys()
-        .map(|(pid, _)| *pid)
-        .collect();
-    assert_eq!(found, [12, 13, 30]);
-    let none: BTreeMap<_, _> = processes.members(Path::new("/other"), None, &[]);
+    let usage = processes.usage(Path::new("/slot/tree"), Some(10), &[40]);
+    let of = |agent: bool| -> Vec<i32> {
+        let kind = usage.iter().filter(|(_, u)| u.agent == agent);
+        kind.map(|((pid, _), _)| *pid).collect()
+    };
+    assert_eq!(of(false), [12, 13, 30]);
+    assert_eq!(of(true), [11, 40], "and the launcher is in neither");
+    let none: BTreeMap<_, _> = processes.usage(Path::new("/other"), None, &[]);
     assert!(none.is_empty());
-}
-
-#[test]
-fn a_stat_line_with_spaces_in_its_name_parses_and_a_zombie_is_skipped() {
-    let line = "42 (a b) S 7 42 42 0 -1 0 0 0 0 0 30 12 0 0 20 0 1 0 999 0 0";
-    let p = parse_stat(42, line).unwrap();
-    assert_eq!((p.parent, p.ticks, p.start), (7, 42, 999));
-    assert!(parse_stat(42, &line.replace(") S", ") Z")).is_none());
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use super::{Result, generated};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -12,10 +12,13 @@ pub(super) const SAMPLE_MS: u64 = 60_000;
 pub(super) const RECORD: &str = "progress.json";
 
 mod members;
+mod processes;
 pub(crate) use members::apply;
 pub(in crate::workspace::worker) use members::{
     CRON_MEMBER, CRON_RECORD, Member, cron_file, members, pane_claim, write_binding,
 };
+pub(super) use processes::Processes;
+use processes::Usage;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,159 +29,12 @@ pub(super) enum Kind {
     Turn,
 }
 
-#[derive(Debug, Clone)]
-pub(super) struct Process {
-    pub pid: i32,
-    pub parent: i32,
-    pub start: u64,
-    pub ticks: u64,
-    pub cwd: Option<PathBuf>,
-}
-
-pub(super) struct Processes {
-    pub list: Vec<Process>,
-    pub readable: bool,
-    pub complete: bool,
-}
-
-impl Processes {
-    pub(super) fn read() -> Self {
-        let Ok(entries) = fs::read_dir("/proc") else {
-            return Self {
-                list: Vec::new(),
-                readable: false,
-                complete: false,
-            };
-        };
-        let uid = rustix::process::geteuid().as_raw();
-        let mut list = Vec::new();
-        let mut complete = true;
-        for entry in entries {
-            use std::os::unix::fs::MetadataExt;
-            let Ok(entry) = entry else {
-                complete = false;
-                continue;
-            };
-            let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
-                continue;
-            };
-            match entry.metadata() {
-                Ok(m) if m.uid() == uid => (),
-                Ok(_) => continue,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => {
-                    complete = false;
-                    continue;
-                }
-            }
-            let stat = match fs::read(entry.path().join("stat")) {
-                Ok(bytes) => bytes,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) if e.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) => {
-                    continue;
-                }
-                Err(_) => {
-                    complete = false;
-                    continue;
-                }
-            };
-            let Some(mut process) = parse_stat(pid, &String::from_utf8_lossy(&stat)) else {
-                continue;
-            };
-            process.cwd = match fs::read_link(entry.path().join("cwd")) {
-                Ok(cwd) => Some(cwd),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => None,
-            };
-            list.push(process);
-        }
-        Self {
-            list,
-            readable: true,
-            complete,
-        }
-    }
-
-    pub(super) fn complete_for(
-        &self,
-        tree: &Path,
-        launcher: Option<i32>,
-        excluded: &[i32],
-    ) -> bool {
-        let Some(since) = self
-            .list
-            .iter()
-            .find(|p| Some(p.pid) == launcher)
-            .map(|p| p.start)
-        else {
-            return self.complete;
-        };
-        let counted = self.members(tree, launcher, excluded);
-        self.complete
-            && !self.list.iter().any(|p| {
-                p.cwd.is_none() && p.start >= since && !counted.contains_key(&(p.pid, p.start))
-            })
-    }
-
-    pub(super) fn members(
-        &self,
-        tree: &Path,
-        launcher: Option<i32>,
-        excluded: &[i32],
-    ) -> BTreeMap<(i32, u64), u64> {
-        let parent: BTreeMap<i32, i32> = self.list.iter().map(|p| (p.pid, p.parent)).collect();
-        let agent: BTreeSet<i32> = self
-            .list
-            .iter()
-            .filter(|p| launcher == Some(p.pid) || launcher == Some(p.parent))
-            .map(|p| p.pid)
-            .chain(excluded.iter().copied())
-            .collect();
-        let below = |mut pid: i32| {
-            let mut steps = 0;
-            while let Some(&up) = parent.get(&pid) {
-                if launcher == Some(up) {
-                    return true;
-                }
-                if up <= 1 || steps > 64 {
-                    return false;
-                }
-                pid = up;
-                steps += 1;
-            }
-            false
-        };
-        self.list
-            .iter()
-            .filter(|p| !agent.contains(&p.pid))
-            .filter(|p| p.cwd.as_ref().is_some_and(|c| c.starts_with(tree)) || below(p.pid))
-            .map(|p| ((p.pid, p.start), p.ticks))
-            .collect()
-    }
-}
-
-fn parse_stat(pid: i32, stat: &str) -> Option<Process> {
-    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
-    let state = *fields.first()?;
-    if state == "Z" || state == "X" {
-        return None;
-    }
-    let number = |index: usize| fields.get(index)?.parse::<u64>().ok();
-    Some(Process {
-        pid,
-        parent: fields.get(1)?.parse().ok()?,
-        ticks: number(11)?.checked_add(number(12)?)?,
-        start: number(19)?,
-        cwd: None,
-    })
-}
-
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Evidence {
     pub log: Option<u64>,
     pub head: Option<String>,
     pub turn: Option<u64>,
-    pub cpu: BTreeMap<(i32, u64), u64>,
+    pub cpu: BTreeMap<(i32, u64), Usage>,
     pub supported: bool,
     pub readable: bool,
     pub since: Option<u64>,
@@ -207,7 +63,7 @@ pub(super) fn evidence(processes: &Processes, claim: &Claim) -> Evidence {
         log: meta.map(|m| m.len()),
         head,
         turn: claim.turn,
-        cpu: processes.members(claim.tree, claim.launcher, &claim.excluded),
+        cpu: processes.usage(claim.tree, claim.launcher, &claim.excluded),
         supported: processes.readable,
         readable,
         newest: processes.list.iter().map(|p| p.start).max(),
@@ -246,7 +102,7 @@ pub(super) struct State {
     #[serde(default)]
     newest: Option<u64>,
     #[serde(default)]
-    cpu: Vec<(i32, u64, u64)>,
+    cpu: Vec<(i32, u64, Usage)>,
     #[serde(default)]
     pub sortie: Option<String>,
     #[serde(default)]
@@ -261,22 +117,6 @@ impl State {
             claim: claim.to_owned(),
             ..Self::default()
         }
-    }
-
-    fn gained(&self, now: &Evidence) -> u64 {
-        let before: BTreeMap<(i32, u64), u64> = self
-            .cpu
-            .iter()
-            .map(|&(pid, start, ticks)| ((pid, start), ticks))
-            .collect();
-        now.cpu
-            .iter()
-            .map(|(id, &ticks)| match before.get(id) {
-                Some(&was) => ticks.saturating_sub(was),
-                None if self.baseline && self.newest.is_some_and(|n| id.1 > n) => ticks,
-                None => 0,
-            })
-            .sum()
     }
 
     fn moved(&self, now: &Evidence, gained: u64, time: u64) -> Vec<Kind> {
@@ -308,11 +148,10 @@ impl State {
 
     pub(super) fn fold(&mut self, now: &Evidence, time: u64) -> bool {
         let first = self.sampled_at == 0;
-        let gained = if first {
-            0
-        } else {
-            self.gained.saturating_add(self.gained(now))
-        };
+        let before = self.cpu.iter().map(|&(p, s, u)| ((p, s), u)).collect();
+        let since = self.newest.filter(|_| self.baseline);
+        let (more, kept) = processes::gained(before, now, since);
+        let gained = self.gained.saturating_add(more);
         let kinds = if first {
             self.advanced_at = now.since.unwrap_or(0).min(time);
             Vec::new()
@@ -342,15 +181,9 @@ impl State {
         }
         self.turn = self.turn.max(now.turn);
         self.newest = now.newest;
-        let mut cpu: BTreeMap<(i32, u64), u64> = if now.readable {
-            BTreeMap::new()
-        } else {
-            self.cpu.iter().map(|&(p, s, t)| ((p, s), t)).collect()
-        };
-        cpu.extend(now.cpu.iter().map(|(&id, &t)| (id, t)));
-        self.cpu = cpu.into_iter().map(|((p, s), t)| (p, s, t)).collect();
-        self.alive = !now.cpu.is_empty();
-        self.settled = first && now.readable && now.cpu.values().sum::<u64>() < WINDOW_TICKS;
+        self.cpu = kept.into_iter().map(|((p, s), u)| (p, s, u)).collect();
+        self.alive = now.cpu.values().any(|u| !u.agent && !u.ended);
+        self.settled = first && now.readable && processes::used(&now.cpu) < WINDOW_TICKS;
         self.gained = gained;
         self.history.push((time, gained));
         let keep = self

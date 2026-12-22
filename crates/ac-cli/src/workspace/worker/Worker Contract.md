@@ -564,15 +564,27 @@ A free slot, an enabled controller and actual work still have to be observed sep
 ### Member progress
 
 Every held slot claim on a machine is reported with its work evidence: the cron turn log's size, the CPU of the member's own processes, the slot HEAD and, for a pane worker, its agent turn (the latest turn start or completion, so a turn stuck in working is not progress).
-Own processes are the descendants of the claim's launcher (the cron supervisor or the pane shell) below the agent itself, plus any process whose working directory is inside the slot tree; the agent's own CPU is never counted, because an idle CLI still gains ticks, and is measured by its log and turns instead.
+Own processes are the descendants of the claim's launcher (the cron supervisor or the pane shell) below the agent itself, plus any process whose working directory is inside the slot tree; the agent's own CPU is never counted, only that of ended commands it waited for, because an idle CLI still gains ticks, and is measured by its log and turns instead.
 Processes count as work when together they gained at least 100 ticks over the last five minutes of samples and more than none since the previous sample, so a burst followed by silence is dated once and the same sustained CPU trace gives the same verdict whether a machine samples every minute or every five; measured on the controller, idle helpers gain 0–2 a minute in total and a build or browser test tens a second.
 [progress.rs](progress.rs) keeps one record per claim, sampled at most once a minute whoever asks, and the Lean `sampled` rule ignores a sample not newer than the record.
 A first sample only sets the baseline, dated by the latest of the claim's start, the log and the last turn (never the HEAD commit time, which a fresh slot inherits from its base), so the class stays unknown until a second sample compares.
 A sample missing any expected evidence (an unreadable process entry, the HEAD or the turn log) is unknown.
+The CPU of an ended child is read from whoever waited for it, so a silent shell running one short test after another keeps working even when no test is alive at a sample.
+[processes.rs](progress/processes.rs) first takes off what it had already counted while that child was alive, so its end alone is no progress; an ended child nobody has waited for yet still counts as itself but keeps nothing alive.
 A process first seen among the member's own counts its CPU so far only when it started after the newest process of the previous complete listing, so one that already existed and only then entered the slot tree brings none of its past.
 A turn is progress only when it is newer than every turn the record has seen, or, with none seen, than the last sample; a delayed reading of an earlier turn neither advances the record nor replaces the newest turn it holds.
 A new claim never reads another claim's record, and an observer that knows the sortie (the pass, the peer tick, a cron turn's binding) starts a fresh record when the sortie changes.
 A held claim whose evidence cannot be read is still listed, as progress unknown.
+These readings measure CPU, not purpose, so a stall candidate is a reason to look and never proof, and these patterns still mislead them:
+
+- Shown as a stall: work under 100 ticks in five minutes, such as a download, a remote check or a long model answer that writes no log.
+- Shown as a stall: work whose CPU never reaches a process of the member, such as a container, another user's process or a build daemon started elsewhere.
+- Shown as a stall: processes that end between samples when nobody of the member waits for them, such as detached jobs or children of a parent that ignores their exit; Linux keeps their time nowhere the sampler reads.
+- Dated late: when such a child was seen alive, its counted ticks can hide as many ticks of its parent's other children, for at most two samples.
+- Shown as working: a loop that polls or spins for 100 ticks or more in five minutes without getting anywhere.
+- Dated late: a helper's tick within five minutes after a burst moves the date by up to five minutes.
+- Dated late: a child that worked outside the slot tree and outside the launcher's descendants counts only when a process of the member waits for it, all at once.
+
 A failed Overlord pane listing is not an empty one: that sample leaves every pane member unknown, keeps its last reading and writes no record, and the next successful listing is compared with that reading.
 
 The survey (the controller's own loop and `ac worker survey` on a peer) lists the claims as `members` with slot, CLI, the pane worker's session, task, the cron turn's sortie, which evidence last advanced, and the sample and advance times; no path, command, log text or process name leaves the machine.
