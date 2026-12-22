@@ -1,117 +1,121 @@
 ---- MODULE SerialPublication ----
-\* One publication lane feeds the single installation lane. A report holds the lane from its
-\* integration through merge; a report parked on a decision gives the lane back so later reports
-\* keep progressing. A decision applies to the integration on the base it was parked on: when main
-\* moves past that base, an unheld parked report re-enters the lane for a new integration, and at
-\* most one re-entered report awaits a choice on the current base.
-\* Bound=FALSE models two in-flight publications; Yield=FALSE a parked report that keeps the lane;
+\* A small number of publication lanes feeds the single installation lane. A report holds a lane
+\* from its integration through merge, and every integration is built on the main it was claimed
+\* on. A merge strands the others: they give their lanes back and integrate again on the new main.
+\* A report parked on a decision gives its lane back so later reports keep progressing. A decision
+\* applies to the integration on the base it was parked on: when main moves past that base, an
+\* unheld parked report re-enters a lane for a new integration, and at most one re-entered report
+\* awaits a choice on the current base.
+\* Bound=FALSE models unlimited publications; Yield=FALSE a parked report that keeps its lane;
 \* Invalidate=FALSE a failed final check that stays ready; Rebase=FALSE a parked report that waits
 \* for its stale base forever; Fresh=FALSE an approval reused on another base; Limit=FALSE every
-\* stale report re-entering on the same base.
+\* stale report re-entering on the same base; Mark=FALSE a second re-entry while the first is still
+\* being checked in another lane; Guard=FALSE a merge of an integration main has moved past.
 EXTENDS Integers, FiniteSets
-CONSTANT Bound, Yield, Invalidate, Rebase, Fresh, Limit
+CONSTANT Bound, Yield, Invalidate, Rebase, Fresh, Limit, Mark, Guard
 Reports == 1..4
+Capacity == 2
 \* hold marks a report with a commander hold, an unanswered question or a recorded refusal. It is
 \* fixed per behavior: a lifted hold may legitimately let a second re-entered report await.
-VARIABLES phase, lane, base, main, parkBase, approved, hold, requeued
-vars == <<phase, lane, base, main, parkBase, approved, hold, requeued>>
+\* onto is the main a merged report landed on.
+VARIABLES phase, lanes, base, main, approved, hold, requeued, onto
+vars == <<phase, lanes, base, main, approved, hold, requeued, onto>>
 
 Init == /\ phase = [i \in Reports |-> "queued"]
-        /\ lane = 0
+        /\ lanes = {}
         /\ base = [i \in Reports |-> 0]
         /\ main = 0
-        /\ parkBase = [i \in Reports |-> 0]
         /\ approved = [i \in Reports |-> -1]
         /\ hold \in [Reports -> BOOLEAN]
         /\ requeued = [i \in Reports |-> FALSE]
+        /\ onto = [i \in Reports |-> 0]
 
 \* Integer approvals: -1 is none, otherwise the base whose integration was approved.
-Approved(i) == IF Fresh THEN approved[i] = main ELSE approved[i] >= 0
-Decided(i) == approved[i] = parkBase[i]
-Awaiting(i) == phase[i] = "decision" /\ parkBase[i] = main /\ ~hold[i] /\ ~Decided(i)
-Stale(i) == phase[i] = "decision" /\ parkBase[i] # main /\ ~hold[i] /\ ~Decided(i)
+Approved(i) == IF Fresh THEN approved[i] = base[i] ELSE approved[i] >= 0
+Decided(i) == approved[i] = base[i]
+Awaiting(i) == phase[i] = "decision" /\ base[i] = main /\ ~hold[i] /\ ~Decided(i)
+Stale(i) == phase[i] = "decision" /\ base[i] # main /\ ~hold[i] /\ ~Decided(i)
+Room == Cardinality(lanes) < Capacity
+Reentering == \E j \in lanes : requeued[j]
 
-Begin(i) ==
-  /\ phase[i] = "queued"
-  /\ (Bound => lane = 0)
+Claim(i, again) ==
   /\ phase' = [phase EXCEPT ![i] = "checking"]
-  /\ lane' = i
-  /\ requeued' = [requeued EXCEPT ![i] = FALSE]
-  /\ UNCHANGED <<base, main, parkBase, approved, hold>>
+  /\ lanes' = lanes \cup {i}
+  /\ base' = [base EXCEPT ![i] = main]
+  /\ requeued' = [requeued EXCEPT ![i] = again]
+  /\ UNCHANGED <<main, approved, hold, onto>>
+
+Begin(i) == phase[i] = "queued" /\ (Bound => Room) /\ Claim(i, FALSE)
 
 \* Without a choice for the integration on the current base the report parks on that base.
 Park(i) ==
   /\ phase[i] = "checking"
-  /\ lane = i
+  /\ i \in lanes
+  /\ base[i] = main
   /\ ~Approved(i)
   /\ phase' = [phase EXCEPT ![i] = "decision"]
-  /\ parkBase' = [parkBase EXCEPT ![i] = main]
-  /\ lane' = IF Yield THEN 0 ELSE i
-  /\ UNCHANGED <<base, main, approved, hold, requeued>>
+  /\ lanes' = IF Yield THEN lanes \ {i} ELSE lanes
+  /\ UNCHANGED <<base, main, approved, hold, requeued, onto>>
 
 \* Main or the commander chooses to install the parked integration.
 Decide(i) ==
   /\ phase[i] = "decision"
   /\ ~hold[i]
-  /\ approved' = [approved EXCEPT ![i] = parkBase[i]]
-  /\ UNCHANGED <<phase, lane, base, main, parkBase, hold, requeued>>
+  /\ approved' = [approved EXCEPT ![i] = base[i]]
+  /\ UNCHANGED <<phase, lanes, base, main, hold, requeued, onto>>
 
-Resume(i) ==
-  /\ phase[i] = "decision"
-  /\ lane = 0
-  /\ Decided(i)
-  /\ phase' = [phase EXCEPT ![i] = "checking"]
-  /\ lane' = i
-  \* A report returning on its own answer is not a bounded re-entry: a choice that arrives after
-  \* main moved costs its own new integration, as it did before.
-  /\ requeued' = [requeued EXCEPT ![i] = FALSE]
-  /\ UNCHANGED <<base, main, parkBase, approved, hold>>
+\* A report returning on its own answer is not a bounded re-entry: a choice that arrives after
+\* main moved costs its own new integration, as it did before.
+Resume(i) == phase[i] = "decision" /\ Decided(i) /\ Room /\ Claim(i, FALSE)
 
 Requeue(i) ==
   /\ Rebase
   /\ Stale(i)
-  /\ lane = 0
+  /\ Room
   /\ (Limit => \A j \in Reports : ~Awaiting(j))
-  /\ phase' = [phase EXCEPT ![i] = "checking"]
-  /\ lane' = i
-  /\ requeued' = [requeued EXCEPT ![i] = TRUE]
-  /\ UNCHANGED <<base, main, parkBase, approved, hold>>
+  /\ (Mark => ~Reentering)
+  /\ Claim(i, TRUE)
 
 Check(i) ==
   /\ phase[i] = "checking"
-  /\ lane = i
+  /\ i \in lanes
   /\ Approved(i)
   /\ phase' = [phase EXCEPT ![i] = "ready"]
-  /\ base' = [base EXCEPT ![i] = main]
-  /\ UNCHANGED <<lane, main, parkBase, approved, hold, requeued>>
+  /\ UNCHANGED <<lanes, base, main, approved, hold, requeued, onto>>
 
+\* A blocker, a failed run or a main that moved past the integration gives the lane back.
 Fail(i) ==
   /\ phase[i] \in {"checking", "ready"}
-  /\ lane = i
+  /\ i \in lanes
   /\ phase' = [phase EXCEPT ![i] = IF Invalidate \/ @ = "checking" THEN "queued" ELSE @]
-  /\ lane' = 0
-  /\ UNCHANGED <<base, main, parkBase, approved, hold, requeued>>
+  /\ lanes' = lanes \ {i}
+  /\ UNCHANGED <<base, main, approved, hold, requeued, onto>>
 
 Merge(i) ==
   /\ phase[i] = "ready"
-  /\ lane = i
-  /\ base[i] = main
-  /\ phase' = [phase EXCEPT ![i] = "done"]
+  /\ i \in lanes
+  /\ (Guard => base[i] = main)
+  /\ phase' = [j \in Reports |-> IF j = i THEN "done"
+                ELSE IF phase[j] = "ready" /\ Invalidate THEN "checking" ELSE phase[j]]
+  /\ onto' = [onto EXCEPT ![i] = main]
   /\ main' = i
-  /\ lane' = 0
-  /\ UNCHANGED <<base, parkBase, approved, hold, requeued>>
+  /\ lanes' = lanes \ {i}
+  /\ UNCHANGED <<base, approved, hold, requeued>>
 
 Next == \E i \in Reports : Begin(i) \/ Park(i) \/ Decide(i) \/ Resume(i) \/
   Requeue(i) \/ Check(i) \/ Fail(i) \/ Merge(i)
 Spec == Init /\ [][Next]_vars
-OnePublication == \A i \in Reports : phase[i] \in {"checking", "ready"} => lane = i
-ParkedNotHolding == \A i \in Reports : phase[i] = "decision" => lane # i
+BoundedPublication == /\ Cardinality(lanes) <= Capacity
+                      /\ \A i \in Reports : phase[i] \in {"checking", "ready"} => i \in lanes
+ParkedNotHolding == \A i \in Reports : phase[i] = "decision" => i \notin lanes
+\* What reaches main is the integration that was checked on that very main.
+MergedOnMain == \A i \in Reports : phase[i] = "done" => base[i] = onto[i]
 \* A report reaches the merge turn only with a choice made for an integration on its own base.
 NoStaleApproval == \A i \in Reports : phase[i] = "ready" => approved[i] = base[i]
-\* With the lane free and nobody awaiting a choice on the current base, a stale wait can end.
+\* With a lane free and no re-entry outstanding, a stale wait can end.
 \* This restates Requeue's guard: it pins the guard, and the serial_queue fixture shows the end.
 StaleHasExit == \A i \in Reports :
-  (Stale(i) /\ lane = 0 /\ \A j \in Reports : ~Awaiting(j)) => ENABLED Requeue(i)
+  (Stale(i) /\ Room /\ ~Reentering /\ \A j \in Reports : ~Awaiting(j)) => ENABLED Requeue(i)
 \* Re-entry for main's missing choice leaves at most one integration awaiting a choice per base.
 OneRequeuedAwaiting == Cardinality({i \in Reports : Awaiting(i) /\ requeued[i]}) <= 1
 ====

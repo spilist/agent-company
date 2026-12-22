@@ -120,6 +120,14 @@ pub(in crate::workspace::landing) fn publish(db: &Connection, work: &Work) -> Re
     Ok(())
 }
 
+pub(in crate::workspace::landing) fn reenter(db: &Connection, work: &Work) -> Result<()> {
+    db.execute(
+        "UPDATE landing_checks SET snapshot=json_set(snapshot,'$.reentry',json('true')) WHERE report=?1",
+        [&work.report],
+    )?;
+    Ok(())
+}
+
 /// Under the supervisor writer transaction, append behind all known deliveries and claims.
 pub(in crate::workspace::landing) fn claim(db: &Connection, work: &Work) -> Result<()> {
     publish(db, work)?;
@@ -222,9 +230,12 @@ pub(in crate::workspace::landing) fn record(
         }
     }
     if facts["action"] == "done" {
-        // Main advanced. An outstanding question still refers to the original head.
         db.execute(
-            "DELETE FROM landing_checks WHERE CASE WHEN json_valid(snapshot) THEN json_type(snapshot,'$.ready')='true' OR json_type(snapshot,'$.publishing')='true' ELSE 0 END",
+            "DELETE FROM landing_checks WHERE report=?1 OR CASE WHEN json_valid(snapshot) THEN json_type(snapshot,'$.ready')='true' AND json_type(snapshot,'$.publishing') IS NOT 'true' ELSE 0 END",
+            [&work.report],
+        )?;
+        db.execute(
+            "UPDATE landing_checks SET snapshot=json_remove(snapshot,'$.ready','$.head','$.base') WHERE CASE WHEN json_valid(snapshot) THEN json_type(snapshot,'$.ready')='true' ELSE 0 END",
             [],
         )?;
     }
