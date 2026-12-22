@@ -68,7 +68,7 @@ fn stands_in(granted: &[GrantView], bound: &[CommissionView], actor: &str) -> bo
 }
 
 pub fn barred(db: &Connection, actor: &str) -> Result<bool> {
-    let granted = views(db, "WHERE document LIKE '%\"stand_in\"%'")?;
+    let granted = views(db, "WHERE document LIKE '%\"stand_in\"%'", [])?;
     Ok(stands_in(&granted, &super::lifecycle::all(db)?, actor))
 }
 
