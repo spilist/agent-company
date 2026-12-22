@@ -2,13 +2,17 @@ use super::{Actor, App, Arc, Duration, Instant, Wait, read};
 
 const WARM_EVERY: Duration = Duration::from_secs(60);
 const FOLLOW_EVERY: Duration = Duration::from_millis(200);
+const QUIET: Duration = Duration::from_secs(3);
 
 pub(in crate::workspace::server) async fn follow(app: Arc<App>) {
-    let mut last = None;
+    let (mut last, mut changed) = (None, None::<Instant>);
     loop {
         let seen = app.revision();
-        if let Some(seen) = seen.filter(|_| seen != last) {
-            app.views.follow(seen);
+        if seen != last {
+            if changed.is_none_or(|at| at.elapsed() >= QUIET) {
+                app.views.follow();
+            }
+            changed = Some(Instant::now());
         }
         last = seen;
         tokio::time::sleep(FOLLOW_EVERY).await;

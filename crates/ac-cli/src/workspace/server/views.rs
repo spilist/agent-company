@@ -302,7 +302,7 @@ impl Views {
         }))
     }
 
-    fn follow(&self, seen: i64) {
+    fn follow(&self) {
         let inner = &self.0;
         for (key, slot) in lock(inner).iter_mut() {
             let Some((_, source)) = slot
@@ -313,16 +313,10 @@ impl Views {
                 continue;
             };
             let source = source.clone();
-            if slot
-                .flights
-                .iter()
-                .all(|flight| flight.revision < Some(seen))
-            {
+            if slot.flights.is_empty() {
                 slot.requested += 1;
-                if slot.flights.is_empty() {
-                    let ticket = slot.requested;
-                    start(inner, key, &source, slot, ticket);
-                }
+                let ticket = slot.requested;
+                start(inner, key, &source, slot, ticket);
             }
         }
     }
@@ -382,12 +376,12 @@ impl Views {
             writes.get(actor).copied()
         };
         let seen = (source.revision)();
-        let shown = |answer: &Ready| known.is_some_and(|known| known.contains(&answer.tag));
+        let drawn = known.is_some() && patience == Wait::Held;
         let follows = |slots: &HashMap<String, Slot>, held: &Ready| {
             let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
             shown.is_none_or(|shown| shown.answer.names.is_subset(&held.names))
         };
-        let (ticket, mut changed, drawn) = {
+        let (ticket, mut changed) = {
             let mut slots = lock(inner);
             let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
             let covering = slot.flights.iter().find(|flight| {
@@ -400,19 +394,16 @@ impl Views {
             let ticket = covering.map_or(slot.requested + 1, |flight| flight.covers);
             if covering.is_none() {
                 slot.requested = ticket;
-                let outrun = matches!(&slot.flights[..], [flight] if Some(flight.began) < floor || flight.hung(inner.expiry));
+                let outrun = matches!(&slot.flights[..], [flight] if drawn || Some(flight.began) < floor || flight.hung(inner.expiry));
                 if slot.flights.is_empty() || outrun {
                     start(inner, key, &source, slot, ticket);
                 }
             }
-            if known.is_some() && patience == Wait::Held {
+            if drawn {
                 slot.page = Some((Instant::now(), source.clone()));
             }
             slot.waiters += 1;
-            let done = slot.done.subscribe();
-            let drawn = slots[key].usable(floor, inner.expiry);
-            let drawn = drawn.is_some_and(|held| shown(held) && follows(&slots, held));
-            (ticket, done, drawn)
+            (ticket, slot.done.subscribe())
         };
         let _waiting = Waiting { inner, key };
         let deadline = Instant::now() + if drawn { inner.drawn } else { inner.wait };

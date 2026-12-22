@@ -171,7 +171,7 @@ fn a_reader_that_has_the_held_answer_gets_the_change_from_its_next_read() {
         assert_eq!(fake.read("k").await, Ok((1, true)));
         fake.state.store(3, SeqCst);
         let later = fake.ask("k", Some("\"1\""), Wait::Held);
-        until(|| lock(&fake.views.0)["k"].requested == 3).await;
+        fake.built(3).await;
         fake.free();
         assert_eq!(slow.await.unwrap(), Ok((2, false)));
         pause().await;
@@ -182,18 +182,40 @@ fn a_reader_that_has_the_held_answer_gets_the_change_from_its_next_read() {
 }
 
 #[test]
+fn a_page_one_answer_behind_also_waits_for_the_change_before_its_read() {
+    run_test(async {
+        let fake = Fake::held(Duration::from_millis(30));
+        fake.free();
+        fake.read("k").await.unwrap();
+        fake.state.store(2, SeqCst);
+        fake.free();
+        assert_eq!(
+            fake.ask("k", None, Wait::Fresh).await.unwrap(),
+            Ok((2, false))
+        );
+        fake.state.store(3, SeqCst);
+        let page = fake.ask("k", Some("\"1\""), Wait::Held);
+        fake.built(3).await;
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert!(!page.is_finished(), "the page got the answer in between");
+        fake.free();
+        assert_eq!(page.await.unwrap(), Ok((3, false)));
+    });
+}
+
+#[test]
 fn a_change_is_built_before_an_open_page_asks_and_for_nobody_else() {
     run_test(async {
         let fake = Fake::quick();
         fake.read("k").await.unwrap();
         fake.state.store(2, SeqCst);
-        fake.views.follow(2);
+        fake.views.follow();
         pause().await;
         assert_eq!(fake.builds.load(SeqCst), 1);
         let known = fake.ask("k", Some("\"1\""), Wait::Held);
         assert_eq!(known.await.unwrap(), Ok((2, false)));
         fake.state.store(3, SeqCst);
-        fake.views.follow(3);
+        fake.views.follow();
         fake.built(3).await;
         until(|| lock(&fake.views.0)["k"].idle()).await;
         assert_eq!(fake.read("k").await, Ok((3, false)));
