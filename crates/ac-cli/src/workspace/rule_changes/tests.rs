@@ -236,8 +236,8 @@ fn editing_a_caller_is_not_refused() {
 
 #[test]
 fn a_changed_action_rule_names_the_field_and_keeps_its_whole_list() {
-    let rule = |from: &str, guards: [&str; 2], clear: bool| {
-        let guards = guards.map(|guard| [guard]);
+    let rule = |from: &str, guards: &[&str], clear: bool| {
+        let guards = guards.iter().map(|guard| [guard]).collect::<Vec<_>>();
         json!([
             "journal::action_rule",
             [[
@@ -254,22 +254,26 @@ fn a_changed_action_rule_names_the_field_and_keeps_its_whole_list() {
             ]]
         ])
     };
-    let before = rule("Reported", ["Mission", "Owner"], false);
+    let before = rule("Reported", &["Mission", "Owner"], false);
     for (after, cells) in [
         (
-            rule("Reported", ["Mission", "Consumer"], false),
+            rule("Reported", &["Mission", "Consumer"], false),
             "조건 삭제: 담당자 본인 | 조건 추가: 판정할 사람 본인",
         ),
         (
-            rule("Reported", ["Mission", "Consumer"], true),
+            rule("Reported", &["Mission", "Consumer"], true),
             "조건 삭제: 담당자 본인 / 담당자 비움: 아니요 | 조건 추가: 판정할 사람 본인 / 담당자 비움: 예",
         ),
         (
-            rule("Ready", ["Mission", "Owner"], false),
+            rule("Reported", &["Mission", "Owner", "Owner"], false),
+            "조건 2개 | 조건 3개",
+        ),
+        (
+            rule("Ready", &["Mission", "Owner"], false),
             "시작 단계: 진행 중, 보고됨 | 시작 단계: 진행 중, **시작 전**",
         ),
         (
-            rule("Reported", ["Mission", "Owner"], true),
+            rule("Reported", &["Mission", "Owner"], true),
             "담당자 비움: 아니요 | 담당자 비움: 예",
         ),
     ] {
@@ -372,4 +376,21 @@ fn overflowing_notices_keep_the_compared_count() {
     );
     assert!(short.contains("비교하지 못한 규칙 80개"), "{short}");
     assert!(whole.contains("CommandDescriptions"), "{whole}");
+}
+
+#[test]
+fn a_moved_limit_is_never_reported_as_no_change() {
+    let admits = |limit: u64| {
+        let rows = [limit - 1, limit, limit + 1].map(|load| json!([load, load <= limit]));
+        json!(["worker::load_admits", rows])
+    };
+    let text = section(
+        &[judges(false), admits(2000)],
+        &[judges(false), admits(3000)],
+        &[],
+    );
+    assert!(!text.contains("바뀐 결과 없음"), "{text}");
+    for part in ["비교 안 함", "2001: 아니요", "3001: 아니요"] {
+        assert!(text.contains(part), "{text}");
+    }
 }
