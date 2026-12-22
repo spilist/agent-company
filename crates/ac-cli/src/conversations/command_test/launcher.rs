@@ -352,3 +352,44 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         "the same unavailable hook is told once"
     );
 }
+
+#[test]
+fn a_stale_notice_lost_with_a_failed_hook_is_told_by_the_next_one() {
+    use sha2_10::{Digest, Sha256};
+    let (_tmp, root_buf) = launcher_tree();
+    let root = root_buf.as_path();
+    let dir = root.join(".tools/context-generations/gen.test");
+    let binary = dir.join("ac-context");
+    executable::install(env!("CARGO_BIN_EXE_ac"), &binary);
+    assert!(
+        Command::new("strip")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let hash = Sha256::digest(std::fs::read(&binary).unwrap());
+    std::fs::write(
+        dir.join("binary.manifest"),
+        format!("{hash:x}  .tools/context-generations/gen.test/ac-context\n"),
+    )
+    .unwrap();
+    seal_sources(root, &dir);
+    std::fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
+    let prompt = json!({"hook_event_name":"UserPromptSubmit","session_id":"lost","turn_id":"t","prompt":"p","transcript_path":root.join("transcript")})
+        .to_string();
+    let store = root.join("agent-company/codex-inputs.sqlite3");
+    let failing = || {
+        let _ = std::fs::remove_file(&store);
+        std::fs::create_dir_all(&store).unwrap();
+        let output = run_launcher(root, "claude", &prompt);
+        std::fs::remove_dir(&store).unwrap();
+        output
+    };
+    let working = || run_launcher(root, "claude", &prompt);
+    assert!(failing().contains("may not be captured"));
+    assert!(working().contains("last verified"));
+    assert!(!working().contains("systemMessage"));
+    assert_eq!(failing(), "");
+    assert!(!working().contains("systemMessage"));
+}

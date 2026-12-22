@@ -1,6 +1,6 @@
 use super::{
     Mark,
-    fault::{Faults, Limit, remember, reply_file, stop_limit, with_notice},
+    fault::{Faults, Limit, remember, reply_file, with_notice},
     generated, store as attempts,
     types::Channel,
 };
@@ -214,10 +214,10 @@ fn safe_command(event: &Value) -> bool {
     })
 }
 
-pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
+pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn FnOnce()>) {
     let warning = |reason: &str| agent.hook_warning(hook, event, reason);
     if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
-        return String::new();
+        return (String::new(), Box::new(|| {}));
     }
     let heard_at_stop = hook.moment == Moment::Stop && event["stop_hook_active"] != true;
     let silent_stop = hook.moment == Moment::Stop && !heard_at_stop;
@@ -362,7 +362,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     .iter()
                     .map(|item| format!("{} {}", item["comment"], item["digest"]))
                     .collect();
-                let limit = stop_limit(&hook.session, &identity, &unanswered);
+                let limit = faults.stop_limit(&hook.session, &identity, &unanswered);
                 if !owed.is_empty() {
                     let text = "Workspace replies remain on the dashboard; Stop limit reached.";
                     return Some(match limit {
@@ -445,7 +445,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             Some(text) => with_notice(&output, &text),
         })
     };
-    run().unwrap_or_else(|| {
+    let output = run().unwrap_or_else(|| {
         if marker_path().is_some_and(|path| path.exists()) {
             if faults.settle("marker", &[String::new()]).is_empty() {
                 return String::new();
@@ -453,7 +453,8 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");
         }
         String::new()
-    })
+    });
+    (output, Box::new(move || faults.delivered()))
 }
 
 #[cfg(test)]
