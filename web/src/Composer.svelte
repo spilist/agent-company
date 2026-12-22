@@ -191,7 +191,6 @@
   const arriving = $derived(keeping && !previewed(keeping.id) && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
   const total = $derived(outbox.items.length + (ready ? 1 : 0) + (arriving ? 1 : 0));
   const elsewhere = $derived(outbox.items.length - mine.length);
-  // What the person would miss while another input holds this one's place.
   $effect(() => {
     unsent = unkept || uploadProblem || draftProblem || mine.some(item => outbox.failures[item.id]) ? 'needs a look'
       : shown.trim() || images.length || uploading || mine.length || arriving ? 'not sent yet' : removed ? 'deleted, can be undone' : '';

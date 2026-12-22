@@ -11,7 +11,6 @@
   let open = $state(false);
   $effect(() => { model.keyboard = open; return () => { model.keyboard = false; }; });
   let files: HTMLInputElement;
-  // The send keys send the words to main with everything written, as in Message; the answer is kept as typed, so the write keys have nothing to add.
   function keyed(e: KeyboardEvent) {
     const action = pressed(e);
     if (action === 'nothing') return;

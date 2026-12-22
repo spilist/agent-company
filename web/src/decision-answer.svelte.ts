@@ -22,6 +22,7 @@ export class DecisionAnswer {
   get question() { return this.source().question; }
   get disabled() { return this.source().disabled || this.posting; }
   get unsent() { return !!this.answer.trim() || !!this.composing || this.images.length > 0; }
+  get waits() { return this.problem ? 'needs a look' : this.unsent || this.uploading ? 'not sent yet' : ''; }
   get cannotPost() { return this.disabled || this.uploading || !this.unsent; }
 
   async respond(body: string) {
@@ -43,7 +44,6 @@ export class DecisionAnswer {
     await this.respond(opinion ? `${option}\n\n${opinion}` : option);
   }
 
-  /** Answers false only when the words or images on this answer did not leave it. */
   async postComment(opinionOnly: boolean, send: (command: Draft['command']) => Promise<boolean> = this.source().send) {
     const { question } = this.source();
     if (this.uploading) return false;
@@ -65,7 +65,6 @@ export class DecisionAnswer {
     return sent;
   }
 
-  /** The send keys: the answer is written like any message, then everything written goes in order. */
   sendAll(outbox: Outbox) {
     return outbox.sendAll(async () => {
       const kept = await this.postComment(false, command => outbox.write(command, undefined, true));
@@ -88,7 +87,6 @@ export class DecisionAnswer {
 export class DecisionDock {
   constructor(readonly outbox: () => Outbox) {}
   model = $state.raw<DecisionAnswer>();
-  /** The open decision that waits while the person writes to Message. */
   aside = $state.raw<DecisionAnswer>();
 }
 export const decisionDock = () => getContext<DecisionDock | undefined>(DecisionDock);

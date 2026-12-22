@@ -40,7 +40,6 @@
     });
     return () => { cancelAnimationFrame(frame); pinned = false; };
   });
-  // A choice carries the written answer with it, so an answer waiting out of sight is shown before it is sent.
   function choose(option: string) {
     if (dock && dock.aside === m && (m.unsent || m.problem)) {
       dock.aside = undefined;
@@ -71,7 +70,6 @@
       if (!message) return;
       message.tabIndex = -1;
       message.focus({ preventScroll: true });
-      // This decision's input may just have resized the reader; settle that first, or it would restore the place left behind.
       const box = message.closest('.pane-body');
       if (box) syncConversationLayout(box);
       message.scrollIntoView({ block: 'start' });

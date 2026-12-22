@@ -24,7 +24,6 @@
   const dock = keyboardDock();
   let mode = $state('conversation');
   const decision = setContext(DecisionDock, new DecisionDock(() => outbox));
-  // The one bottom slot goes to an open decision unless the person is writing to Message or turns to it.
   let unsent = $state('');
   const asking = $derived(mode === 'conversation' ? decision.model : undefined);
   const answering = $derived(asking === decision.aside ? undefined : asking);
@@ -35,7 +34,6 @@
     await tick();
     slot(coarse() ? '.turn' : 'textarea.text')?.focus({ preventScroll: true });
   }
-  // A decision never takes the slot from words being written; an empty Message passes it the cursor.
   let asked: DecisionAnswer | undefined;
   $effect.pre(() => {
     const next = asking;
@@ -120,7 +118,6 @@
   onMount(() => { mode = new URLSearchParams(location.search).has('conversation') ? 'conversation' : localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true;
     // Opening a conversation is ready to type on a keyboard device; on a touch screen focusing the input would raise the keyboard unasked, so the title takes focus there.
     if (coarse()) heading.focus({ preventScroll: true });
-    // The decision that holds the slot draws its input after this mount; a decision opened by its address keeps the focus it took.
     else void tick().then(() => { if (!pane?.contains(document.activeElement)) (slot('textarea.text') ?? heading)?.focus({ preventScroll: true }); });
     opened = true;
     const wake = () => acknowledge();
@@ -144,7 +141,7 @@
   {/if}
 {/snippet}
 {#snippet turn()}
-  {#if !dock.current}<button type="button" class="turn" onclick={() => void takeTurn()}>{answering ? (unsent ? `Message · ${unsent}` : 'Write a message') : asking?.problem ? 'Answer the decision · needs a look' : asking?.unsent || asking?.uploading ? 'Answer the decision · not sent yet' : 'Answer the decision'}</button>{/if}
+  {#if !dock.current}<button type="button" class="turn" onclick={() => void takeTurn()}>{answering ? (unsent ? `Message · ${unsent}` : 'Write a message') : asking?.waits ? `Answer the decision · ${asking.waits}` : 'Answer the decision'}</button>{/if}
 {/snippet}
 <aside class="pane" aria-label="Selected conversation" bind:this={pane!}>
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>
