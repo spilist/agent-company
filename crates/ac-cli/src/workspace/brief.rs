@@ -341,20 +341,10 @@ pub fn project(
             deadline,
         });
     }
-    let (main_receiver, waiting_delivery) = main_reach(
-        db,
-        main_session.as_deref(),
-        session,
-        delivery,
-        every,
-        detailed,
-    )?;
+    let (main_receiver, waiting_delivery) =
+        main_reach(db, main, session, delivery, every, detailed)?;
     Ok(Brief {
-        officer: Some(super::officer::project(
-            db,
-            journal,
-            main_session.as_deref(),
-        )?),
+        officer: Some(super::officer::project(db, journal, main)?),
         possible_answers,
         main_session,
         instructions,
