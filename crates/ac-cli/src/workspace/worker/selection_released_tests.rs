@@ -119,7 +119,7 @@ fn a_released_wait_is_takeable_by_a_company_member_and_named_by_the_board() {
 }
 
 #[test]
-fn only_a_new_word_from_the_commander_or_main_continues_an_unheld_prose_wait() {
+fn a_new_word_from_anyone_else_continues_an_unheld_prose_wait() {
     let comment = |actor: &str, at: &str, amended: Option<&str>, seen: &[&str]| -> Comment {
         Comment {
             relay: None,
@@ -152,22 +152,15 @@ fn only_a_new_word_from_the_commander_or_main_continues_an_unheld_prose_wait() {
     };
     let continues = |task: &Task, p: Task, comments: &[Comment]| {
         let tasks = [task.clone(), p];
-        !unread(task, &tasks, (&["w"], comments), ("cron", Some("main"))).is_empty()
+        !unread(task, &tasks, (&["w"], comments), "cron").is_empty()
     };
     let p = |phase, revision| at("p", phase, revision);
     let prose = waiting("w", &[("ws-plain", &[])]);
-    let mut relieved = comment("old-main", NEW, None, &[]);
-    assert!(!continues(
-        &prose,
-        p(Phase::Running, 1),
-        std::slice::from_ref(&relieved)
-    ));
-    relieved.main_at_write = true;
-    assert!(continues(&prose, p(Phase::Running, 1), &[relieved]));
     let word = [comment("main", NEW, None, &[])];
     for (comments, expected) in [
         (vec![comment("main", NEW, None, &["cron"])], false),
-        (vec![comment("peer", NEW, None, &[])], false),
+        (vec![comment("peer", NEW, None, &[])], true),
+        (vec![comment("controller", NEW, None, &[])], true),
         (vec![comment("cron", NEW, None, &[])], false),
         (vec![comment("commander", OLD, None, &[])], false),
         (

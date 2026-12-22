@@ -227,6 +227,14 @@ fn turns(root: &Path) -> usize {
     })
 }
 
+fn unreadable(port: u16) {
+    let dir = tempfile::tempdir().unwrap();
+    bare(dir.path());
+    let result = answer(wake(dir.path(), port));
+    assert_eq!(result["act"], "unreadable", "{result}");
+    assert_eq!(turns(dir.path()), 0);
+}
+
 fn bare(root: &Path) {
     fs::create_dir_all(root.join("repo")).unwrap();
     fs::create_dir_all(root.join("bin")).unwrap();
@@ -236,19 +244,13 @@ fn bare(root: &Path) {
 #[test]
 fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing() {
     let candidate = serde_json::from_slice::<Value>(&board(1)).unwrap()["selection"].take();
-    let dir = tempfile::tempdir().unwrap();
-    bare(dir.path());
     let selection = candidate.clone();
     let port = serve_with(move |_| {
         json!({"actor": "cron", "selection": selection})
             .to_string()
             .into_bytes()
     });
-    let result = answer(wake(dir.path(), port));
-    assert_eq!(result["act"], "unreadable", "{result}");
-    assert_eq!(turns(dir.path()), 0);
-    let dir = tempfile::tempdir().unwrap();
-    bare(dir.path());
+    unreadable(port);
     let seen = Arc::new(AtomicUsize::new(0));
     let counted = seen.clone();
     let selection = candidate.clone();
@@ -260,16 +262,8 @@ fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing(
         .to_string()
         .into_bytes()
     });
-    let result = answer(wake(dir.path(), port));
-    assert_eq!(result["act"], "unreadable", "{result}");
-    assert_eq!(
-        seen.load(Ordering::SeqCst),
-        1,
-        "only the read, no return_thread"
-    );
-    assert_eq!(turns(dir.path()), 0);
-    let dir = tempfile::tempdir().unwrap();
-    bare(dir.path());
+    unreadable(port);
+    assert_eq!(seen.load(Ordering::SeqCst), 1, "no return_thread");
     let calls = Arc::new(AtomicUsize::new(0));
     let count = calls.clone();
     let port = serve_with(move |n| {
@@ -284,25 +278,19 @@ fn a_malformed_selection_or_a_failed_reread_after_a_route_return_starts_nothing(
     .to_string()
     .into_bytes()
     });
-    let result = answer(wake(dir.path(), port));
-    assert_eq!(result["act"], "unreadable", "{result}");
+    unreadable(port);
     assert_eq!(calls.load(Ordering::SeqCst), 3);
-    assert_eq!(turns(dir.path()), 0);
 }
 
 fn rejected(view: Value) {
-    let dir = tempfile::tempdir().unwrap();
-    bare(dir.path());
     let calls = Arc::new(AtomicUsize::new(0));
     let count = calls.clone();
     let port = serve_with(move |_| {
         count.fetch_add(1, Ordering::SeqCst);
         view.to_string().into_bytes()
     });
-    let result = answer(wake(dir.path(), port));
-    assert_eq!(result["act"], "unreadable", "{result}");
+    unreadable(port);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert_eq!(turns(dir.path()), 0);
 }
 
 #[test]
@@ -359,18 +347,12 @@ fn contradictory_candidates_never_start_a_turn() {
         bad["selection"][0].as_object_mut().unwrap().remove(key);
         rejected(bad);
     }
-    let mut mixed = view.clone();
-    mixed["selection"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"task":"other","phase":"reported","candidate":true}));
-    rejected(mixed);
-    let mut duplicate = view.clone();
-    duplicate["selection"]
-        .as_array_mut()
-        .unwrap()
-        .push(view["selection"][0].clone());
-    rejected(duplicate);
+    let other = json!({"task":"other","phase":"reported","candidate":true});
+    for extra in [other, view["selection"][0].clone()] {
+        let mut bad = view.clone();
+        bad["selection"].as_array_mut().unwrap().push(extra);
+        rejected(bad);
+    }
 }
 
 #[test]
@@ -381,16 +363,7 @@ fn an_unread_message_wakes_its_waiting_task_three_times_and_a_new_one_again() {
     member(root, &format!("exit $(cat {})\n", exit.display()));
     let unread = Arc::new(std::sync::Mutex::new(json!(["m1"])));
     let shown = unread.clone();
-    let port = serve_with(move |_| {
-        json!({"actor":"cron","selection":[{"task":"w","phase":"waiting","candidate":false,
-            "route":"mine","blocked":[{"code":"phase"}]}],
-            "journal":{"tasks":[{"id":"w","state":{"phase":"waiting"},"current_sortie":"s",
-                "sorties":[{"id":"s","owner":"cron"}],
-                "unread":*shown.lock().unwrap()}]},
-            "threads":[{"id":"w","target":{"kind":"task","id":"w"},"generation":1,"session":"cron"}]})
-        .to_string()
-        .into_bytes()
-    });
+    let port = serve_with(move |_| waiting(&shown.lock().unwrap(), false));
     for (code, ids, act) in [
         ("1", json!(["m1"]), "ran"),
         ("0", json!(["m1"]), "ran"),
@@ -405,15 +378,66 @@ fn an_unread_message_wakes_its_waiting_task_three_times_and_a_new_one_again() {
         *unread.lock().unwrap() = ids.clone();
         let result = answer(wake(root, port));
         assert_eq!(result["act"], act, "{code} {ids}: {result}");
+        let spent = result["offers_spent"] == json!(["w: m1"]);
+        assert_eq!(spent, act == "idle", "{result}");
     }
+}
+
+fn waiting(unread: &Value, released: bool) -> Vec<u8> {
+    let blocked = &[json!({"code":"phase"})][usize::from(released)..];
+    json!({"actor":"cron","selection":[{"task":"w","phase":"waiting","candidate":released,
+        "ground":"recovery","repository":"ac","rank":1,"goal":{"mission":"m","remaining":1},
+        "route":"mine","blocked":blocked}],
+        "journal":{"tasks":[{"id":"w","state":{"phase":"waiting"},"current_sortie":"s",
+            "sorties":[{"id":"s","owner":"cron"}],"unread":unread}]},
+        "threads":[{"id":"w","target":{"kind":"task","id":"w"},"generation":1,"session":"cron"}]})
+    .to_string()
+    .into_bytes()
+}
+
+#[test]
+fn a_killed_wake_uses_up_its_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let dying = "kill -9 $(cut -d' ' -f4 /proc/$PPID/stat) -$PPID\n";
+    member(dir.path(), dying);
+    let port = serve_with(|_| waiting(&json!(["m1"]), false));
+    for _ in 0..3 {
+        assert!(!wake(dir.path(), port).wait().unwrap().success());
+    }
+    let result = answer(wake(dir.path(), port));
+    assert_eq!(result["offers_spent"], json!(["w: m1"]), "{result}");
+}
+
+#[test]
+fn work_takeable_again_waits_for_the_live_turn_that_had_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, events) = (dir.path(), dir.path().join("events"));
+    let path = events.display();
+    let named = "(echo -w; echo -t0) > $AC_CRON_TASKS";
+    let lives = format!("until [ -e {path}.go ]; do sleep 0.1; done");
+    member(root, &format!("{named}\necho >> {path}\n{lives}\n"));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let phase = asked.clone();
+    let port = serve_with(move |_| match phase.load(Ordering::SeqCst) {
+        0 => waiting(&json!([]), true),
+        _ => board(1),
+    });
+    let first = wake(root, port);
+    await_starts(&events, 1, "the first turn");
+    let marker = fs::File::open(root.join("slots/1/cron-wake.json")).unwrap();
+    marker.set_modified(std::time::UNIX_EPOCH).unwrap();
+    for held in ["w (start_held)", "t0 (start_held)"] {
+        let result = answer(wake(root, port));
+        assert_eq!(result["not_now"], json!([held]), "{result}");
+        asked.store(1, Ordering::SeqCst);
+    }
+    fs::write(format!("{path}.go"), "").unwrap();
+    assert_eq!(answer(first)["act"], "ran");
 }
 
 #[test]
 fn invalid_waiting_evidence_cannot_resume_a_turn() {
-    let waiting = json!({"actor":"cron","selection":[{"task":"w","phase":"waiting","candidate":false,
-        "route":"mine","blocked":[{"code":"phase"}]}],
-        "journal":{"tasks":[{"id":"w","state":{"phase":"waiting"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}],"unread":["m1"]}]},
-        "threads":[{"id":"w","target":{"kind":"task","id":"w"},"generation":1,"session":"cron"}]});
+    let waiting: Value = serde_json::from_slice(&waiting(&json!(["m1"]), false)).unwrap();
     let mut stale = waiting.clone();
     stale["journal"]["tasks"][0]["sorties"]
         .as_array_mut()
@@ -429,12 +453,11 @@ fn invalid_waiting_evidence_cannot_resume_a_turn() {
         .unwrap()
         .remove("unread");
     rejected(missing);
-    let mut malformed = waiting.clone();
-    malformed["journal"]["tasks"][0]["unread"] = json!("m1");
-    rejected(malformed);
-    let mut unnamed = waiting.clone();
-    unnamed["journal"]["tasks"][0]["unread"] = json!([" "]);
-    rejected(unnamed);
+    for unread in [json!("m1"), json!([" "])] {
+        let mut malformed = waiting.clone();
+        malformed["journal"]["tasks"][0]["unread"] = unread;
+        rejected(malformed);
+    }
     let mut duplicate = waiting;
     duplicate["journal"]["tasks"]
         .as_array_mut()

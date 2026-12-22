@@ -134,14 +134,27 @@ fn offered_path(state: &Path, task: &str) -> std::path::PathBuf {
     state.join(format!("cron-offered-{}", &digest[..32]))
 }
 
-pub(super) fn unoffered(state: &Path, stopped: Vec<Stopped>) -> Vec<Stopped> {
-    stopped
-        .into_iter()
-        .filter(|s| {
-            let seen = std::fs::read_to_string(offered_path(state, &s.task)).unwrap_or_default();
-            s.unread.is_empty() || s.unread.iter().any(|id| times(&seen, id) < OFFERS)
-        })
-        .collect()
+pub(super) fn unoffered(state: &Path, stopped: Vec<Stopped>) -> (Vec<Stopped>, Vec<Stopped>) {
+    stopped.into_iter().partition(|s| {
+        let seen = std::fs::read_to_string(offered_path(state, &s.task)).unwrap_or_default();
+        s.unread.is_empty() || s.unread.iter().any(|id| times(&seen, id) < OFFERS)
+    })
+}
+
+pub(super) fn offer(
+    state: &Path,
+    handed: Option<&Stopped>,
+    next: impl Fn(usize) -> usize,
+) -> Result<()> {
+    let Some(handed) = handed.filter(|handed| !handed.unread.is_empty()) else {
+        return Ok(());
+    };
+    let path = offered_path(state, &handed.task);
+    let seen = std::fs::read_to_string(&path).unwrap_or_default();
+    let kept = (handed.unread.iter())
+        .flat_map(|id| std::iter::repeat_n(id.as_str(), next(times(&seen, id))));
+    std::fs::write(path, kept.collect::<Vec<_>>().join("\n"))?;
+    Ok(())
 }
 
 pub(super) fn offered(
@@ -155,22 +168,13 @@ pub(super) fn offered(
         let now = tasks.and_then(|tasks| tasks.iter().find(|t| t["id"] == handed.task.as_str()));
         now.is_some_and(|now| now["latest_report"].as_str() != handed.report.as_deref())
     });
-    if let (Some(handed), Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled)) = (handed, ended)
-        && !handed.unread.is_empty()
-    {
-        let path = offered_path(state, &handed.task);
-        let seen = std::fs::read_to_string(&path).unwrap_or_default();
-        let kept = handed.unread.iter().flat_map(|id| {
-            let next = if answered {
-                OFFERS
-            } else {
-                times(&seen, id) + 1
-            };
-            std::iter::repeat_n(id.as_str(), next.min(OFFERS))
-        });
-        std::fs::write(path, kept.collect::<Vec<_>>().join("\n"))?;
+    match ended {
+        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) if answered => {
+            offer(state, handed, |_| OFFERS)
+        }
+        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) => Ok(()),
+        _ => offer(state, handed, |count| count.saturating_sub(1)),
     }
-    Ok(())
 }
 
 const PLACED: time::Duration = time::Duration::minutes(20);
@@ -325,10 +329,12 @@ mod tests {
             unread: unread.iter().map(|id| (*id).into()).collect(),
             report: Some("before".into()),
         };
-        let left = |unread: &[&str]| unoffered(state.path(), vec![waiting(unread)]).len();
+        let left = |unread: &[&str]| unoffered(state.path(), vec![waiting(unread)]).0.len();
         for ended in [Ended::Exit(Some(0)), Ended::Wall, Ended::Stalled] {
             assert_eq!(left(&["m1"]), 1, "offered again while unacknowledged");
-            offered(state.path(), Some(&waiting(&["m1"])), &Ok(ended), None).unwrap();
+            let m1 = waiting(&["m1"]);
+            offer(state.path(), Some(&m1), |count| count + 1).unwrap();
+            offered(state.path(), Some(&m1), &Ok(ended), None).unwrap();
         }
         assert_eq!(
             left(&["m1"]),

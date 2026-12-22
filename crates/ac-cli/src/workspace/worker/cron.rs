@@ -206,9 +206,12 @@ pub(super) fn tick(
         }
     };
     let current = reread.as_ref().unwrap_or(&board);
-    let (mut tasks, mut not_now) = super::cron_work::ready(current);
+    let (mut tasks, mut not_now) = super::cron_work::ready(&recovery.free(current));
     let mut rest = current["rest"].clone();
-    let stopped = super::cron_work::unoffered(state, continuable(&recovery, &board));
+    let (stopped, spent) = super::cron_work::unoffered(state, continuable(&recovery, &board));
+    let spent: Vec<_> = (spent.iter())
+        .map(|s| format!("{}: {}", s.task, s.unread.join(", ")))
+        .collect();
     let (owned, pending) = (stopped.len() as u64, recovery.pending as u64);
     let admit = |ready: &[String]| generated::cron_admit(owned, ready.len() as u64, pending);
     let mut opened = Value::Null;
@@ -216,16 +219,16 @@ pub(super) fn tick(
         let after;
         (opened, after) = super::cron_work::open_uncovered(endpoint, key, current);
         if let Some(after) = after {
-            (tasks, not_now) = super::cron_work::ready(&after);
+            (tasks, not_now) = super::cron_work::ready(&recovery.free(&after));
             rest = after["rest"].clone();
         }
     }
     if !admit(&tasks) {
-        guard.take();
         early.extend(super::cron_work::give_back_or_say(endpoint, key, &board, &later).1);
+        guard.take();
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
-            "not_now": not_now, "rest": rest,
+            "not_now": not_now, "rest": rest, "offers_spent": spent,
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
             "route_return": early, "opened": opened,
         }));
@@ -326,6 +329,7 @@ pub(super) fn tick(
         .ok_or("Slot tree has no parent")?;
     let bound = u64::try_from(limits.stall.as_millis()).unwrap_or(u64::MAX);
     let group = super::cron_recovery::group_file(Path::new(&tree))?;
+    let counted = super::cron_work::offer(state, handed, |count| count + 1);
     let ended = run_bounded(
         command,
         &log,
@@ -351,8 +355,11 @@ pub(super) fn tick(
         Ok(Ended::Exit(Some(0))) => None,
         _ => super::cron_limit::record(state, cli, &log),
     };
-    let disposition =
-        super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
+    let guard = super::cron_recovery::lock();
+    let disposition = match &guard {
+        Ok(_) => super::cron_recovery::settle(&token),
+        Err(error) => Err(error.to_string().into()),
+    };
     let after = crate::workspace::next_work::cron_call(endpoint, &key);
     let offered = super::cron_work::offered(state, handed, &ended, after.as_ref().ok());
     let returned = after.and_then(|board| {
@@ -364,7 +371,7 @@ pub(super) fn tick(
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
-        "offer_unsaved": offered.err().map(|error| error.to_string()),
+        "offers_spent": spent, "offer_unsaved": counted.and(offered).err().map(|error| error.to_string()),
         "ended": match &ended { Ok(Ended::Exit(code)) => json!({"exit": code}), Ok(other) => json!(format!("{other:?}")), Err(error) => json!(error.to_string()) },
         "released": matches!(disposition, Ok(Disposition::Released)),
         "release": match disposition {
