@@ -139,6 +139,22 @@ test('Links draws the later of the board and the stats view observations', async
 	} finally { await f.close(); }
 });
 
+test('Links says when its statistics could not be read again, until a read succeeds', async ({ page }) => {
+	const { f } = await buildFixture(page);
+	try {
+		let failing = false;
+		await page.route('**/api/state', route => failing && route.request().headers()['ac-view'] === 'stats' ? route.abort() : route.continue());
+		await page.goto(f.origin + '/agent-company/');
+		const index = await openIndex(page), old = page.locator('[data-notice="links-stats-stale"]');
+		await expect(index).toContainText('Waits, last 7 days');
+		await expect(old).toHaveCount(0);
+		failing = true;
+		await expect(old).toHaveText('Statistics could not be read again · showing the last ones', { timeout: 15000 });
+		failing = false;
+		await expect(old).toHaveCount(0);
+	} finally { await f.close(); }
+});
+
 test.use({ locale: 'ko-KR' });
 
 test('Links puts the latest publication in the first viewport and remembers verified reading', async ({ page, browser }) => {

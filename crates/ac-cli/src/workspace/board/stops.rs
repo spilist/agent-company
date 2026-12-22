@@ -1,4 +1,4 @@
-use super::{Goal, ThreadView};
+use super::Goal;
 use crate::journal::{Journal, generated::Phase};
 use crate::workspace::types::{Target, Thread};
 
@@ -38,13 +38,26 @@ pub fn stops(
     Ok(())
 }
 
+pub(in crate::workspace) fn told(seen: &crate::workspace::delivery::Observation) -> Option<String> {
+    use crate::workspace::delivery::generated::Receiver;
+    match seen.receiver {
+        Receiver::Question => Some("its terminal has a question open".to_owned()),
+        Receiver::Unanswered => Some(format!(
+            "{UNKNOWN}Overlord did not answer, so whether it still runs cannot be read"
+        )),
+        Receiver::Unmatched | Receiver::Ambiguous => {
+            Some(seen.label.trim_start_matches("Waiting: ").to_owned())
+        }
+        _ => None,
+    }
+}
+
 fn running_stop(
     db: &rusqlite::Connection,
     work: &super::GoalWork,
     journal: &Journal,
     delivery: &crate::workspace::delivery::Projection,
 ) -> super::Result<Option<String>> {
-    use crate::workspace::delivery::generated::Receiver;
     use rusqlite::OptionalExtension;
     let task = journal.tasks.iter().find(|t| t.id == work.task);
     let Some(sortie) = task.and_then(|t| {
@@ -66,16 +79,7 @@ fn running_stop(
         .receivers
         .iter()
         .find(|r| observed_now && &r.session == owner && r.observed_at.as_str() >= started);
-    let stop = receiver.and_then(|r| match r.receiver {
-        Receiver::Question => Some("its terminal has a question open".to_owned()),
-        Receiver::Unanswered => Some(format!(
-            "{UNKNOWN}Overlord did not answer, so whether it still runs cannot be read"
-        )),
-        Receiver::Unmatched | Receiver::Ambiguous => {
-            Some(r.label.trim_start_matches("Waiting: ").to_owned())
-        }
-        _ => None,
-    });
+    let stop = receiver.and_then(told);
     if stop.is_some() {
         return Ok(stop);
     }
@@ -132,7 +136,8 @@ fn held_report(
 
 pub fn requests(
     db: &rusqlite::Connection,
-    threads: &[ThreadView],
+    threads: &[Thread],
+    (goals, journal, interpretations): (&[Goal], &Journal, &[serde_json::Value]),
     questions: &[super::QuestionView],
 ) -> super::Result<Vec<String>> {
     use rusqlite::OptionalExtension;
@@ -149,20 +154,20 @@ pub fn requests(
              JOIN workspace_requests r ON r.key=o.id
              WHERE o.source=said.id AND json_extract(r.receipt,'$.recorded_at')>said.at)",
     )?;
+    let works = goals.iter().flat_map(|goal| &goal.work);
+    let by_task = works.map(|work| (&work.task, work)).collect();
+    let made = super::derived::Index::new(interpretations, journal);
     let mut found = Vec::new();
-    for view in threads.iter().rev() {
-        let id = &view.thread.id;
+    for thread in threads.iter().rev() {
+        let id = &thread.id;
         let asked =
             |q: &super::QuestionView| q.current && q.answer.is_none() && &q.question.thread == id;
-        if view.finished
-            || matches!(view.thread.target, Target::Task { .. })
-            || questions.iter().any(asked)
-        {
+        if matches!(thread.target, Target::Task { .. }) || questions.iter().any(asked) {
             continue;
         }
         let latest: Option<String> = said.query_row([id], |r| r.get(0)).optional()?;
         let unworked = latest.is_some_and(|at| {
-            view.derived
+            made.of(id, &by_task)
                 .iter()
                 .all(|d| d.interpretation.at.as_ref().is_none_or(|made| *made < at))
         });

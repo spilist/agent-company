@@ -39,7 +39,7 @@
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide)); setContext('connected', () => connected);
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
-  const asks = asksOf(); let first = $state.raw<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void; from?: string; need?: string } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; a control used outside them (not a notice), Back, Write, Send or another identity drops them
+  const asks = asksOf(); let first = $state.raw<First | null>(null), asked = $state(false), firstTag = '', takeFirst = (next: First | null, known = '"changed"') => { first = next; firstTag = next ? known : ''; }, rooted = false, queued: { actor: string; run: () => void; from?: string; need?: string } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; a control used outside them (not a notice), Back, Write, Send or another identity drops them
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   let unsure = $state(0); const shown = $derived<First | Workspace | null>(data ?? first);
   let receipt = $state(false), restoring = $state(false);
@@ -176,7 +176,7 @@
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
         if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = false; pending = null; written = []; failures = {}; }
-        firstTag = response.headers.get('ETag') ?? ''; first = asks.drawn(answer, response.headers.get('AC-Stale') !== '1'); unsure = staleReads ? unsure || Date.now() : 0; restoring = false; connected = true; needsLogin = entering = false; connectionError = ''; return;
+        const drawn = asks.drawn(answer, response.headers.get('AC-Stale') !== '1'); takeFirst(drawn, drawn === answer ? response.headers.get('ETag') ?? '' : undefined); unsure = staleReads ? unsure || Date.now() : 0; restoring = false; connected = true; needsLogin = entering = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       if (wanted?.kind === 'scope' && intent !== wanted) return;
@@ -185,7 +185,7 @@
       const fresh = scoped && (!data || scope !== scoping || answer.actor !== data.actor);
       const read = unchanged ? data! : screen && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch, latest = response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch, snapshot = scoped && latest ? read : asks.drawn(read, latest);
       const changedActor = snapshot.actor !== shown?.actor, draftsCurrent = current && response.headers.get('AC-Stale') !== '1';
-      if (changedActor) { written = []; first = null; firstTag = ''; carried = []; queued = undefined; receipt = false; reason = ''; }
+      if (changedActor) { written = []; takeFirst(null); carried = []; queued = undefined; receipt = false; reason = ''; }
       if (needsLogin || changedActor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
@@ -195,7 +195,7 @@
         forget(pending); pending = null;
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
-      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) first = known; } } else { scope = ''; first = null; firstTag = ''; } if (intent === wanted) intent = null;
+      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(fresh ? {} : held, answer, screen, active); snapshot.lacking = lacking(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) takeFirst(known); } } else { scope = ''; takeFirst(null); } if (intent === wanted) intent = null;
       if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (spans && snapshot.lacking?.size && nextThread(snapshot, held, selected, true, new URLSearchParams(readingPage ? location.search : '')) !== active))) refreshAfterCommit = true;
       const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { if (scoped) run(); else void tick().then(run); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
       if (scoped) void tick().then(() => { if (scope && !place.length && !lost && !landing && !intent) leaveScope(); });
@@ -211,7 +211,7 @@
         else if (refreshAfterCommit) void refresh(kind);
         else { targetRefreshing = false; if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(kind); }
         drainPreparedPush(); } }
-    if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; await identify(); }
+    if (rejected) { rejected = false; ++connection; restoring = false; takeFirst(null); queued = undefined; carried = []; asked = false; await identify(); }
   }
   const identify = identityReader(endpoint, () => connection, async answer => {
     if (token) return;
@@ -226,7 +226,7 @@
     if (data) data = readingPage ? null : { ...data, comment_cursors: {}, amendment_cursors: {} };
   }
   async function disconnect() {
-    ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
+    ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; takeFirst(null); queued = undefined; asked = false;
     clearAccess();
   }
   function sendFailure(key: string, detail: string) {
@@ -265,7 +265,7 @@
       if (first && (result.key !== submission.input.key || result.actor !== submission.actor || !result.result?.thread)) throw new Error('Could not confirm the request receipt.');
       if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
       if (data && current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
-      submission.committed = true; forgetHeld(submission.input.key); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) first = asks.drawn(first, false); }
+      submission.committed = true; forgetHeld(submission.input.key); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) takeFirst(asks.drawn(first, false)); }
       if (received(!!first, current(), submission.input.command.operation === 'discuss')) {
         forget(submission); pending = null; receipt = true; return true;
       }

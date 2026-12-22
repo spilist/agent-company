@@ -212,7 +212,7 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
 }
 
 pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<Promise>> {
-    let mut stmt = db.prepare("SELECT c.id,c.thread,c.actor,c.body,p.source,p.deadline,c.recorded_at,p.evidence,p.reason,p.resolution,CAST(strftime('%s',p.deadline) AS INTEGER),CAST(strftime('%s','now') AS INTEGER),p.source_digest,COALESCE((SELECT body FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.body),p.outcome_kind,p.outcome_reference,p.outcome_phase,p.notified_at FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id ORDER BY c.sequence")?;
+    let mut stmt = db.prepare("SELECT c.id,c.thread,c.actor,c.body,p.source,p.deadline,c.recorded_at,p.evidence,p.reason,p.resolution,CAST(strftime('%s',p.deadline) AS INTEGER),CAST(strftime('%s','now') AS INTEGER),p.source_digest,COALESCE((SELECT body FROM workspace_amendments WHERE comment=c.id ORDER BY sequence DESC LIMIT 1),c.body),p.outcome_kind,p.outcome_reference,p.outcome_phase,p.notified_at FROM workspace_promises p CROSS JOIN workspace_comments c ON c.id=p.id ORDER BY c.sequence")?;
     let mut promises = Vec::new();
     let rows = stmt.query_map([], |r| {
         let evidence: Option<String> = r.get(7)?;

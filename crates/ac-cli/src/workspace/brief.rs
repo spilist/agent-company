@@ -321,7 +321,7 @@ pub fn project(
         }
     }
     let mut stmt = db.prepare(
-        "SELECT p.id,c.thread,COALESCE((SELECT body FROM workspace_amendments WHERE comment=p.id ORDER BY sequence DESC LIMIT 1),c.body),p.deadline FROM workspace_promises p JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL ORDER BY c.sequence",
+        "SELECT p.id,c.thread,COALESCE((SELECT body FROM workspace_amendments WHERE comment=p.id ORDER BY sequence DESC LIMIT 1),c.body),p.deadline FROM workspace_promises p CROSS JOIN workspace_comments c ON c.id=p.id WHERE p.resolution IS NULL ORDER BY c.sequence",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok((

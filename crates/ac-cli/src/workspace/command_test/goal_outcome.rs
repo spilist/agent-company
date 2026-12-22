@@ -169,9 +169,27 @@ fn fixture(w: &mut Workspace) -> (String, String, String, String, String) {
 #[test]
 fn finished_work_without_a_recorded_outcome_is_remaining_on_the_board_and_premortem() {
     let mut w = Workspace::new();
-    let (_main, accepted, cancelled, mixed, empty) = fixture(&mut w);
+    let (main, accepted, cancelled, mixed, empty) = fixture(&mut w);
     let (unfinished, _) = open_goal(&w, "goal-unfinished", "Unfinished goal");
     let view = w.show();
+    let short = super::observed::connected_status(&w, &main, "&read=summary");
+    for (mission, awaiting) in [
+        (&accepted, true),
+        (&cancelled, true),
+        (&mixed, true),
+        (&empty, false),
+        (&unfinished, false),
+    ] {
+        let rows = short["open_goals"].as_array().unwrap();
+        let row = rows.iter().find(|g| g["mission"] == **mission).unwrap();
+        assert_eq!(row["awaiting_outcome"] == true, awaiting, "{row}");
+        let lines = short["board"].as_array().unwrap();
+        let line = lines
+            .iter()
+            .find_map(|l| l.as_str().filter(|l| l.starts_with(&**mission)))
+            .unwrap();
+        assert_eq!(line.ends_with("awaiting goal outcome"), awaiting, "{line}");
+    }
     for mission in [&accepted, &cancelled, &mixed, &empty, &unfinished] {
         let row = goal(&view, mission);
         assert_eq!(row["closed"], false, "{row}");

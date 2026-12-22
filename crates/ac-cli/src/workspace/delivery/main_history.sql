@@ -1,5 +1,6 @@
 -- Only successful operations are in workspace_requests. The operation index
--- installed by store::initialize serves this filter; keep its expression identical.
+-- and workspace_main_history, both installed by store::initialize, serve these filters;
+-- keep their expressions identical.
 CREATE TEMP TABLE IF NOT EXISTS main_events(
     sequence INTEGER PRIMARY KEY, operation TEXT, session TEXT, thread TEXT,
     generation INTEGER, comment TEXT, digest TEXT
@@ -12,7 +13,14 @@ SELECT sequence, json_extract(request,'$.command.operation'),
        json_extract(request,'$.command.thread'),json_extract(request,'$.command.generation'),
        json_extract(request,'$.command.comment'),json_extract(request,'$.command.digest')
 FROM workspace_requests
-WHERE json_extract(request,'$.command.operation') IN ('bind','revoke_commission','return_thread','acknowledge');
+WHERE json_extract(request,'$.command.operation') IN ('bind','revoke_commission')
+UNION ALL
+SELECT sequence, json_extract(request,'$.command.operation'),
+       COALESCE(json_extract(request,'$.command.session'),json_extract(request,'$.actor')),
+       json_extract(request,'$.command.thread'),json_extract(request,'$.command.generation'),
+       json_extract(request,'$.command.comment'),json_extract(request,'$.command.digest')
+FROM workspace_requests
+WHERE json_extract(request,'$.command.operation') IN ('return_thread','acknowledge') /*reach*/;
 
 -- binds
 -- Main is the sole commission role. Both replacement and revocation end a tenure

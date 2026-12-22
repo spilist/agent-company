@@ -123,7 +123,7 @@ fn recent_keeps_the_newest_accepted_result_after_its_goal_closes() {
         &[],
         &[],
         &boards,
-        &brief,
+        brief.main_session.as_deref(),
         &wip,
         None,
         &reviewers(),
@@ -179,7 +179,7 @@ fn gate_failed_and_queue_blocked_reports_show_reason_on_home() {
         &[],
         &[],
         &boards,
-        &brief,
+        brief.main_session.as_deref(),
         &wip,
         None,
         &reviewers(),
@@ -249,7 +249,7 @@ fn blocked_rows_beyond_pulse_turns_still_name_the_holder_from_their_record() {
         &[],
         &[],
         &boards,
-        &brief,
+        brief.main_session.as_deref(),
         &wip,
         None,
         &reviewers(),
@@ -314,7 +314,7 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
         &[],
         &conditions,
         &boards,
-        &brief,
+        brief.main_session.as_deref(),
         &wip,
         Some(&installed),
         &reviewers(),
@@ -335,7 +335,7 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
 
 #[test]
 fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed() {
-    let (boards, mut brief, wip) = context();
+    let (_, mut brief, _) = context();
     brief.main_receiver = Some(crate::workspace::brief::MainReceiver {
         session: "main".into(),
         receiver: crate::workspace::delivery::generated::Receiver::Approximate,
@@ -346,18 +346,7 @@ fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed
         observed_at: "2026-12-19T00:00:00Z".into(),
     });
     brief.waiting_delivery = vec![serde_json::json!({"thread":"t","session":"main","count":2})];
-    let view = home(
-        &[],
-        &[],
-        &[],
-        &[],
-        &boards,
-        &brief,
-        &wip,
-        None,
-        &reviewers(),
-    );
-    let stalled = view.stalled.main_receiver.expect("main receiver stall");
+    let stalled = stuck(&brief).expect("main receiver stall");
     assert_eq!(
         stalled.receiver,
         crate::workspace::delivery::generated::Receiver::Approximate
@@ -369,42 +358,12 @@ fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed
     );
     assert_eq!(stalled.action, "Reopen this session exactly");
     brief.waiting_delivery.clear();
-    assert!(
-        home(
-            &[],
-            &[],
-            &[],
-            &[],
-            &boards,
-            &brief,
-            &wip,
-            None,
-            &reviewers()
-        )
-        .stalled
-        .main_receiver
-        .is_none()
-    );
+    assert!(stuck(&brief).is_none());
     brief.waiting_delivery = vec![serde_json::json!({"thread":"t","session":"main","count":2})];
     let waiting = brief.main_receiver.as_mut().unwrap();
     waiting.receiver = crate::workspace::delivery::generated::Receiver::Busy;
     waiting.blocked = false;
-    assert!(
-        home(
-            &[],
-            &[],
-            &[],
-            &[],
-            &boards,
-            &brief,
-            &wip,
-            None,
-            &reviewers()
-        )
-        .stalled
-        .main_receiver
-        .is_none()
-    );
+    assert!(stuck(&brief).is_none());
 }
 
 fn reviewers() -> std::collections::HashMap<String, String> {

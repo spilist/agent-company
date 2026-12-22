@@ -71,8 +71,6 @@ fn owed_replies(tx: &Connection, session: Option<&str>) -> Result<Vec<workspace:
     Ok(owed_replies)
 }
 
-// The primary key is (session, comment). Walk it once in session order
-// instead of scanning every acknowledgement for each visible comment.
 pub(super) fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
     if comments.is_empty() {
         return Ok(());
@@ -85,9 +83,11 @@ pub(super) fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Res
         })
         .collect();
     let mut statement = db.prepare(
-        "SELECT comment,session,amendment FROM workspace_acknowledgements ORDER BY session",
+        "SELECT comment,session,amendment FROM workspace_acknowledgements
+         WHERE comment IN (SELECT value FROM json_each(?1)) ORDER BY comment,session",
     )?;
-    let mut rows = statement.query([])?;
+    let ids = serde_json::to_string(&visible.keys().collect::<Vec<_>>())?;
+    let mut rows = statement.query([ids])?;
     while let Some(row) = rows.next()? {
         if let Some((latest, readers)) = visible.get_mut(row.get_ref(0)?.as_str()?) {
             let held = u64::try_from(row.get::<_, i64>(2)?).ok();
@@ -103,6 +103,27 @@ pub(super) fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Res
 pub struct Reader {
     session: String,
     comments: Vec<String>,
+}
+
+pub(super) fn of_first(owed_replies: Vec<workspace::owed::OwedReply>) -> History {
+    History {
+        owed_replies,
+        ..History::default()
+    }
+}
+
+pub(super) fn of_task(
+    tx: &Connection,
+    (session, task, task_threads): (Option<&str>, Option<&str>, Option<&[String]>),
+    threads: &[Thread],
+    interpretations: &[Value],
+    comments: &mut [Comment],
+    promises: Vec<Promise>,
+) -> Result<History> {
+    let sources = super::task_view::history_sources(interpretations, task);
+    let mut history = read(tx, session, threads, &sources, comments, promises)?;
+    super::task_view::owed_replies(&mut history, task_threads);
+    Ok(history)
 }
 
 pub(super) fn readers(tx: &Connection, thread: &str) -> Result<Vec<Reader>> {
@@ -167,11 +188,7 @@ fn journal_with(
     Ok(journal)
 }
 
-pub(super) fn frame_receipts(tx: &Connection) -> Result<Vec<journal::types::Receipt>> {
-    journal::store::query(tx, "SELECT receipt FROM journal ORDER BY sequence", [])
-}
-
-fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<()> {
+pub(super) fn enrich(tx: &Connection, journal: &mut journal::Journal) -> Result<()> {
     for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
         revision.amended = workspace::amendments::later(tx, &revision.source)?;
     }

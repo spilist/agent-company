@@ -153,7 +153,7 @@ fn tick(
     checked: Option<&ArrivalCheck<'_>>,
 ) -> Result<Option<Duration>> {
     let token = fs::read_to_string(key)?;
-    let actor = credentials::authenticate(root, token.trim())
+    let actor = credentials::authenticate(root, token.trim())?
         .ok_or("Invalid landing supervisor credential")?;
     let handoff = if checked.is_none() {
         super::handoff::pass(root, provider, &actor, &|| {
@@ -459,7 +459,7 @@ fn tick(
         let mut db = storage::database(&root.join("journal.sqlite3"))?;
         let tx = journal::store::begin(&mut db)?;
         if lifecycle::main_session(&tx)?.as_deref() == Some(&actor)
-            && credentials::authenticate(root, fs::read_to_string(key)?.trim()).as_deref()
+            && credentials::authenticate(root, fs::read_to_string(key)?.trim())?.as_deref()
                 == Some(&actor)
             && let Ok(observed) = super::observe_main(root, provider)
         {

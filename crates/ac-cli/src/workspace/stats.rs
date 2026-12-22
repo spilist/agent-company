@@ -131,6 +131,21 @@ pub(crate) fn screen_events(tx: &rusqlite::Connection) -> super::Result<Vec<Week
         .collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+pub(super) fn shown(
+    tx: &rusqlite::Connection,
+    root: &std::path::Path,
+    journal: &Journal,
+    (every, questions): (&[super::types::Thread], &[super::types::QuestionView]),
+    screen: bool,
+) -> super::Result<Stats> {
+    let starts = super::worker::seat::never_took(root);
+    let asked = asked(tx, every, questions)?;
+    Ok(match screen {
+        true => project_events(journal, &starts, &asked, &screen_events(tx)?),
+        false => project(journal, &starts, &asked),
+    })
+}
+
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
 pub fn project(journal: &Journal, starts: &[(String, String)], asked: &[Asked]) -> Stats {
     project_events(journal, starts, asked, &week::events(journal))
@@ -336,6 +351,7 @@ mod tests {
                     evidence: vec![],
                     commit: None,
                     gate: None,
+                    after: vec![],
                     recorded_at: stamp(minute),
                 })
                 .collect(),

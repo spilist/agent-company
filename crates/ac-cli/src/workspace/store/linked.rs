@@ -43,36 +43,42 @@ fn short(row: &Value, keys: &[&str]) -> Value {
     Value::Object(short)
 }
 
+pub(super) fn recent_reports(
+    journal: &crate::journal::types::Journal,
+) -> std::collections::BTreeSet<String> {
+    let mut newest = std::collections::BTreeMap::<&str, Vec<(&str, &str)>>::new();
+    for task in &journal.tasks {
+        let rows = newest.entry(&task.mission).or_default();
+        rows.extend(task.reports.iter().map(|r| (&*r.recorded_at, &*r.id)));
+    }
+    newest
+        .into_values()
+        .flat_map(|mut rows| {
+            rows.sort_by(|a, b| b.cmp(a));
+            rows.into_iter().take(5).map(|row| row.1.to_owned())
+        })
+        .collect()
+}
+
 pub(super) fn trim_tasks(
     value: &mut Value,
     selected: Option<&str>,
     target: Option<&Value>,
     linked: &std::collections::BTreeSet<String>,
+    recent: &std::collections::BTreeSet<String>,
 ) {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
     let own = |id: &Value| Some(id) == target || id.as_str().is_some_and(|id| selected == Some(id));
     let within = |id: &Value| id.as_str().is_some_and(|id| linked.contains(id));
-    let mut newest: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     let mut cards: Vec<(String, String, usize)> = Vec::new();
     for task in value["journal"]["tasks"].as_array().into_iter().flatten() {
         for report in task["reports"].as_array().into_iter().flatten() {
             let (at, id) = (text(&report["recorded_at"]), text(&report["id"]));
-            newest
-                .entry(text(&task["mission"]))
-                .or_default()
-                .push((at.clone(), id.clone()));
             if within(&task["id"]) && !own(&task["id"]) {
                 cards.push((at, id, report.to_string().len()));
             }
         }
     }
-    let recent: BTreeSet<String> = newest
-        .into_values()
-        .flat_map(|mut rows| {
-            rows.sort_by(|a, b| b.cmp(a));
-            rows.into_iter().take(5).map(|row| row.1)
-        })
-        .collect();
     cards.sort_by(|a, b| b.cmp(a));
     let mut left = WHOLE_LINKED_REPORTS;
     let whole: BTreeSet<String> = cards
@@ -150,7 +156,8 @@ mod tests {
             "owed_replies": [{"body": long}],
         });
         let whole = value.clone();
-        trim(&mut value, Some("open"));
+        let recent = ["r1".to_owned(), "r2".to_owned()].into();
+        trim(&mut value, Some("open"), &recent);
         for part in [
             "/questions/0",
             "/owed_replies",
@@ -177,12 +184,15 @@ mod tests {
         let tasks: Vec<_> = (0..12)
             .map(|n| task(n, if n < 8 { "goal" } else { "rest" }))
             .collect();
+        let mut recent: std::collections::BTreeSet<_> =
+            (3..12).map(|n| format!("w{n}-new")).collect();
+        recent.insert("w11-old".to_owned());
         let read = |selected| {
             let mut value = json!({
                 "threads": [{"id": "goal-thread", "target": {"kind": "mission", "id": "goal"}}],
                 "journal": {"tasks": tasks},
             });
-            trim(&mut value, selected);
+            trim(&mut value, selected, &recent);
             value["journal"]["tasks"].clone()
         };
         let rows = |tasks: &serde_json::Value, goal: bool| -> Vec<(String, bool)> {

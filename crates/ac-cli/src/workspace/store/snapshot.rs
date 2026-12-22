@@ -1,48 +1,28 @@
-use super::{ScreenProgress, comments, load_session, read_comments, sessions, standing, task_view};
+use super::{comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, idle_offer, lifecycle,
-    links,
-    perf::{self, Phase},
-    promises, push, readings, repositories, retro, schedule, stats,
-    store::history,
-    threads,
-    types::*,
-    wiki, wip, worker,
+    links, perf::Phase, promises, push, readings, repositories, retro, schedule, stats,
+    store::history, threads, types::*, wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::path::Path;
 
+mod narrow;
+mod observation;
+mod selection;
 mod tag;
 mod task_reads;
+#[cfg(test)]
+pub(in crate::workspace) use narrow::WHOLE;
+use narrow::{Narrow, goal_proposals, keep_session};
+use observation::Observation;
+pub(in crate::workspace) use selection::{Screen, Selection, SnapshotKind};
 use tag::tag;
 use task_reads::Common;
 pub(in crate::workspace) use task_reads::{TaskReads, conditional_snapshot};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::workspace) enum SnapshotKind {
-    Full,
-    First,
-    Look,
-}
-
-#[derive(Clone, Copy)]
-pub(in crate::workspace) struct Screen<'a> {
-    pub selected: Option<&'a str>,
-    pub after: Option<i64>,
-    pub amended_after: Option<u64>,
-    pub include_relays: bool,
-}
-
-pub(in crate::workspace) struct Selection<'a> {
-    pub session: Option<&'a str>,
-    pub viewer: Option<&'a str>,
-    pub task: Option<&'a str>,
-    pub kind: SnapshotKind,
-    pub screen: Option<Screen<'a>>,
-    pub detail: bool,
-}
 pub(in crate::workspace) fn snapshot(
     root: &Path,
     selection: Selection<'_>,
@@ -54,26 +34,6 @@ pub(in crate::workspace) fn snapshot(
         measured(Phase::Inputs);
         project(tx, root, (selection, None), observed, measured)
     })
-}
-
-struct Observation {
-    conditions: Vec<Condition>,
-    occurrences: duty::Count,
-    performance: (perf::Perf, Option<perf::Installed>),
-    devices: Option<push::devices::ReadonlyState>,
-    repositories: repositories::Observed,
-}
-
-impl Observation {
-    fn read(tx: &Connection, root: &Path) -> Result<Self> {
-        Ok(Self {
-            conditions: standing(tx, root)?,
-            occurrences: duty::count(tx)?,
-            performance: perf::projection(root),
-            devices: push::devices::readonly_state(root),
-            repositories: repositories::Observed::read(tx)?,
-        })
-    }
 }
 
 pub(super) fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -110,7 +70,27 @@ fn project(
         "SELECT document FROM workspace_interpretations ORDER BY sequence",
         [],
     )?;
-    let mut journal = if kind == SnapshotKind::Look {
+    let reach = narrow::reach(kind, screen.as_ref()).filter(|_| task.is_none());
+    let first = kind == SnapshotKind::First;
+    let every = match common {
+        Some(common) => common.every.clone(),
+        None if reach.is_some() => threads::outline(tx)?,
+        None => threads::all(tx)?,
+    };
+    let placements = repositories::placement::current(tx)?;
+    let narrowed = match &reach {
+        Some(reach) => Some(Narrow::read(
+            tx,
+            root,
+            (reach, first),
+            (&every, &placements, &interpretations),
+        )?),
+        None => None,
+    };
+    let (narrowed, near) = narrowed.unzip();
+    let mut journal = if let Some(near) = near {
+        near
+    } else if kind == SnapshotKind::Look {
         history::look_journal(tx, root)?
     } else if screen.is_some() {
         history::journal_current(tx, root)?
@@ -119,10 +99,6 @@ fn project(
     };
     measured(Phase::Journal);
     let sessions = sessions(tx)?;
-    let every = match common {
-        Some(common) => common.every.clone(),
-        None => threads::all(tx)?,
-    };
     if let Some(task) = task
         && !every
             .iter()
@@ -133,52 +109,34 @@ fn project(
     let task_threads =
         task.map(|task| task_view::thread_ids(&every, &interpretations, &journal, task));
     let mains = lifecycle::Mains::read(tx)?;
-    let grants = authority::grants(tx)?;
+    let grants = match &narrowed {
+        Some(_) => authority::standing(tx)?,
+        None => authority::grants(tx)?,
+    };
     let commissions = lifecycle::all(tx)?;
     let reviewers = task_view::reviewers(&grants, &commissions, &journal, &mains);
     let judged = task_view::judged_threads(&every, &interpretations, &journal, session, &reviewers);
-    let threads = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
-    let said = screen
-        .map(|_| task_view::comment_facts(tx, &threads, viewer))
-        .transpose()?;
-    let comment_facts = said.as_ref().map(|said| &said.facts);
-    let mut screen_progress = None;
-    let mut comments = match screen.zip(said.as_ref()) {
-        Some((screen, said)) => {
-            let ordinary = |t: &str, a: &str, id: &str| said.ordinary(viewer, t, a, id);
-            let preview = comments::preview(tx, &threads, screen, &ordinary)?;
-            screen_progress = Some(ScreenProgress {
-                readers: match &preview.selected {
-                    Some(thread) => history::readers(tx, thread)?,
-                    None => Vec::new(),
-                },
-                selected: preview.selected,
-                comment_cursor: preview.comment_cursor,
-                amendment_cursor: preview.amendment_cursor,
-                pending: preview.pending,
-                ..Default::default()
-            });
-            preview.comments
-        }
-        None => read_comments(tx, &threads)?,
-    };
-    task_view::drop_controller_notices(viewer, &mut comments, comment_facts);
-    measured(Phase::Conversations);
-    let wiki = match screen {
-        Some(screen) => wiki::preview(tx, root, &threads, screen.selected)?,
-        None => wiki::project(tx, root, &threads)?,
-    };
-    measured(Phase::Wiki);
+    let visible = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
     let mut frames: Vec<Frame> = journal::store::query(
         tx,
         "SELECT document FROM workspace_frames ORDER BY sequence",
         [],
     )?;
-    let questions =
-        task_view::questions(tx, &every, &threads, viewer, task_threads.as_deref(), task)?;
-    let all_questions = session
-        .map(|_| conversation::questions(tx, &every, viewer))
-        .transpose()?;
+    let goal_of = reach::goals_of(&journal, &every);
+    let (questions, all_questions, asked_ids) = match &narrowed {
+        Some(narrowed) => {
+            let asked_ids = narrowed.questions(tx, &every, &goal_of, &journal)?;
+            let (own, all) = narrow::views(tx, &asked_ids, session.map(|_| &visible[..]), viewer)?;
+            (own, all, asked_ids)
+        }
+        None => (
+            task_view::questions(tx, &every, &visible, viewer, task_threads.as_deref(), task)?,
+            session
+                .map(|_| conversation::questions(tx, &every, viewer))
+                .transpose()?,
+            Vec::new(),
+        ),
+    };
     let all_asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = brief::possible_answers(tx, viewer, &journal, &every, all_asked)?;
     let starts = worker::holdings::starts(root, &journal);
@@ -186,7 +144,7 @@ fn project(
         &journal,
         &every,
         all_asked,
-        repositories::placement::current(tx)?,
+        placements,
         starts.clone(),
         &mains,
     );
@@ -204,56 +162,132 @@ fn project(
         .flatten();
     duty::attach(tx, &mut conditions)?;
     board::order(&mut conditions);
-    frames.retain(|f| threads.iter().any(|t| t.id == f.thread));
+    frames.retain(|f| visible.iter().any(|t| t.id == f.thread));
     let interpretations: Vec<Value> = interpretations
         .into_iter()
         .filter(|i| {
             session.is_none()
-                || threads
+                || visible
                     .iter()
                     .any(|t| i["thread"] == t.id || i["object"] == t.id)
         })
         .collect();
-    let promises = promises::project(tx, &threads)?;
+    let promises = promises::project(tx, &visible)?;
+    let main_session = lifecycle::main_session(tx)?;
+    let mut plan = board::home(
+        &goals,
+        &visible,
+        &promises,
+        &[],
+        &board::Boards::default(),
+        main_session.as_deref(),
+        &wip,
+        None,
+        &reviewers,
+    );
+    if session.is_none() && viewer == Some("commander") {
+        let asked_all = match &narrowed {
+            Some(_) => conversation::views(tx, asked_ids.iter().cloned(), None)?,
+            None => conversation::questions(tx, &every, None)?,
+        };
+        schedule::goal_check::read(
+            tx,
+            &journal,
+            &mut plan.goals,
+            (&every, &asked_all),
+            starts,
+            rev,
+        )?;
+    }
+    if session.is_none() && task.is_none() {
+        plan.requests = board::requests(
+            tx,
+            &visible,
+            (&goals, &journal, &interpretations),
+            &questions,
+        )?;
+    }
     measured(Phase::Board);
-    let mut history = match kind {
-        SnapshotKind::First => {
-            if comments.iter().any(|c| {
-                c.id.starts_with("mcp-") && c.body.starts_with(crate::workspace::mcp::GOAL_LABEL)
-            }) {
-                let mut history = history::look(tx, session)?;
-                history.owed_replies.retain(|r| r.goal_proposal.is_some());
-                Some(history)
-            } else {
-                None
-            }
+    let owed = match first || narrowed.is_some() {
+        true => goal_proposals(tx, session)?,
+        false => Vec::new(),
+    };
+    let delays = worker::holdings::blockers(root, &journal);
+    let only = match &narrowed {
+        Some(narrowed) => {
+            let named = [
+                serde_json::to_value(&plan)?,
+                serde_json::to_value(&owed)?,
+                narrow::last_work(
+                    tx,
+                    root,
+                    (session, first),
+                    &journal,
+                    &goals,
+                    &visible,
+                    &sessions,
+                )?,
+                serde_json::to_value(if first { &questions[..] } else { &[] })?,
+            ];
+            let moving = reach::moving(&journal, &delays);
+            Some(narrowed.threads(tx, &every, &goal_of, (&frames, &asked_ids), &moving, &named)?)
         }
+        None => None,
+    };
+    let mut threads = visible.clone();
+    if let Some(only) = &only {
+        threads.retain(|t| only.contains(&t.id));
+        threads::fill(tx, &journal, &mut threads)?;
+    }
+    let said = (screen.is_some() || first)
+        .then(|| task_view::comment_facts(tx, &threads, viewer))
+        .transpose()?;
+    let comment_facts = said.as_ref().map(|said| &said.facts);
+    let (mut comments, mut screen_progress) = match screen.zip(said.as_ref()) {
+        Some((screen, said)) => comments::on_screen(tx, &threads, viewer, screen, said)?,
+        None if first => (comments::openings(tx, &threads, viewer)?, None),
+        None => (read_comments(tx, &threads)?, None),
+    };
+    task_view::drop_controller_notices(viewer, &mut comments, comment_facts);
+    measured(Phase::Conversations);
+    let wiki = match screen {
+        _ if first || screen.is_some() => {
+            let open = screen.and_then(|screen| screen.selected);
+            wiki::preview(tx, root, &journal, (&every, &threads), open, first)?
+        }
+        _ => wiki::project(tx, root, &threads)?,
+    };
+    measured(Phase::Wiki);
+    let mut history = match kind {
+        SnapshotKind::First => Some(history::of_first(owed)),
         SnapshotKind::Look => Some(history::look(tx, session)?),
         SnapshotKind::Full if screen.is_some() => Some(history::preview(
             tx,
             session,
-            &threads,
+            &visible,
             &mut comments,
             promises.clone(),
         )?),
-        SnapshotKind::Full => {
-            let sources = task_view::history_sources(&interpretations, task);
-            let mut history = history::read(
-                tx,
-                session,
-                &threads,
-                &sources,
-                &mut comments,
-                promises.clone(),
-            )?;
-            task_view::owed_replies(&mut history, task_threads.as_deref());
-            Some(history)
-        }
+        SnapshotKind::Full => Some(history::of_task(
+            tx,
+            (session, task, task_threads.as_deref()),
+            &threads,
+            &interpretations,
+            &mut comments,
+            promises.clone(),
+        )?),
     };
     measured(Phase::History);
     let made = match common {
         Some(_) => None,
-        None => Some(delivery::project(tx, None, &every, detail)?),
+        None => Some({
+            let owners = reach::owners(&journal);
+            let only = only.as_ref().map(|threads| delivery::Only {
+                threads,
+                owners: &owners,
+            });
+            delivery::project(tx, None, &every, only, detail)?
+        }),
     };
     let whole = made
         .as_ref()
@@ -279,20 +313,12 @@ fn project(
         task_view::delivery(own, ids);
     }
     let delivery = own.as_ref().unwrap_or(whole);
-    let delays = worker::holdings::blockers(root, &journal);
     board::stops(
         tx, &mut goals, &every, &journal, all_asked, delivery, delays,
     )?;
     measured(Phase::Delivery);
     let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
     board::mark(&mut comments, &frames, &wiki, told, progress);
-    let look_receipts;
-    let changes = if (kind == SnapshotKind::Look || screen.is_some()) && !frames.is_empty() {
-        look_receipts = history::frame_receipts(tx)?;
-        look_receipts.iter().collect()
-    } else {
-        journal.entries.iter().map(|entry| &entry.receipt).collect()
-    };
     let threads = board::threads(
         tx,
         threads,
@@ -301,7 +327,6 @@ fn project(
             reviewers: &reviewers,
             goals: &goals,
             journal: &journal,
-            changes,
             frames: &frames,
             interpretations: &interpretations,
             questions: &questions,
@@ -312,7 +337,7 @@ fn project(
         },
     )?;
     if kind == SnapshotKind::Full
-        && screen.is_none_or(|screen| screen.include_relays)
+        && screen.is_none_or(|screen| screen.scope.is_none())
         && let Some(history) = history.as_mut()
     {
         let commander = viewer == Some("commander") && session.is_none() && task.is_none();
@@ -326,31 +351,20 @@ fn project(
             (&threads, &frames),
         )?;
     }
-    let uncovered =
-        worker::next::uncovered(tx, &journal, &goals, (&every, all_asked), &mains, viewer)?;
+    let uncovered = match first {
+        true => None,
+        false => {
+            worker::next::uncovered(tx, &journal, &goals, (&every, all_asked), &mains, viewer)?
+        }
+    };
     if session.is_some() {
-        journal.tasks.retain(|task| {
-            threads
-                .iter()
-                .any(|t| matches!(&t.thread.target,Target::Task{id} if id == &task.id))
-        });
-        journal.missions.retain(|mission| {
-            journal.tasks.iter().any(|t| t.mission == mission.id)
-                || threads
-                    .iter()
-                    .any(|t| matches!(&t.thread.target,Target::Mission{id} if id == &mission.id))
-        });
-        journal.entries.retain(|entry| {
-            journal.tasks.iter().any(|t| t.id == entry.receipt.object)
-                || journal
-                    .missions
-                    .iter()
-                    .any(|m| m.id == entry.receipt.object)
-        });
+        keep_session(&mut journal, &visible);
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
-        None if screen.is_some() => brief::screen(tx, possible_answers, session, whole, detail)?,
+        None if screen.is_some() || first => {
+            brief::screen(tx, possible_answers, session, whole, detail)?
+        }
         None => brief::project(
             tx,
             &journal,
@@ -373,63 +387,57 @@ fn project(
         uncovered.as_ref(),
     )?;
     let repositories = observed.repositories.shown();
+    let goal_of = reach::goals_of(&journal, &every);
     let boards = board::boards(
-        &journal,
-        &threads,
+        &visible,
+        &goal_of,
         &goals,
         &conditions,
         &repositories,
         &retro::thread_ids(tx)?,
     );
-    let stats = if kind == SnapshotKind::Look {
-        None
-    } else if screen.is_some() {
-        let asked = stats::asked(tx, &every, all_asked)?;
-        let events = stats::screen_events(tx)?;
-        Some(stats::project_events(
-            &journal,
-            &worker::seat::never_took(root),
-            &asked,
-            &events,
-        ))
-    } else {
-        Some(stats::project(
-            &journal,
-            &worker::seat::never_took(root),
-            &stats::asked(tx, &every, all_asked)?,
-        ))
-    };
+    let stats = (narrowed.is_none() && kind != SnapshotKind::Look)
+        .then(|| stats::shown(tx, root, &journal, (&every, all_asked), screen.is_some()))
+        .transpose()?;
     let seat = worker::machines::seat(root, tx, &journal, &sessions);
-    let idle_offer = idle_offer::project(tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
+    let idle_offer = idle_offer::project(tx, &journal, visible.iter(), &goals)?;
     let links = match kind {
-        SnapshotKind::Look => Vec::new(),
+        SnapshotKind::Look | SnapshotKind::First => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
     };
     let mut home = board::home(
         &goals,
-        &threads,
+        &visible,
         &promises,
         &conditions,
         &boards,
-        &main_brief,
+        main_session.as_deref(),
         &wip,
         installed.as_ref(),
         &reviewers,
     );
-    if session.is_none() && task.is_none() {
-        let requests = board::requests(tx, &threads, &questions)?;
-        home.company(&goals, &journal, &seat.machines, requests);
+    home.stalled.main_receiver = board::stuck(&main_brief);
+    if session.is_none() {
+        home.goals = plan.goals;
     }
-    if session.is_none() && viewer == Some("commander") {
-        let asked_all = conversation::questions(tx, &every, None)?;
-        schedule::goal_check::read(
-            tx,
-            &journal,
-            &mut home.goals,
-            (&every, &asked_all),
-            starts,
-            rev,
-        )?;
+    if session.is_none() && task.is_none() {
+        home.company(&goals, &journal, &seat.machines, plan.requests);
+    }
+    let waiting = board::waiting(
+        &goals,
+        &visible,
+        &threads,
+        &decisions,
+        viewer,
+        session.is_some(),
+        &reviewers,
+    );
+    if let Some(progress) = screen_progress.as_mut() {
+        progress.recent_reports = super::linked::recent_reports(&journal);
+        if let Some(narrowed) = &narrowed {
+            progress.labels = reach::labels(tx, viewer, &journal, &visible, &frames, &boards)?;
+            narrowed.trim(&mut journal, &mut goals, &threads);
+        }
     }
     let counts = observed
         .devices
@@ -445,14 +453,7 @@ fn project(
         commissions,
         frames,
         questions,
-        waiting: board::waiting(
-            &goals,
-            &threads,
-            &decisions,
-            viewer,
-            session.is_some(),
-            &reviewers,
-        ),
+        waiting,
         decisions,
         interpretations,
         goals,

@@ -56,3 +56,44 @@ fn http_authority_origin_and_static_path_boundaries() {
     }
     assert_eq!(w.show()["sessions"].as_array().unwrap().len(), 3);
 }
+
+#[test]
+fn a_key_is_refused_only_when_it_is_wrong_and_not_when_it_cannot_be_read() {
+    let w = Workspace::new();
+    w.apply("one", "commander", json!({"operation":"register","session":"one","engine":"codex","provider_session":"one-native","label":"One"}));
+    let http = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .new_agent();
+    let state = |key: &str| {
+        let request = http.get(format!("{}/api/state", w.endpoint));
+        let request = request.header("Authorization", format!("Bearer {key}"));
+        request.call().unwrap().status().as_u16()
+    };
+    let wrong = "0".repeat(64);
+    let session = w.credential("one");
+    std::fs::create_dir_all(session.parent().unwrap()).unwrap();
+    std::fs::write(session, format!("one:{}", "1".repeat(64))).unwrap();
+    for actor in ["commander", "one"] {
+        let file = w.credential(actor);
+        let good = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(state(&good), 200);
+        assert_eq!(
+            state(&good.replace(good.rsplit(':').next().unwrap(), &wrong)),
+            401
+        );
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(state(&good), 503, "a damaged key file of {actor}");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert_eq!(state(&good), 503, "an unreadable key file of {actor}");
+        std::fs::remove_dir(&file).unwrap();
+        let removed = if actor == "commander" { 503 } else { 401 };
+        assert_eq!(state(&good), removed, "a missing key file of {actor}");
+        std::fs::write(&file, &good).unwrap();
+        assert_eq!(state(&good), 200);
+    }
+    for never in [format!("nobody:{wrong}"), "short".into(), String::new()] {
+        assert_eq!(state(&never), 401);
+    }
+}

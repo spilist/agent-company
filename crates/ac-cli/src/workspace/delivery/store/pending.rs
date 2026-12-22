@@ -4,6 +4,7 @@ use crate::workspace::delivery::{
     types::{Pending, PendingMessage},
 };
 use rusqlite::params;
+use std::collections::HashSet;
 
 pub(in crate::workspace::delivery) struct Waiting {
     pub(super) hold: u64,
@@ -13,13 +14,11 @@ pub(in crate::workspace::delivery) struct Waiting {
 
 impl Waiting {
     pub(super) fn read(db: &Connection, thread: &str, session: &str) -> Result<Self> {
-        let oldest: Option<String> = db.query_row(
-            &format!("SELECT MIN(recorded_at) {UNREAD}"),
-            params![thread, session],
-            |r| r.get(0),
-        )?;
+        let oldest: Option<String> = db
+            .prepare_cached(&format!("SELECT MIN(recorded_at) {UNREAD}"))?
+            .query_row(params![thread, session], |r| r.get(0))?;
         let direct = db
-            .prepare(&format!("SELECT DISTINCT {ENGINE} {UNREAD}"))?
+            .prepare_cached(&format!("SELECT DISTINCT {ENGINE} {UNREAD}"))?
             .query_map(params![thread, session], |r| r.get::<_, String>(0))?
             .any(|engine| engine.is_ok_and(|engine| !generated::automated(&engine)));
         Ok(Self {
@@ -53,17 +52,24 @@ impl Waiting {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::workspace) struct Within<'a> {
+    pub threads: &'a HashSet<String>,
+    pub history: bool,
+}
+
 pub(in crate::workspace) fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
     every: &[crate::workspace::types::Thread<C>],
-    only: Option<&str>,
+    only: Option<Within<'_>>,
     markers_only: bool,
     detail: bool,
     deadline: impl Fn(&str, &str) -> Result<Option<String>>,
 ) -> Result<Vec<Pending>> {
-    rules(db)?;
-    prior::refresh(db)?;
+    let reach = only.filter(|only| !only.history).map(|only| only.threads);
+    rules(db, reach)?;
+    prior::refresh(db, reach)?;
     crate::workspace::landing::notice::refresh(db, every)?;
     crate::workspace::landing::notice::refresh_assessments(db, every)?;
     crate::workspace::schedule::premortem::refresh(db, every)?;
@@ -82,7 +88,10 @@ pub(in crate::workspace) fn pending_for<C>(
     let mut unread = db.prepare(&format!(
         "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander'),{details} {UNREAD} {suffix}"
     ))?;
-    for thread in every.iter().filter(|t| only.is_none_or(|id| t.id == id)) {
+    for thread in every
+        .iter()
+        .filter(|thread| only.is_none_or(|only| only.threads.contains(&thread.id)))
+    {
         let mut recipients = Vec::new();
         if let Some(assigned) = thread.session.as_deref() {
             recipients.push(assigned);

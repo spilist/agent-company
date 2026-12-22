@@ -59,7 +59,8 @@ fn board(threads: usize, history: usize, elsewhere: usize) -> Value {
 
 fn scoped(mut value: Value, selected: Option<&str>) -> Value {
     narrow_to_open_work(&mut value, selected);
-    scope_value(&mut value, "mission:m", selected);
+    let labels = super::oracle::labels(&value);
+    scope_value(&mut value, "mission:m", selected, labels);
     value
 }
 
