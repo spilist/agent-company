@@ -368,11 +368,11 @@
 {#snippet pendingImages()}
   {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
 {/snippet}
-<ComposerFrame label={answering ? 'Decision answer' : replying ? 'Report reply' : label} decision={!!answering} thread={!!thread} open={keyboardOpen} submit={() => { if (answering) void decision!.answer(); else void outbox.sendAll(prepareSend); }}>
 {#snippet offered(id: string, name: string)}
   {@const waits = decision!.waits(id)}
   <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${id}`} onclick={() => { if (!settling) { listed = false; void decision!.aim(id); } }}><strong>{name}{waits}</strong> <span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span></button></Notice>
 {/snippet}
+<ComposerFrame label={answering ? 'Decision answer' : replying ? 'Report reply' : label} decision={!!answering} thread={!!thread} open={keyboardOpen} submit={() => { if (answering) void decision!.answer(); else void outbox.sendAll(prepareSend); }}>
 {#snippet top()}
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
@@ -412,9 +412,7 @@
         <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-expanded={listed} onclick={() => { listed = keyboardOpen || !listed; if (keyboardOpen) toggleKeyboard(); }}><strong>{name}{waits}</strong> <span aria-hidden="true">{listed ? '▾' : '▸'}</span></button></Notice>
       {/if}
       </div>{/if}
-      {#if saved.length > 1}
-        {#if listed}<div class="saved-list">{#each saved as { id, label: name } (id)}{@render offered(id, name)}{/each}</div>{/if}
-      {/if}
+      {#if saved.length > 1 && listed}<div class="saved-list">{#each saved as { id, label: name } (id)}{@render offered(id, name)}{/each}</div>{/if}
     {/if}
     {#if untouched}<Notice id="draft-returned" class="muted">Messages still waiting were not sent. Tap the input before you send them.</Notice>{/if}
   {/if}
@@ -492,10 +490,8 @@
   .target.tight { height: var(--g8); margin-bottom: calc(-1 * var(--g1)); }
   :global(.composer) .aim[aria-disabled] { opacity: var(--off); }
   .target button { flex: none; min-height: var(--tap); padding: 0 var(--g3); }
-  .offers { display: flex; gap: var(--g2); min-width: 0; }
-  .offers > :global(*) { flex: 1; min-width: 0; }
-  .offers > :global(:not(:only-child) .aim span:not([aria-hidden])) { display: none; }
-  .offers :global(.aim strong) { line-height: 1.2; }
+  .offers { display: flex; gap: var(--g2); min-width: 0; }.offers > :global(*) { flex: 1; min-width: 0; }
+  .offers > :global(:not(:only-child) .aim span:not([aria-hidden])) { display: none; }.offers :global(.aim strong) { line-height: 1.2; }
   .saved-list { display: grid; grid-auto-rows: max-content; gap: var(--g2); min-height: var(--tap); max-height: min(calc(var(--tap) * 3), calc(var(--app-height, 100dvh) * .2)); overflow-y: auto; overscroll-behavior: contain; }
   :global(.offered) .aim { width: 100%; display: flex; gap: var(--g2); align-items: center; min-height: var(--tap); text-align: left; border: 1px solid var(--need); background: var(--need-bg); font-size: var(--fs-ui); }
   :global(.closed-target) { display: flex; flex-wrap: wrap; gap: var(--g2) var(--g3); font-size: var(--fs-ui); }
