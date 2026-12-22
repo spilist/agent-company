@@ -6,6 +6,7 @@ use std::{fs, path::Path};
 
 mod comments;
 mod history;
+mod linked;
 mod replay;
 mod scope;
 mod screen;
@@ -87,6 +88,17 @@ pub fn initialize(root: &Path) -> Result<()> {
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_request_operation
          ON workspace_requests(json_extract(request,'$.command.operation'))",
+    )?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_comment_routing
+         ON workspace_comments(thread,sequence,id,actor,
+             json_extract(source,'$.kind'),json_extract(source,'$.record.main'));
+         DROP INDEX IF EXISTS workspace_task_comments;
+         CREATE INDEX IF NOT EXISTS workspace_delivery_seen ON workspace_deliveries(session,seen_at)",
+    )?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_task_phase
+         ON tasks(json_extract(document,'$.state.phase'))",
     )?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_dispositions_by_review ON workspace_dispositions(review)",

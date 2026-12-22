@@ -52,16 +52,13 @@ pub(in crate::workspace) fn mark(
     db: &Connection,
     root: &Path,
     endpoint: &str,
-    scope: Mark<'_>,
+    scope: Mark,
 ) -> Result<(BTreeMap<String, bool>, bool)> {
     let mut told = HELD_ROUTES.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
     for row in attempts::marker_rows(db, &scope)? {
         let held = waiting.entry(row.session).or_default();
         *held = generated::pending_commander(*held, !row.commander.is_empty());
-    }
-    if matches!(scope, Mark::Dispatch(Some(id)) if !waiting.contains_key(id)) {
-        return Ok((BTreeMap::new(), false));
     }
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
     for (id, needs_hook) in &mut waiting {

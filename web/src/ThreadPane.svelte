@@ -14,6 +14,7 @@
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
   import LinkedText from './LinkedText.svelte';
+  import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
   import { productOfThread } from './products.ts';
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
@@ -59,18 +60,19 @@
     } catch { marked = ''; }
   }
   function acknowledge() {
-    if (!opened || !available || mode !== 'conversation' || document.hidden) return;
+    if (!opened || !available || filling || mode !== 'conversation' || document.hidden) return;
     void markSeen(firstOpen);
     firstOpen = false;
   }
   $effect(() => {
     if (!opened) return;
-    const visibleReady = mode === 'conversation' && available && !document.hidden;
+    const visibleReady = mode === 'conversation' && available && !document.hidden && !filling;
     const active = visibleReady && data.actor === 'commander' && thread.finished && !thread.done;
     const digest = thread.coverage.digest, revision = thread.fold_revision ?? 0;
     if (!visibleReady || digest === undefined || revision === undefined) return;
     if (active) acknowledge(); else firstOpen = false;
   });
+  const filling = $derived(data.screen_pending === true || data.comments.some(c => c.thread === thread.id && c.preview === true));
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
   let pane: HTMLElement;
@@ -117,7 +119,7 @@
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="reader">
-  <div class="pane-body" aria-busy={data.screen_pending === true}>
+  <div class="pane-body" aria-busy={filling}>
     {#if mode === 'conversation'}
       <div use:track={reading}>
       {#each tasks as one (one.id)}
@@ -130,6 +132,7 @@
             <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
               <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
               <p class="prose"><LinkedText text={card.summary} links={references} {data} {root} repo={taskRepo} /></p>
+              {#if card.cut && one.id !== thread.id}{@const whole = conversation(data, root, one.id)}{#if whole}<p class="muted">Shortened here. <a href={whole.href} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); open(one.id); }}>Read the whole report ↗</a></p>{/if}{/if}
               {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
               {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</p>{/each}
@@ -163,6 +166,8 @@
   </div>
   {#if mode === 'conversation' && !live && (unread || outgoing.length)}
     <div class="jump"><Notice id="thread-jump" tag="span"><button onclick={() => reader.jump()}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></Notice></div>
+  {:else if mode === 'conversation' && filling}
+    <div class="jump filling"><Notice id="thread-filling" tag="span">Loading the rest of this conversation…</Notice></div>
   {/if}
   </div>
   <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
@@ -187,6 +192,7 @@
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g0) var(--g5); overflow-wrap: anywhere; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 var(--g6); min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
   .reader { position: relative; flex: 1; min-height: 30px; }
+  .jump.filling { pointer-events: none; color: var(--dim); font-size: var(--fs-meta); }
   .jump { position: absolute; bottom: 6px; right: 12px; z-index: 2; }
   .jump button { min-height: var(--tap); background: var(--fg); color: var(--bg); padding: 0 var(--g5); }
   .pane-body { height: 100%; min-width: 0; padding: var(--g3) var(--g5); overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; overflow-anchor: none; overscroll-behavior: contain; scroll-padding-block: var(--g1); }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.earlier { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.earlier .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }

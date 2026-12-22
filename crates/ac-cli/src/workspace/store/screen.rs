@@ -1,4 +1,5 @@
 use super::Result;
+use super::linked::{linked_tasks, trim_tasks};
 use crate::workspace::types::View;
 use serde_json::{Value, json};
 
@@ -111,31 +112,18 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             );
         }
     }
-    let mut related: std::collections::BTreeSet<String> =
-        selected.map(str::to_owned).into_iter().collect();
-    if let Some(selected) = selected {
-        for row in value["interpretations"].as_array().into_iter().flatten() {
-            if row["thread"] == selected
-                && let Some(object) = row["object"].as_str()
-            {
-                related.insert(object.to_owned());
-            }
-            if row["object"] == selected
-                && let Some(thread) = row["thread"].as_str()
-            {
-                related.insert(thread.to_owned());
-            }
-        }
-        for frame in value["frames"].as_array().into_iter().flatten() {
-            if frame["thread"] == selected {
-                for link in frame["links"].as_array().into_iter().flatten() {
-                    if let Some(id) = link["id"].as_str() {
-                        related.insert(id.to_owned());
-                    }
-                }
-            }
-        }
-    }
+    trim(&mut value, selected);
+    Ok(value)
+}
+
+pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
+    let linked = linked_tasks(value, selected);
+    let target = value["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| selected.is_some_and(|id| row["id"] == id) && row["target"]["kind"] == "task")
+        .map(|row| row["target"]["id"].clone());
     if let Some(comments) = value["comments"].as_array_mut() {
         for comment in comments {
             let chosen = selected.is_some_and(|selected| comment["thread"] == selected);
@@ -182,7 +170,11 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             {
                 continue;
             }
+            let open = row.get("thread").and_then(Value::as_str) == selected;
             for key in ["body", "grounds"] {
+                if key == "grounds" && open {
+                    continue;
+                }
                 if let Some(text) = row.get(key).and_then(Value::as_str)
                     && text.chars().count() > 512
                 {
@@ -196,7 +188,8 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                 ("body_html", "body_preview"),
                 ("grounds_html", "grounds_preview"),
             ] {
-                if row.get(key).and_then(Value::as_str).is_some()
+                if !(key == "grounds_html" && open)
+                    && row.get(key).and_then(Value::as_str).is_some()
                     && (row.get(marker) == Some(&Value::Bool(true))
                         || row
                             .get(key)
@@ -233,8 +226,10 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
         for section in ["proposals", "publications"] {
             if let Some(rows) = wiki.get_mut(section).and_then(Value::as_array_mut) {
                 for row in rows {
-                    if let Some(decision_rows) =
-                        row.get_mut("decisions").and_then(Value::as_array_mut)
+                    let open = section == "publications" && row["thread"].as_str() == selected;
+                    if !open
+                        && let Some(decision_rows) =
+                            row.get_mut("decisions").and_then(Value::as_array_mut)
                     {
                         for decision in decision_rows {
                             cap(decision);
@@ -261,83 +256,18 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
     }
     if let Some(replies) = value["owed_replies"].as_array_mut() {
         for reply in replies {
-            if let Some(body) = reply.get("body").and_then(Value::as_str)
+            if let Some(body) = reply["body"].as_str()
                 && body.chars().count() > 512
             {
-                let short: String = body.chars().take(512).collect();
-                if let Some(row) = reply.as_object_mut() {
-                    row.insert("body".into(), Value::String(short));
-                    row.insert("body_preview".into(), Value::Bool(true));
-                }
+                let mut short: String = body.chars().take(512).collect();
+                short.push('…');
+                reply["body"] = Value::String(short);
+                reply["body_preview"] = Value::Bool(true);
             }
         }
     }
-    if let Some(tasks) = value["journal"]["tasks"].as_array_mut() {
-        for task in tasks {
-            let id = task["id"].as_str().unwrap_or_default().to_owned();
-            let mission = task["mission"].as_str().unwrap_or_default().to_owned();
-            if selected.is_some_and(|selected| selected == id || selected == mission)
-                || related.contains(&id)
-            {
-                continue;
-            }
-            if let Some(row) = task.as_object_mut() {
-                row.remove("reference");
-                row.remove("sorties");
-                if let Some(revisions) = row.get_mut("revisions").and_then(Value::as_array_mut)
-                    && let Some(last) = revisions.last().cloned()
-                {
-                    let mut short = serde_json::Map::new();
-                    for key in ["revision", "mission_revision", "title"] {
-                        if let Some(value) = last.get(key) {
-                            short.insert(key.into(), value.clone());
-                        }
-                    }
-                    *revisions = vec![Value::Object(short)];
-                }
-                if let Some(reports) = row.get_mut("reports").and_then(Value::as_array_mut)
-                    && let Some(last) = reports.last().cloned()
-                {
-                    let mut short = serde_json::Map::new();
-                    for key in ["id", "outcome", "actor", "recorded_at", "commit"] {
-                        if let Some(value) = last.get(key) {
-                            short.insert(key.into(), value.clone());
-                        }
-                    }
-                    if let Some(summary) = last.get("summary").and_then(Value::as_str) {
-                        let truncated = summary.chars().count() > 200;
-                        let text: String = summary.chars().take(200).collect();
-                        short.insert("summary".into(), Value::String(text));
-                        if truncated {
-                            short.insert("summary_preview".into(), Value::Bool(true));
-                        }
-                    }
-                    *reports = vec![Value::Object(short)];
-                }
-                if let Some(assessments) = row.get_mut("assessments").and_then(Value::as_array_mut)
-                    && let Some(last) = assessments.last().cloned()
-                {
-                    let mut short = serde_json::Map::new();
-                    for key in ["id", "report", "verdict", "consumer", "recorded_at"] {
-                        if let Some(value) = last.get(key) {
-                            short.insert(key.into(), value.clone());
-                        }
-                    }
-                    if let Some(summary) = last.get("summary").and_then(Value::as_str) {
-                        let truncated = summary.chars().count() > 200;
-                        let text: String = summary.chars().take(200).collect();
-                        short.insert("summary".into(), Value::String(text));
-                        if truncated {
-                            short.insert("summary_preview".into(), Value::Bool(true));
-                        }
-                    }
-                    *assessments = vec![Value::Object(short)];
-                }
-            }
-        }
-    }
-    narrow_to_open_work(&mut value, selected);
-    Ok(value)
+    trim_tasks(value, selected, target.as_ref(), &linked);
+    narrow_to_open_work(value, selected);
 }
 
 pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
@@ -356,7 +286,7 @@ pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
             let thread = comment["thread"].as_str().unwrap_or_default();
             if !finished.contains(thread) {
                 kept.insert(index);
-            } else if comment["actor"] != "controller" {
+            } else if comment["landing_review"].is_null() {
                 if !last.contains_key(thread) {
                     kept.insert(index);
                 }

@@ -1,12 +1,11 @@
-use super::views;
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, first, json, reading, store, terminal,
+    blocking, blocking_value, first, json, reading, store, terminal, views,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Default)]
 pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
@@ -19,7 +18,7 @@ pub(super) struct Selection {
 #[derive(Clone, Default)]
 pub(super) struct ScreenHeaders {
     refresh: bool,
-    selected: Option<String>,
+    pub(super) selected: Option<String>,
     after: Option<i64>,
     amended_after: Option<u64>,
     pub scope: Option<String>,
@@ -49,11 +48,6 @@ impl ScreenHeaders {
     }
 }
 
-pub(super) enum Prepared {
-    Json { tag: String, value: Value },
-    NotModified { tag: String },
-}
-
 /// How long the stats view keeps one answer: the waits are shown to the minute.
 const STATS_REFRESH_SECONDS: u64 = 60;
 pub(super) const VARY: &str =
@@ -68,13 +62,13 @@ fn stats_refresh_seconds() -> u64 {
 }
 
 pub(super) fn build(
-    app: &Arc<App>,
+    app: &App,
     actor: &Actor,
     selection: &Selection,
     kind: &str,
-    known: Option<&axum::http::HeaderValue>,
+    known: Option<&str>,
     screen: &ScreenHeaders,
-) -> crate::workspace::Result<Prepared> {
+) -> crate::workspace::Result<(String, Option<Value>)> {
     let board = kind != "full";
     let omit = selection.omit.clone();
     let ScreenHeaders {
@@ -93,16 +87,14 @@ pub(super) fn build(
         let bucket = now.as_secs() / stats_refresh_seconds();
         let view = format!("{:?}{}{kind}{bucket}", app.started, actor.0);
         let tag = format!("\"{}\"", crate::storage::digest(view.as_bytes()));
-        if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
-            return Ok(Prepared::NotModified { tag });
+        if known.is_some_and(|known| known.contains(&tag)) {
+            return Ok((tag, None));
         }
         let stats = crate::workspace::stats::read(&app.root, Some(&actor.0))?;
-        return Ok(Prepared::Json {
-            tag,
-            value: json!({"stats": stats}),
-        });
+        return Ok((tag, Some(json!({"stats": stats}))));
     }
     if known.is_some()
+        && scope.is_none()
         && matches!(kind, "full" | "board")
         && actor.0 == "commander"
         && selection.task.is_none()
@@ -158,10 +150,10 @@ pub(super) fn build(
         },
         &view,
         app.revision(),
-        |tag| known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(tag))),
+        |tag| known.is_some_and(|known| known.contains(tag)),
     )?;
     let Some(mut shown) = shown else {
-        return Ok(Prepared::NotModified { tag });
+        return Ok((tag, None));
     };
     if board {
         for pending in &mut shown.delivery.pending {
@@ -199,7 +191,7 @@ pub(super) fn build(
             .collect();
         value["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         value["terminal_openings"] = terminal::all_for(&app.root, &ids)?;
-        return Ok(Prepared::Json { tag, value });
+        return Ok((tag, Some(value)));
     }
     let first = kind == "first";
     if kind == "look" {
@@ -255,14 +247,14 @@ pub(super) fn build(
                 .collect();
             let board =
                 crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
-            return Ok(Prepared::Json {
+            return Ok((
                 tag,
-                value: json!({"status":{
+                Some(json!({"status":{
                     "thread":thread,"frames":frames,"interpretations":interpretations,"board":board,"viewer":shown.actor
-                }}),
-            });
+                }})),
+            ));
         }
-        return Ok(Prepared::Json { tag, value: view });
+        return Ok((tag, Some(view)));
     }
     // Select titles and opening messages from the typed rows without allocating
     // JSON for every task report, revision body and comment in the workspace.
@@ -312,10 +304,7 @@ pub(super) fn build(
         }
     }
     if let Some((tasks, comments)) = rows {
-        return Ok(Prepared::Json {
-            tag,
-            value: first::project(&view, &tasks, &comments)?,
-        });
+        return Ok((tag, Some(first::project(&view, &tasks, &comments)?)));
     }
     view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
     view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
@@ -332,7 +321,7 @@ pub(super) fn build(
             }
         }
     }
-    Ok(Prepared::Json { tag, value: view })
+    Ok((tag, Some(view)))
 }
 
 pub(super) async fn snapshot(
@@ -382,57 +371,43 @@ pub(super) async fn snapshot(
         (_, Some("stats")) => "stats",
         _ => "full",
     };
-    let known = headers.get("if-none-match").cloned();
+    let known = headers.get("if-none-match").and_then(|v| v.to_str().ok());
     let screen = ScreenHeaders::read(&headers);
-    let cacheable = matches!(kind, "first" | "look")
-        && selection.task.is_none()
+    let plain = selection.task.is_none()
         && selection.session.is_none()
         && selection.status.is_none()
         && selection.omit.is_none();
-    let scoped = kind == "board"
-        && screen.refresh
-        && screen.scope.is_some()
-        && selection.task.is_none()
-        && selection.session.is_none()
-        && selection.status.is_none()
-        && selection.omit.is_none();
-    if cacheable || scoped {
-        let patience = match kind {
-            "look" => views::Wait::Fresh,
-            _ if screen.bounded => views::Wait::Bounded,
-            _ => views::Wait::Held,
+    let scoped = kind == "board" && screen.refresh && screen.scope.is_some();
+    if plain && (scoped || kind == "first" || (kind == "board" && !screen.refresh)) {
+        let patience = if screen.bounded {
+            views::Wait::Bounded
+        } else {
+            views::Wait::Held
         };
-        let screen = scoped.then_some(screen);
-        return match views::read(&app, &actor, &selection, kind, screen, patience).await {
-            Ok((ready, stale)) => {
-                let mut response = views::respond(&ready, known.as_ref(), &headers);
-                if stale {
-                    response
-                        .headers_mut()
-                        .insert("ac-stale", axum::http::HeaderValue::from_static("1"));
-                }
-                Ok(response)
+        let screen = if scoped { screen } else { Default::default() };
+        let (ready, stale) = match views::read(&app, &actor, kind, known, screen, patience).await {
+            Ok(read) => read,
+            Err((status, body)) if views::building(status, &body) => {
+                let later = [("retry-after", "1"), ("cache-control", "no-store")];
+                return Ok((status, later, Json(body)).into_response());
             }
-            Err((status, body)) if views::building(status, &body) => Ok((
-                status,
-                [("retry-after", "1"), ("cache-control", "no-store")],
-                body,
-            )
-                .into_response()),
-            Err(failure) => Err(failure),
+            Err(failure) => return Err(views::refuse(failure)),
         };
-    }
-    let prepared =
-        blocking_value(move || build(&app, &actor, &selection, kind, known.as_ref(), &screen))
-            .await?;
-    Ok(match prepared {
-        Prepared::Json { tag, value } => {
-            ([("etag", tag), ("vary", VARY.into())], Json(value)).into_response()
+        let answer = views::respond(ready, known, &headers).await;
+        let mut response = answer.map_err(views::refuse)?;
+        if stale {
+            let one = axum::http::HeaderValue::from_static("1");
+            response.headers_mut().insert("ac-stale", one);
         }
-        Prepared::NotModified { tag } => (
-            StatusCode::NOT_MODIFIED,
-            [("etag", tag), ("vary", VARY.into())],
-        )
-            .into_response(),
+        return Ok(response);
+    }
+    let known = known.map(str::to_owned);
+    let (tag, view) =
+        blocking_value(move || build(&app, &actor, &selection, kind, known.as_deref(), &screen))
+            .await?;
+    let tag = [("etag", tag), ("vary", VARY.into())];
+    Ok(match view {
+        Some(view) => (tag, Json(view)).into_response(),
+        None => (StatusCode::NOT_MODIFIED, tag).into_response(),
     })
 }

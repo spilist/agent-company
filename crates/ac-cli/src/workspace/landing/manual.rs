@@ -107,8 +107,8 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
 
 #[path = "verify.rs"]
 mod verification;
-pub(in crate::workspace::landing) use verification::settled;
 use verification::verify;
+pub(in crate::workspace::landing) use verification::{Stop, stop};
 
 /// A pending external review is in-flight work: the queue keeps the publication lane for it.
 pub(super) fn review_pending(error: &(dyn std::error::Error + 'static)) -> bool {
@@ -228,17 +228,12 @@ pub(super) fn submit(
     // grants nothing. The successful path reads the whole discussion again.
     if integration.is_some()
         && let Err(error) = &tested
-        && let Some(mut facts) = ci_facts(&**error)
-        && facts["ci"] == "pending"
     {
-        super::absence::reset(git, task)?;
-        if let Ok(review) = receipt(gh, number, head, &pr) {
-            let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
-            if verdict == "unknown" {
-                facts["review_request"] = json!(detail);
-                facts["hold_reason"] = json!(error.to_string());
-                return Ok(facts);
-            }
+        let work = (task, field(original, "id")?);
+        if let Some(facts) =
+            verification::judged(gh, git, work, (number, head), &pr, &first, &**error)?
+        {
+            return Ok(facts);
         }
     }
     let tested = tested?.ok_or("Missing tested merge")?;
@@ -361,7 +356,7 @@ pub(super) fn submit(
         return Err(reason.into());
     }
     if integration.is_some_and(|i| !i.final_check) {
-        return Ok(json!({"ready":true,"head":head,"base":base}));
+        return Ok(json!({"ready":true,"head":head,"base":base,"screens":screens}));
     }
     let refreshed = refreshed.ok_or("Missing final review")?.evidence;
     let mut reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed,"screens":screens});

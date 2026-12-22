@@ -17,6 +17,8 @@ mod grounds;
 mod install_question;
 #[path = "intent.rs"]
 mod intent;
+#[path = "kept_view.rs"]
+mod kept_view;
 #[path = "mcp.rs"]
 mod mcp;
 #[path = "one_question.rs"]

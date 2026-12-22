@@ -130,6 +130,10 @@ fn a_scoped_screen_does_not_grow_with_history_outside_its_board_or_inside_folded
     let size = |threads, history, elsewhere| {
         let mut value = scoped(board(threads, history, elsewhere), None);
         value["sessions"] = json!([]);
+        for row in value["labels"]["tasks"].as_array().unwrap() {
+            assert!(row.to_string().len() < 200, "{row}");
+        }
+        value["labels"] = Value::Null;
         serde_json::to_vec(&value).unwrap().len()
     };
     let base = size(4, 10, 3);

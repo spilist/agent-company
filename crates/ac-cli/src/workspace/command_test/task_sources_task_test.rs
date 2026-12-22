@@ -59,18 +59,22 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
         .as_str()
         .unwrap()
         .to_owned();
-    let read = |command: &str| {
+    let read = |session: &str, command: &str| {
         let mut process = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
         process
             .args(["workspace", command, &w.endpoint])
-            .arg(w.credential("worker-b"));
+            .arg(w.credential(session));
         if command == "task" {
             process.arg(&task);
         }
         process.output().unwrap()
     };
-    let task_output = read("task");
-    let full_output = read("show");
+    super::super::super::delivery::until("main receiver", || {
+        (!w.show()["main_brief"]["main_receiver"].is_null()).then_some(())
+    });
+    let task_output = read("worker-b", "task");
+    let full_output = read("worker-b", "show");
+    let main_read: Value = success(read("worker-a", "task"));
     let focused: Value = success(task_output.clone());
     let full: Value = serde_json::from_slice(&full_output.stdout).unwrap();
     assert!(task_output.stdout.len() < full_output.stdout.len());
@@ -121,6 +125,15 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
             .any(|question| question["body"] == "QUESTION-AFFECTING-THE-TASK")
     );
     let (mut brief, mut whole) = (focused["main_brief"].clone(), full["main_brief"].clone());
+    let stable = |brief: &Value| {
+        let mut receiver = brief["main_receiver"].clone();
+        assert!(receiver["observed_at"].take().is_string());
+        receiver
+    };
+    assert_eq!(stable(&main_read["main_brief"]), stable(&whole));
+    assert!(brief["main_receiver"].is_null());
+    brief.as_object_mut().unwrap().remove("main_receiver");
+    whole.as_object_mut().unwrap().remove("main_receiver");
     let rows = |brief: &mut Value| brief["waiting_delivery"].take().as_array().unwrap().clone();
     let (narrow, wide) = (rows(&mut brief), rows(&mut whole));
     assert_eq!(brief, whole);
