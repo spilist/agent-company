@@ -1,8 +1,8 @@
 import { join, resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { test, expect, type Page } from '@playwright/test';
-import { expectState, Fixture, recordState } from './workspace-fixture.ts';
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { expectState, Fixture, recordState, wake } from './workspace-fixture.ts';
 
 async function company(f: Fixture, page: Page) {
   await f.connect(page);
@@ -735,6 +735,137 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });
 });
 
+type ScopedRead = { view: string; scope: string; refresh: string; status: number };
+
+async function scopedGoal(f: Fixture, page: Page) {
+  const thread = await f.say(page, 'Make first use work without my help.');
+  await f.enroll(); await f.frame(thread);
+  const source = (await f.state()).comments[0].source;
+  const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
+  await f.apply('commander', { operation: 'place_goal', mission, area: 'board', previous: null, reason: 'Short navigation label.', mission_revision: 1, display_title: 'First use works' });
+  const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+  return { mission, task };
+}
+
+async function oldMatters(f: Fixture, from: number, count: number) {
+  for (let n = from; n < from + count; n++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Old matter ${n} ${'history '.repeat(1500)}`, session: null });
+}
+
+async function stateBytes(page: Page, f: Fixture, headers: Record<string, string>) {
+  const response = await page.request.get(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'Accept-Encoding': 'identity', ...headers } });
+  expect(response.status()).toBe(200);
+  return (await response.body()).length;
+}
+
+test('a phone opens a goal and its conversation by that board alone on a slow line, with no reconnect while the board is prepared', async ({ browser }, info) => {
+  test.setTimeout(150000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start();
+    const setup = await phone.newPage();
+    await f.connect(setup);
+    const { mission, task } = await scopedGoal(f, setup);
+    await setup.close();
+    await oldMatters(f, 0, 12);
+    const key = `mission:${mission}`;
+    const scoped = { 'AC-View': 'board', 'AC-Refresh': '1', 'AC-Scope': key };
+    const page = await phone.newPage();
+    const small = await stateBytes(page, f, scoped), whole = await stateBytes(page, f, { 'AC-View': 'board' });
+    await oldMatters(f, 12, 12);
+    expect(await stateBytes(page, f, scoped)).toBeLessThanOrEqual(small * 1.02);
+    expect(await stateBytes(page, f, { 'AC-View': 'board' })).toBeGreaterThan(whole * 1.5);
+    expect(small * 3).toBeLessThan(whole);
+
+    const reads: ScopedRead[] = [];
+    page.on('request', request => { if (request.url().endsWith('/api/state')) { const h = request.headers(); reads.push({ view: h['ac-view'] ?? 'full', scope: h['ac-scope'] ?? '', refresh: h['ac-refresh'] ?? '', status: 0 }); } });
+    let building = 2, firstBuilding = 1;
+    await page.route('**/api/state', async route => {
+      const headers = route.request().headers();
+      if (headers['ac-view'] === 'first' && headers['ac-wait'] === 'bounded' && firstBuilding > 0) { firstBuilding--; return route.fulfill({ status: 503, headers: { 'Retry-After': '3' }, json: { building: true, error: 'still building' } }); }
+      if (headers['ac-scope'] && building > 0) { building--; return route.fulfill({ status: 503, headers: { 'Retry-After': '1' }, json: { building: true, error: 'still building' } }); }
+      await route.continue();
+    });
+    const cdp = await phone.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 300, downloadThroughput: 128 * 1024, uploadThroughput: 64 * 1024 });
+    await page.addInitScript(() => {
+      const seen: string[] = []; (window as unknown as { seen: string[] }).seen = seen;
+      new MutationObserver(() => {
+        if (document.querySelector('.stale-bar')) seen.push('reconnecting');
+        if (document.getElementById('workspace-access') || document.querySelector('input[aria-label="Access key"], label input[type="password"]')) seen.push('login');
+        if ([...document.querySelectorAll('button')].some(b => b.textContent?.trim() === 'Reconnect')) seen.push('reconnect');
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    await page.goto(`${f.origin}/agent-company/`);
+    await page.getByLabel('Access key', { exact: true }).fill(f.token);
+    await page.evaluate(() => document.body.append(document.createElement('i')));
+    await expect.poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen.includes('login'))).toBe(true);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await expect.poll(() => firstBuilding, { timeout: 30000 }).toBe(0);
+    await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible({ timeout: 30000 });
+    await page.evaluate(() => { (window as unknown as { seen: string[] }).seen.length = 0; });
+
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: /First use works$/ }).first().tap();
+    await expect(page.getByRole('heading', { level: 1, name: 'First use works', exact: true })).toBeVisible({ timeout: 30000 });
+    await page.getByRole('button', { name: /Observe the installation journey/ }).first().tap();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(pane).toBeVisible({ timeout: 30000 });
+    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'An update while the phone reads.' });
+    await expect(pane).toContainText('An update while the phone reads.', { timeout: 30000 });
+    await pane.getByRole('textbox', { name: 'Message', exact: true }).fill('A reply from the phone.');
+    await pane.getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect(pane).toContainText('A reply from the phone.', { timeout: 30000 });
+    await page.screenshot({ path: info.outputPath('phone-scope-390x844.png') });
+
+    expect(building).toBe(0);
+    expect(reads.filter(r => r.view === 'board' && !r.scope), `whole-board reads: ${JSON.stringify(reads)}`).toEqual([]);
+    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+    // Search needs every conversation: on one board it reads the whole board once before it answers.
+    await pane.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    const before = reads.length;
+    await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('Old matter 7');
+    await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Old matter 7', { timeout: 60000 });
+    expect(reads.slice(before).filter(r => r.view === 'board' && !r.refresh).length).toBe(1);
+    expect(reads.filter(r => r.scope).every(r => r.scope === key && r.refresh === '1')).toBe(true);
+  } finally { await phone.close(); await f.close(); }
+});
+
+test('Home on a phone drops a board read still on its way', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await f.start();
+    const setup = await phone.newPage();
+    await f.connect(setup);
+    await scopedGoal(f, setup);
+    await setup.close();
+    const page = await phone.newPage();
+    let release: () => void = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let scoped = 0;
+    await page.route('**/api/state', async route => { if (route.request().headers()['ac-scope']) { scoped++; await held; } await route.continue().catch(() => {}); });
+    await page.goto(`${f.origin}/agent-company/`);
+    await page.getByLabel('Access key', { exact: true }).fill(f.token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    const firstView = page.getByRole('status').filter({ hasText: 'Open goals and conversations' });
+    await expect(firstView).toBeVisible();
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: /First use works$/ }).first().tap();
+    await expect.poll(() => scoped).toBe(1);
+    await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).tap();
+    release();
+    await page.waitForTimeout(1500);
+    await expect(firstView).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'First use works', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Access key', { exact: true })).toHaveCount(0);
+  } finally { await phone.close(); await f.close(); }
+});
+
 test('a goal whose checked work changed shows both states and the sampled hold reason on phone and desktop', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
@@ -942,4 +1073,273 @@ test('phone and desktop home show why main cannot receive and the action while m
       await page.screenshot({ path: info.outputPath(`home-main-receiver-${width}.png`) });
     } finally { await context.close(); }
   }
+});
+
+const handset = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
+/** Two goals with one task each, and a question to the commander in each task's conversation. */
+async function twoGoals(f: Fixture, browser: Browser) {
+  await f.start();
+  const desk = await browser.newPage();
+  await f.connect(desk);
+  const thread = await f.say(desk, 'Make first use work without my help.');
+  await f.enroll();
+  await desk.close();
+  const source = (await f.state()).comments[0].source;
+  const goal = async (name: string) => {
+    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: `${name} works`, intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
+    await f.apply('commander', { operation: 'place_goal', mission, area: 'board', previous: null, reason: 'Short navigation label.', mission_revision: 1, display_title: `${name} works` });
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title: `Observe ${name}`, requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+    await f.apply('fixture-codex', { operation: 'question', thread: task, basis: (await f.thread(task)).basis, body: `Which day for ${name}?`, options: ['Friday'], respondent: 'commander', affects: [], supersedes: null });
+    return { mission, task };
+  };
+  return { alpha: await goal('Alpha'), beta: await goal('Beta') };
+}
+
+const views = (page: Page) => page.getByRole('toolbar', { name: 'Views', exact: true });
+const firstView = (page: Page) => page.getByRole('status').filter({ hasText: 'Open goals and conversations' });
+const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+const pane = (page: Page) => page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+const loading = (page: Page) => page.locator('[data-notice="workspace-tap-loading"]');
+const key = (page: Page) => page.getByLabel('Access key', { exact: true });
+async function menuTo(page: Page, name: RegExp) {
+  await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+  await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: name }).first().tap();
+}
+/** Holds reads of one board until released. */
+async function holdScope(page: Page, scope: string) {
+  let release: () => void = () => {}, asked = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/state', async route => { if (route.request().headers()['ac-scope'] === scope) { asked++; await held; } await route.fallback().catch(() => {}); });
+  return { release, asked: () => asked };
+}
+async function watch(page: Page, selector: string) {
+  await page.evaluate(selector => {
+    const seen = window as unknown as { seen: boolean }; seen.seen = false;
+    const look = () => { if (document.querySelector(selector)) seen.seen = true; };
+    look(); new MutationObserver(look).observe(document, { subtree: true, childList: true });
+  }, selector);
+  return () => page.evaluate(() => (window as unknown as { seen: boolean }).seen);
+}
+
+test('Back from another goal waits for the first goal and then shows its conversation', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page);
+    await menuTo(page, /Alpha works$/);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    await page.getByRole('button', { name: /Observe Alpha/ }).first().tap();
+    await expect(pane(page)).toContainText('Which day for Alpha?');
+    await menuTo(page, /Beta works$/);
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await expect(pane(page)).toHaveCount(0);
+    const read = await holdScope(page, `mission:${alpha.mission}`);
+    const lost = await watch(page, '[data-notice="workspace-not-found"]');
+    await page.goBack();
+    await expect.poll(read.asked).toBeGreaterThan(0);
+    await expect(loading(page)).toBeVisible();
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    read.release();
+    await expect(pane(page)).toContainText('Which day for Alpha?');
+    expect(page.url()).toContain(encodeURIComponent(alpha.task));
+    expect(await lost()).toBe(false);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Home after a deep link never asks for a key the phone already has, even when its read fails', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page, `/agent-company/ac/${encodeURIComponent(`mission:${alpha.mission}`)}`);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    const asked = await watch(page, 'form.connect');
+    // The headers arrive long before the body.
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: 3 * 1024, uploadThroughput: 64 * 1024 });
+    await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
+    await expect(firstView(page)).toBeVisible({ timeout: 30000 });
+    expect(await asked()).toBe(false);
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await f.openAuthenticated(page, `/agent-company/ac/${encodeURIComponent(`mission:${alpha.mission}`)}`);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    const again = await watch(page, 'form.connect');
+    await page.route('**/api/state', route => route.fulfill({ status: 500, body: '{}' }));
+    await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
+    await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
+    await page.unroute('**/api/state');
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).tap();
+    await expect(firstView(page)).toBeVisible();
+    expect(await again()).toBe(false);
+    // A refused key does bring the form.
+    await page.route('**/api/state', route => route.fulfill({ status: 401, body: '{}' }));
+    await wake(page);
+    await expect(key(page)).toBeVisible();
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a later tap on the first view replaces a conversation still loading, and Home is never drawn from one board', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page);
+    const card = (name: string) => page.locator('[data-decision]').filter({ hasText: `Which day for ${name}?` });
+    const answer = (name: string) => card(name).getByRole('button', { name: 'Answer in the conversation ↗', exact: true });
+    const read = await holdScope(page, `mission:${alpha.mission}`);
+    const unfold = (name: string) => card(name).getByRole('link', { name: 'Open decision' }).tap();
+    await unfold('Alpha');
+    await answer('Alpha').tap();
+    await expect.poll(read.asked).toBe(1);
+    await expect(loading(page)).toBeVisible();
+    await unfold('Beta');
+    await expect(answer('Beta')).toBeVisible();
+    await expect(loading(page)).toHaveCount(0);
+    read.release();
+    await wake(page);
+    await page.waitForTimeout(1000);
+    await expect(firstView(page)).toBeVisible();
+    await expect(pane(page)).toHaveCount(0);
+    await expect(answer('Beta')).toBeVisible();
+    await expect(page.getByText('No work assigned')).toHaveCount(0);
+    // The conversation opened from the first view covers the first view, not a Home drawn from one board.
+    await answer('Beta').tap();
+    await expect(pane(page)).toContainText('Which day for Beta?');
+    await expect(page.getByText('No work assigned')).toHaveCount(0);
+    await expect(firstView(page)).toHaveCount(1);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a tap that waits for a read says so at once, on the first view and inside a goal', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page);
+    await expect(firstView(page)).toBeVisible();
+    await expect(loading(page)).toHaveCount(0);
+    const first = await holdScope(page, `mission:${alpha.mission}`);
+    await menuTo(page, /Alpha works$/);
+    await expect(loading(page)).toBeInViewport({ timeout: 1000 });
+    await page.evaluate(() => { history.pushState({}, '', location.href); history.back(); });
+    await expect(loading(page)).toHaveCount(0);
+    await expect(firstView(page)).toHaveCount(1);
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: /Alpha works$/ }).first().tap();
+    await expect(loading(page)).toBeInViewport({ timeout: 1000 });
+    first.release();
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    await expect(loading(page)).toHaveCount(0);
+    const second = await holdScope(page, `mission:${beta.mission}`);
+    await menuTo(page, /Beta works$/);
+    await expect(loading(page)).toBeInViewport({ timeout: 1000 });
+    second.release();
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await expect(loading(page)).toHaveCount(0);
+  } finally { await context.close(); await f.close(); }
+});
+
+async function hold(page: Page, matches: (headers: Record<string, string>) => boolean) {
+  let release: () => void = () => {}, asked = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/state', async route => { if (matches(route.request().headers())) { asked++; await held; } await route.fallback().catch(() => {}); });
+  return { release, asked: () => asked };
+}
+const goalPath = (mission: string) => `/agent-company/ac/${encodeURIComponent(`mission:${mission}`)}`;
+
+test('Back while Home is still opening returns to the goal', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page, goalPath(alpha.mission));
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    const home = await hold(page, headers => headers['ac-view'] === 'first');
+    await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
+    await expect.poll(home.asked).toBeGreaterThan(0);
+    await page.goBack();
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    home.release();
+    await expect(loading(page)).toHaveCount(0);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Back while a reloaded goal is still opening shows the goal before it', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page);
+    await menuTo(page, /Beta works$/);
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await menuTo(page, /Alpha works$/);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    const read = await hold(page, headers => headers['ac-scope'] === `mission:${alpha.mission}`);
+    await page.reload();
+    await expect.poll(read.asked).toBeGreaterThan(0);
+    await page.goBack();
+    read.release();
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await expect(loading(page)).toHaveCount(0);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Back to a conversation that moved to a goal opens it there', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    await twoGoals(f, browser);
+    const thread = (await f.apply('commander', { operation: 'open', title: 'Observe Gamma', body: 'A matter that moved.', requirements: 'Retain the failed caller.', consumer: 'commander', session: null })).result.object as string;
+    const page = await context.newPage();
+    await f.openAuthenticated(page, '/agent-company/other');
+    await expect(heading(page, 'Everything else')).toBeVisible();
+    await expect(page.locator(`article[data-thread="${thread}"]`)).toHaveCount(0);
+    await page.evaluate(thread => { history.pushState({}, '', `/agent-company/other/${thread}`); history.pushState({}, '', '/agent-company/other'); }, thread);
+    const scopes: string[] = [];
+    page.on('request', request => { if (request.url().endsWith('/api/state')) scopes.push(request.headers()['ac-scope'] ?? ''); });
+    const lost = await watch(page, '[data-notice="workspace-not-found"]');
+    await page.goBack();
+    await expect(pane(page)).toContainText('A matter that moved.');
+    expect(await lost()).toBe(false);
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    await expect(heading(page, 'Observe Gamma')).toBeVisible();
+    await expect(page.locator(`article[data-thread="${thread}"]`)).toBeVisible();
+    expect(scopes.at(-1)).not.toBe('other');
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Boards tapped after Links, Recent or Settings is the tap that counts', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    await twoGoals(f, browser);
+    for (const name of ['Links', 'Recent', 'Settings']) {
+      const page = await context.newPage();
+      await f.openAuthenticated(page);
+      await expect(firstView(page)).toBeVisible();
+      const read = await hold(page, headers => headers['ac-view'] === 'board');
+      const tab = (label: string) => views(page).getByRole('button', { name: label, exact: true });
+      await tab(name).tap();
+      await expect.poll(read.asked).toBeGreaterThan(0);
+      const boards = page.getByRole('button', { name: 'Boards and decisions', exact: true });
+      await boards.tap();
+      if (await boards.getAttribute('aria-pressed') !== 'true') await boards.tap();
+      read.release();
+      await expect(page.locator('[data-notice="workspace-first-read"]')).toHaveCount(0);
+      await page.waitForTimeout(300);
+      await expect(boards, name).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('section.links')).toHaveCount(0);
+      await expect(page.locator('.company-settings')).toHaveCount(0);
+      await page.close();
+    }
+  } finally { await context.close(); await f.close(); }
 });

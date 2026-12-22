@@ -128,3 +128,44 @@ fn session_tools_preserve_provenance_retry_keys_and_the_deciding_actor() {
     assert_eq!(answer["actor"], "commander");
     assert_eq!(answer["body"], "Whole first use");
 }
+
+#[test]
+fn a_task_thread_is_read_narrowed_to_the_task_and_not_through_the_whole_snapshot() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    w.apply(
+        "note",
+        "commander",
+        json!({"operation":"comment","thread":task,"body":"A note on the task"}),
+    );
+    let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET source='{}' WHERE thread=?1",
+        [&other],
+    )
+    .unwrap();
+    let whole = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "show", &w.endpoint])
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    assert!(!whole.status.success());
+    let out = run(
+        &w,
+        &task,
+        "worker-a",
+        &[json!({"name":"status"}), json!({"name":"evidence"})],
+    );
+    assert_eq!(data(&out[0])["thread"]["id"], task);
+    let evidence = data(&out[1]);
+    assert!(
+        evidence
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["body"] == "A note on the task"),
+        "{evidence}"
+    );
+}

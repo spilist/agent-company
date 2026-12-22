@@ -74,6 +74,16 @@ pub(super) fn register(w: &Workspace, actor: &str) {
         .unwrap();
     assert!(keyed.status.success());
 }
+pub(super) fn look(w: &Workspace) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look", &w.endpoint])
+        .arg(w.credential("commander"))
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap()
+}
+
 #[test]
 fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
     let w = Workspace::new();
@@ -292,6 +302,8 @@ fn a_reported_condition_names_its_independent_consumer_to_assess() {
     assert_eq!(next["action"], "assess", "{next}");
     assert_eq!(next["task"], task, "{next}");
     assert_eq!(next["actor"], "worker-b", "{next}");
+    let text = look(&w);
+    assert!(text.contains(&format!("next assess {task} ")), "{text}");
     assert_eq!(
         next["condition"],
         "Counterexample: the report is judged by its author. Ruled out by an independent consumer.",

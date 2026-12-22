@@ -1,7 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { mergeScreen, screenHeaders, workspaceAccessKey, type Workspace } from '../src/workspace.ts';
+import { join } from 'node:path';
 import { Fixture, wake } from './workspace-fixture.ts';
-import { workspaceAccessKey } from '../src/workspace.ts';
 
 test('ordinary text and images become distinct post-its, source-linked work and several stable whiteboards', async ({ page }, info) => {
   test.setTimeout(60000);
@@ -116,6 +119,30 @@ test('bound inline choices remain current across new input between display and a
     await expect(page.getByText('Response recorded · this question is closed.')).toBeVisible();
     expect((await f.state()).questions[0].answer).toBeTruthy();
     expect((await f.state()).comments.at(-1)!.actor).toBe('commander');
+  } finally { await f.close(); }
+});
+
+test('a large proposal posted after the board loads opens in both views', async ({ page }) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
+    const basis = (await f.thread(thread)).basis;
+    const finalLine = 'Distinctive proposal final line 9217';
+    const markdown = 'Proposal content.\n\n' + '**bold** '.repeat(7250) + '\n\n' + finalLine;
+    const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis, title: 'Late large proposal', markdown, critique: { required: 0, reason: 'Fixture', exception: null } });
+    expect((await page.request.get(`${f.origin}/agent-company/api/proposals/${proposal.key}`)).status()).toBe(401);
+    expect((await page.request.get(`${f.origin}/agent-company/api/proposals/missing`, { headers: { Authorization: `Bearer ${f.token}` } })).ok()).toBe(false);
+    expect((await f.state()).wiki.proposals.find(p => p.title === 'Late large proposal')!.content.length).toBeGreaterThan(65536);
+    await wake(page);
+    await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
+    await page.route('**/api/proposals/*', route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.locator('.proposal > summary').filter({ hasText: 'Late large proposal' }).click();
+    await expect(page.getByText('Could not load the proposal.', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.locator('.proposal .markdown')).toContainText(finalLine);
+    await page.getByText('Exact Markdown & provenance', { exact: true }).click();
+    await expect(page.locator('.proposal pre')).toContainText(finalLine);
   } finally { await f.close(); }
 });
 
@@ -457,4 +484,203 @@ test('An open conversation opens the pane of its receiver inside the board, asks
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toBeVisible();
     await expect(page).toHaveURL(address);
   } finally { await f.closeRouted(page); }
+});
+
+test('a board change at 1MB/s updates the screen without a reconnect banner or a board-sized refresh', async ({ page }) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A slow-link conversation', session: null })).result.thread as string;
+    await f.connect(page);
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+    await f.zoom(page);
+    // Grow the board to a little over 12 MB of comments, as the live board grew past its bound.
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    const template = JSON.parse((db.prepare('SELECT source FROM workspace_comments ORDER BY sequence LIMIT 1').get() as { source: string }).source);
+    const insert = db.prepare('INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest,report,report_commit) VALUES (?,?,?,?,?,?,?,NULL,NULL)');
+    for (let n = 0; n < 190; n++) {
+      const id = `slow-bulk-${n}`;
+      const body = randomBytes(48 * 1024).toString('base64');
+      const event = structuredClone(template);
+      event.id = id; event.timestamp = '2026-12-19T11:00:00.000Z';
+      event.content = [{ type: 'text', text: body }];
+      event.record = { ...event.record, parent: thread, body, actor: 'commander', main: true };
+      const encoded = JSON.stringify(event);
+      insert.run(id, thread, 'commander', body, '2026-12-19T11:00:00.000Z', encoded, createHash('sha256').update(encoded).digest('hex'));
+    }
+    db.close();
+    const fullStarted = Date.now();
+    const fullResponse = await page.request.get(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '0' } });
+    const fullBody = await fullResponse.body();
+    const fullMs = Date.now() - fullStarted;
+    expect(fullMs).toBeGreaterThan(0);
+    expect(fullResponse.ok()).toBe(true);
+    expect(fullBody.length).toBeGreaterThan(10_000_000);
+    const reads: { refresh: boolean; thread: string | undefined; bytes: number; ms: number; status: number }[] = [];
+    await page.route('**/api/state', async route => {
+      const response = await route.fetch();
+      const body = await response.body();
+      const startedAt = Date.now();
+      reads.push({ refresh: route.request().headers()['ac-refresh'] === '1', thread: route.request().headers()['ac-thread'], bytes: body.length, ms: 0, status: response.status() });
+      // 1 MB/s link: the delay follows the bytes the server returned.
+      const ms = Math.round(body.length / (1024 * 1024) * 1000);
+      if (ms > 0) await new Promise(resolve => setTimeout(resolve, ms));
+      reads.at(-1)!.ms = Date.now() - startedAt;
+      await route.fulfill({ response, body });
+    });
+    await f.apply('commander', { operation: 'comment', thread, body: 'A board change crosses the slow link' });
+    await expect(page.locator('[data-thread] .summary').first()).toContainText('A board change crosses the slow link', { timeout: 20000 });
+    await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
+    await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
+    const narrow = reads.filter(read => read.refresh);
+    expect(narrow.length).toBeGreaterThan(0);
+    const biggest = Math.max(...narrow.map(read => read.bytes));
+    expect(biggest).toBeLessThan(250_000);
+    expect(fullBody.length).toBeGreaterThan(biggest * 20);
+    // Also open the grown conversation and let another change arrive while it is open.
+    await page.locator('[data-thread] .note-content').first().click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
+    await f.apply('commander', { operation: 'comment', thread, body: 'A change inside the open conversation' });
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('A change inside the open conversation', { timeout: 20000 });
+    await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
+    const opened = reads.filter(read => read.refresh && read.thread === thread);
+    expect(opened.length).toBeGreaterThan(0);
+    expect(Math.max(...opened.map(read => read.bytes))).toBeLessThan(300_000);
+  } finally {
+    await page.unrouteAll({ behavior: 'wait' }).catch(() => undefined);
+    await f.close();
+  }
+});
+
+
+test('merging a preview keeps the full message and report text already held', () => {
+  const long = 'x'.repeat(700);
+  const before = {
+    comments: [{ id: 'c', sequence: 1, thread: 't', actor: 'commander', body: long, images: [{ id: 'i' }], acknowledged_by: ['main'] }],
+    journal: { tasks: [{ id: 'task', mission: 'm', reports: [{ id: 'r', summary: long, evidence: [{ reference: 'r', observation: 'kept' }] }], revisions: [{ revision: 1, mission_revision: 1, title: 'old one' }, { revision: 2, mission_revision: 1, title: 'old two' }], assessments: [], sorties: [] }] },
+  } as unknown as Workspace;
+  const after = {
+    screen: true,
+    comment_cursors: { t: '4' },
+    comments: [{ id: 'c', sequence: 1, thread: 't', actor: 'commander', body: 'x'.repeat(512) + '…', preview: true, images: [], acknowledged_by: [] }],
+    journal: { tasks: [{ id: 'task', mission: 'm', reports: [{ id: 'r', summary: 'x'.repeat(500), summary_preview: true }], revisions: [{ revision: 2, mission_revision: 1, title: 'new two' }], assessments: [], sorties: [] }] },
+  } as unknown as Workspace & { screen: true };
+  const merged = mergeScreen(before, after);
+  expect(merged.comments[0]!.body).toBe(long);
+  expect(merged.comments[0]!.images).toEqual([{ id: 'i' }]);
+  expect(merged.comments[0]!.acknowledged_by).toEqual([]);
+  expect(merged.journal.tasks[0]!.reports[0]!.summary).toBe(long);
+  expect(merged.journal.tasks[0]!.reports[0]!.evidence).toEqual([{ reference: 'r', observation: 'kept' }]);
+  expect(merged.journal.tasks[0]!.revisions.map(row => row.revision)).toEqual([1, 2]);
+  expect(merged.journal.tasks[0]!.revisions.at(-1)!.title).toBe('new two');
+  expect(merged.comment_cursors).toEqual({ t: '4' });
+});
+
+
+test('screen headers take the last full comment cursor, not a preview row', () => {
+  const data = {
+    comments: [{ id: 'late', sequence: 99, thread: 't', body: 'preview' }],
+    comment_cursors: { t: '4' },
+    amendment_cursors: { t: '2' },
+  } as unknown as Workspace;
+  expect(screenHeaders(data, 't')).toMatchObject({ 'AC-After': '4', 'AC-After-Amendment': '2' });
+  expect(screenHeaders({ comments: data.comments } as unknown as Workspace, 't')).not.toHaveProperty('AC-After');
+});
+
+
+test('merge keeps backfilled task revisions in chronological order', () => {
+  const board = (revisions: Record<string, unknown>[]) => ({
+    comments: [],
+    journal: { tasks: [{ id: 'task', mission: 'm', revisions, reports: [], assessments: [], sorties: [] }], missions: [] },
+  } as unknown as Workspace);
+  const first = mergeScreen(board([{ revision: 1, title: 'one' }]), { ...board([{ revision: 3, title: 'three' }]), screen: true } as unknown as Workspace & { screen: true });
+  expect(first.journal.tasks[0]!.revisions.map(row => row.revision)).toEqual([1, 3]);
+  const full = mergeScreen(first, { ...board([{ revision: 1, title: 'one' }, { revision: 2, title: 'two' }, { revision: 3, title: 'three' }]), screen: true } as unknown as Workspace & { screen: true });
+  expect(full.journal.tasks[0]!.revisions.map(row => row.revision)).toEqual([1, 2, 3]);
+  expect(full.journal.tasks[0]!.revisions.at(-1)!.title).toBe('three');
+});
+
+test('merging comments keeps preview explicit across preview, full and changed versions', () => {
+  const sheet = (comments: Record<string, unknown>[]) => ({ comments, comment_cursors: {}, journal: { tasks: [], missions: [] } } as unknown as Workspace);
+  const screen = (comments: Record<string, unknown>[]) => ({ screen: true, comments, journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true });
+  const row = (body: string, digest: string, extra: Record<string, unknown> = {}) => ({ id: 'c', sequence: 1, thread: 't', actor: 'commander', body, source: { session: 'ac.workspace', event: 'c', snapshot: digest }, amended: undefined, ...extra });
+  const preview = row('x'.repeat(512) + '…', 'one', { preview: true });
+  const screened = mergeScreen(sheet([]), screen([preview]));
+  expect(screened.comments[0]!.preview).toBe(true);
+  expect(screened.comments[0]!.body.length).toBe(513);
+  const still = mergeScreen(screened, screen([{ ...preview, body: 'x'.repeat(512) + '…' }]));
+  expect(still.comments[0]!.preview).toBe(true);
+  const full = mergeScreen(still, screen([row('x'.repeat(800), 'one')]));
+  expect(full.comments[0]!.preview).toBeUndefined();
+  expect(full.comments[0]!.body.length).toBe(800);
+  const sameDigestPreview = mergeScreen(full, screen([row('x'.repeat(512) + '…', 'one', { preview: true })]));
+  expect(sameDigestPreview.comments[0]!.preview).toBeUndefined();
+  expect(sameDigestPreview.comments[0]!.body.length).toBe(800);
+  const boundary = 'x'.repeat(512) + 'Z';
+  const heldBoundary = mergeScreen(sheet([]), screen([row(boundary, 'one')]));
+  const previewBoundary = mergeScreen(heldBoundary, screen([row('x'.repeat(512) + '…', 'one', { preview: true })]));
+  expect(previewBoundary.comments[0]!.preview).toBeUndefined();
+  expect(previewBoundary.comments[0]!.body).toBe(boundary);
+  expect(previewBoundary.comments[0]!.body.at(-1)).toBe('Z');
+  const changed = mergeScreen(full, screen([row('y'.repeat(512) + '…', 'two', { preview: true, amended: { id: 'a', at: 'now', digest: 'two', original: 'y'.repeat(512) + '…' } })]));
+  expect(changed.comments[0]!.preview).toBe(true);
+  expect(changed.comments[0]!.body).toBe('y'.repeat(512) + '…');
+});
+
+test('screen cursors merge monotonically and clear screen_pending', () => {
+  const before = { screen_pending: true, comment_cursors: { t: '5' }, amendment_cursors: { t: '7' }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace;
+  const after = { screen: true, screen_pending: false, comment_cursors: { t: '3' }, amendment_cursors: { t: '9' }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true };
+  const merged = mergeScreen(before, after);
+  expect(merged.comment_cursors).toEqual({ t: '5' });
+  expect(merged.amendment_cursors).toEqual({ t: '9' });
+  expect(merged.screen_pending).toBe(false);
+});
+
+test('screen previews keep held full question, proposal content and decisions', () => {
+  const base = {
+    comment_cursors: {}, journal: { tasks: [], missions: [] }, wiki: { proposals: [], publications: [], owed: [], decisions_made: [] },
+    questions: [], threads: [], comments: [],
+  } as unknown as Workspace;
+  const longBody = 'q'.repeat(800);
+  const longAnswer = 'a'.repeat(800);
+  const before = {
+    ...base,
+    questions: [{ id: 'q', state: 'answered', body: longBody, grounds: longBody, body_html: '<p>full</p>', grounds_html: '<p>grounds</p>' }],
+    wiki: {
+      proposals: [{ id: 'p', digest: 'd', content: longBody, html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }] }],
+      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }], raised: [], decisions_old: 1 }],
+      owed: [], decisions_made: [],
+    },
+  } as unknown as Workspace;
+  const after = {
+    ...base,
+    screen: true,
+    questions: [{ id: 'q', state: 'answered', body: 'q'.repeat(512) + '…', body_preview: true, grounds: 'q'.repeat(512) + '…', grounds_preview: true }],
+    wiki: {
+      proposals: [{ id: 'p', digest: 'd', content: '', html: '', content_omitted: true, html_omitted: true, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }] }],
+      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }], raised: [] }],
+      owed: [], decisions_made: [],
+    },
+  } as unknown as Workspace & { screen: true };
+  const merged = mergeScreen(before, after);
+  expect(merged.questions[0]!.body).toBe(longBody);
+  expect(merged.questions[0]!.grounds).toBe(longBody);
+  expect(merged.questions[0]!.body_html).toBe('<p>full</p>');
+  expect(merged.questions[0]!.grounds_html).toBe('<p>grounds</p>');
+  expect((merged.questions[0] as unknown as Record<string, unknown>).body_preview).toBeUndefined();
+  expect(merged.wiki.proposals[0]!.content).toBe(longBody);
+  expect(merged.wiki.proposals[0]!.html).toBe(`<p>${longBody}</p>`);
+  expect(merged.wiki.proposals[0]!.decisions[0]!.answer_body).toBe(longAnswer);
+  expect(merged.wiki.publications[0]!.decisions[0]!.answer_body).toBe(longAnswer);
+});
+
+
+test('screen discards a held proposal body when an omitted version changes digest', () => {
+  const base = { comment_cursors: {}, journal: { tasks: [], missions: [] }, wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, questions: [], threads: [], comments: [] } as unknown as Workspace;
+  const before = { ...base, wiki: { ...base.wiki, proposals: [{ id: 'p', digest: 'old', content: 'old content', html: '<p>old content</p>' }] } } as unknown as Workspace;
+  const after = { ...base, screen: true, wiki: { ...base.wiki, proposals: [{ id: 'p', digest: 'new', content_omitted: true, html_omitted: true }] } } as unknown as Workspace & { screen: true };
+  const proposal = mergeScreen(before, after).wiki.proposals[0]!;
+  expect(proposal.content).toBeUndefined();
+  expect(proposal.html).toBeUndefined();
 });
