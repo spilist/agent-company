@@ -1,9 +1,10 @@
 use super::{
     Actor, App, Arc, Duration, Flight, Inner, Instant, Slot, Source, Views, Wait, lock, read, run,
+    trim,
 };
 
 const WARM_EVERY: Duration = Duration::from_secs(60);
-const FOLLOWED: Duration = Duration::from_secs(15);
+pub(super) const FOLLOWED: Duration = Duration::from_secs(15);
 const FOLLOW_EVERY: Duration = Duration::from_millis(200);
 const QUIET: Duration = Duration::from_secs(3);
 
@@ -71,6 +72,44 @@ impl Views {
     }
 }
 
+pub(in crate::workspace::server) struct Turn(#[allow(dead_code)] tokio::sync::OwnedSemaphorePermit);
+
+async fn turn(inner: &Inner) -> Turn {
+    let next = inner.builds.clone().acquire_owned();
+    tokio::pin!(next);
+    let taken = match tokio::time::timeout(inner.expiry / 20, &mut next).await {
+        Ok(taken) => taken,
+        Err(_) => tokio::select! {
+            taken = next => taken,
+            taken = inner.late.clone().acquire_owned() => taken,
+        },
+    };
+    Turn(taken.expect("the turns are never closed"))
+}
+
+impl Views {
+    pub(in crate::workspace::server) async fn turn(&self) -> Turn {
+        turn(&self.0).await
+    }
+}
+
+impl Slot {
+    pub(super) fn give_back(&mut self, grace: Duration) {
+        if self.waiters > 0 || self.used.elapsed() < grace {
+            return;
+        }
+        let before = self.flights.len();
+        self.flights.retain(|flight| {
+            let queued = flight.queued.as_ref();
+            queued.inspect(|task| task.abort()).is_none()
+        });
+        if self.flights.len() < before {
+            let coming = self.flights.iter().map(|flight| flight.covers).max();
+            self.requested = self.finished.max(coming.unwrap_or(0));
+        }
+    }
+}
+
 pub(super) fn start(
     inner: &Arc<Inner>,
     key: &str,
@@ -78,38 +117,40 @@ pub(super) fn start(
     slot: &mut Slot,
     covers: u64,
 ) {
-    let turn = inner.builds.clone().try_acquire_owned().ok();
+    let (began, revision) = (Instant::now(), (source.revision)());
+    let taken = inner.builds.clone().try_acquire_owned().ok().map(Turn);
+    let (views, key, source) = (inner.clone(), key.to_owned(), source.clone());
+    let queued = match taken {
+        Some(turn) => {
+            tokio::task::spawn_blocking(move || run(&views, &key, &source, &turn, covers, began));
+            None
+        }
+        None => {
+            let task = tokio::spawn(async move {
+                let turn = turn(&views).await;
+                tokio::task::spawn_blocking(move || {
+                    if let Some(began) = leave_queue(&views, &key, &source, covers) {
+                        run(&views, &key, &source, &turn, covers, began);
+                    }
+                });
+            });
+            Some(task.abort_handle())
+        }
+    };
     slot.flights.push(Flight {
-        queued: turn.is_none(),
+        queued,
         covers,
-        began: Instant::now(),
-        revision: (source.revision)(),
+        began,
+        revision,
     });
-    let began = Instant::now();
-    let (inner, key, source) = (inner.clone(), key.to_owned(), source.clone());
-    tokio::spawn(async move {
-        let waited = turn.is_none();
-        let turn = match turn {
-            Some(turn) => Some(turn),
-            None => {
-                let next = inner.builds.clone().acquire_owned();
-                let next = tokio::time::timeout(inner.expiry / 20, next).await;
-                next.ok().and_then(Result::ok)
-            }
-        };
-        tokio::task::spawn_blocking(move || {
-            let _turn = turn;
-            let mut began = began;
-            if waited {
-                let revision = (source.revision)();
-                began = Instant::now();
-                let mut slots = lock(&inner);
-                let flights = slots.get_mut(&key).map(|slot| &mut slot.flights);
-                for flight in flights.into_iter().flatten().filter(|f| f.covers == covers) {
-                    (flight.queued, flight.began, flight.revision) = (false, began, revision);
-                }
-            }
-            run(&inner, &key, &source, covers, began);
-        });
-    });
+}
+
+fn leave_queue(inner: &Inner, key: &str, source: &Source, covers: u64) -> Option<Instant> {
+    let (revision, began) = ((source.revision)(), Instant::now());
+    let mut slots = lock(inner);
+    trim(inner, &mut slots);
+    let mut flights = slots.get_mut(key)?.flights.iter_mut();
+    let flight = flights.find(|flight| flight.covers == covers)?;
+    (flight.queued, flight.began, flight.revision) = (None, began, revision);
+    Some(began)
 }

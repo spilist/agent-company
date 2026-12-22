@@ -118,3 +118,25 @@ fn an_open_conversation_keeps_what_was_read_of_every_message_it_holds() {
         json!(marked("uncovered"))
     );
 }
+
+#[test]
+fn a_board_read_with_any_other_parameter_is_built_in_its_turn_like_the_plain_one() {
+    let w = Workspace::new();
+    start(&w);
+    let read = |route: &str, headers: &[(&str, &str)]| {
+        let (status, body) = read_headers(&w, "commander", route, headers);
+        let text = String::from_utf8_lossy(&body);
+        assert_eq!(status, 200, "{route} {headers:?} {text}");
+        serde_json::from_slice::<Value>(&body).unwrap()["threads"].clone()
+    };
+    for headers in [
+        &[("ac-view", "board"), ("ac-refresh", "1")][..],
+        &[("ac-view", "board")],
+        &[("ac-view", "first")],
+    ] {
+        let plain = read("state", headers);
+        for route in ["state?status=x", "state?unknown=1"] {
+            assert_eq!(read(route, headers), plain, "{route}");
+        }
+    }
+}
