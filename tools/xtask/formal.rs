@@ -201,7 +201,7 @@ pub fn focused(domain: &str) -> Result {
     }
     let filter = format!("{}::", domain.replace('/', "::"));
     if local {
-        super::rust_tests(&["--lib", "--", &filter], false)?;
+        super::rust_tests(&["--lib", "--", &filter])?;
     } else {
         // Journal's provider table carries its own refinement test.
         let lib = [
@@ -211,7 +211,7 @@ pub fn focused(domain: &str) -> Result {
             "every_translated_rule",
             "refines_lean",
         ];
-        super::rust_tests(&lib, false)?;
+        super::rust_tests(&lib)?;
     }
     // A process test runs with each folder around its source and inside its module file.
     let manifest = fs::read_to_string("crates/ac-cli/Cargo.toml")?;
@@ -230,7 +230,7 @@ pub fn focused(domain: &str) -> Result {
         }
     }
     if !tests.is_empty() {
-        super::rust_tests(&tests, false)?;
+        super::rust_tests(&tests)?;
     }
     Ok(())
 }
