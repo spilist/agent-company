@@ -17,22 +17,52 @@ pub(super) fn every(
     seconds: u64,
     app: Arc<App>,
     work: &'static str,
+    pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
+) {
+    let sleep = move || std::thread::sleep(Duration::from_secs(seconds));
+    paced(name, app, work, |_| String::new(), sleep, pass);
+}
+
+pub(super) fn every_beside(
+    name: &'static str,
+    seconds: u64,
+    app: Arc<App>,
+    work: &'static str,
+    pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
+) {
+    let sleep = move || crate::slots::wait_moved(Duration::from_secs(seconds));
+    let beside = super::super::worker::holdings::beside_store;
+    paced(name, app, work, beside, sleep, pass);
+}
+
+fn landing_pace(named: Option<&str>) -> Duration {
+    let millis = named.and_then(|value| value.parse().ok());
+    Duration::from_millis(millis.filter(|n| (100..=2000).contains(n)).unwrap_or(2000))
+}
+
+fn paced(
+    name: &'static str,
+    app: Arc<App>,
+    work: &'static str,
+    beside: impl Fn(&Path) -> String + Send + 'static,
+    sleep: impl Fn() + Send + 'static,
     mut pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
     named(name, move || {
         let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
         let mut last_error = None;
         loop {
-            let (revision, now) = (app.revision(), SystemTime::now());
+            let revision = app.revision();
+            let (now, state) = (SystemTime::now(), (revision, beside(&app.root)));
             if revision.is_none()
-                || rest.is_none_or(|(seen, since, until)| {
-                    seen != revision || now < since || until.is_some_and(|until| now >= until)
+                || rest.as_ref().is_none_or(|(seen, since, until)| {
+                    *seen != state || now < *since || until.is_some_and(|until| now >= until)
                 })
             {
                 rest = match pass(&app.root) {
                     Ok(wait) => {
                         last_error = None;
-                        wait.map(|wait| (revision, now, now.checked_add(wait)))
+                        wait.map(|wait| (state, now, now.checked_add(wait)))
                     }
                     Err(error) => {
                         let message = error.to_string();
@@ -44,18 +74,21 @@ pub(super) fn every(
                     }
                 };
             }
-            std::thread::sleep(Duration::from_secs(seconds));
+            sleep();
         }
     });
 }
 
 pub(super) fn landing(app: &Arc<App>) {
     let mut last_hold = None;
-    every(
+    let named = std::env::var("AC_LANDING_PASS_MILLIS").ok();
+    let pace = landing_pace(named.as_deref());
+    paced(
         "landing",
-        2,
         app.clone(),
         "integrate reported work",
+        |_| String::new(),
+        move || std::thread::sleep(pace),
         move |store| {
             // At most one immediate follow-up, with a fresh lock, actor and selection.
             let mut pass = || super::super::landing::supervisor::configured(store, &mut last_hold);
@@ -129,3 +162,15 @@ impl App {
         Ok(answer)
     }
 }
+
+#[test]
+fn only_a_named_pace_shortens_the_two_second_landing_pass() {
+    for unchanged in [None, Some(""), Some("99"), Some("2001"), Some("fast")] {
+        assert_eq!(landing_pace(unchanged), Duration::from_secs(2));
+    }
+    assert_eq!(landing_pace(Some("250")), Duration::from_millis(250));
+}
+
+#[cfg(test)]
+#[path = "clock_tests.rs"]
+mod tests;

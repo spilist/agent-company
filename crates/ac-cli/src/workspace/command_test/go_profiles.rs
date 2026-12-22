@@ -224,7 +224,7 @@ fn muse_refresh_is_bound_to_the_login_across_failure_and_restart() {
         stand.quotas(duplicate);
         refused(w, "0 exhausted");
         fs::remove_file(&cli).unwrap();
-        fs::copy("/usr/bin/false", &cli).unwrap();
+        crate::fixture::executable::install("/usr/bin/false", &cli);
         let failed = refresh(root);
         assert_eq!(failed["accounts"][0]["windows"], account["windows"]);
         assert!(failed["accounts"][0]["error"].is_string());

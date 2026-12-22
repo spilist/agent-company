@@ -9,9 +9,11 @@ use std::{
 mod cache;
 pub mod generated;
 pub(crate) mod git;
+mod moved;
 mod trust;
 
 use git::git;
+pub(crate) use moved::{moved, wait_moved};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -105,6 +107,7 @@ fn save(root: &Path, state: &State) -> Result<()> {
     file.write_all(&serde_json::to_vec_pretty(state)?)?;
     file.sync_all()?;
     fs::rename(staged, root.join("state.json"))?;
+    moved();
     Ok(())
 }
 fn new_inventory() -> Result<String> {

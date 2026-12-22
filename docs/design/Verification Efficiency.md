@@ -25,20 +25,17 @@ The current workflow already caches Cargo artifacts and package downloads, and L
 
 The [runner](../../tools/xtask/main.rs) checks generated files before starting the [independent model and build checks](<reviews/Local Verification.md>).
 On a 36-CPU Linux host, one isolated run spent 276 seconds in the workspace command tests and another 252 seconds in Playwright.
-The local runner builds and checks the web application before overlapping Playwright with the Rust tests.
-The Rust tests run in [two launchers](<reviews/Local Verification.md#two-rust-launchers>) that share the same thread budget.
+The local runner builds and checks the web application before the Rust and browser tests, which then run as [separate checks](<reviews/Local Verification.md#one-launcher-for-each-check>) from one queue.
 Playwright reads the host debug executable and built assets while Cargo targets the explicit host triple in a separate output directory.
-Both runners finish before the native observer rebuilds the shared dashboard.
-Either failure fails verification.
-The [local budget](<reviews/Local Verification.md#local-test-threads>) reserves four workers for Playwright.
-With at least ten available CPUs, the Rust harness gets the remainder up to twelve threads. This counts test workers. Each can launch more processes.
-With fewer CPUs or an unavailable count, the suites run in sequence with the usual six Rust threads.
-Use an explicit `RUST_TEST_THREADS` setting to keep the suites serial on a constrained host.
+The native daemon builds beside the tests, and its observers run after both.
+Any failure fails verification, after every other check has finished.
+The [budget](<reviews/Local Verification.md#shares-of-a-lane>) comes from the proven worker counts: four browser workers and the remaining CPUs, up to twelve, for Rust.
+With fewer than ten CPUs, an unavailable count or an explicit `RUST_TEST_THREADS`, the preparation is serial and that setting, or six, limits the checks that run at once.
 The total includes the work before and after both suites, so adding individual phase times would double count the overlap.
 
 ## Machine-wide verification lanes
 
-The accepted CPU-fit rule above is local to one process: it sizes Rust test threads and browser workers and explicitly does not cap a whole execution or its memory. Separate checkouts run by the same OS account on one machine shared nothing, so five complete runs could each apply that rule to the whole host budget and exceed it together.
+The accepted CPU-fit rule above is local to one process: it sizes the Rust and browser budget and explicitly does not cap a whole execution or its memory. Separate checkouts run by the same OS account on one machine shared nothing, so five complete runs could each apply that rule to the whole host budget and exceed it together.
 The [Linux admission boundary](../../tools/xtask/verify.rs) now reads the machine's online CPUs, keeps up to four CPUs outside verification when that does not reduce the number of ten-CPU lanes, and divides the rest into disjoint lanes.
 The lane count comes from those CPUs, so a 36-CPU host has lanes 0-10, 11-21 and 22-31 with CPUs 32-35 outside verification; a 20-CPU host has two lanes of ten; a ten-CPU host keeps its one ten-CPU lane; and a two-CPU host has one lane and retains the other CPU for interactive work.
 A run waits for one lane lock in the user's persistent per-account directory, which separates same-account deployments from other OS accounts on the host, then restricts itself to the intersection of that lane and any CPU affinity it inherited.

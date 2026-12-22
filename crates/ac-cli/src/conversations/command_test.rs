@@ -1,3 +1,6 @@
+#[path = "../testing/executable.rs"]
+mod executable;
+
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 

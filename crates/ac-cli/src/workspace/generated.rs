@@ -289,11 +289,11 @@ pub fn recover_worker_route(worker: bool, scope_matches: bool, ended: bool, late
     ((worker && scope_matches) && ended) && !later_assignment
 }
 
-/// A return is valid only for the session and route generation the caller observed.
+/// A return is valid only for the observed session and route generation, never for work that session is itself running.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn return_route(same_session: bool, same_generation: bool) -> bool {
-    same_session && same_generation
+pub fn return_route(same_session: bool, same_generation: bool, own_running: bool) -> bool {
+    (same_session && same_generation) && !own_running
 }
 
 /// An assignment observed at or below the current generation commits on the current one, so a return in between does not reject it.
@@ -878,7 +878,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "session_actor" => session_actor(&<String>::read(&args[0]), Case::read(&args[1])).show(),
         "acting_stands" => acting_stands(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "recover_worker_route" => recover_worker_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "return_route" => return_route(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "return_route" => return_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "assign_wins" => assign_wins(Case::read(&args[0]), Case::read(&args[1])).show(),
         "seat_assign_allowed" => seat_assign_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "granted" => granted(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
