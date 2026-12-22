@@ -70,14 +70,7 @@ pub fn project(
             })
         })
         .collect::<Result<_>>()?;
-    let mut receivers: Vec<Observation> = journal::store::query(
-        db,
-        "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
-        [session],
-    )?;
-    for seen in &mut receivers {
-        seen.label = generated::receiver_label(seen.receiver);
-    }
+    let mut receivers = receivers_of(db, session)?;
     let only = only
         .map(|only| only.reached(db, &receivers, every))
         .transpose()?
@@ -87,10 +80,7 @@ pub fn project(
         history: false,
     });
     let pending = pending_for(db, session, every, only, false, detail, |thread, id| {
-        if threads::held(db, thread)? == 0 {
-            return Ok(None);
-        }
-        Waiting::read(db, thread, id)?.due_at(db)
+        due(db, thread, id)
     })?;
     for seen in &mut receivers {
         let refusal = refusing_now(db, seen)?;
@@ -103,6 +93,36 @@ pub fn project(
         receivers,
         pending,
         prior_main,
+    })
+}
+
+fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observation>> {
+    let mut receivers: Vec<Observation> = journal::store::query(
+        db,
+        "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
+        [session],
+    )?;
+    for seen in &mut receivers {
+        seen.label = generated::receiver_label(seen.receiver);
+    }
+    Ok(receivers)
+}
+
+fn due(db: &Connection, thread: &str, session: &str) -> Result<Option<String>> {
+    if threads::held(db, thread)? == 0 {
+        return Ok(None);
+    }
+    Waiting::read(db, thread, session)?.due_at(db)
+}
+
+pub fn waiting_for<C>(db: &Connection, session: &str, every: &[Thread<C>]) -> Result<Projection> {
+    let id = Some(session);
+    Ok(Projection {
+        receivers: receivers_of(db, id)?,
+        pending: pending_for(db, id, every, None, false, false, |thread, id| {
+            due(db, thread, id)
+        })?,
+        ..Default::default()
     })
 }
 

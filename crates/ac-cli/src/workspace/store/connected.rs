@@ -123,6 +123,8 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             tx,
             &reviewers,
         )?;
+        let known = (every.as_slice(), questions.as_slice());
+        stopped(tx, root, &mut goals, known, &journal, &interpretations)?;
         let only = [id.to_owned()].into();
         let within = delivery::Within {
             threads: &only,
@@ -160,4 +162,36 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             "recent_proposals":recent
         }}))
     })
+}
+
+fn stopped<C>(
+    tx: &rusqlite::Connection,
+    root: &Path,
+    goals: &mut [board::Goal],
+    (every, asked): (&[Thread<C>], &[QuestionView]),
+    journal: &journal::types::Journal,
+    interpretations: &[Value],
+) -> Result<()> {
+    let made = |task: &str| {
+        let mut records = interpretations.iter();
+        records.any(|i| i["kind"] == "work" && i["object"] == task)
+    };
+    let mut delivery = delivery::Projection::default();
+    let tasks = journal.tasks.iter().filter(|t| made(&t.id));
+    let owners: std::collections::BTreeSet<_> = tasks
+        .filter_map(|t| {
+            let current = t.current_sortie.as_ref()?;
+            let sortie = t.sorties.iter().find(|s| &s.id == current)?;
+            Some(sortie.owner.as_str())
+        })
+        .collect();
+    for owner in owners {
+        let own = delivery::waiting_for(tx, owner, every)?;
+        delivery.receivers.extend(own.receivers);
+        delivery.pending.extend(own.pending);
+    }
+    let works = goals.iter_mut().flat_map(|g| &mut g.work);
+    let works = works.filter(|w| made(&w.task));
+    let delays = worker::holdings::blockers(root, journal);
+    board::stops(tx, works, every, journal, asked, &delivery, delays)
 }
