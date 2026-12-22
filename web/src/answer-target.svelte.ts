@@ -137,7 +137,7 @@ export class AnswerTarget {
       this.returned = !this.id && !!(left?.body.trim() || left?.images.length || this.source().outbox.items.length);
     }
   }
-  returnedWords() { if (this.problem === unsaved) this.problem = ''; }
+  saved() { if (this.problem === unsaved) this.problem = ''; }
   leave() {
     this.calm();
     if (this.id && !this.left(this.id)) sessionStorage.removeItem(memory(this.source().thread));

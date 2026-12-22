@@ -184,7 +184,7 @@
   const actor = $derived(outbox.actor);
   const key = $derived(decision?.key() ?? composeKey(actor, context));
   const upload = $derived(uploads.get(key)), uploading = $derived(!!upload?.total);
-  const lost = $derived(uploading ? 'An image was still uploading when this page closed. Attach it again.' : (upload?.unseen && upload.problem) || undefined);
+  const lost = $derived(uploading ? 'An image was still uploading when this page closed. Attach it again.' : (upload?.kept && upload.problem) || undefined);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
   const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
   const ready = $derived(loaded && !uploading && (!!body.trim() || !!composing || images.length > 0));
@@ -208,7 +208,7 @@
     try {
       const raw = record(key, actor);
       const draft = read(key, actor, raw), held = draft.keeping;
-      if (draft.lost && !uploads.has(key)) uploads.set(key, { index: 0, total: 0, problem: draft.lost, unseen: true });
+      if (draft.lost && !uploads.has(key)) uploads.set(key, { index: 0, total: 0, problem: draft.lost, kept: true });
       const writing = held && outbox.writes.get(held.id);
       const left = writing ? draft : wordsOf(draft, recorded(outbox));
       body = left.body;
@@ -315,7 +315,7 @@
   async function finish(held: Held, writing: Promise<boolean>) {
     const from = visit, kept = await writing;
     if (!loaded || visit !== from) return kept;
-    keeping = null;
+    keeping = null; decision?.saved();
     if (kept) removed = null;
     else {
       keyboard?.clearActiveChars();
@@ -329,7 +329,6 @@
       }
       images = [...held.images, ...images];
       failed = refused();
-      decision?.returnedWords();
     }
     // Settling a Write resumed by an unedited editor is still restoration, so it keeps the same check.
     if (resumed === held) { if (restored) Object.assign(restored, { body: shown, images, keeping, failed }); resumed = null; }

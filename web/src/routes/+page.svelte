@@ -19,7 +19,7 @@
   import Sidebar, { type RailPanel } from '../Sidebar.svelte';
   import RailPanelView from '../RailPanel.svelte';
   import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
-  import QuestionCard from '../QuestionCard.svelte'; import { chosen } from '../answer-target.svelte.ts'; import { forgetHeld, spend } from '../drafts.svelte.ts';
+  import QuestionCard from '../QuestionCard.svelte'; import { chosen } from '../answer-target.svelte.ts'; import { composing, forgetHeld, spend } from '../drafts.svelte.ts';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
@@ -35,7 +35,7 @@
   import { downloadWiki, publication } from '../wikiLinks.ts'; import { identityReader } from '../identity.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
   import { asksOf, boardKeyOf, carry, heldBy, nextThread, lacking, scopeHeaders, type Held, scopeOfPath, stillBuilding, threadOfPath, type Intent } from '../boardScope.ts';
-  import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Sent, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
+  import { workspaceAccessKey, actorName, addressOf, isFirst, isScreen, keyOfTarget, mergeScreen, screenHeaders, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Sent, type Target, type Workspace, cachedRead, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide)); setContext('connected', () => connected);
   let data = $state.raw<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.

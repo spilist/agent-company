@@ -4,7 +4,6 @@ import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 import { mergeDecisions, mergeQuestion, mergeWikiRow } from './screenMerge.ts';
 import type { GoalOutcome } from './outcome.ts';
-import { unsent } from './drafts.svelte.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
@@ -311,11 +310,6 @@ export function cachedRead(url: (id: string) => string, token: () => string, fai
   };
 }
 export const narrow = () => !matchMedia('(min-width: 900px)').matches;
-/** Whether a composer keeps text on this device for the identity, under the keys Composer gives it. */
-export function composing(actor: string) {
-  try { return Object.keys(localStorage).some(key => !key.includes('.report.') && unsent(key, actor) && (actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`))); }
-  catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
-}
 
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at?: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Receiver { refused?: DeliveryAttempt['messages']; session: string; receiver: string; label: string; detail: string; action?: string; blocked?: boolean; observed_at: string }

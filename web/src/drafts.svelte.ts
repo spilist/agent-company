@@ -5,7 +5,7 @@ export type Words = { body: string; images: ImageRef[] };
 export type Held = Words & { id: string };
 export type Kept = Words & { keeping?: Held; lost?: string; failed?: string };
 type Input = { count: () => number; add: (image: ImageRef) => void; spend: (sent: Omit<Sent, 'key'>, done?: boolean) => void };
-type Upload = { index: number; total: number; problem: string; unseen?: boolean };
+type Upload = { index: number; total: number; problem: string; kept?: boolean };
 
 export const composeKey = (actor: string, context: string) => actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${actor}.${context}`;
 const answers = 'ac.answer.';
@@ -28,7 +28,8 @@ export function read(key: string, actor: string, stored = record(key, actor)): K
 export function readable(key: string, actor: string) {
   try { return read(key, actor); } catch { return; }
 }
-export function keep(key: string, actor: string, { body, images, keeping, lost, failed }: Kept) {
+export function keep(key: string, actor: string, { body, images, keeping, lost, failed: reason }: Kept) {
+  const failed = body || images.length || keeping ? reason : undefined;
   const [apart, held] = beside(key, actor);
   if (apart && held) {
     put(key, body);
@@ -55,6 +56,11 @@ export function unsent(key: string, actor: string, known: (id: string) => boolea
   if (!kept) return true;
   const { body, images } = words(kept, known);
   return !!body.trim() || images.length > 0;
+}
+/** Whether a composer keeps text on this device for the identity, under the keys Composer gives it. */
+export function composing(actor: string) {
+  try { return Object.keys(localStorage).some(key => !key.includes('.report.') && unsent(key, actor) && (actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`))); }
+  catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
 }
 export function lostImage(key: string, actor: string) {
   saw();
@@ -95,7 +101,7 @@ export function spend({ key, ...sent }: Sent, actor: string) {
 }
 export async function attach(key: string, actor: string, files: File[], upload: (file: File) => Promise<ImageRef>) {
   const total = files.length;
-  let index = 0, problem = '';
+  let index = 0, problem = '', cut = false;
   try {
     for (const file of files) {
       uploads.set(key, { index: ++index, total, problem });
@@ -104,9 +110,9 @@ export async function attach(key: string, actor: string, files: File[], upload: 
       if (input) input.add(image);
       else { const kept = read(key, actor); keep(key, actor, { ...kept, images: [...kept.images, image] }); }
     }
-  } catch (e) { problem = e instanceof TypeError ? 'An image did not reach the workspace. Attach it again.' : e instanceof Error ? e.message : String(e); }
+  } catch (e) { cut = e instanceof TypeError; problem = e instanceof TypeError ? 'An image did not reach the workspace. Attach it again.' : e instanceof Error ? e.message : String(e); }
   const unseen = !inputs.has(key), kept = unseen ? readable(key, actor) : undefined;
   if (kept) keep(key, actor, { ...kept, lost: problem || undefined });
-  if (problem) uploads.set(key, { index: 0, total: 0, problem, unseen });
+  if (problem) uploads.set(key, { index: 0, total: 0, problem, kept: unseen || cut });
   else uploads.delete(key);
 }
