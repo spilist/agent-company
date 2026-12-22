@@ -28,11 +28,14 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
             .as_str()
             .is_some_and(|state| matches!(state, "waiting" | "yours" | "stale"))
     };
+    let owed = value["owed_replies"].as_array().into_iter().flatten();
+    let proposed = owed.filter(|row| !row["goal_proposal"].is_null());
     let asked: BTreeSet<String> = value["questions"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|row| unanswered(row))
+        .chain(proposed)
         .filter_map(|row| row["thread"].as_str().map(str::to_owned))
         .collect();
     let mut replaced = BTreeSet::new();
@@ -80,7 +83,12 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
     }
     let held = |row: &Value| row["thread"].as_str().is_some_and(|id| rows.contains(id));
     keep(&mut value["comments"], &held);
-    keep(&mut value["owed_replies"], &|row| within(row, "thread"));
+    let owed = value["owed_replies"].as_array().map_or(0, Vec::len);
+    keep(&mut value["owed_replies"], &|row| {
+        within(row, "thread") || !row["goal_proposal"].is_null()
+    });
+    let kept = value["owed_replies"].as_array().map_or(0, Vec::len);
+    value["owed_replies_elsewhere"] = (owed - kept).into();
     keep(&mut value["frames"], &held);
     keep(&mut value["delivery"]["attempts"], &|row| {
         within(row, "thread")

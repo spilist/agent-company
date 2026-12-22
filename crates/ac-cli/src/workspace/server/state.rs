@@ -410,7 +410,7 @@ pub(super) async fn snapshot(
     }
     let known = known.map(str::to_owned);
     let turn = match kind {
-        "first" | "board" => Some(app.views.turn().await),
+        "first" | "board" => Some(app.views.turn(kind).await),
         _ => None,
     };
     let (tag, view) = blocking_value(move || {

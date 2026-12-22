@@ -140,3 +140,47 @@ fn a_board_read_with_any_other_parameter_is_built_in_its_turn_like_the_plain_one
         }
     }
 }
+
+#[test]
+fn a_refresh_is_answered_from_the_kept_view_and_only_a_reader_of_gzip_gets_gzip() {
+    let w = Workspace::new();
+    start(&w);
+    let refresh = [("ac-view", "board"), ("ac-refresh", "1")];
+    let gzip = [refresh[0], refresh[1], ("accept-encoding", "gzip")];
+    let mut packed = with_headers(&w, "commander", "state", &gzip);
+    assert_eq!(packed.headers()["content-encoding"], "gzip");
+    let tag = packed.headers()["etag"].clone();
+    let packed = packed.body_mut().read_to_vec().unwrap();
+    let mut again = with_headers(&w, "commander", "state", &gzip);
+    assert_eq!(again.headers()["etag"], tag);
+    assert_eq!(again.body_mut().read_to_vec().unwrap(), packed);
+}
+
+#[test]
+fn a_long_conversation_opens_with_its_newest_messages_and_twice_the_budget() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    for n in 0..30 {
+        let body = format!("{n} {}", "x".repeat(10_000));
+        let command = json!({"operation":"comment","thread":thread,"body":body});
+        w.apply(&format!("long-{n:02}"), "worker-a", command);
+    }
+    let screen = super::cursor::screen_poll(&w, &thread, None, None);
+    let held: Vec<usize> = screen["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["preview"] != true)
+        .filter_map(|row| row["id"].as_str()?.strip_prefix("long-")?.parse().ok())
+        .collect();
+    assert_eq!(screen["screen_pending"], true);
+    assert!(
+        (24..30).all(|n| held.contains(&n)),
+        "newest first: {held:?}"
+    );
+    assert!(
+        (0..5).all(|n| held.contains(&n)),
+        "then the oldest: {held:?}"
+    );
+    assert!((11..=13).contains(&held.len()), "128 KiB: {held:?}");
+}

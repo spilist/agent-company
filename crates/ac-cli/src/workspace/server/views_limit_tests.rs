@@ -60,8 +60,9 @@ fn different_views_share_one_small_limit_of_builds_and_a_waiting_build_is_joined
 }
 
 #[test]
-fn eight_hung_builds_are_the_most_and_kept_boards_still_answer() {
+fn hung_builds_stop_at_a_limit_and_kept_boards_still_answer() {
     run_test(async {
+        let most = MAX_BUILDS + MAX_LATE;
         let mut views = limits(Duration::ZERO, Duration::from_secs(4));
         let inner = Arc::get_mut(&mut views.0).unwrap();
         (inner.drawn, inner.grace) = (Duration::from_millis(300), Duration::ZERO);
@@ -79,10 +80,11 @@ fn eight_hung_builds_are_the_most_and_kept_boards_still_answer() {
                 )
             })
             .collect();
-        fake.built(2 + 2 * MAX_BUILDS).await;
+        fake.built(2 + most).await;
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(fake.builds.load(SeqCst), 2 + 2 * MAX_BUILDS);
+        assert_eq!(fake.builds.load(SeqCst), 2 + most);
         assert_eq!(fake.read("first").await, Ok((1, true)));
+        fake.built(2 + most + 1).await;
         let polled = fake.ask("board", Some("\"1\""), Wait::Held).await;
         assert_eq!(polled.unwrap(), Ok((1, true)));
         let waiting: Vec<String> = lock(&fake.views.0)
@@ -90,16 +92,67 @@ fn eight_hung_builds_are_the_most_and_kept_boards_still_answer() {
             .filter(|(key, slot)| key.starts_with("hung") && slot.flights[0].queued.is_some())
             .map(|(key, _)| key.clone())
             .collect();
-        assert_eq!(waiting.len(), 12 - 2 * MAX_BUILDS);
+        assert_eq!(waiting.len(), 12 - most);
         hung.remove(&waiting[0]).unwrap().abort();
         until(|| !lock(&fake.views.0).contains_key(&waiting[0])).await;
-        for _ in 0..hung.len() {
+        for _ in 0..=hung.len() {
             fake.free();
         }
         for reader in hung.into_values() {
             assert_eq!(reader.await.unwrap(), Ok((2, false)));
         }
-        assert_eq!(fake.builds.load(SeqCst), 2 + 11);
+        assert_eq!(fake.builds.load(SeqCst), 2 + 11 + 1);
+    });
+}
+
+#[test]
+fn a_full_queue_of_boards_does_not_hold_the_first_view() {
+    run_test(async {
+        let fake = Fake::new(limits(LONG, MAX_STALE), true, 0);
+        let ask = |n: usize| fake.ask(&format!("cold {n}"), None, Wait::Held);
+        let boards: Vec<_> = (0..MAX_BUILDS + 6).map(ask).collect();
+        until(|| lock(&fake.views.0).len() == boards.len()).await;
+        fake.built(MAX_BUILDS).await;
+        let first = fake.ask("first commander", None, Wait::Held);
+        fake.built(MAX_BUILDS + 1).await;
+        let slots = || {
+            lock(&fake.views.0)["first commander"].flights[0]
+                .queued
+                .is_none()
+        };
+        assert!(slots(), "the first view waited behind the boards");
+        for _ in 0..=boards.len() {
+            fake.free();
+        }
+        for reader in boards.into_iter().chain([first]) {
+            reader.await.unwrap().unwrap();
+        }
+    });
+}
+
+#[test]
+fn a_busy_view_gives_its_turn_to_the_queue_before_it_builds_again() {
+    run_test(async {
+        let fake = Fake::new(limits(Duration::ZERO, MAX_STALE), true, 0);
+        let others = MAX_BUILDS as u32 - 1;
+        let _busy = fake.views.0.builds.clone().acquire_many_owned(others).await;
+        let first = fake.ask("busy", None, Wait::Held);
+        fake.built(1).await;
+        let cold = fake.ask("cold", None, Wait::Held);
+        until(|| lock(&fake.views.0).contains_key("cold")).await;
+        fake.state.store(2, SeqCst);
+        let second = fake.ask("busy", None, Wait::Fresh);
+        until(|| lock(&fake.views.0)["busy"].requested == 2).await;
+        for _ in 0..2 {
+            fake.free();
+        }
+        first.await.unwrap().unwrap();
+        let cold = tokio::time::timeout(Duration::from_secs(10), cold).await;
+        let cold = cold.expect("the busy view kept its turn");
+        assert_eq!(cold.unwrap(), Ok((2, false)));
+        assert!(!second.is_finished(), "the busy view kept its turn");
+        fake.free();
+        assert_eq!(second.await.unwrap(), Ok((2, false)));
     });
 }
 
