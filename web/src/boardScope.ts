@@ -39,10 +39,10 @@ export type Held = Record<string, string>;
 export function heldBy(before: Held, answer: Workspace, screen: boolean, selected: string): Held {
   const of = (rows: Workspace['threads']) => Object.fromEntries(rows.map(t => [t.id, t.coverage.digest]));
   if (!screen) return of(answer.threads);
-  return answer.screen_pending ? before : { ...before, ...of(answer.threads.filter(t => t.id === selected)) };
+  return { ...before, ...answer.screen_pending ? { [selected]: '' } : of(answer.threads.filter(t => t.id === selected)) };
 }
 const lacks = (held: Held, data: Workspace) => {
-  const cut = new Set([...data.comments.filter(c => c.preview), ...data.wiki.publications.filter(unsent)].map(row => row.thread));
+  const cut = new Set([...data.comments.filter(c => c.preview), ...data.wiki.publications.filter(unsent), ...data.wiki.proposals.filter(p => !p.reviews)].map(row => row.thread));
   return (t: Workspace['threads'][number]) => held[t.id] !== t.coverage.digest || cut.has(t.id);
 };
 export function nextThread(data: Workspace, held: Held, selected: string, spanning: boolean, search: URLSearchParams): string {
@@ -53,7 +53,8 @@ export function nextThread(data: Workspace, held: Held, selected: string, spanni
   const lacking = data.threads.filter(lacks(held, data));
   return lacking.some(t => t.id === shown) ? shown : lacking[0]?.id ?? shown;
 }
-export const partial = (held: Held, data: Workspace) => data.threads.some(lacks(held, data));
+export const lacking = (held: Held, data: Workspace) => new Set(data.threads.filter(lacks(held, data)).map(t => t.id));
+export const covers = (data: Workspace, thread?: string) => thread ? !data.lacking?.has(thread) && (!data.scope || data.threads.some(t => t.id === thread)) : !data.scope && !data.lacking?.size;
 
 const over = <T extends { id: string }>(rows: T[], before: T[] = []) => { const ids = new Set(rows.map(row => row.id)); return [...rows, ...before.filter(row => !ids.has(row.id))]; };
 const calls = (t: Workspace['threads'][number]) => t.status.needs_me || t.status.also_needs_me;

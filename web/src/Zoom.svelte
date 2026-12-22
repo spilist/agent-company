@@ -28,7 +28,7 @@
     {#each goal.work as work, index (work.task)}
       <div class="work" data-phase={work.phase}>
         <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{index + 1}. {work.title}</b></button><span>{work.standing}{#if work.repository !== goal.repository}{` · in\u00a0${work.repository}`}{/if} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
-        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}{#if condition.text_preview}{" "}<span class="muted">Shortened here</span>{/if}</span></li>{/each}</ol>
+        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span>{#if condition.text_preview}<small class="muted">Shortened here</small>{/if}</li>{/each}</ol>
       </div>
     {/each}
     {#if products.length}
@@ -73,8 +73,8 @@
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .doing-open { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
   .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
-  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: var(--g2); align-items: baseline; }
-  .conds li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; gap: var(--g2); align-items: baseline; }
+  .conds li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
   .products li { overflow-wrap: anywhere; min-width: 0; }
   .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

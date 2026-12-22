@@ -65,8 +65,8 @@ test('report card shows one-line review status for its own commit', async ({ pag
   await card.locator('.note-content').click();
   await expect(pane.locator('.review-status')).toHaveText('Review: pass · review-head-a');
   // Knowledge names the commit each review read and its receipt, and marks a head the latest report no longer names.
-  data.wiki.proposals[0]!.reviews[0]!.receipt = 'review-head-a';
-  data.wiki.proposals[0]!.reviews.push({ ...data.wiki.proposals[0]!.reviews[0]!, id: 'older', context: 'older', commit: 'b'.repeat(40), receipt: 'review-head-b' });
+  data.wiki.proposals[0]!.reviews![0]!.receipt = 'review-head-a';
+  data.wiki.proposals[0]!.reviews!.push({ ...data.wiki.proposals[0]!.reviews![0]!, id: 'older', context: 'older', commit: 'b'.repeat(40), receipt: 'review-head-b' });
   data.wiki.proposals.push({ ...data.wiki.proposals[0]!, id: 'adopted' });
   data.wiki.publications = [{ id: 'article', thread: 'work', proposal: 'adopted', title: 'Published', head: true, current: true, observation: 'matching', html: '<p>Published text</p>', state: 'published', decisions: [], raised: [],
     status: 'Published', basis, authority: null, path: 'article.md', digest: 'digest', publisher: 'owner', prepared_at: '2026-12-09T00:00:00.000Z', progress: false, resolved_at: null, problem: null }];

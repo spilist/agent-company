@@ -1,7 +1,9 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
+  import Rest from './Rest.svelte';
+  import { covers } from './boardScope.ts';
   import { conversation } from './wikiLinks.ts';
-  import { isCut, placeOf, repositoryOf, type Question, type Workspace } from './workspace.ts';
+  import { askedOf, placeOf, repositoryOf, type Question, type Workspace } from './workspace.ts';
 
   let { data, root, repository, navigate }: {
     data: Workspace; root: string; repository: string;
@@ -22,7 +24,7 @@
         : q.state === 'withdrawn' ? q.withdrawal?.recorded_at : next?.recorded_at;
       const main = by && !q.recognition && answer?.actor === by && answer.main_at_write === true;
       const group = by === 'commander' ? 'Commander' : main ? 'Main' : '';
-      return [{ q, by, group, at, answer, next, source: conversation(data, root, q.thread, q.id) }];
+      return [{ q, by, group, at, answer, next, asked: askedOf(q, messages.get(q.id)), replacement: next && askedOf(next, messages.get(next.id)), covered: covers(data, q.thread), source: conversation(data, root, q.thread, q.id) }];
     }).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   });
   const hasMain = $derived(rows.some(row => row.group === 'Main'));
@@ -36,23 +38,23 @@
     </select>
   </label>
   {#if selected === 'Main'}<p class="muted">Only answers recorded as main when written. Older records may lack this detail.</p>{/if}
-  {#each rows.filter(row => selected === 'All' || row.group === selected) as { q, by, group, at, answer, next, source } (q.id)}
+  {#each rows.filter(row => selected === 'All' || row.group === selected) as { q, by, group, at, answer, next, asked, replacement, covered, source } (q.id)}
     <details>
       <summary>
         <span class="muted">{#if by}Answered by {group === 'Main' ? 'Main · ' : ''}{by === 'commander' ? 'Commander' : by}{:else if q.withdrawal}Withdrawn by {q.withdrawal.actor}{:else}Replaced by {next?.actor ?? 'unknown'}{/if}
-          · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if data.partial}Loading…{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
-        <span class="excerpt">{q.body}</span>
+          · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if !covered}<Rest {data} thread={q.thread} tag="span" />{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
+        <span class="excerpt">{asked}</span>
       </summary>
       {#if by}
         {#if q.recognition}
           <p class="prose"><strong>{q.recognition.choice}</strong> · recorded by {q.recognition.actor}</p>
           {#if q.recognition.rationale}<p class="prose">{q.recognition.rationale}</p>{/if}
         {/if}
-        {#if answer}<p class="prose">{answer.body}</p>{#if isCut(answer.body, answer.preview)}<p class="muted">The answer is shortened here.</p>{/if}{:else if data.partial}<p class="prose">Loading…</p>{:else}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
+        {#if answer}<p class="prose">{answer.body}</p>{:else if covered}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
       {:else if q.withdrawal}<p class="prose">{q.withdrawal.reason}</p>
-      {:else if next}<p class="prose">Replacement question · {next.body}</p>{#if isCut(next.body, next.body_preview)}<p class="muted">The replacement question is shortened here.</p>{/if}{/if}
-      {#if isCut(q.body, q.body_preview)}<p class="muted">The question is shortened here.</p>{/if}
-      {#if q.grounds}<p class="prose">Grounds · {q.grounds}</p>{#if isCut(q.grounds, q.grounds_preview)}<p class="muted">The grounds are shortened here.</p>{/if}{/if}
+      {:else if next}<p class="prose">Replacement question · {replacement}</p>{#if next.thread !== q.thread}<Rest {data} thread={next.thread} />{/if}{/if}
+      {#if q.grounds}<p class="prose">Grounds · {q.grounds}</p>{/if}
+      <Rest {data} thread={q.thread} />
       {#if source}<a href={source.href} onclick={event => navigate(event, source.href, q)}>Open in conversation ↗</a>{:else}<Notice id="decision-history-unavailable">Conversation unavailable</Notice>{/if}
     </details>
   {:else}

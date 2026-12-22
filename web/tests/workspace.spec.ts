@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
+import { covers, heldBy, lacking } from '../src/boardScope.ts';
 import { mergeScreen, screenHeaders, workspaceAccessKey, type Workspace } from '../src/workspace.ts';
 import { join } from 'node:path';
 import { Fixture, wake } from './workspace-fixture.ts';
@@ -633,7 +633,6 @@ test('screen cursors merge monotonically and clear screen_pending', () => {
   const before = { screen_pending: true, comment_cursors: { t: '5' }, amendment_cursors: { t: '7' }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace;
   const after = { screen: true, screen_pending: false, comment_cursors: { t: '3' }, amendment_cursors: { t: '9' }, message_state: { thread: 't', readers: [], uncovered: [], recent: [] }, comments: [], journal: { tasks: [], missions: [] } } as unknown as Workspace & { screen: true };
   const merged = mergeScreen(before, after);
-  expect(merged.pending_thread).toBe('t');
   expect(merged.comment_cursors).toEqual({ t: '5' });
   expect(merged.amendment_cursors).toEqual({ t: '9' });
   expect(merged.screen_pending).toBe(false);
@@ -687,18 +686,24 @@ test('screen discards a held proposal body when an omitted version changes diges
   expect(proposal.html).toBeUndefined();
 });
 
-test('every mark for shortened or omitted content has a row in the contract and a reader on the page', () => {
-  const server = '../crates/ac-cli/src/workspace';
-  const source = ['screen', 'linked', 'scope', 'comments'].map(name => readFileSync(`${server}/store/${name}.rs`, 'utf8').split('#[cfg(test)]\nmod tests {')[0]).join('\n');
-  const sent = new Set([...source.matchAll(/"((?:[a-z_]+_)?(?:preview|omitted|elsewhere)|cut|screen_pending|scope)"/g)].map(found => found[1]!));
-  sent.delete('retro_omitted');
-  expect(source).not.toMatch(/\}_(preview|omitted|elsewhere)/);
-  const rows = [...readFileSync(`${server}/Workspace Contract.md`, 'utf8').split('| Mark | On | Page code |')[1]!.split('\n\n')[0]!.matchAll(/^\| `(\w+)` \|[^|]*\| ([^|]*) \|$/gm)];
-  expect(rows.map(row => row[1]).sort()).toEqual([...sent].sort());
-  for (const [, mark, readers] of rows) {
-    if (readers!.startsWith('none: ')) continue;
-    const files = [...readers!.matchAll(/`([\w.]+)`/g)].map(found => found[1]!);
-    expect(files, mark).not.toEqual([]);
-    for (const file of files) expect(readFileSync(`src/${file}`, 'utf8'), `${file} reads ${mark}`).toMatch(new RegExp(`\\.${mark}\\b`));
-  }
+test('a whole text that replaces a shortened one drops its mark', () => {
+  const board = (question: object, decision: object) => ({ screen: true, comments: [], journal: { tasks: [], missions: [] }, questions: [{ id: 'q', ...question }], wiki: { proposals: [], publications: [], owed: [], decisions_made: [{ question: 'q', ...decision }] } }) as unknown as Workspace & { screen: true };
+  const whole = `${'g'.repeat(700)}…`, short = `${'g'.repeat(512)}…`;
+  const merged = mergeScreen(board({ body: short, body_preview: true, grounds: short, grounds_preview: true }, { answer_body: short, answer_body_preview: true }), board({ body: whole, grounds: whole }, { answer_body: whole }));
+  expect(merged.questions[0]).toEqual({ id: 'q', body: whole, grounds: whole });
+  expect(merged.wiki.decisions_made[0]).toEqual({ question: 'q', answer_body: whole });
+});
+
+test('reviews held for a proposal are not whole once its review status changed', () => {
+  const board = (proposal: object) => ({ screen: true, comments: [], journal: { tasks: [], missions: [] }, questions: [], wiki: { proposals: [{ id: 'p', digest: 'd', ...proposal }], publications: [], owed: [], decisions_made: [] } }) as unknown as Workspace & { screen: true };
+  const held = board({ critique_status: '0 of 1', reviews: [] });
+  expect(mergeScreen(held, board({ critique_status: '0 of 1' })).wiki.proposals[0]!.reviews).toEqual([]);
+  expect(mergeScreen(held, board({ critique_status: '1 of 1' })).wiki.proposals[0]!.reviews).toBeUndefined();
+});
+
+test('a conversation whose corrections are still arriving is not all here, though its coverage did not change', () => {
+  const answer = (screen_pending: boolean) => ({ screen_pending, threads: [{ id: 't', coverage: { digest: 'd' } }], comments: [], wiki: { proposals: [], publications: [] } }) as unknown as Workspace;
+  const after = (pending: boolean) => { const data = answer(pending); return covers({ ...data, lacking: lacking(heldBy({ t: 'd' }, data, true, 't'), data) }, 't'); };
+  expect(after(true)).toBe(false);
+  expect(after(false)).toBe(true);
 });

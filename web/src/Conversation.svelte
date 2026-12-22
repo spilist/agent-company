@@ -6,6 +6,7 @@
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
+  import { covers } from './boardScope.ts';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
   import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
@@ -74,7 +75,7 @@
   {/if}
 {/snippet}
 <section aria-label="Conversation" class="conversation">
-  {#if !outgoing.length && !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
+  {#if covers(data, thread.id) && !outgoing.length && !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each entries as entry (entry.key)}
     {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} {controls} editing={editing === entry.value.id} />{:else}
     {@const question = entry.kind === 'message' ? data.questions.find(q => q.id === entry.value.id) : undefined}

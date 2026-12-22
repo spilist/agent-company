@@ -13,6 +13,8 @@
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
+  import Rest from './Rest.svelte';
+  import { covers } from './boardScope.ts';
   import LinkedText from './LinkedText.svelte';
   import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
@@ -72,7 +74,7 @@
     if (!visibleReady || digest === undefined || revision === undefined) return;
     if (active) acknowledge(); else firstOpen = false;
   });
-  const filling = $derived((data.screen_pending === true && (data.pending_thread ?? thread.id) === thread.id) || data.comments.some(c => c.thread === thread.id && c.preview === true));
+  const filling = $derived(!covers(data, thread.id));
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
   let pane: HTMLElement;
@@ -126,7 +128,7 @@
       {#each tasks as one (one.id)}
         {@const taskRepo = data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.repository ?? repo}
         <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
-          {#if !one.reports.length}<p class="muted">No report yet.</p>{/if}
+          {#if !one.reports.length && !filling}<p class="muted">No report yet.</p>{/if}
           {#each [...one.reports].reverse() as card (card.id)}
             {@const state = preview(card.commit)}
             {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
@@ -168,7 +170,7 @@
   {#if mode === 'conversation' && !live && (unread || outgoing.length)}
     <div class="jump"><Notice id="thread-jump" tag="span"><button onclick={() => reader.jump()}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></Notice></div>
   {:else if mode === 'conversation' && filling}
-    <div class="jump filling"><Notice id="thread-filling" tag="span">Loading the rest of this conversation…</Notice></div>
+    <div class="jump filling"><Rest {data} thread={thread.id} tag="span" /></div>
   {/if}
   </div>
   <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />

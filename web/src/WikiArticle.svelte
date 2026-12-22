@@ -7,8 +7,10 @@
   import { publicationLabel, rememberReading } from './publicationReading.ts';
   import ReviewEvidence from './ReviewEvidence.svelte';
   import Notice from './Notice.svelte';
+  import Rest from './Rest.svelte';
+  import { covers } from './boardScope.ts';
   import { conversation, publication, wikiAddress, wikiSource } from './wikiLinks.ts';
-  import { isCut, type Workspace } from './workspace.ts';
+  import type { Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
     root: string; data: Workspace | null; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
       url: URL; origin?: 'Files' | 'Links' | 'Back'; depth: number; links: ReturnType<typeof readerLinks>; token: string; boardFailed: boolean; loadImage: (id: string) => Promise<string>; ready: (el: HTMLElement) => void | (() => void);
@@ -162,7 +164,7 @@
   {:else if reader && data && query?.has('read')}
     <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} links={reader.links} loadImage={reader.loadImage} /></article>
   {:else if page?.observation === 'matching' && page.html == null}
-    <Notice id="wiki-loading" class="wiki-status">Loading…</Notice>
+    {#if data && !covers(data, page.thread)}<Rest {data} thread={page.thread} />{:else}<Notice id="wiki-loading" class="wiki-status">Loading…</Notice>{/if}
   {:else if data && page}
     <article class="publication" aria-label="Published conclusion" tabindex="-1" {@attach reader?.ready}>
       {#if full && page.head}
@@ -180,14 +182,14 @@
               {@const source = conversation(data, root, decision.thread, decision.question)}
               <div class="answer">
                 <strong>{#if source}<a data-reader={full ? true : undefined} data-sveltekit-reload href={full ? readDecision(root, decision.question) : source.href}>{decision.question_body}</a>{:else}{decision.question_body}{/if}</strong>
-                {#if isCut(decision.question_body, decision.question_body_preview)}<p class="muted">The question is shortened here.</p>{/if}
-                <p>{decision.answer_body}</p>{#if isCut(decision.answer_body, decision.answer_body_preview)}<p class="muted">The answer is shortened here.</p>{/if}
+                <p>{decision.answer_body}</p>
               </div>
             {/each}
           </section>
         {/if}
       {:else}<p>The file no longer matches the reviewed conclusion.</p>{/if}
       {#if page.problem}<Notice id="wiki-page-problem">{page.problem}</Notice>{/if}
+      {#if full}<Rest {data} thread={page.thread} />{/if}
       <details><summary>Adoption evidence</summary>{#if full && page.head}<p>{page.status}</p>{/if}<p>Published by {page.publisher} · {page.basis ? `covers ${page.basis.coverage.count} messages` : 'Coverage unknown'}</p><p>Original authority: {page.authority?.kind ?? 'Legacy record'} {page.authority?.id ?? ''}</p><code>{page.path}</code><code>{page.digest}</code><ReviewEvidence {data} proposal={data.wiki.proposals.find(p => p.id === page.proposal)} /></details>
       <button disabled={disabled || page.observation !== 'matching'} onclick={() => void download(page.id, page.title)}>Download Markdown ↗</button>
     </article>
