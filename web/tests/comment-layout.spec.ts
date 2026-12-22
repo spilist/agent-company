@@ -724,8 +724,11 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await toAnswer(page);
       await write(page, 'Because');
       if (how === 'Send') { await hide(page); await toMessage(page); await message(page).fill('Because'); }
-      await expect(pane(page).getByRole('button', { name: how, exact: true })).toBeEnabled();
-      await twice(page, pane(page).getByRole('button', { name: how, exact: true }));
+      const pressed = pane(page).getByRole('button', { name: how, exact: true });
+      await expect(pressed).toBeEnabled();
+      // The keyboard has just moved the choices, and a choice counts only once it has stood still.
+      if (how === 'Later') await stood(pressed);
+      await twice(page, pressed);
       await quiet(page);
       expect(await said()).toEqual(['Alpha plan', how === 'Later' ? 'Later\n\nBecause' : 'Because']);
       expect((await f.state()).comments.filter(c => c.thread === other && c.actor === 'commander')).toHaveLength(1);
