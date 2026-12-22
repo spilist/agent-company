@@ -7,6 +7,8 @@ use std::fs;
 mod entry;
 #[path = "serial_queue/helpers.rs"]
 mod helpers;
+#[path = "serial_queue/install_failure.rs"]
+mod install_failure;
 #[path = "serial_queue/retired.rs"]
 mod retired;
 #[path = "serial_queue/screen.rs"]
@@ -317,7 +319,14 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         if clock.is_some() {
             save("inline", json!([{"id":42}]));
         }
+        let failing = turn == 2 && !close_first;
+        if failing {
+            install_failure::arm(&w);
+        }
         green(&merged);
+        if failing {
+            install_failure::recover(&w, &root, task, &merged);
+        }
         if let Some(path) = clock {
             twice(&root, "inline-reads");
             assert!(!path.exists());

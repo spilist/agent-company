@@ -8,7 +8,7 @@
 1	workspace/landing/github_publish.rs	runner error only, kept free of child output by runner_output_tests
 6	workspace/landing/github.rs	gh JSON parsed; errors are runner errors kept off shared text by runner_output_tests
 2	workspace/landing/handoff.rs	git stdout is only compared or tested for emptiness and stderr is discarded; the fetch error in the handoff text is a runner error
-4	workspace/landing/installer.rs	install unit output stays in its journal; status parsed to a fixed value
+5	workspace/landing/installer.rs	install unit output stays in its journal; status parsed to a fixed value; retry start checks only success
 1	workspace/landing/mod.rs	landing provider JSON parsed; errors are runner errors
 4	workspace/landing/serial.rs	stdout becomes 40-hex tree and head ids; errors are runner errors
 1	workspace/landing/share.rs	fetch result is a runner error only

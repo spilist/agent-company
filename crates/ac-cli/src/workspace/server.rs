@@ -125,6 +125,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
+        "schedules",
         1,
         state.clone(),
         "settle occurrences and run due schedules",
@@ -138,6 +139,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     every(
+        "retros",
         5,
         state.clone(),
         "write daily retros and watch linked issue comments",
@@ -159,6 +161,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .and_then(|value| value.parse().ok())
         .unwrap_or(5);
     every(
+        "logins",
         login_seconds,
         state.clone(),
         "resolve login decisions",
@@ -166,7 +169,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     );
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
-        std::thread::spawn(move || {
+        clock::named("panes", move || {
             loop {
                 app.watch.observe(&base);
                 std::thread::sleep(Duration::from_secs(2));
@@ -176,6 +179,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let perf_endpoint = local.clone();
     let mut idle_series = None;
     every(
+        "installations",
         2,
         state.clone(),
         "deliver installation evidence",
@@ -188,10 +192,15 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     clock::delivery(&state, overlord, local.clone());
     push::start(state.clone());
     let resume_endpoint = local.clone();
-    every(2, state.clone(), "resume waiting workers", move |store| {
-        super::worker::resume::configured(store, &resume_endpoint)
-    });
     every(
+        "resume",
+        2,
+        state.clone(),
+        "resume waiting workers",
+        move |store| super::worker::resume::configured(store, &resume_endpoint),
+    );
+    every(
+        "tailscale",
         2,
         state.clone(),
         "apply approved Tailscale access rules",
@@ -199,6 +208,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     );
     clock::landing(&state);
     every(
+        "seat",
         2,
         state.clone(),
         "start workers for fresh work",
@@ -331,7 +341,7 @@ async fn command(
     .await
 }
 
-fn refresh_markers(root: &Path, endpoint: &str, scope: Mark<'_>) -> Result<()> {
+fn refresh_markers(root: &Path, endpoint: &str, scope: Mark) -> Result<()> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let (_, marked) = super::delivery::mark(&db, root, endpoint, scope)?;
     if super::lifecycle::main_session(&db)?.is_some() && !marked {
