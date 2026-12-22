@@ -71,8 +71,7 @@ fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     std::fs::create_dir_all(root.join("bin")).unwrap();
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(root.join("bin/codex"), AGENT);
     std::fs::write(
         root.join("agents.json"),
         json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])

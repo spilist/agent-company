@@ -53,16 +53,10 @@ fn init_writes_one_file_and_check_names_each_drift_with_its_fix() {
     // host names.
     let bin = directory.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
-    std::fs::write(
+    crate::fixture::executable::script(
         bin.join("tailscale"),
         "#!/bin/sh\necho '{\"MagicDNSSuffix\":\"tailaaa.ts.net\",\"Self\":{\"HostName\":\"vinc\"}}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(
-        bin.join("tailscale"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    );
     let path = format!(
         "{}:{}",
         bin.display(),

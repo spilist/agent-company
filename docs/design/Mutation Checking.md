@@ -18,7 +18,7 @@ Here the [slot contract](<../../crates/ac-cli/src/slots/Slot Contract.md>) owns 
 Ceal runs a scheduled deeper check outside per-commit verification.
 Its coverage floor workflow (`ceal/.github/workflows/coverage-floor.yml`, line 10) uses a daily cron (`17 3 * * *`) declared as a scheduled deeper check exempt from per-commit parity, with the schedule recorded in `.agents/quality-adapter.yaml`.
 That separation is taken from it: the mutation run is a scheduled deeper check, not part of `cargo xtask verify`.
-Ac does not adopt the workflow shape, because the board lives on the loopback workspace and a hosted run cannot post its readings there.
+Ac does not adopt the hosted workflow: the whole check [ends in minutes here](#one-build-for-every-mutant), the board lives on the loopback workspace, and no credential of the workspace goes to GitHub.
 The daily job runs on the host that runs the controller, inside a disposable claimed work slot pinned to the merged revision, and posts `observe` readings itself.
 
 In this repository, reviewers already ran ad-hoc mutants in scratch copies and recorded survivors as findings.
@@ -48,6 +48,34 @@ The daily job is the smallest form of that audit that can run every day.
 | Whether the daily test review reads clear and whether its reviewed commit may advance | Lean | | `testReviewClear` and `testReviewAdvances` in the shared compare |
 | Listing test candidates, selecting a repeated source path and recording an advance in the registry | Handwritten | Reading git objects and writing the registry need file and process access | `each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_commit` and the retro command test |
 
+## One build for every mutant
+
+Until 2026-12-23 each mutant changed one line, rebuilt the library test and ran one test, one after another.
+The [switch](../../crates/ac-cli/src/mutation/switch.rs) now writes every mutant into the slot's generated files, builds once and starts one test process per mutant. `AC_MUTANT` chooses the mutant when the process starts.
+
+Measured on the same 36-core machine with other work running:
+
+| Way | Mutants | Wall | CPU |
+|---|---|---|---|
+| One build per mutant, 2026-12-22 run | 1,036 | 3 h 14 min | 4.5 h |
+| One build per mutant, 2026-12-23 run | 1,075 | 5 h 41 min | 8.8 h |
+| Two workers with their own targets | 8 | 17 s each | 43 s each |
+| One build, prototype, 8 jobs | 1,074 | 46 s build and 745 s of tests | 1.6 h |
+| One build, this command, 8 jobs, load 44 to 90 | 1,073 | 17 min 25 s in all | 2.0 h |
+| One build, this command, 8 jobs, load 28 to 45 | 1,075 | 13 min 28 s in all | 1.6 h |
+
+The last run gave every one of the 1,075 mutants the same result as the 2026-12-23 run: 1,074 killed and one that does not compile.
+More workers divide the wall time only, and each needs its own tree and 1.6 GB of build output.
+A remote run or reuse of earlier kills would add a result to fetch or a record to trust, and a run of minutes needs neither.
+Most of the remaining time is each process reading the 40 MB of journal samples. Mutants do not share a process, so one cannot leave state for the next.
+
+- A process that never reached its mutant is `error:inactive`, not a survivor or a kill.
+- Each test must first pass without a mutant.
+- Before the build, the switched files without their `#[cfg(test)]` items must equal the original files without theirs, so no mutant is in a release build. The originals are restored when the run ends.
+- When the build fails, the compiler names the place, and the run finds the mutant there, records the compiler's reason and builds again without it. If no error lies inside a mutant, the whole run fails with the compiler output.
+- A mutant that does not compile fails the run unless `invalid` in the registry names it with a reason. A listed one that compiles again is a stale row and also fails the run.
+- The run fails when fewer mutants were judged than generated.
+
 ## Recommendation
 
 The [timer](../../deploy/agent-company-mutation.timer) starts the [service](../../deploy/agent-company-mutation.service) daily on the controller host.
@@ -60,7 +88,7 @@ With the new runtime installed, refresh any copied service file or retain the ex
 This lets [publication and slot release](<reviews/Mutation Publication.md#runtime-replacement>) follow runtime upgrades while the check runs.
 Release the lock and restart the timer.
 For rollback repeat the drain and restore the previous checkout, runtime and unit together before reloading.
-An abrupt stop such as the four-hour timeout can leave a claim held.
+An abrupt stop such as the one-hour timeout can leave a claim held.
 Before the next run main holds the shared lock with `flock -n "$XDG_RUNTIME_DIR/agent-company-mutation.lock" sh` and confirms the unit, manual runs and their children have stopped.
 In that shell main identifies the abandoned claim in `ac slot list`, runs `ac slot release TOKEN --discard` for that disposable claim only, then exits the shell to unlock.
 
@@ -69,7 +97,8 @@ A manual run saves both under the invoking checkout’s `.worker` and does not p
 Each run writes a fresh request key and publishes the request file atomically in a temporary directory.
 Only a completed request from this run can replace the saved request and reach the board.
 An unregistered survivor is published and fails the unit even if applying the readings succeeds.
-A failed apply or slot release also fails the unit.
+A failed apply or slot release also fails the unit. The last line names each cause.
+A release whose cleanup is incomplete still succeeds and says so on its own line.
 Retry an uncertain apply with the saved request unchanged before the next run.
 Use `ac mutation list` to inspect the probes after `cargo xtask formal`, or `ac mutation audit` to repeat the test attribution audit in a disposable clean slot.
 Survivors must appear in `tools/mutation/registry.json` with a reason.
