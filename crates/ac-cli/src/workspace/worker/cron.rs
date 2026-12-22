@@ -221,7 +221,6 @@ pub(super) fn tick(
         }
     }
     if !admit(&tasks) {
-        // Nothing waits for this wake, so it may take its time without holding up the next one.
         guard.take();
         early.extend(super::cron_work::give_back_or_say(endpoint, key, &board, &later).1);
         return Ok(json!({

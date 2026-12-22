@@ -169,7 +169,6 @@ pub fn all(db: &Connection) -> Result<Vec<Thread>> {
     read(db, |id, _| based(db, id))
 }
 
-/// The named conversations, as `all` has them.
 pub fn some(db: &Connection, ids: &[String]) -> Result<Vec<Thread>> {
     rows(db, Some(ids), |id| held(db, id), |id, _| based(db, id))
 }

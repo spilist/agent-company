@@ -336,10 +336,14 @@ fn a_loop_reads_the_store_again_only_after_a_change() {
     let dir = tempfile::tempdir().unwrap();
     store::initialize(dir.path()).unwrap();
     let app = Arc::new(super::super::compare_tests::app(dir.path()));
+    let readings = Loops {
+        rows: Some("readings".into()),
+        ..Default::default()
+    };
     let read = || {
         let headers = axum::http::HeaderMap::new();
         let actor = Actor("commander".into());
-        run(workers(app.clone(), actor, WorkerRows::Readings, &headers)).unwrap();
+        run(workers(app.clone(), actor, readings.clone(), &headers)).unwrap();
         let loops = app.share.loops.lock().unwrap();
         assert_eq!(loops.len(), 1);
         loops.values().next().unwrap().2.clone()

@@ -475,7 +475,10 @@ The resume tick itself rests until something it decides on changes, and at most 
 | Panes, the change in a followed worker's slot, a holder that blocks a restart, a task reserved for a peer, a reading about a worker, load that forbids starts | nothing tells of these, so while one of them matters the tick looks again after two seconds |
 | Main's credential file | a missing one is an error, and an error is tried again after two seconds |
 
-It is built from the store the way `seat=true` and the queue's decision view are, and never from the snapshot, so it reads no comment, wiki body, history or delivery row and its cost follows the tasks, conversations, sessions, grants and conditions, not the record count.
+These are read before each pass, so a change during one is looked at again.
+The seat loop writes its own notes into the start ledger every two seconds, so the ledger's rows are compared, not the time of its file.
+
+The `workers=true` answer is built from the store the way `seat=true` and the queue's decision view are, and never from the snapshot, so it reads no comment, wiki body, history or delivery row and its cost follows the tasks, conversations, sessions, grants and conditions, not the record count.
 It returns `view: "workers"`, `schema`, `actor`, `own_report_sequence`, `journal.tasks`, `journal.missions`, `sessions`, `grants`, `threads`, `questions`, `conditions` and `seat.automatic_queue`, each equal to the snapshot's own rows for the same viewer; a test compares them field by field and fixes the key set, so a field added or dropped is a decision.
 `pass` finds the limit notices of its task by reading the store for ids of the form `worker-limit-*` on that conversation.
 A server that predates the read ignores the query and answers with the whole snapshot, which holds every field; the client notes that once per process.

@@ -3,12 +3,8 @@ use crate::journal::generated::Phase;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// Conversations handed back before a member claims a slot: each is one command, and a session can
-/// hold hundreds. The turn's end hands back the rest.
 pub(super) const BEFORE_CLAIM: usize = 5;
 
-/// Finished work this session still holds. Ready work comes first, because nobody else is started
-/// for it while it names this session.
 pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();
@@ -75,7 +71,6 @@ pub(super) fn give_back_or_say(
     give_back(endpoint, key, board, threads).unwrap_or_else(|error| (0, vec![error.to_string()]))
 }
 
-/// The board, the board read again after a return, what was refused, and what is still to return.
 pub(super) type Settled = (Value, Option<Value>, Vec<String>, Vec<(String, u64)>);
 
 pub(super) fn settle_routes(endpoint: &str, key: &Path, board: Value) -> Result<Settled> {

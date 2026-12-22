@@ -11,14 +11,10 @@ use std::{collections::BTreeSet, path::Path};
 
 const WORKER: &str = "Worker ";
 
-/// The rows one supervision loop decides on.
 #[derive(Clone, Debug)]
 pub(in crate::workspace) enum WorkerRows {
-    /// Work a newer message may start again, the work its wait names, and the readings a finished worker left.
     Resume,
-    /// Only the readings about workers.
     Readings,
-    /// One worker with the task or conversation it is asked about.
     Worker { name: String, work: String },
 }
 
@@ -47,7 +43,6 @@ pub(in crate::workspace) fn workers_view(root: &Path, viewer: &str) -> Result<Va
     }))
 }
 
-/// Every row here is the same row of `workers_view`; a loop never decides on one left out.
 pub(in crate::workspace) fn worker_rows(
     root: &Path,
     viewer: &str,
@@ -138,7 +133,6 @@ pub(in crate::workspace) fn worker_rows(
     }))
 }
 
-/// Names an automatic start has used, and whoever last held the work it would continue.
 fn resumable(db: &Connection, tasks: &[journal::types::Task]) -> Result<Vec<Session>> {
     let holders: BTreeSet<&str> = tasks
         .iter()

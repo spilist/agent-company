@@ -24,7 +24,6 @@ fn in_a_child(run: impl FnOnce(&Path)) {
     );
 }
 
-/// Runs a pass that never wants to look again by itself, and tells of each run.
 fn resting(root: &Path, seconds: u64) -> Receiver<()> {
     store::initialize(root).unwrap();
     let app = Arc::new(super::super::compare_tests::app(root));
@@ -50,7 +49,6 @@ fn hold(owner: &str) -> std::path::PathBuf {
 fn a_claim_in_this_process_ends_the_wait_at_once() {
     in_a_child(|root| {
         let runs = resting(root, LONG.as_secs());
-        // The wait may not have begun yet, so the word is repeated until it is heard.
         hold("ar-1");
         let heard = (0..200).any(|_| {
             slots::moved();

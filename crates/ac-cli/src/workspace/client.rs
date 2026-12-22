@@ -81,21 +81,9 @@ pub fn json_call_timed(
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
 
+mod rows;
+pub use rows::{READINGS, RESUME, worker_rows};
 pub const WORKERS: &str = "state?workers=true";
-/// What the resume loop and the sweep of ended workers' readings decide on. A server that does
-/// not know `rows` or `worker` answers with every row.
-pub const RESUME: &str = "state?workers=true&rows=resume";
-pub const READINGS: &str = "state?workers=true&rows=readings";
-
-/// The supervision rows of one worker and of WORK, the task or conversation it is asked about.
-pub fn worker_rows(name: &str, work: &str) -> String {
-    let plain = |id: &str| crate::journal::store::validate_key(id).is_ok();
-    if !plain(name) || !(work.is_empty() || plain(work)) {
-        return WORKERS.to_owned();
-    }
-    format!("{WORKERS}&worker={name}&work={work}")
-}
-
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
     let route = format!("state?task={task}");

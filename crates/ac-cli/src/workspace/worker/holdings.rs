@@ -81,10 +81,6 @@ fn records() -> Vec<Option<String>> {
     )
 }
 
-/// Everything the resume tick decides on that the workspace store does not hold: the slot record,
-/// each held slot's worker record, start attempts with their retries, peer reservations, the peer
-/// pickup policy, and the marks of readings still to be cleared. The seat loop also writes its own
-/// state into the same ledger file every two seconds, so the file's time says nothing.
 pub(crate) fn beside_store(store: &Path) -> String {
     let ledger = attempts_db(store).map(|db| {
         [

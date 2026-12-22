@@ -1,7 +1,8 @@
 use super::state::{ScreenHeaders, Selection, Under, VARY, build};
 use super::views::{self, Failure, Ready, Views, broken, refuse, respond};
 use super::{
-    Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, blocking_value, failure,
+    Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, blocking, blocking_value,
+    failure,
 };
 use crate::workspace::{
     lifecycle,
@@ -146,18 +147,41 @@ impl Share {
 
 const LOOP_AGE: Duration = Duration::from_secs(60);
 
-/// The rows of one supervision loop, kept until the store changes. Only `stale` moves without a
-/// change, and no loop trusts a reading past half its time.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub(super) struct Loops {
+    pub(super) rows: Option<String>,
+    worker: Option<String>,
+    work: Option<String>,
+}
+
+impl Loops {
+    fn asked(self) -> Option<WorkerRows> {
+        match (self.rows.as_deref(), self.worker) {
+            (Some("resume"), None) => Some(WorkerRows::Resume),
+            (Some("readings"), None) => Some(WorkerRows::Readings),
+            (None, Some(name)) => Some(WorkerRows::Worker {
+                name,
+                work: self.work.unwrap_or_default(),
+            }),
+            _ => None,
+        }
+    }
+}
+
 pub(super) async fn workers(
     app: Arc<App>,
     actor: Actor,
-    rows: WorkerRows,
+    loops: Loops,
     headers: &axum::http::HeaderMap,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
+    let Some(rows) = loops.asked() else {
+        return blocking(move || store::workers_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    };
     let source = app.clone();
     let answer = blocking_value(move || {
         let key = format!("{:?} {rows:?}", actor.0);
-        // Read before the rows, so a commit in between is read again and never missed.
         let (revision, now) = (source.revision(), Instant::now());
         let held = |all: &mut HashMap<String, (i64, Instant, Answer)>| {
             all.retain(|_, (_, made, _)| now.duration_since(*made) < LOOP_AGE);
