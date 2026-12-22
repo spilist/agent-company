@@ -156,7 +156,7 @@ fn run(
     pending: bool,
     event: Option<&str>,
     warning: impl Fn(&str),
-    stale_news: impl Fn() -> bool,
+    stale_news: impl Fn(bool) -> bool,
 ) -> Result<()> {
     let cwd = env::current_dir()?;
     let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
@@ -208,7 +208,7 @@ fn run(
         .args(["conversations", "context-hook", provider])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if !fresh && stale_news() {
+    if !fresh && stale_news(false) {
         cmd.env("AC_CONTEXT_SOURCE_STALE", "1");
     }
     if event.is_some() {
@@ -224,7 +224,10 @@ fn run(
     }
     let output = child.wait_with_output()?;
     if output.status.success() {
-        io::stdout().write_all(&output.stdout)?
+        deliver(&output.stdout)?;
+        if !fresh {
+            stale_news(true);
+        }
     } else if fresh {
         warning("Agent Company context hook failed; this input may not be captured.")
     } else {
@@ -233,6 +236,12 @@ fn run(
         )
     }
     Ok(())
+}
+
+fn deliver(output: &[u8]) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(output)?;
+    stdout.flush()
 }
 
 fn event_input(pending: bool) -> Result<Option<String>> {
@@ -260,23 +269,26 @@ pub(super) fn launch(provider: &str, pending: bool) {
     let warning = |message: &str| {
         warned.set(true);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
-        if !first_notice(provider, session, "failure", &reason, true) {
-            return;
-        }
-        if let Some(agent) = ac_agents::agent(provider)
+        let due = first_notice(provider, session, "failure", &reason, true, false);
+        let text = if !due {
+            String::new()
+        } else if let Some(agent) = ac_agents::agent(provider)
             && let (Some(value), Some(hook)) = (&value, &hook)
         {
-            print!("{}", agent.hook_warning(hook, value, &reason));
+            agent.hook_warning(hook, value, &reason)
         } else {
-            println!("{}", serde_json::json!({"systemMessage":reason}));
+            format!("{}\n", serde_json::json!({"systemMessage":reason}))
+        };
+        if deliver(text.as_bytes()).is_ok() {
+            first_notice(provider, session, "failure", &reason, true, true);
         }
     };
-    let stale_news = || {
+    let stale_news = |record| {
         stale_asked.set(true);
         let shown = hook
             .as_ref()
             .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment));
-        first_notice(provider, session, "stale", STALE_NOTICE, shown)
+        first_notice(provider, session, "stale", STALE_NOTICE, shown, record)
     };
     if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
         warning(
@@ -284,10 +296,10 @@ pub(super) fn launch(provider: &str, pending: bool) {
         )
     }
     if !warned.get() {
-        first_notice(provider, session, "failure", "", false);
+        first_notice(provider, session, "failure", "", false, true);
     }
     if !stale_asked.get() && !warned.get() {
-        first_notice(provider, session, "stale", "", false);
+        first_notice(provider, session, "stale", "", false, true);
     }
 }
 

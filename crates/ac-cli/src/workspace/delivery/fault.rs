@@ -3,6 +3,7 @@ use super::memory::{now, settled};
 use crate::storage;
 use serde_json::{Value, json};
 use std::{
+    cell::RefCell,
     fs,
     io::{Read, Seek, Write},
 };
@@ -37,7 +38,12 @@ pub(super) enum Limit {
     Quiet,
 }
 
-pub(super) fn stop_limit(session: &str, identity: &str, unanswered: &[String]) -> Limit {
+fn stop_limit(
+    session: &str,
+    identity: &str,
+    unanswered: &[String],
+    later: &mut Option<(fs::File, String)>,
+) -> Limit {
     let Some(mut file) = reply_file("reply-stop", session) else {
         return Limit::Tell;
     };
@@ -67,7 +73,6 @@ pub(super) fn stop_limit(session: &str, identity: &str, unanswered: &[String]) -
     } else if unnamed.is_empty() {
         Limit::Quiet
     } else {
-        told.extend(unnamed);
         Limit::Tell
     };
     let next = count.saturating_add(1).min(4);
@@ -75,13 +80,22 @@ pub(super) fn stop_limit(session: &str, identity: &str, unanswered: &[String]) -
     for item in told {
         text += &format!("{item}\n");
     }
-    if file.set_len(0).is_err()
-        || file.rewind().is_err()
-        || file.write_all(text.as_bytes()).is_err()
-    {
+    if replace(&mut file, &text).is_err() {
         return Limit::Tell;
     }
+    if matches!(limit, Limit::Tell) {
+        for item in unnamed {
+            text += &format!("{item}\n");
+        }
+        *later = Some((file, text));
+    }
     limit
+}
+
+fn replace(mut file: &fs::File, text: &str) -> std::io::Result<()> {
+    file.rewind()?;
+    file.write_all(text.as_bytes())?;
+    file.set_len(text.len() as u64)
 }
 
 enum Memory {
@@ -94,6 +108,8 @@ pub(super) struct Faults {
     memory: Memory,
     stop: bool,
     silent: bool,
+    faults: RefCell<Option<String>>,
+    limit: RefCell<Option<(fs::File, String)>>,
 }
 
 impl Faults {
@@ -110,6 +126,21 @@ impl Faults {
             memory,
             stop,
             silent,
+            faults: RefCell::default(),
+            limit: RefCell::default(),
+        }
+    }
+
+    pub(super) fn stop_limit(&self, session: &str, identity: &str, unanswered: &[String]) -> Limit {
+        stop_limit(session, identity, unanswered, &mut self.limit.borrow_mut())
+    }
+
+    pub(super) fn delivered(self) {
+        if let (Memory::Held(file), Some(text)) = (&self.memory, self.faults.into_inner()) {
+            let _ = replace(file, &text);
+        }
+        if let Some((file, text)) = self.limit.into_inner() {
+            let _ = replace(&file, &text);
         }
     }
 
@@ -129,19 +160,20 @@ impl Faults {
             Memory::Busy => return Vec::new(),
             Memory::Unsaved => return unsaved(),
         };
-        let mut old = String::new();
-        if file.rewind().is_err() || file.read_to_string(&mut old).is_err() {
-            return unsaved();
-        }
+        let mut pending = self.faults.borrow_mut();
+        let old = match pending.take() {
+            Some(text) => text,
+            None => {
+                let mut old = String::new();
+                if file.rewind().is_err() || file.read_to_string(&mut old).is_err() {
+                    return unsaved();
+                }
+                old
+            }
+        };
         let channel = if self.stop { "stop" } else { "tool" };
         let (text, fresh) = settled(&old, channel, kind, details, absent_succeeded, tell, now());
-        if old != text
-            && (file.rewind().is_err()
-                || file.write_all(text.as_bytes()).is_err()
-                || file.set_len(text.len() as u64).is_err())
-        {
-            return unsaved();
-        }
+        *pending = Some(text);
         fresh
     }
 }

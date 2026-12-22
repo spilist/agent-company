@@ -352,3 +352,37 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         "the same unavailable hook is told once"
     );
 }
+
+#[test]
+fn a_stale_notice_lost_with_a_failed_hook_is_told_by_the_next_one() {
+    use sha2_10::{Digest, Sha256};
+    use std::os::unix::fs::PermissionsExt;
+    let (_tmp, root_buf) = launcher_tree();
+    let root = root_buf.as_path();
+    let dir = root.join(".tools/context-generations/gen.test");
+    let binary = dir.join("ac-context");
+    let hook = b"#!/bin/sh\n[ \"$2\" = context-hook-version ] && { echo 3; exit 0; }\n/bin/cat >/dev/null\n[ -e fail-once ] && { /bin/mv fail-once failed; exit 1; }\necho \"stale=$AC_CONTEXT_SOURCE_STALE\"\n";
+    let source = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(source.path(), hook).unwrap();
+    executable::install(source.path(), &binary);
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        dir.join("binary.manifest"),
+        format!(
+            "{:x}  .tools/context-generations/gen.test/ac-context\n",
+            Sha256::digest(hook)
+        ),
+    )
+    .unwrap();
+    seal_sources(root, &dir);
+    std::fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
+    let prompt = json!({"hook_event_name":"UserPromptSubmit","session_id":"lost","turn_id":"t","prompt":"p"})
+        .to_string();
+    std::fs::write(root.join("fail-once"), "").unwrap();
+    assert!(run_launcher(root, "claude", &prompt).contains("may not be captured"));
+    assert_eq!(run_launcher(root, "claude", &prompt), "stale=1\n");
+    assert_eq!(run_launcher(root, "claude", &prompt), "stale=\n");
+    std::fs::write(root.join("fail-once"), "").unwrap();
+    assert_eq!(run_launcher(root, "claude", &prompt), "");
+    assert_eq!(run_launcher(root, "claude", &prompt), "stale=\n");
+}

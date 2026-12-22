@@ -35,6 +35,7 @@ pub(super) fn first_notice(
     kind: &str,
     message: &str,
     tell: bool,
+    record: bool,
 ) -> bool {
     let details: Vec<String> = (!message.is_empty())
         .then(|| message.to_owned())
@@ -54,13 +55,13 @@ pub(super) fn first_notice(
     let Some(dir) = path.parent() else {
         return unsaved;
     };
-    if unsaved && fs::create_dir_all(dir).is_err() {
+    if unsaved && record && fs::create_dir_all(dir).is_err() {
         return unsaved;
     }
     let Ok(mut file) = fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .create(unsaved)
+        .create(unsaved && record)
         .truncate(false)
         .open(&path)
     else {
@@ -75,7 +76,8 @@ pub(super) fn first_notice(
     }
     let now = fault_memory::now();
     let (text, fresh) = fault_memory::settled(&old, "launch", kind, &details, false, tell, now);
-    if old != text
+    if record
+        && old != text
         && (file.rewind().is_err()
             || file.write_all(text.as_bytes()).is_err()
             || file.set_len(text.len() as u64).is_err())

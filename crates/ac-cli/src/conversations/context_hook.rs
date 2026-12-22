@@ -11,7 +11,7 @@ use std::{
     collections::VecDeque,
     env,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -58,13 +58,17 @@ pub fn run(name: &str) -> Result<()> {
             .try_into()?,
     };
     let hook = ac_agents::hook(&pushed)?;
+    let mut delivered: Box<dyn FnOnce()> = Box::new(|| {});
     let output = match &hook {
-        Some(hook) => handle_event(hook, name, &env, &pushed)?,
+        Some(hook) => handle_event(hook, name, &env, &pushed, &mut delivered)?,
         None => "{}\n".into(),
     };
     let moment = hook.map_or(Moment::Prompt, |hook| hook.moment);
     let stale = env::var_os("AC_CONTEXT_SOURCE_STALE").is_some();
-    print!("{}", format_output(adapter, moment, &output, stale));
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(format_output(adapter, moment, &output, stale).as_bytes())?;
+    stdout.flush()?;
+    delivered();
     Ok(())
 }
 
@@ -147,16 +151,24 @@ fn input_chunk(db: &Connection, session: &str, id: i64, offset: usize) -> Result
 }
 #[cfg(test)]
 fn handle(hook: &Hook, name: &str, env: &Env) -> Result<String> {
-    handle_event(hook, name, env, &Value::Null)
+    handle_event(hook, name, env, &Value::Null, &mut (Box::new(|| {}) as _))
 }
-fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<String> {
+fn handle_event(
+    hook: &Hook,
+    name: &str,
+    env: &Env,
+    event: &Value,
+    delivered: &mut Box<dyn FnOnce()>,
+) -> Result<String> {
     let session = hook.session.as_str();
     let source = hook.transcript.as_deref();
     let db = || open_store(env.state);
     match hook.moment {
         Moment::Other => Ok("{}\n".into()),
         Moment::Boundary | Moment::PreTool | Moment::Stop => {
-            Ok(crate::workspace::ask_hook(agent(name)?, hook, event))
+            let (output, told) = crate::workspace::ask_hook(agent(name)?, hook, event);
+            *delivered = told;
+            Ok(output)
         }
         Moment::Prompt => {
             recent::capture(&db()?, env, name, hook)?;
