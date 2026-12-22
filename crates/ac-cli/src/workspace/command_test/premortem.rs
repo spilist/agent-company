@@ -183,6 +183,24 @@ fn premortem_follows_report_through_install_wait_delivery_and_assessment() {
     );
 }
 
+fn connected_read_matches_full_status(w: &Workspace) {
+    let show = w.show();
+    let main = show["main_conversation"].as_str().unwrap();
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let get = |read: &str| -> Value {
+        ureq::get(format!("{}/api/state?status={main}{read}", w.endpoint))
+            .header("authorization", format!("Bearer {}", key.trim()))
+            .header("ac-view", "look")
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_json()
+            .unwrap()
+    };
+    let narrow = get("&read=summary");
+    assert_eq!(narrow["status"]["thread"], get("")["status"]["thread"]);
+}
+
 #[test]
 fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     let (mut w, task) = one_question::reported_install();
@@ -195,6 +213,7 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     q["options"] = json!(["Install 0123456789abcdef0123456789abcdef01234567", "Hold"]);
     w.apply("install", "worker-a", q);
     assert_eq!(main_pending(&w), before);
+    connected_read_matches_full_status(&w);
     w.apply("hold","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":"Hold"}));
     let held = sample(&mut w, 2);
     let view = w.show();

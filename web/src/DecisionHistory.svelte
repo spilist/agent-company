@@ -40,7 +40,7 @@
     <details>
       <summary>
         <span class="muted">{#if by}Answered by {group === 'Main' ? 'Main · ' : ''}{by === 'commander' ? 'Commander' : by}{:else if q.withdrawal}Withdrawn by {q.withdrawal.actor}{:else}Replaced by {next?.actor ?? 'unknown'}{/if}
-          · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if data.partial}Loading…{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
+          · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if data.partial?.length}Loading…{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
         <span class="excerpt">{q.body}</span>
       </summary>
       {#if by}
@@ -48,10 +48,10 @@
           <p class="prose"><strong>{q.recognition.choice}</strong> · recorded by {q.recognition.actor}</p>
           {#if q.recognition.rationale}<p class="prose">{q.recognition.rationale}</p>{/if}
         {/if}
-        {#if answer}<p class="prose">{answer.body}</p>{:else if data.partial}<p class="prose">Loading…</p>{:else}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
+        {#if answer}<p class="prose">{answer.body}</p>{:else if data.partial?.length}<p class="prose">Loading…</p>{:else}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
       {:else if q.withdrawal}<p class="prose">{q.withdrawal.reason}</p>
       {:else if next}<p class="prose">Replacement question · {next.body}</p>{/if}
-      {#if q.body_preview && !data.partial}<p class="muted">The question is shortened here.</p>{/if}
+      {#if q.body_preview && !data.partial?.length}<p class="muted">The question is shortened here.</p>{/if}
       {#if q.grounds}<p class="prose">Grounds · {q.grounds}</p>{/if}
       {#if source}<a href={source.href} onclick={event => navigate(event, source.href, q)}>Open in conversation ↗</a>{:else}<Notice id="decision-history-unavailable">Conversation unavailable</Notice>{/if}
     </details>

@@ -24,11 +24,13 @@ Considered: one handwritten branch on the header; dropped because the route's de
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| The route answers with the credential exactly for the proxy's connection, the configured login sent once, a source elsewhere, and the page's own origin and site; otherwise nobody or foreign | Lean | | |
-| Reading the headers, the socket owner and whether the source can be bound here and is a tailnet address | Handwritten | The kernel and the proxy are outside the model. | `only_the_configured_tailnet_login_receives_the_commander_credential` in `workspace/command_test/identity.rs`; `the_socket_table_counts_sockets_by_inode_and_never_an_unowned_row` in `workspace/tests.rs`. |
+| The route answers with the credential exactly for the proxy's connection, the configured login sent once, a source elsewhere, and the page's own origin and site; otherwise nobody, foreign, or untold where the connection's owner is not proved, whatever login it sends, or the proxy's source could not be asked about | Lean | | |
+| Reading the headers, the socket owner and whether the source can be bound here and is a tailnet address | Handwritten | The kernel and the proxy are outside the model. | `only_the_configured_tailnet_login_receives_the_commander_credential` in `workspace/command_test/identity.rs`; `the_socket_table_counts_sockets_by_inode_and_never_an_unowned_row` and `a_lookup_that_could_not_be_made_is_not_a_completed_negative` in `workspace/tests.rs`. |
 
 The kernel writes `/proc/net/tcp` one page per read, so a read that overlaps a socket opening or closing can list one connection twice.
 The owner rule therefore counts sockets by inode rather than rows: it admits when exactly one socket with a nonzero inode matches the connection, and a row with inode 0 has no owner.
+A connection with no owner or two is not proved to be another user's, so it stays untold and the page asks again.
+An IPv6 socket to the mapped loopback address is listed in `/proc/net/tcp6` alone, so any local account can reach that case; the answer there ignores the login, which a second table read would not guarantee.
 
 ## Recommendation
 

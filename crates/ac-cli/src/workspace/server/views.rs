@@ -9,6 +9,7 @@ use std::{
 };
 
 mod keep;
+mod pack;
 mod respond;
 use keep::{FOLLOWED, start};
 pub(super) use keep::{Turn, follow, keep_open};
@@ -49,10 +50,9 @@ pub(super) struct Ready {
 
 impl Ready {
     fn new(tag: String, value: &Value) -> crate::workspace::Result<Self> {
-        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-        let mut encoder = BufWriter::new(encoder);
-        serde_json::to_writer(&mut encoder, value)?;
-        let gzip = encoder.into_inner().map_err(|e| e.into_error())?.finish()?;
+        let mut packer = BufWriter::new(pack::Packer::default());
+        serde_json::to_writer(&mut packer, value)?;
+        let gzip = packer.into_inner().map_err(|e| e.into_error())?.finish()?;
         Ok(Self {
             tag,
             gzip: gzip.into(),

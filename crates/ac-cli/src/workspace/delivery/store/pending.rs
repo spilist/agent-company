@@ -57,6 +57,7 @@ pub(in crate::workspace) fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
     every: &[crate::workspace::types::Thread<C>],
+    only: Option<&str>,
     markers_only: bool,
     detail: bool,
     deadline: impl Fn(&str, &str) -> Result<Option<String>>,
@@ -81,7 +82,7 @@ pub(in crate::workspace) fn pending_for<C>(
     let mut unread = db.prepare(&format!(
         "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander'),{details} {UNREAD} {suffix}"
     ))?;
-    for thread in every {
+    for thread in every.iter().filter(|t| only.is_none_or(|id| t.id == id)) {
         let mut recipients = Vec::new();
         if let Some(assigned) = thread.session.as_deref() {
             recipients.push(assigned);

@@ -1534,6 +1534,43 @@ test('search finds the end of a long report, and an open History reads no full b
   } finally { await context.close(); await f.close(); }
 });
 
+test('Home after a goal drops a decision answered meanwhile and says when the rest is not yet confirmed', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    let stale = 1;
+    await page.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] !== 'first' || !stale) return route.fallback();
+      stale--;
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), 'ac-stale': '1' } });
+    });
+    await f.openAuthenticated(page);
+    const card = (name: string) => page.locator('[data-decision]').filter({ hasText: `Which day for ${name}?` });
+    await expect(card('Alpha')).toBeVisible();
+    const marked = await watch(page, '.first-read .updating');
+    await expect.poll(() => stale).toBe(0);
+    await page.waitForTimeout(2500);
+    expect(await marked(), 'a quickly confirmed answer is never marked').toBe(false);
+    await menuTo(page, /Alpha works$/);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    const question = (await f.state()).questions.find(q => q.thread === alpha.task)!;
+    await f.apply('commander', { operation: 'answer', thread: alpha.task, question: question.id, basis: question.response_basis, body: 'Friday' });
+    await wake(page);
+    await expect(page.locator(`article[data-thread="${alpha.task}"]`)).toContainText('Friday');
+    const first = await hold(page, headers => headers['ac-view'] === 'first');
+    await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
+    await expect(card('Beta')).toBeVisible();
+    await expect(card('Alpha')).toHaveCount(0);
+    await expect(firstView(page)).toContainText('Updating…');
+    first.release();
+    await expect(firstView(page)).not.toContainText('Updating…');
+    await expect(card('Alpha')).toHaveCount(0);
+  } finally { await context.close(); await f.close(); }
+});
+
 test('a loaded board shows what changed elsewhere, says what is still loading and fills it in without waiting between conversations', async ({ page, browser }) => {
   test.setTimeout(120000);
   const f = new Fixture();
@@ -1589,6 +1626,99 @@ test('a loaded board shows what changed elsewhere, says what is still loading an
     await publish(others[1]!, 'Gamma handbook', 'Also read Alpha handbook.');
     await expect(linked).toContainText('Gamma handbook', { timeout: 15000 });
   } finally { await f.close(); }
+});
+
+test('a goal read alone still offers its files, its repository and the other goals it names', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    await f.apply('fixture-codex', { operation: 'frame', thread: alpha.task, basis: (await f.thread(alpha.task)).basis, title: 'Alpha handoff', summary: 'Continue with the other goal.', next: 'Open it.', attention: 'none', links: [{ kind: 'task', id: beta.task }], evidence: [] });
+    const page = await context.newPage();
+    await f.openAuthenticated(page, `${goalPath(alpha.mission)}/${alpha.task}`);
+    await pane(page).getByText('Related context · 1').tap();
+    await pane(page).getByRole('button', { name: /^Open .* board/ }).tap();
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await page.getByRole('button', { name: 'Files', exact: true }).tap();
+    const files = page.getByRole('dialog', { name: 'Project files', exact: true });
+    await expect(files).toBeVisible();
+    await page.goto(`${f.origin}${goalPath(beta.mission)}`);
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('link', { name: 'ac', exact: true }).tap();
+    await expect(heading(page, 'ac')).toBeVisible();
+    await expect(page).toHaveURL(`${f.origin}/agent-company/ac`);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a newer tap wins over Recent or Links still loading inside a goal', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    for (const [name, next] of [['Recent', 'Boards and decisions'], ['Links', 'Tokens']] as const) {
+      const page = await context.newPage();
+      await f.openAuthenticated(page, goalPath(alpha.mission));
+      await expect(heading(page, 'Alpha works')).toBeVisible();
+      const whole = await hold(page, headers => headers['ac-view'] === 'board' && !headers['ac-refresh']);
+      const tab = (label: string) => page.getByRole('button', { name: label, exact: true });
+      await tab(name).tap();
+      await expect.poll(whole.asked).toBeGreaterThan(0);
+      await tab(next).tap();
+      whole.release();
+      await expect(loading(page)).toHaveCount(0);
+      await wake(page);
+      await page.waitForTimeout(500);
+      await expect(heading(page, 'Alpha works')).toHaveCount(1);
+      await expect(page.locator('section.links')).toHaveCount(0);
+      if (next === 'Tokens') await expect(tab(next)).toHaveAttribute('aria-expanded', 'true');
+      else await tab(next).tap();
+      await expect(tab('Recent')).toHaveAttribute('aria-pressed', 'false');
+      await page.close();
+    }
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Boards tapped while Forward opens a goal leaves the address at the first view', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page);
+    await menuTo(page, /Alpha works$/);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    await page.goBack();
+    await expect(firstView(page)).toBeVisible();
+    const read = await holdScope(page, `mission:${alpha.mission}`);
+    await page.goForward();
+    await expect.poll(read.asked).toBeGreaterThan(0);
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    read.release();
+    await expect(page).toHaveURL(`${f.origin}/agent-company/`);
+    await expect(loading(page)).toHaveCount(0);
+    await expect(heading(page, 'Alpha works')).toHaveCount(0);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('going from one goal to another reads only the one opened', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page, goalPath(alpha.mission));
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    const scopes: string[] = [];
+    await menuTo(page, /^\W*Everything else$/);
+    await expect(heading(page, 'Everything else')).toBeVisible();
+    page.on('request', request => { if (request.url().endsWith('/api/state')) scopes.push(request.headers()['ac-scope'] ?? ''); });
+    await menuTo(page, /Beta works$/);
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await page.waitForTimeout(500);
+    const from = scopes.indexOf(`mission:${beta.mission}`);
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(new Set(scopes.slice(from))).toEqual(new Set([`mission:${beta.mission}`]));
+  } finally { await context.close(); await f.close(); }
 });
 
 test('a goal read alone offers its files, names a conversation of another board and marks a shortened assessment', async ({ browser }) => {

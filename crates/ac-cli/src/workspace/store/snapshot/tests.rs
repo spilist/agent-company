@@ -1,7 +1,6 @@
 use super::*;
 
-#[test]
-fn a_writer_between_tag_and_body_does_not_mix_journal_versions() -> Result<()> {
+fn store_in_child_environment() -> Result<Option<tempfile::TempDir>> {
     let root = tempfile::tempdir()?;
     if std::env::var_os("AC_SNAPSHOT_FIXTURE").is_none() {
         let test = std::thread::current();
@@ -15,9 +14,44 @@ fn a_writer_between_tag_and_body_does_not_mix_journal_versions() -> Result<()> {
             child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
             "{child:?}"
         );
-        return Ok(());
+        return Ok(None);
     }
     super::super::initialize(root.path())?;
+    Ok(Some(root))
+}
+
+#[test]
+fn a_scoped_board_does_not_read_the_terminal_archive() -> Result<()> {
+    let Some(root) = store_in_child_environment()? else {
+        return Ok(());
+    };
+    let terminal = |include_relays| -> Result<bool> {
+        let selection = Selection {
+            session: None,
+            viewer: Some("commander"),
+            task: None,
+            kind: SnapshotKind::Full,
+            screen: Some(Screen {
+                selected: None,
+                after: None,
+                amended_after: None,
+                include_relays,
+            }),
+            detail: false,
+        };
+        let view = snapshot(root.path(), selection, &mut |_| {})?;
+        Ok(view.history.unwrap().terminal.is_some())
+    };
+    assert!(terminal(true)?);
+    assert!(!terminal(false)?);
+    Ok(())
+}
+
+#[test]
+fn a_writer_between_tag_and_body_does_not_mix_journal_versions() -> Result<()> {
+    let Some(root) = store_in_child_environment()? else {
+        return Ok(());
+    };
     let db = storage::database(&root.path().join("journal.sqlite3"))?;
     db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
     let selection = |task| Selection {

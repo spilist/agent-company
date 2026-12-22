@@ -754,14 +754,14 @@ test.describe('phone notice lifetimes', () => {
       await page.evaluate(() => {
         const seen: boolean[] = [];
         (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen = seen;
-        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"]'));
+        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"], [data-notice="workspace-stale"]'));
         new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
         record();
       });
       const seen = () => page.evaluate(() => (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen.some(Boolean));
-      const read = async () => {
+      const read = async (after = 3000) => {
         const started = page.waitForRequest('**/api/state');
-        await page.clock.fastForward(3000);
+        await page.clock.fastForward(after);
         await (await (await started).response())?.finished();
         await page.waitForTimeout(120);
       };
@@ -777,7 +777,7 @@ test.describe('phone notice lifetimes', () => {
       await read();
       await expect(banner).toHaveCount(0);
       await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
-      await page.clock.fastForward(9000);
+      await read(9000);
       await expect(banner).toBeVisible();
       await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
       await expect(banner).toContainText('Disconnected · showing last observation.');

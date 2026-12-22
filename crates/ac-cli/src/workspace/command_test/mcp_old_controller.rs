@@ -72,10 +72,21 @@ fn old_look_while_running_or_before_binding() {
     let owner = crate::duty::conversation(&w, "owner", "worker-b");
     let token = w.directory.path().join("controller.token");
     let old = json!({"threads":[{"id":main}],"journal":{"tasks":[]}}).to_string();
-    let good =
-        json!({"status":{"thread":{"id":main},"frames":[],"interpretations":[],"board":["known"]}})
-            .to_string();
-    let (address, server) = scripted(vec![old, good.clone(), good]);
+    let mut detailed = json!({"status":{"thread":{"id":main},"frames":[],"interpretations":[],"board":["known"],"viewer":"worker-b"}});
+    let old_status = detailed.to_string();
+    detailed["status"]["wip"] = json!({"max_open_goals":5,"open_goals":0,"full":false});
+    detailed["status"]["open_goals"] = json!([]);
+    detailed["status"]["recent_proposals"] = json!([]);
+    let good = detailed.to_string();
+    let (address, server) = scripted(vec![
+        old.clone(),
+        old,
+        old_status.clone(),
+        old_status.clone(),
+        old_status,
+        good.clone(),
+        good,
+    ]);
     let endpoint = format!("http://{address}/agent-company");
     let real = std::mem::replace(&mut w.endpoint, endpoint.clone());
     let served = serve(&w, &token, &main, "read");
@@ -93,6 +104,13 @@ fn old_look_while_running_or_before_binding() {
         json!({"unexpected": true}),
     );
     assert!(failed && invalid.contains("Expected exactly"), "{invalid}");
+    for tool in ["evidence", "decisions"] {
+        let (failed, message) = call(&served.url, bearer.trim(), tool, json!({}));
+        assert!(
+            failed && message.contains("upgrade the workspace controller"),
+            "{message}"
+        );
+    }
     let (failed, denied) = call(&served.url, bearer.trim(), "record_statement", json!({}));
     assert!(failed && denied.contains("Unknown tool"), "{denied}");
     let (_, malformed) = send("POST", &served.url, Some(bearer.trim()), "not json");
@@ -116,6 +134,21 @@ fn old_look_while_running_or_before_binding() {
             .contains("Upgrade the workspace controller, restart the bridge")
     );
     drop(served);
+    w.endpoint = endpoint.clone();
+    let previous = launch(entry(&w, &address, &token, "worker-b", &main, "read"));
+    let (failed, message) = call(&previous.url, bearer.trim(), "status", json!({}));
+    assert!(
+        failed && message.contains("upgrade the workspace controller"),
+        "{message}"
+    );
+    let (failed, message) = call(
+        &previous.url,
+        bearer.trim(),
+        "status",
+        json!({"board":"full"}),
+    );
+    assert!(!failed && message.contains("known"), "{message}");
+    drop(previous);
     w.endpoint = endpoint;
     let recovered = launch(entry(&w, &address, &token, "worker-b", &main, "read"));
     w.endpoint = real;
@@ -123,11 +156,25 @@ fn old_look_while_running_or_before_binding() {
     assert_eq!(result["level"], "ok", "{result}");
     drop(recovered);
     let heads = server.join().unwrap();
-    assert_eq!(heads.len(), 3);
-    for head in heads {
+    assert_eq!(heads.len(), 7);
+    for (head, read) in heads.iter().zip([
+        "summary",
+        "evidence",
+        "decisions",
+        "summary",
+        "",
+        "summary",
+        "summary",
+    ]) {
+        let head = head.as_str();
+        let suffix = if read.is_empty() {
+            String::new()
+        } else {
+            format!("&read={read}")
+        };
         assert_eq!(
             head,
-            format!("GET /agent-company/api/state?status={main} HTTP/1.1 look")
+            format!("GET /agent-company/api/state?status={main}{suffix} HTTP/1.1 look")
         );
     }
     eprintln!("mixed startup exposes upgrade instruction and uses compact requests");

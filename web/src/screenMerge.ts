@@ -50,6 +50,9 @@ export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string
     }
   }
   if (!('html' in incoming) && out.html === null && out.observation === 'matching' && out.state === 'published') delete out.html;
-  if (Array.isArray(incoming.decisions)) out.decisions = mergeDecisions(before.decisions, incoming.decisions);
+  if (Array.isArray(incoming.decisions)) {
+    const unread = !incoming.decisions.length && before.html != null && !('html' in incoming) && incoming.html_omitted !== true;
+    out.decisions = unread ? before.decisions : mergeDecisions(before.decisions, incoming.decisions);
+  }
   return out;
 };

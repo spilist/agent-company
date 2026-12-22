@@ -36,14 +36,15 @@ export async function stillBuilding(response: Response): Promise<number | null> 
 }
 
 export type Held = Record<string, string>;
+const stateOf = (t: Workspace['threads'][number]) => `${t.coverage.digest}:${t.latest_sequence}`;
 export function heldBy(before: Held, answer: Workspace, screen: boolean, selected: string): Held {
-  const of = (rows: Workspace['threads']) => Object.fromEntries(rows.map(t => [t.id, t.coverage.digest]));
+  const of = (rows: Workspace['threads']) => Object.fromEntries(rows.map(t => [t.id, stateOf(t)]));
   if (!screen) return of(answer.threads);
   return answer.screen_pending ? before : { ...before, ...of(answer.threads.filter(t => t.id === selected)) };
 }
 const lacks = (held: Held, data: Workspace) => {
   const cut = new Set([...data.comments.filter(c => c.preview), ...data.wiki.publications.filter(unsent)].map(row => row.thread));
-  return (t: Workspace['threads'][number]) => held[t.id] !== t.coverage.digest || cut.has(t.id);
+  return (t: Workspace['threads'][number]) => held[t.id] !== stateOf(t) || cut.has(t.id);
 };
 export function nextThread(data: Workspace, held: Held, selected: string, spanning: boolean, search: URLSearchParams): string {
   const id = search.get('id') ?? '', wiki = search.get('wiki');
@@ -53,7 +54,8 @@ export function nextThread(data: Workspace, held: Held, selected: string, spanni
   const lacking = data.threads.filter(lacks(held, data));
   return lacking.some(t => t.id === shown) ? shown : lacking[0]?.id ?? shown;
 }
-export const partial = (held: Held, data: Workspace) => data.threads.some(lacks(held, data));
+export const partial = (held: Held, data: Workspace) => data.threads.filter(lacks(held, data)).map(t => t.id);
+export const recentLacks = (data: Workspace) => !!data.partial?.some(id => data.actor !== 'commander' || data.comments.some(c => c.thread === id && c.actor === data.actor) || data.owed_replies?.some(r => r.thread === id && !data.comments.some(c => c.id === r.comment)));
 
 const over = <T extends { id: string }>(rows: T[], before: T[] = []) => { const ids = new Set(rows.map(row => row.id)); return [...rows, ...before.filter(row => !ids.has(row.id))]; };
 const calls = (t: Workspace['threads'][number]) => t.status.needs_me || t.status.also_needs_me;

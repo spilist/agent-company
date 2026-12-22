@@ -535,6 +535,7 @@ pub enum Source {
     Unknown,
     Here,
     Elsewhere,
+    Untold,
 }
 
 /// How the identity route answers.
@@ -543,6 +544,7 @@ pub enum Identity {
     Credential,
     Nobody,
     Foreign,
+    Untold,
 }
 
 /// The identity route gives the commander credential only to the workspace's own page, forwarded by
@@ -550,11 +552,15 @@ pub enum Identity {
 /// owner for every connection that starts on its own machine, whichever local account opened it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn identity(proxied: bool, login: &Option<String>, sent: &[String], source: Source, origin: bool, site: bool) -> Identity {
+pub fn identity(looked: bool, proxied: bool, login: &Option<String>, sent: &[String], source: Source, origin: bool, site: bool) -> Identity {
     match login {
         Some(name) => {
             if !((proxied && (*sent == *(&vec![name.to_owned()]))) && (source == Source::Elsewhere)) {
-                Identity::Nobody
+                if (origin && site) && (((proxied && (*sent == *(&vec![name.to_owned()]))) && (source == Source::Untold)) || ((!proxied && !looked) && ((source == Source::Untold) || (source == Source::Elsewhere)))) {
+                    Identity::Untold
+                } else {
+                    Identity::Nobody
+                }
             } else if origin && site {
                 Identity::Credential
             } else {
@@ -817,6 +823,7 @@ impl crate::test_lean::Case for Source {
             "Unknown" => Self::Unknown,
             "Here" => Self::Here,
             "Elsewhere" => Self::Elsewhere,
+            "Untold" => Self::Untold,
             other => panic!("{other}"),
         }
     }
@@ -825,6 +832,7 @@ impl crate::test_lean::Case for Source {
             Self::Unknown => serde_json::json!(["Unknown"]),
             Self::Here => serde_json::json!(["Here"]),
             Self::Elsewhere => serde_json::json!(["Elsewhere"]),
+            Self::Untold => serde_json::json!(["Untold"]),
         }
     }
 }
@@ -837,6 +845,7 @@ impl crate::test_lean::Case for Identity {
             "Credential" => Self::Credential,
             "Nobody" => Self::Nobody,
             "Foreign" => Self::Foreign,
+            "Untold" => Self::Untold,
             other => panic!("{other}"),
         }
     }
@@ -845,6 +854,7 @@ impl crate::test_lean::Case for Identity {
             Self::Credential => serde_json::json!(["Credential"]),
             Self::Nobody => serde_json::json!(["Nobody"]),
             Self::Foreign => serde_json::json!(["Foreign"]),
+            Self::Untold => serde_json::json!(["Untold"]),
         }
     }
 }
@@ -890,7 +900,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "partition_destination" => partition_destination(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "historical_source" => historical_source(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "replays" => replays(Case::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<String>>::read(&args[2])).show(),
-        "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "identity" => identity(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2]), &<Vec<String>>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         _ => return None,
     })
 }
