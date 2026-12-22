@@ -339,12 +339,14 @@ fn observation_does_not_hold_writer_and_stale_result_causes_no_effect() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(30));
     }
-    let now = Instant::now();
+    let observer = fs::File::open(w.directory.path().join("observer")).unwrap();
     w.apply("stale-cancel","commander",json!({"operation":"cancel","task":"ws-request-task","expected":w.basis(),"reason":"Fixture"}));
     assert!(
-        now.elapsed() < Duration::from_secs(2),
+        matches!(observer.try_lock(), Err(fs::TryLockError::WouldBlock)),
         "observation held the writer"
     );
+    fs::write(w.directory.path().join("release"), "").unwrap();
+    observer.lock().unwrap();
     std::thread::sleep(Duration::from_secs(3));
     assert!(
         !effect.exists(),

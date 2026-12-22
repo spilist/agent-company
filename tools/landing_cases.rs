@@ -77,8 +77,12 @@ pub fn run(kind: &str, dir: &Path) {
     match kind {
         "case-stale" => {
             if op == "observe" {
+                let running = fs::File::create(dir.join("observer")).unwrap();
+                running.lock().unwrap();
                 fs::write(dir.join("observing"), "").unwrap();
-                sleep(Duration::from_secs(2));
+                while !dir.join("release").exists() && dir.exists() {
+                    sleep(Duration::from_millis(50));
+                }
             } else {
                 fs::write(dir.join("effect"), "").unwrap();
             }
