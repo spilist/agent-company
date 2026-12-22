@@ -178,21 +178,27 @@ Never run manual land or install alongside the queue.
 journalctl --user -u agent-company-workspace.service -f
 ```
 
-The supervisor publishes and checks one integration at a time against the current base.
-After a changed check, a completed screen capture, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
+The supervisor publishes and checks up to two integrations at once, each on the current base, and merges one at a time.
+One that fails frees only its own lane, after the single rerun of its failed jobs. A merge or installation in flight pauses the other lane.
+Once that installation finishes, the other report is integrated, checked and reviewed again on the new main. No earlier approval carries over.
+When main records a blocker, or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane without waiting for the run or its external review. The lane stays held while GitHub refuses the request, has not listed the run yet, or has not shown a rerun the queue asked for. The hold log names which.
+The same applies to a report withdrawn during Verify.
+A report withdrawn before its PR was seen is checked against GitHub on every pass. If its PR is listed, its run is stopped first. If no PR was ever requested, the lane is free at once. If a requested PR is still not listed after half an hour, the lane is freed and its `landing-github-pr-create-*` file stays for inspection.
+Set `AC_LANDING_LANES=1` in the service settings to claim one lane at a time. Do this and let the queue drain to one before installing a version older than the two-lane queue, which stops on a second lane.
+Before that installation, also move aside any `landing-github-pr-create-*` file whose report was withdrawn and whose lane is already free. The older version reads such a file as a merge in progress.
+After a changed check, a recorded screen outcome, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
 The follow-up selects work again under a new lock. Pending CI and uncertain results keep the usual polling interval.
-During Verify, main can judge a complete external review while the integration keeps its turn.
+During Verify, main can judge a complete external review. A pass keeps the lane, a blocker frees it.
 After a pass on a decision report, check both old and new paths for [screen inputs](#decision-and-merge).
 If no comparison is needed and the evidence is complete, record the [separate installation choice](#who-decides) for that integration now.
 Waiting for the installation notice can yield the turn and cost a new integration if another report advances main.
 The queue checks the changed files and the current review again after Verify succeeds. A new reply invalidates the earlier judgment.
-A report waiting on an installation choice or repair yields the publication lane to the next report.
+A report waiting on an installation choice or repair yields its publication lane to the next report.
 A [completed external review](<design/reviews/Review Wait Investigation.md>) also yields after successful verification when its discussion is stable and main has made no decision.
 While it waits, a new pass or blocker naming other evidence makes the queue read the discussion once more. It counts only if it names what was read; otherwise the report waits again.
 A decision recorded during that read still counts as new. An edited decision or an unknown never starts a read.
 An explicit unknown verdict, an incomplete external review, an uncertain publication or a run, merge or installation in flight keeps the lane.
-A publication whose bound base main has moved past yields once its own Verify run and external review have finished, and its report is integrated again on the current base; each such move costs at most one new publication of the lane holder.
-Main's verdict on the superseded integration is not awaited, since no earlier approval carries over to the new one, and a bound PR that is no longer open keeps the lane for reconciliation.
+Each move of main costs at most one new publication per stranded lane. Main's verdict on a superseded integration is not awaited, but a blocker already recorded on it still sends the report to repair. A superseded PR that was merged keeps the lane for reconciliation. One closed without merging frees it after its run is stopped.
 A pre-upgrade publisher without a recorded integration identity requires reconciliation before the queue can publish again.
 A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
 Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.
@@ -220,7 +226,7 @@ The queue sends main a report notice for the integration.
 Check the Verify tree stamp against the integration tree.
 For [screen inputs](#decision-and-merge) the queue fetches the PR merge after green Verify and either a complete Ready review or the [queue silence interval](#queue-silence-interval).
 It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
-The next pass checks Verify and review again and validates the saved evidence.
+Screen comparison is evidence, not a landing gate. If both builds can be captured, the queue keeps the before/after photographs and difference sheets. If the capture environment fails, it records `capture unavailable` with the failing stage and continues to the ordinary installation decision; absence is not treated as identical pixels. A completed side remains beside that record when the later side fails, without being presented as a finished comparison; an authoritative unavailable record names that obligation with `"retained":"before"`, and the field and directory must agree. A confirmed product observation outranks later browser unavailability, so an unavailable retry cannot erase why the product failed. That retry publishes no record, so a later pass captures again and a good capture clears the observation. The installation decision and board retain the outcome. For failed build, checkout or browser commands, read the named local log under `.git/ac-screen-logs/` on the capture host; it names the file that keeps the command output in the private host-output directory. Keep command output off the board and out of comments, even if writing the log fails. The next pass checks Verify and review again, reopens the private photographs and validates every photograph and binding before installation.
 With identical stills and a clear routine report, the queue continues through installation on its own.
 For changed pixels, inspect the directory named in the hold and use the difference sheets and question from **Decision and merge**.
 Start with `trial` set to the directory's merge ID and `head` set to the integrated PR head.
@@ -239,6 +245,13 @@ Keep the original merge hold in place.
 The installer reservation records the receipt used for launch, so later replies cannot change the installation evidence or trigger another launch.
 Watch Verify on the actual merge and then `$STORE/landing-install.json` for the unit name.
 Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
+When the unit fails, the queue reports it as failed and posts one notice on the task with the failing step, its exit status and a fixed word for the kind of failure (missing file, permission, disk, memory, network) when known; the diagnostic text itself stays on the host. A failure outside the installer's child processes names the upgrade phase (checks, clearing the stage, install, cleanup); when no step was recorded, the notice carries the unit's exit status.
+Use the journalctl command in the notice on the install host to read the diagnostic. Raw output and checkout paths stay on that host.
+It starts the same unit again for the same merge, for at most two failed runs.
+Before each start request it records the failed run and the request in the reservation, so a lost reply or a service restart never spends a second rerun on one failure, and a repeated request leaves a rerun that already began alone.
+After the last rerun, or three requests that never started the unit, the report stays held and the queue posts a second notice; nothing clears that hold by hand.
+Then run only the install block of [Install the held merge](#install-the-held-merge) for the same merge, not its cleanup, and do not start it while a rerun is running.
+The queue confirms that install once `runtime/current/revision` names the merge, `runtime/upgrade-pending` is gone and the unit is not running, then removes its own holds, finishes the report and moves to the next.
 Inspect installed captures and assess as under **Install the held merge**.
 The queue removes its own holds on confirmation and may start the next report before assessment.
 Only after assessment remove the local worker branch and comparison folder.
@@ -248,9 +261,9 @@ The queue closes a superseded integration PR itself once its report's commit is 
 
 The service logs the current set of holds when it changes.
 Polling continues and a restart logs the current hold again.
-A failed build leaves the comparison pending.
+A capture build or browser failure records `capture unavailable` and lets the report continue. A stale merge, damaged record, product observation or mismatched retained side still stops that attempt.
 Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
-Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
+An unavailable capture is recorded and does not hold the report. A temporary shortage of comparison slots records nothing and holds the report until a slot is free. Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.
 
@@ -266,7 +279,7 @@ Leave an uncertain merge with main even if a later review blocks it.
 Main investigates failed checks and missing evidence on the integrated PR.
 For an uncertain PR creation inspect the corresponding `landing-github-pr-create-*` file in the store and the remote branch before any retry.
 On a lost merge reply the queue only reads back the held PR.
-A mismatched merge, older push, red marker or unknown unit cannot release the queue.
+A mismatched merge, older push, red marker, unknown unit or failed unit cannot release the queue; only the reserved merge installed by the unit or by hand can.
 Follow **Installation and recovery** for investigation.
 Preserve the holds across service restarts.
 GitHub can only condition the request on the head, so an outside writer during the request can require manual reconciliation.
@@ -492,10 +505,9 @@ MODE=routine
 
 For a comparison, inspect the changes first.
 The command runs both revisions' Rust and web builds locally, so only run it on trusted code.
-It builds both revisions in a private clone inside its staging directory under `.git/ac-screens`, so it needs no free work slot, and removes the builds when it finishes or fails.
+It builds both revisions in a private clone under `.git/ac-screen-work`, separate from the published evidence under `.git/ac-screens`, so it needs no free work slot, and removes the builds when it finishes or fails.
 Cargo also reads the primary checkout's `.cargo/config.toml` for these builds, so keep it at the committed version.
-An interrupted run leaves that staging directory, with its builds of about 2 GB, and the command names it as unfinished.
-Confirm that no Cargo, npm or browser process still runs under it before you remove it.
+An interrupted run can leave that private build directory, with its builds of about 2 GB. Confirm that no Cargo, npm or browser process still runs under the named `.git/ac-screen-work` directory before you remove it; do not remove published evidence from `.git/ac-screens`.
 The command stops at four running comparisons to bound the disk each build needs and never replaces existing photographs.
 A completed comparison keeps only its evidence, so a decision or install still waiting on it does not block the next one.
 After assessment, remove completed evidence as described below.
@@ -508,16 +520,25 @@ test "$(git rev-parse "$trial^2")" = "$head"
 test "$(git rev-parse "$trial^1")" = "$(gh api "repos/spilist/agent-company/pulls/$PR" --jq .base.sha)"
 "$AC" worker screens "$trial"
 dir=".git/ac-screens/$trial"
-jq '{outcome, changes: [.photos[] | select(.changed_pixels > 0)]}' "$dir/screens.json"
-while read -r file; do
-  pictures+=(--image-file "$dir/$file")
+if jq -e '.outcome == "capture unavailable"' "$dir/screens.json" >/dev/null; then
+  jq '{outcome, reason}' "$dir/screens.json"
   MODE=decision
-done < <(jq -r '.images[].file' "$dir/screens.json")
+else
+  jq '{outcome, changes: [.photos[] | select(.changed_pixels > 0)]}' "$dir/screens.json"
+  while read -r file; do
+    pictures+=(--image-file "$dir/$file")
+    MODE=decision
+  done < <(jq -r '.images[].file' "$dir/screens.json")
+fi
 ```
 
 The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a single sample workspace, a sample repository and still images with motion disabled.
-Inspect the photographs and both rule reports.
-A failed fixed rule on the candidate build stops the comparison before it can report `no visible change` and names the failed rule; a rule failure on the base build alone is recorded and does not stop the comparison. [measure](<../crates/ac-cli/src/workspace/landing/screens.rs#measure>) applies the candidate check both when saving and when reading back saved evidence, so a failed candidate cannot be recorded or reused. A fixture capture reports its failed rules without printing its staging folder as a final `Captured into` directory; a standalone look still prints its capture folder.
+When the browser or build environment prevents capture, `worker screens` records `capture unavailable` and the error reason instead. A missing, damaged or differently bound record still stops because it establishes neither captured evidence nor why capture was unavailable. The record may contain `"retained":"before"` only when that complete, bound side is present; a directory without the field is likewise inconsistent. Installed-workspace checks fully decode every PNG rather than trusting its dimensions header. The browser captures run in an owned process group recorded by the capture wrapper, so a timed-out driver cannot leave Chromium behind.
+For that outcome, explain the reason in `GROUNDS`, use `MODE=decision`, and do not add screenshot arguments; the ordinary choice below still decides whether installation continues.
+For a completed photographic comparison, inspect the photographs and both rule reports.
+A confirmed candidate server exit blocks installation, whether it happens before readiness or before the driver finishes.
+A baseline exit, a launcher failure or an unconfirmed readiness timeout leaves capture unavailable.
+A driver that exits successfully without starting capture, leaving neither a completion marker nor measurements, is environment downtime and records `capture unavailable`; one that marks completion or writes measurements and yields no usable result is invalid. A failed candidate rule blocks installation and names the rule even when baseline capture fails. A baseline rule failure alone is recorded and allows comparison. [measure](<../crates/ac-cli/src/workspace/landing/screens.rs#measure>) applies the candidate check both when saving and when reading back saved evidence, so a failed candidate cannot be recorded or reused. A fixture capture reports its failed rules without printing its staging folder as a final `Captured into` directory; a standalone look still prints its capture folder.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
 In `GROUNDS`, identify the affected screens and explain the sheets in order.
@@ -530,8 +551,8 @@ Only changed widths appear.
 Include further images as needed for other states, up to eight images in all.
 
 Use `MODE=decision` for any other visible effect or judgment the change needs, including motion, interactions, data outside the sample and changes outside the web tree.
-For these effects add the relevant captures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")`.
-When `MODE=decision`, supply the grounds and pictures on the report's task conversation.
+For these effects, when captures are available, add the relevant pictures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")`.
+When `MODE=decision`, supply the grounds on the report's task conversation and supply pictures only when the effect has available captures; unavailable capture does not require fabricated pictures.
 
 ### Who decides
 
@@ -595,8 +616,8 @@ Resolve further commander instructions before proceeding.
 Land reads the private comparison for the exact Verify event merge automatically.
 It recomputes the pixels, SHA-256 digests and difference sheets and checks the base, head and verified tree.
 It requires all difference image IDs on the latest applicable approval.
-Missing required captures, a damaged set or a different integration stop the merge even with approval.
-On a failed build repair the cause and run the comparison again.
+Captured pixels remain evidence for the visible-change decision. An exact `capture unavailable` record uses that existing installation decision without requiring photographs and keeps its reason in the installation record; its optional retained side must match the recorded obligation. A missing record, damaged or truncated photograph, changed binding, confirmed product observation or different integration stops the merge even with approval. Reservation and restart recovery reopen the private evidence before authorizing installation.
+If capture later works and evidence is wanted, inspect an existing record and move it aside before running the comparison again.
 For the same merge, inspect an existing set before reuse and move it aside before recapturing.
 For a different Verify stamp fetch that exact merge and check its parents first.
 Record the `screens` result in the assessment and keep the private folder through installation.
@@ -667,7 +688,7 @@ It installs the locked web dependencies in a private stage while rebuilding the 
 Both must succeed before the context hook rebuild.
 It then builds the locked Rust release alongside the staged web application and checks the checkout again before switching.
 The staged web build leaves modules linked from active workers in place.
-One operator runs upgrades serially.
+Where `flock` exists, `./install.sh` holds `runtime/upgrade.lock` for the whole run, so a second upgrade, manual or a queue rerun, stops before it rewrites the pending marker or the stage.
 The next attempt removes any interrupted stage.
 The installer saves the affected units in `runtime/upgrade-units` before stopping them and includes them on retries even when they are no longer active.
 The installer requires `agent-company-workspace.service` in the active list or the saved retry list before switching releases.
@@ -680,7 +701,7 @@ An older controller first gains this board indication on installing a build that
 On any failure preserve the hold and inspect the [upgrade and rollback instructions](../web/Workspace.md).
 If the controller itself is down, restore service first and inspect `$STORE/runtime/upgrade-pending` locally.
 Resolve missing units or dependencies and repeat the block for the held merge.
-Never infer installation from a moved release link or a passed PR alone.
+Never infer installation from a moved release link or a passed PR alone; the queue accepts the link only together with the cleared pending marker and a unit that is not running.
 
 ### First switch from Make
 
@@ -735,6 +756,7 @@ Only the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace 
 To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.
 Check its substance against the originals even when the wording matches.
 After recording the confirmed installation and resolving any stop, run `rm .git/ac-landing-pending` and follow [branch and temporary file cleanup](Development.md#working).
+Skip that removal when the automatic queue owns the hold: the queue removes its own holds, and the file may already name the next report.
 
 ### Recover the first switch
 

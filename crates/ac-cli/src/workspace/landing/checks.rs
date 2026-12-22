@@ -33,8 +33,11 @@ pub(in crate::workspace) fn prepare(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+#[path = "lanes.rs"]
+mod lanes;
 #[path = "publication.rs"]
 mod publication;
+pub(super) use lanes::{orphaned, select, single_lane, stop_withdrawn};
 pub(super) use publication::*;
 
 fn position(db: &Connection, work: &Work) -> Result<(u64, u64)> {
@@ -89,6 +92,7 @@ fn default_rank(check: &Value) -> u64 {
 
 pub(super) enum Priority {
     Parked(Option<u64>),
+    Reentry,
     Eligible(u64),
 }
 
@@ -116,6 +120,16 @@ impl Pass {
         let report = manual::report(view, &work.task)?;
         if report["id"] != work.report {
             return Ok(None);
+        }
+        if check["reentry"] == true {
+            return Ok(Some(Status {
+                clear: false,
+                approved: false,
+                needs_main: true,
+                open_offer: false,
+                reviewed: true,
+                base: Base::Current,
+            }));
         }
         if check["review_wait"] == true {
             let receipt = super::external::Receipt {
@@ -200,7 +214,11 @@ impl Pass {
             awaiting_of(
                 parked
                     .iter()
-                    .filter(|(_, check)| check["ready"] == false || check["review_wait"] == true)
+                    .filter(|(_, check)| {
+                        check["ready"] == false
+                            || check["review_wait"] == true
+                            || check["reentry"] == true
+                    })
                     .map(|(work, check)| (&work.report, self.status(view, work, check))),
             )
         });
@@ -252,12 +270,13 @@ impl Pass {
         if parked {
             return Ok(Priority::Parked(None));
         }
-        let current = status.clear
-            && status.approved
-            && super::notice::current(check, view, work, &self.main)?;
+        if !status.clear {
+            return Ok(Priority::Reentry);
+        }
+        let current = status.approved && super::notice::current(check, view, work, &self.main)?;
         Ok(Priority::Eligible(generated::serial_priority(
             false,
-            status.clear,
+            true,
             status.approved,
             current,
         )))
@@ -305,140 +324,6 @@ pub(super) fn recover(
     }
 }
 
-/// Choose the one report that may publish next.
-///
-/// A fence owner keeps its lane through installation. Otherwise the recorded publication lane is
-/// resumed, a parked report yields it, and a ready report precedes a current answer.
-/// Only a new claim moves a report to the back of its priority group.
-pub(super) fn select(
-    db: &Connection,
-    candidates: &mut Vec<(String, Work)>,
-    guarded: bool,
-    mut priority: impl FnMut(&Work, &Value) -> Priority,
-) -> Result<Vec<String>> {
-    let mut holds = Vec::new();
-    let owners: Vec<(String, String)> = {
-        let mut query = db.prepare("SELECT task, report FROM landing_install_fence")?;
-        query
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?
-    };
-    if let Some((task, report)) = owners.first() {
-        candidates.retain(|(_, work)| {
-            generated::serial_turn(
-                &work.task == task && &work.report == report,
-                owners.len() as u64,
-            )
-        });
-        if candidates.len() != 1 {
-            return Err(
-                "Reconcile outstanding landing reservations before starting the ac queue".into(),
-            );
-        }
-        publish(db, &candidates[0].1)?;
-        return Ok(holds);
-    }
-    let holders: Vec<(String, String)> = {
-        let mut query = db.prepare(
-            "SELECT p.task, c.report FROM landing_checks c
-             LEFT JOIN landing_progress p ON p.report=c.report
-             WHERE CASE WHEN json_valid(c.snapshot) THEN json_type(c.snapshot,'$.publishing')='true' ELSE 0 END",
-        )?;
-        query
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                    r.get(1)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<_>>()?
-    };
-    if holders.len() > 1 {
-        return Err("Reconcile multiple publication lanes before starting the ac queue".into());
-    }
-    if let Some((task, report)) = holders.first() {
-        if let Some(position) = candidates
-            .iter()
-            .position(|(_, work)| &work.report == report)
-        {
-            let check = snapshot(db, &candidates[position].1)?;
-            if !unresolved(&check)
-                && (check["ready"] == false || check["review_wait"] == true)
-                && matches!(
-                    priority(&candidates[position].1, &check),
-                    Priority::Parked(_)
-                )
-            {
-                yield_lane(db, &candidates[position].1)?;
-            } else {
-                let chosen = candidates.remove(position);
-                candidates.clear();
-                candidates.push(chosen);
-                return Ok(holds);
-            }
-        } else {
-            let missing = Work {
-                task: task.clone(),
-                report: report.clone(),
-                commit: String::new(),
-            };
-            if guarded || unresolved(&snapshot(db, &missing)?) {
-                return Err(
-                    "Reconcile the recorded publication lane before starting the ac queue".into(),
-                );
-            }
-            yield_lane(db, &missing)?;
-        }
-    }
-    let mut youngest = None;
-    let mut choice = None;
-    let (mut prior_rank, mut prior_seq, mut prior_turn) = (0, 0, 0);
-    for (index, (_, work)) in candidates.iter().enumerate() {
-        // Only a candidate's own decode error is local. Storage failures and the
-        // fenced owner above must still stop publication.
-        let check = match snapshot(db, work) {
-            Ok(check) => check,
-            Err(error) if error.is::<serde_json::Error>() => {
-                holds.push(format!(
-                    "Queue report {} held. Unreadable saved check. {error}",
-                    work.report
-                ));
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        let (parked, rank) = match priority(work, &check) {
-            Priority::Eligible(rank) => (false, rank),
-            Priority::Parked(age) => {
-                youngest = youngest.into_iter().chain(age).min();
-                (true, 0)
-            }
-        };
-        let (seq, turn) = position(db, work)?;
-        if generated::serial_prefer(
-            parked,
-            choice.is_none(),
-            rank,
-            prior_rank,
-            generated::serial_earlier(seq, turn, prior_seq, prior_turn),
-        ) {
-            choice = Some(index);
-            (prior_rank, prior_seq, prior_turn) = (rank, seq, turn);
-        }
-    }
-    let Some(index) =
-        choice.filter(|_| !youngest.is_some_and(|age| generated::serial_yield(prior_rank, age)))
-    else {
-        candidates.clear();
-        return Ok(holds);
-    };
-    let chosen = candidates.remove(index);
-    candidates.clear();
-    claim(db, &chosen.1)?;
-    candidates.push(chosen);
-    Ok(holds)
-}
-
 pub(in crate::workspace) fn load(db: &Connection) -> Result<u64> {
     if !db.table_exists(None, "landing_checks")? {
         return Ok(0);
@@ -457,6 +342,9 @@ pub(in crate::workspace) fn load(db: &Connection) -> Result<u64> {
     Ok(count)
 }
 
+#[cfg(test)]
+#[path = "lanes_tests.rs"]
+mod lanes_tests;
 #[cfg(test)]
 #[path = "checks_tests.rs"]
 mod tests;

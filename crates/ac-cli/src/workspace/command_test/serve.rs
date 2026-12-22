@@ -123,6 +123,8 @@ impl Workspace {
         if let Ok(seconds) = std::fs::read_to_string(root.join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
         }
+        let wait = std::fs::read_to_string(root.join("view-wait"));
+        server.env("AC_VIEW_WAIT_MS", wait.as_deref().unwrap_or("30000"));
         if root.join("login-fast").exists() {
             server.env("AC_LOGIN_TICK_SECONDS", "1");
         }
@@ -155,6 +157,10 @@ impl Workspace {
                 server.env_remove("AC_LANDING_REVIEW_CMD");
                 server.env("SERIAL_FIXTURE", root);
                 self.arrival_fixture(&mut server);
+                server.env_remove("AC_LANDING_LANES");
+                if !root.join("lanes").exists() {
+                    server.env("AC_LANDING_LANES", "1");
+                }
                 if root.join("queue-handoff").exists() {
                     server.env("AC_LANDING_KEY", self.credential("worker-a"));
                 }

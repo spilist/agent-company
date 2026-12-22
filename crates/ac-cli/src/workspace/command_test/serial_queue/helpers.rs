@@ -115,85 +115,6 @@ pub(super) fn twice(root: &Path, marker: &str) {
     });
 }
 
-pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str, head: &str, ci: impl FnOnce()) {
-    let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
-    let captures = repo.join(".git/ac-screens");
-    let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
-    let unsent = || {
-        assert!(!repo.join(".git/ac-landing-pending").exists());
-        assert!(!root.join("sent").exists());
-    };
-    unsent();
-    assert!(!captures.exists() && !root.join("failed-builds").exists());
-    // Four comparisons are waiting for a decision. Their evidence holds no place, so the fifth
-    // comparison below still starts.
-    for name in &held {
-        fs::create_dir_all(captures.join(name)).unwrap();
-        fs::write(captures.join(name).join("screens.json"), name).unwrap();
-    }
-    run(
-        repo,
-        &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
-    );
-    ci();
-    twice(root, "failed-builds");
-    unsent();
-    let photos = root.join("photos");
-    fs::create_dir(&photos).unwrap();
-    for (size, w, h) in [("390x844-touch", 390, 844), ("1280x800", 1280, 800)] {
-        let mut data = vec![];
-        let mut encoder = png::Encoder::new(&mut data, w, h);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder
-            .write_header()
-            .unwrap()
-            .write_image_data(&vec![0; (3 * w * h) as usize])
-            .unwrap();
-        for page in [
-            "level0",
-            "repository",
-            "goal-board",
-            "postit",
-            "files",
-            "links",
-        ] {
-            fs::write(photos.join(format!("{page}-{size}.png")), &data).unwrap();
-        }
-    }
-    fs::copy(root.join("ci"), root.join("green")).unwrap();
-    fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
-    fs::write(root.join("pause-driver"), "").unwrap();
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), root.join("screen-ac")).unwrap();
-    twice(root, "failed-drivers");
-    unsent();
-    let absent = format!("No Verify pull_request run found for {head}");
-    let changed = || log().matches(&absent).count();
-    let before = changed();
-    fs::remove_file(root.join("pause-driver")).unwrap();
-    wait(root, "Verify changed during capture", || changed() > before);
-    unsent();
-    assert_eq!(
-        log().matches("Screen build failed at cargo build").count(),
-        1
-    );
-    assert_eq!(
-        log().matches("fixture browser unavailable").count(),
-        0,
-        "{}",
-        log()
-    );
-    assert_eq!(log().matches("Screen browser failed").count(), 1);
-    assert_eq!(fs::read_dir(&captures).unwrap().count(), 5);
-    assert!(captures.join(merged).join("screens.json").is_file());
-    for name in &held {
-        assert_eq!(
-            fs::read(captures.join(name).join("screens.json")).unwrap(),
-            name.as_bytes()
-        );
-    }
-    fs::rename(root.join("green"), root.join("ci")).unwrap();
-}
-
 pub(super) fn parked(
     w: &mut Workspace,
     root: &Path,
@@ -483,7 +404,7 @@ pub(super) fn running(save: impl Fn(&str, Value), head: &str, pr: &Value, status
     save(
         "ci",
         json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
-                "status":status,"conclusion":null,"pull_requests":[pr]}]}),
+                "head_branch":pr["head"]["ref"],"status":status,"conclusion":null,"pull_requests":[pr]}]}),
     );
 }
 
@@ -493,4 +414,19 @@ pub(super) fn pending(root: &Path, head: &str) -> usize {
         .lines()
         .filter(|line| line.contains(head) && line.contains("status in_progress"))
         .count()
+}
+
+pub(super) fn diagnostic(repo: &std::path::Path, reason: &str) -> String {
+    let (_, id) = reason.split_once("local log ").expect(reason);
+    assert!(id.starts_with("capture-") && !id.contains('/'));
+    let path = repo.join(".git/ac-screen-logs").join(id);
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+    let log = fs::read_to_string(path).unwrap();
+    let Some((_, name)) = log.split_once("raw output stays on this host as ") else {
+        return log;
+    };
+    let name = name.split_inclusive(".log").next().unwrap();
+    let state = repo.parent().unwrap().join("state");
+    fs::read_to_string(state.join("agent-company/host-output").join(name)).unwrap() + &log
 }

@@ -7,6 +7,11 @@ pub(super) fn build(program: &str, args: &[&str]) {
     let outcome = env::var("OUTCOME").unwrap_or_default();
     let fail_after_output = |step: &str| {
         if outcome == step {
+            if step == "release" {
+                eprintln!("error: No such file or directory (os error 2) at /srv/SYNTHETIC/x");
+            } else {
+                eprintln!("npm ERR! token=SYNTHETIC");
+            }
             exit(1);
         }
     };
@@ -41,6 +46,11 @@ pub(super) fn build(program: &str, args: &[&str]) {
                     store.parent().unwrap().join("nondefault-settings.env")
                 );
             }
+            if store.join("fail-upgrade").is_file() {
+                eprintln!("No such file or directory (os error 2)");
+                fs::write(store.join("upgrade-failed"), &rev).unwrap();
+                exit(2);
+            }
             fs::create_dir_all(store.join("runtime/current")).unwrap();
             fs::write(store.join("runtime/current/revision"), rev).unwrap();
             fs::remove_file(pending).unwrap();
@@ -55,6 +65,16 @@ pub(super) fn build(program: &str, args: &[&str]) {
             writeln!(append(&store.join("calls")), "{target}").unwrap();
             if *target == "bootstrap-tools" {
                 fs::write(".tools/ready", "").unwrap();
+            }
+            if *target == "context-hook-build"
+                && let Some(marker) = env::var_os("LINGER")
+            {
+                let mut child = std::process::Command::new("sleep")
+                    .arg("60")
+                    .spawn()
+                    .unwrap();
+                writeln!(append(Path::new(&marker)), "{}", child.id()).unwrap();
+                std::thread::spawn(move || child.wait());
             }
             fail_after_output(target);
         }

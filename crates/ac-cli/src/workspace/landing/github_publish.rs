@@ -69,6 +69,16 @@ fn marker_path(store: &Path, report: &str) -> Result<PathBuf> {
     )))
 }
 
+pub(super) fn creation_age(store: &Path, report: &str) -> Result<Option<u64>> {
+    match fs::metadata(marker_path(store, report)?) {
+        Ok(marker) => Ok(Some(
+            marker.modified()?.elapsed().map_or(0, |age| age.as_secs()),
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn remote_matches(url: &str, repo: &str) -> bool {
     let url = url.strip_suffix(".git").unwrap_or(url);
     url == format!("https://github.com/{repo}")

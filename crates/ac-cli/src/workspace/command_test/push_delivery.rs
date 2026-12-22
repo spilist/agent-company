@@ -78,6 +78,7 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         format!("http://{}", listener.local_addr().unwrap()),
     )
     .unwrap();
+    fs::write(w.directory.path().join("view-wait"), "0").unwrap();
     serve(listener, stand.clone());
     w.start();
     for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
@@ -115,12 +116,23 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         json!({"operation":"comment","thread":task,"body":"This category is muted"}),
     );
     stand.lock().unwrap().unknown = true;
+    w.show_in_view("commander", "board");
     w.apply(
         "push-question",
         "worker-a",
         question(&w, &task, "commander"),
     );
     until(|| !stand.lock().unwrap().sends.is_empty());
+    let mut opened = w
+        .http
+        .get(format!("{}/api/state", w.endpoint))
+        .header("Authorization", w.authorization("commander"))
+        .header("AC-View", "board")
+        .call()
+        .unwrap();
+    let opened: Value = opened.body_mut().read_json().unwrap();
+    let mut questions = opened["questions"].as_array().unwrap().iter();
+    assert!(questions.any(|asked| asked["id"] == "push-question"));
     let sent = stand.lock().unwrap().sends.clone();
     assert_eq!(sent.len(), 1);
     assert_eq!(
