@@ -196,8 +196,7 @@ fn publish(
                 "hold_reason":error.to_string()}));
         }
         Err(error) if error.is::<github_publish::ClosedUnmerged>() => {
-            return Ok(json!({"terminal_hold":true,"observed_publication":observed,
-                "hold_reason":format!("Queue report {} held. {error}", work.report)}));
+            return super::stale::closed(gh, work, (&base, &head), &*error);
         }
         Err(error) if error.is::<github_publish::PublicationUncertain>() => {
             return Ok(json!({"flight":true,
@@ -206,20 +205,10 @@ fn publish(
         Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
-    if moved {
-        if pr["state"] != "open" {
-            return Err(format!(
-                "Bound PR #{number} on {base} is not open after main moved. Reconcile it"
-            )
-            .into());
-        }
-        if !confirmed {
-            let db = storage::database(&root.join("journal.sqlite3"))?;
-            super::checks::confirm(&db, work, &base, &head)?;
-        }
-        return super::stale::yielded(gh, &pending, work, number, &pr, observed);
+    if moved && pr["state"] != "open" {
+        return Err(format!("Superseded PR #{number} on {base} is not open. Reconcile it").into());
     }
-    if !confirmed && pr["state"] == "open" && pr["base"]["sha"] == base {
+    if !confirmed && pr["state"] == "open" && (moved || pr["base"]["sha"] == base) {
         let db = storage::database(&root.join("journal.sqlite3"))?;
         super::checks::confirm(&db, work, &base, &head)?;
     }
@@ -232,6 +221,9 @@ fn publish(
         super::evidence::in_transaction(&tx, root, actor)
     };
     let view = state()?;
+    if moved {
+        return super::stale::yielded(gh, work, number, &view, observed);
+    }
     let current = manual::report(&view, &work.task)?;
     let requested = mode(current).as_deref() == Some("decision");
     let candidate = Integration {
@@ -254,8 +246,9 @@ fn publish(
         || initial.take().map_or_else(state, Ok),
     );
     let mut facts = match result {
-        Err(error) if error.is::<manual::Blocker>() => json!({
-                "review":"blocker","review_detail":format!("{label}. {error}")}),
+        Err(error) if error.is::<manual::Blocker>() => {
+            super::stale::blocked(gh, work, (&base, &head), format!("{label}. {error}"))?
+        }
         Err(error) => {
             let mut facts = json!({"review_detail":label,
                 "hold_reason":format!("Queue {label} held. {error}")});
@@ -318,15 +311,17 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
             return Err("Another installation owns the reservation".into());
         }
         let ctl = env::var_os("AC_LANDING_SYSTEMCTL").unwrap_or_else(|| "systemctl".into());
-        let status = installer::status(root, Path::new(&ctl))?;
-        if status["status"] != "installed" {
-            return Err(format!("Waiting for installer {status}").into());
+        let status = installer::supervise(root, Path::new(&ctl))?;
+        let notices = installer::notices(root, work, sha, &status)?;
+        if status["status"] == "installed" {
+            // Older launch records used the original merge receipt exclusively.
+            let review = record.get("review").unwrap_or(&hold["review"]);
+            return Ok(
+                json!({"merged_commit":sha,"fenced":true,"installed":true,"hold":hold,
+                "receipt":review,"install_notices":notices}),
+            );
         }
-        // Older launch records used the original merge receipt exclusively.
-        let review = record.get("review").unwrap_or(&hold["review"]);
-        return Ok(
-            json!({"merged_commit":sha,"fenced":true,"installed":true,"hold":hold,"receipt":review}),
-        );
+        return Ok(installer::waiting(&work.report, sha, &status, notices));
     }
     let head = hold["head"].as_str().ok_or("Missing integration head")?;
     let receipt = super::absence::collect(
@@ -444,6 +439,7 @@ pub(super) fn advance(
         match action {
             Action::Open => {
                 facts = observe(publish(root, &repo, &gh, actor, key, work, check));
+                facts = super::rerun::owned(rerun, work, facts);
                 held = pending.try_exists()?;
             }
             Action::Wait | Action::Retry | Action::Rerun => {
@@ -473,7 +469,8 @@ pub(super) fn advance(
                 let receipt = &facts["receipt"];
                 return Ok(
                     json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":receipt.to_string(),
-                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",receipt["reference"],receipt["observation"],hold["screens"]["outcome"])}),
+                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",receipt["reference"],receipt["observation"],hold["screens"]["outcome"]),
+                    "install_notices":facts["install_notices"]}),
                 );
             }
             _ => return Err("Unexpected ac queue action".into()),

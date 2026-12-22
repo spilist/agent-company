@@ -191,6 +191,7 @@ pub(in crate::workspace) fn tick(
     overlord: Option<&str>,
     direct: &Direct,
     lock: &Mutex<()>,
+    announce: impl FnOnce(),
 ) -> Result<Duration> {
     let _guard = lock.lock().map_err(|_| "Push dispatch lock poisoned")?;
     let targets = devices::all(root)?;
@@ -230,6 +231,7 @@ pub(in crate::workspace) fn tick(
         .collect::<String>();
     let payload = json!({"title":"Agent Company", "body":text, "url":format!("{}{path}",origin.trim_end_matches('/')), "tag":format!("ac-{tag}")});
     let endpoint = device.endpoint.as_deref().unwrap_or_default();
+    announce();
     // Persist before sending: if this process dies or the response is ambiguous, another
     // route must not resend the same event and ring the same device twice.
     db.execute(

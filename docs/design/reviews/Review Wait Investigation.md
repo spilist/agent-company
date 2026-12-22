@@ -36,13 +36,14 @@ The arrival review of the queued report found a permanent stall.
 A confirmed publication rebuilt its integration on the bound base after main had moved, and the PR's moved base then failed every pass without giving up the lane.
 The restart check now pushes a new main and moves the PR base while the first report's Verify runs.
 It previously held with "Integration no longer matches this report and base".
-Now the first report keeps the lane while that run is in progress, while only another PR's completed run at the same head exists, and while its external review is incomplete.
-A run of the old integration can never be merged, but it still costs CI and its review may still be in progress.
+The first repair kept the lane until that run and its external review finished.
+With [two lanes](<Serial Landing.md#two-publication-lanes>) every merge strands the other integration, so the queue now cancels that run and yields without waiting for a review nobody can use.
+It still keeps the lane while GitHub lists only another PR's run at the same head.
 The independent report then publishes on the new main and reaches Verify and repair, and the first report is integrated again with a new binding on the new main.
 The check counts three pushes and no merge request or hold.
-Replaying it without the run wait, or without the run's PR attribution, let the first report yield early and failed the check.
+Without the run's PR attribution the first report yields early and the check fails.
 
-A publisher yields when local Git shows main descends from its bound base, the exact PR is still open, and its own latest Verify run and external review have completed.
+A publisher yields when local Git shows main descends from its bound base, the exact PR is still open, and its own latest Verify run has ended or GitHub accepted its cancellation.
 It first saves confirmation of that PR, so a later empty listing keeps the lane.
 Main's verdict on the superseded integration is not awaited.
 When main is known to have moved, the publisher stops before any push or PR creation on the old base.
