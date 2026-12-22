@@ -85,12 +85,25 @@ pub(super) fn changed(
             (old, _) => section.unsampled[usize::from(old.is_some())].push(name),
         }
     }
-    section
-        .changes
-        .sort_by_key(|c| (c.name != ACTION_RULE, c.names_only(), c.kind));
+    section.changes.sort_by_key(|c| {
+        (
+            c.name != JUDGE_RULE,
+            c.name != ACTION_RULE,
+            c.names_only(),
+            c.kind,
+        )
+    });
     let mut phone = section.fit();
     if !fits_phone(&phone) {
         phone = section.compact();
+    }
+    if let Some(judge) = section.changes.iter().find(|c| c.name == JUDGE_RULE)
+        && !judge.all.iter().all(|row| phone.contains(row.trim_end()))
+    {
+        let rows = judge.all.len();
+        return Err(format!(
+            "{JUDGE_RULE}: {rows} changed rows do not fit one phone screen; split the change or shorten its cases"
+        ));
     }
     let whole = section.whole();
     Ok(if phone == whole {
@@ -458,8 +471,12 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
             (0, 0) => Kind::NoSharedInput,
         },
         detail,
+        summary: if name == JUDGE_RULE {
+            all.clone()
+        } else {
+            summary
+        },
         all,
-        summary,
         actions,
         unseen,
     })
