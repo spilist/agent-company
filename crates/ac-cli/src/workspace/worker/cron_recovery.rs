@@ -160,8 +160,9 @@ pub(super) fn starting(
     owner: &str,
     handed: Option<&str>,
     before: &[String],
+    log: &Path,
 ) -> Result<()> {
-    starting_with(tree, token, owner, (handed, before), &Host)
+    starting_with(tree, token, owner, (handed, before), log, &Host)
 }
 
 fn starting_with(
@@ -169,6 +170,7 @@ fn starting_with(
     token: &str,
     owner: &str,
     (handed, before): (Option<&str>, &[String]),
+    log: &Path,
     observe: &dyn Observe,
 ) -> Result<()> {
     let boot = observe.boot()?;
@@ -185,7 +187,7 @@ fn starting_with(
     write!(
         file,
         "{}",
-        json!({"token":token,"owner":owner,"boot":boot,"start":start,"phase":"starting","handed":handed,"before":before})
+        json!({"token":token,"owner":owner,"boot":boot,"start":start,"phase":"starting","handed":handed,"before":before,"log":log})
     )?;
     file.sync_all()?;
     fs::rename(staged, path)?;
@@ -375,14 +377,19 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
             .is_some_and(|age| age < PENDING);
         return Ok(Disposition::Live { pending, gone });
     }
-    Ok(match release(token, &path, &group) {
+    Ok(match release(token, tree, &path, &group) {
         Ok(()) => Disposition::Released,
         Err(reason) => Disposition::Kept(reason.to_string()),
     })
 }
 
-fn release(token: &str, path: &Path, group: &Path) -> Result<()> {
+fn release(token: &str, tree: &Path, path: &Path, group: &Path) -> Result<()> {
     slots::release(token, false)?;
+    let turn = [super::progress::CRON_MEMBER, super::progress::CRON_RECORD]
+        .map(|name| super::progress::cron_file(tree, name));
+    for file in turn.into_iter().flatten() {
+        remove(&file)?;
+    }
     remove(&path.with_extension("tasks"))?;
     remove(path)?;
     remove(group)

@@ -158,6 +158,7 @@ pub(super) struct Check<'a> {
     pub(super) name: &'a str,
     pub(super) token: &'a str,
     pub(super) files: &'a std::path::Path,
+    pub(super) tree: &'a std::path::Path,
 }
 
 struct Sample {
@@ -221,11 +222,15 @@ impl Check<'_> {
             Value::Null if working => last.finished,
             at => at.as_u64()?,
         };
+        let slot = self.slot(pane, now);
         let desired = generated::observation(
             standing,
             working,
             limit.is_some(),
             generated::idle_time(millis(taken)?, finished_at, now, Idle::Alert),
+            slot.as_ref().is_some_and(|s| s.quiet(now)),
+            slot.as_ref().is_some_and(|s| s.moved_recently(now)),
+            last.finished == finished_at && last.stage == Some(Idle::Alert),
         );
         let idle = WorkerIdle {
             provider_session: provider.to_owned(),
@@ -238,6 +243,19 @@ impl Check<'_> {
         command["worker_idle"] = json!(idle);
         let confirm = first && (working || desired == Idle::Alert);
         sample(idle.key(sortie), command, confirm.then_some(idle))
+    }
+
+    fn slot(&self, pane: &overlord::Pane, now: u64) -> Option<super::progress::State> {
+        let claim = super::progress::pane_claim(
+            self.token,
+            self.tree,
+            self.files,
+            self.record,
+            Some(pane),
+            self.sortie["id"].as_str().map(str::to_owned),
+            now,
+        );
+        super::progress::observe(&claim, None, now).ok()
     }
 
     fn current_limit(&self, pane: &overlord::Pane) -> Option<WorkerLimit> {

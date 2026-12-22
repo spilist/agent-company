@@ -1,6 +1,7 @@
 use super::cron_recovery::Disposition;
 use super::cron_work::Stopped;
 use super::*;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -53,11 +54,18 @@ pub(super) enum Ended {
     Stalled,
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 pub(super) fn run_bounded(
     mut command: Command,
     log: &Path,
     limits: &Limits,
     started: impl FnOnce(),
+    mut stop: impl FnMut(i32, u64) -> bool,
 ) -> Result<Ended> {
     use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::process::CommandExt;
@@ -74,8 +82,8 @@ pub(super) fn run_bounded(
         .spawn()?;
     started();
     let began = Instant::now();
-    let (mut seen, mut changed) = (0, Instant::now());
-    let group = rustix::process::Pid::from_raw(child.id() as i32);
+    let launcher = i32::try_from(child.id()).unwrap_or(0);
+    let group = rustix::process::Pid::from_raw(launcher);
     loop {
         if let Some(status) = child.try_wait()? {
             if let Some(group) = group {
@@ -86,13 +94,9 @@ pub(super) fn run_bounded(
             }
             return Ok(Ended::Exit(status.code()));
         }
-        let size = fs::metadata(log).map_or(0, |meta| meta.len());
-        if size != seen {
-            (seen, changed) = (size, Instant::now());
-        }
         let ended = if began.elapsed() >= limits.wall {
             Some(Ended::Wall)
-        } else if changed.elapsed() >= limits.stall {
+        } else if stop(launcher, now_ms()) {
             Some(Ended::Stalled)
         } else {
             None
@@ -274,14 +278,22 @@ pub(super) fn tick(
         &stopped,
         &fs::read_to_string(handed_path(state)).unwrap_or_default(),
     );
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let log = state.join(format!("turn-{token}-{nonce}.log"));
     super::cron_recovery::starting(
         Path::new(&tree),
         &token,
         &owner,
         handed.map(|stopped| stopped.task.as_str()),
         &super::cron_work::sorties(&board),
+        &log,
     )?;
-    if let Some(Stopped { task, .. }) = handed {
+    let binding = super::progress::cron_file(Path::new(&tree), super::progress::CRON_MEMBER)
+        .ok_or("Slot tree has no parent")?;
+    if let Some(Stopped { task, sortie, .. }) = handed {
+        super::progress::write_binding(&binding, task, sortie)?;
         let _ = fs::write(handed_path(state), task);
     }
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
@@ -294,28 +306,40 @@ pub(super) fn tick(
         tasks: &tasks,
     });
     let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
-    let log = state.join(format!("turn-{token}-{nonce}.log"));
     let mut command = Command::new(&ac);
     command
         .args(["worker", "cron-supervise"])
         .arg(super::cron_recovery::group_file(Path::new(&tree))?)
         .args(&argv)
+        .env("AC_CRON_MEMBER", &binding)
         .env(
             super::cron_recovery::TASKS_ENV,
             super::cron_recovery::tasks_file(Path::new(&tree))?,
         )
         .current_dir(&tree);
+    let record = super::progress::cron_file(Path::new(&tree), super::progress::CRON_RECORD)
+        .ok_or("Slot tree has no parent")?;
+    let bound = u64::try_from(limits.stall.as_millis()).unwrap_or(u64::MAX);
     let group = super::cron_recovery::group_file(Path::new(&tree))?;
-    let ended = run_bounded(command, &log, limits, || {
-        let waited = Instant::now();
-        while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        guard.take();
-    });
+    let ended = run_bounded(
+        command,
+        &log,
+        limits,
+        || {
+            let waited = Instant::now();
+            while !group.exists() && waited.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            guard.take();
+        },
+        stall_check(
+            token.clone(),
+            PathBuf::from(&tree),
+            record,
+            log.clone(),
+            bound,
+        ),
+    );
     guard.take();
     let limit = match &ended {
         Ok(Ended::Exit(Some(0))) => None,
@@ -342,159 +366,39 @@ pub(super) fn tick(
     }))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn limits(wall: u64, stall: u64) -> Limits {
-        Limits {
-            wall: Duration::from_secs(wall),
-            stall: Duration::from_secs(stall),
+fn stall_check(
+    token: String,
+    tree: PathBuf,
+    record: PathBuf,
+    log: PathBuf,
+    bound: u64,
+) -> impl FnMut(i32, u64) -> bool {
+    let mut checked = 0;
+    move |launcher, now| {
+        if now < checked + 1000 {
+            return false;
         }
-    }
-
-    #[test]
-    fn the_installed_unit_gives_the_wake_its_slot_count_and_runs_this_command() {
-        let unit = include_str!("../../../../../deploy/agent-company-member@.service");
-        assert!(
-            unit.lines()
-                .any(|line| line == "Environment=AC_SLOT_COUNT=16")
-        );
-        assert!(unit.contains(" worker cron "));
-        let timer = include_str!("../../../../../deploy/agent-company-member@.timer");
-        assert!(
-            timer
-                .lines()
-                .any(|line| line == "Unit=agent-company-member@%i.service")
-        );
-    }
-
-    #[test]
-    fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
-        use super::super::cron_recovery::{Cover, Recovery};
-        let board = json!({"actor":"cron","journal":{"tasks":[
-            {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}
-        ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
-        let recovery = |covers| Recovery {
-            released: Vec::new(),
-            held: Vec::new(),
-            live: 0,
-            unknown: 0,
-            pending: 0,
-            covers,
+        checked = now;
+        let claim = super::progress::Claim {
+            token: &token,
+            tree: &tree,
+            record: record.clone(),
+            launcher: Some(launcher),
+            excluded: Vec::new(),
+            log: Some(log.clone()),
+            turn: None,
+            started: None,
+            sortie: None,
         };
-        let free = continuable(&recovery(Vec::new()), &board);
-        assert_eq!(
-            free[0].handoff,
-            super::super::super::report_commit::handoff_branch("cron", "r")
-        );
-        for unknown in [false, true] {
-            let cover = Cover {
-                unknown,
-                ..Cover::default()
-            };
-            assert!(continuable(&recovery(vec![cover]), &board).is_empty());
-        }
-    }
-
-    #[test]
-    fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
-        let tasks = ["ready-one".to_owned()];
-        let stopped = ["a", "b"].map(|id| Stopped {
-            task: id.to_owned(),
-            sortie: format!("s-{id}"),
-            handoff: format!("h-{id}"),
-            fresh: false,
-        });
-        let turn = |stopped| {
-            prompt(&Turn {
-                ac: Path::new("/bin/ac"),
-                endpoint: "http://endpoint",
-                key: Path::new("/key"),
-                scratch: "/scratch",
-                stopped,
-                tasks: &tasks,
-            })
-        };
-        let handed = turn(stopped.first());
-        assert!(handed.contains("continue the stopped task a with its existing sortie s-a"));
-        assert!(!handed.contains("s-b"));
-        let none = turn(None);
-        assert!(none.contains("Take only a ready task."));
-        assert!(!none.contains("continue one that stopped"));
-        for said in [handed, none] {
-            assert!(said.contains("Leave every other running or waiting task alone"));
-            assert!(said.contains("ready-one"));
-        }
-        let next = |last| next_stopped(&stopped, last).map(|s| s.task.as_str());
-        assert_eq!(next(""), Some("a"));
-        assert_eq!(next("a"), Some("b"));
-        assert_eq!(next("b"), Some("a"));
-        assert_eq!(next_stopped(&[], "a"), None);
-    }
-
-    #[test]
-    fn only_ready_tasks_wake_a_member() {
-        let board = json!({"journal": {"tasks": [
-            {"id": "a", "state": {"phase": "reported"}},
-            {"id": "b", "state": {"phase": "ready"}},
-            {"id": "c", "state": {"phase": "running"}},
-            {"id": "d", "state": {"phase": "ready"}},
-        ]}});
-        assert_eq!(ready(&board), ["b", "d"]);
-        assert!(ready(&json!({"journal": {"tasks": []}})).is_empty());
-    }
-
-    #[test]
-    fn the_cursor_rotates_past_a_cli_that_is_absent_or_unsupported() {
-        let (first, second) = (ac_agents::worker::TURNS[0].0, ac_agents::worker::TURNS[1].0);
-        let all = [first, "unsupported", second];
-        let here = |cli: &str| cli != first;
-        assert_eq!(choose(&all, 0, &here), Some((2, second)));
-        assert_eq!(choose(&all, 1, &here), Some((2, second)));
-        assert_eq!(choose(&all, 0, &|_| true), Some((0, first)));
-        assert_eq!(choose(&all, 1, &|_| true), Some((2, second)));
-        assert_eq!(choose(&all, 0, &|_| false), None);
-    }
-
-    #[test]
-    fn a_turn_is_one_process_with_the_line_as_its_last_argument() {
-        let name = ac_agents::worker::TURNS[0].0;
-        let argv = argv(name, "LINE").unwrap();
-        assert_eq!(argv.last().unwrap(), "LINE");
-        assert_eq!(argv[0], name);
-        assert!(super::argv("unsupported", "LINE").is_none());
-    }
-
-    #[test]
-    fn a_turn_ends_with_its_process_and_nothing_it_started_outlives_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("log");
-        let late = dir.path().join("late");
-        let mut command = Command::new("awk");
-        command
-            .arg("-v")
-            .arg(format!("late={}", late.display()))
-            .arg("BEGIN { print \"done\"; system(\"(sleep 2; echo x > \" late \") &\"); exit 3 }");
-        let began = Instant::now();
-        let ended = run_bounded(command, &log, &limits(20, 20), || ()).unwrap();
-        assert_eq!(ended, Ended::Exit(Some(3)));
-        assert!(began.elapsed() < Duration::from_secs(2));
-        assert_eq!(fs::read_to_string(&log).unwrap(), "done\n");
-        std::thread::sleep(Duration::from_secs(3));
-        assert!(!late.exists(), "a child of the turn survived it");
-    }
-
-    #[test]
-    fn a_silent_or_endless_turn_is_stopped() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut silent = Command::new("sleep");
-        silent.arg("30");
-        let ended = run_bounded(silent, &dir.path().join("a"), &limits(20, 1), || ()).unwrap();
-        assert_eq!(ended, Ended::Stalled);
-        let mut chatty = Command::new("awk");
-        chatty.arg("BEGIN { while (1) { print \"x\"; system(\"sleep 0.1\") } }");
-        let ended = run_bounded(chatty, &dir.path().join("b"), &limits(1, 5), || ()).unwrap();
-        assert_eq!(ended, Ended::Wall);
+        super::progress::confirm_stop(
+            super::progress::observe(&claim, None, now).ok(),
+            || super::progress::observe_now(&claim, now + 1).ok(),
+            now + 1,
+            bound,
+        )
     }
 }
+
+#[cfg(test)]
+#[path = "cron_tests.rs"]
+mod tests;

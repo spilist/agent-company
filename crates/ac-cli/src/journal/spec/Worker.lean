@@ -5,13 +5,11 @@ import Worker.Observation
 
 namespace AcWorker
 
-/-- Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
-is never owned by ac, and revocation removes only an entry ac previously added. -/
+/-- Trust is granted only by recorded consent for this machine and agent. A pre-existing entry is never owned by ac, and revocation removes only an entry ac previously added. -/
 def trustAdd (consented present : Bool) : Bool := consented && !present
 def trustRemove (consented owned unchanged : Bool) : Bool := !consented && owned && unchanged
 
-/-- A waiting sortie or explicitly requested reported repair may be restarted only after an
-authorized newer message, once its old worker is gone. A registered next name is not retried. -/
+/-- A waiting sortie or explicitly requested reported repair may be restarted only after an authorized newer message, once its old worker is gone. A registered next name is not retried. -/
 def resume (eligible newer held registered : Bool) : Bool :=
   eligible && newer && !held && !registered
 
@@ -55,8 +53,7 @@ theorem retry_waits_exactly_until_the_deadline (now deadline : Nat) :
     retryDue now deadline = false ↔ now < deadline := by
   simp [retryDue]
 
-/-- A ready task must also be released by its goal, have a usable route and be free of
-a take, hold, open predecessor question or automatic installation incident. -/
+/-- A ready task must also be released by its goal, have a usable route and be free of a take, hold, open predecessor question or automatic installation incident. -/
 def seatCandidate (ready taken held predecessor routed incident goalAllows : Bool) : Bool :=
   ready && !taken && !held && !predecessor && routed && !incident && goalAllows
 
@@ -183,8 +180,7 @@ def idle : Phase → Bool
 
 def committedDelivery (delivered committed : Bool) : Bool := delivered && committed
 
-/-- In the same generation, a repair can also end by rejection without a revision.
-A paused task can be cancelled without first returning to ready. -/
+/-- In the same generation, a repair can also end by rejection without a revision. A paused task can be cancelled without first returning to ready. -/
 def overtaken (phase : Phase) (repair paused shipped : Bool) (before current : Nat)
     (sameGeneration : Bool) : Bool :=
   sameGeneration && idle phase && before ≤ current &&
@@ -487,6 +483,10 @@ rust_module rules where
   emit_fn idleTime
   emit_fn observable
   emit_fn observation
+  emit_type Progress "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn progress
+  emit_fn sampled
+  emit_fn turnStop
   emit_fn limitAlert
   emit_fn limitNotice
   emit_fn limitEpisode

@@ -275,12 +275,11 @@ pub fn run(args: &[String]) -> Result<()> {
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
             let request = worker::noted(serde_json::to_value(request)?)?;
-            print(&client::acting_call(
+            print(&worker::progress::apply(
                 endpoint,
-                Path::new(credential),
+                credential,
                 acting.first().map(Path::new),
-                "commands",
-                Some(&request),
+                &request,
             )?)?;
         }
         ["mcp-check", target, token, thread, tail @ ..] => {
