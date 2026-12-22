@@ -107,6 +107,7 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
 
 #[path = "verify.rs"]
 mod verification;
+pub(in crate::workspace::landing) use verification::settled;
 use verification::verify;
 
 /// A pending external review is in-flight work: the queue keeps the publication lane for it.
@@ -180,6 +181,7 @@ pub(super) struct Integration<'a> {
     pub base: &'a str,
     pub tree: &'a str,
     pub final_check: bool,
+    pub resumed: bool,
 }
 
 pub(super) enum Source<'a> {
@@ -279,8 +281,34 @@ pub(super) fn submit(
         let (verdict, detail) = last.verdict(&view, task, field(current, "id")?);
         match verdict.as_str() {
             "pass" => (),
+            "blocker"
+                if integration.is_some()
+                    && (current != original || !last.matches(&first_review.evidence)) =>
+            {
+                return Err("Report or review changed during verification".into());
+            }
             "blocker" => return Err(Blocker(detail).into()),
-            _ if integration.is_some() => return Ok(json!({"review_request":detail})),
+            _ if integration.is_some() => {
+                let choice = installation(&view, task, current, &screens, requested, head)?;
+                let id = field(current, "id")?;
+                let resumed = integration.is_some_and(|i| i.resumed);
+                if generated::serial_review_wait(
+                    !last.internal(),
+                    !super::external::judged(&view, task, id)
+                        || resumed && last.undecided(&view, task, id),
+                    last.matches(&first_review.evidence),
+                    current == original && same_base && latest["head"]["sha"] == head,
+                    mergeable,
+                    (choice.clear || choice.needs_main) && !choice.open_offer,
+                ) {
+                    let decided = super::external::decided(&first, task, id);
+                    return Ok(
+                        json!({"review_wait":true,"review":last.evidence,"decided":decided,
+                        "head":head,"base":base,"screens":screens,"review_request":detail}),
+                    );
+                }
+                return Ok(json!({"review_request":detail}));
+            }
             _ => return Err(detail.into()),
         }
     }

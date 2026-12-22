@@ -108,7 +108,7 @@ pub(super) fn step(
         || lifecycle::main_session(&tx)?.as_deref() != Some(actor)
     {
         if serial {
-            checks::yield_lane(&tx, work)?;
+            checks::yield_if_unstarted(&tx, work)?;
         }
         tx.commit()?;
         return Ok(());
@@ -120,7 +120,7 @@ pub(super) fn step(
         let owner = match checks::reserve(&tx, work, &check) {
             Ok(owner) => owner,
             Err(error) => {
-                checks::yield_lane(&tx, work)?;
+                checks::yield_if_unstarted(&tx, work)?;
                 tx.commit()?;
                 return Err(error);
             }
@@ -130,12 +130,12 @@ pub(super) fn step(
             let parked = match pass.priority(None, root, actor, work, &check) {
                 Ok(rank) => matches!(rank, checks::Priority::Parked(_)),
                 Err(error) => {
-                    release_lane(root, work)?;
+                    release_unstarted(root, work)?;
                     return Err(error);
                 }
             };
             if parked {
-                release_lane(root, work)?;
+                release_unstarted(root, work)?;
                 pass.reasons.push(format!(
                     "Queue integration {} held. {}",
                     check["head"], check["reason"]
@@ -147,6 +147,7 @@ pub(super) fn step(
         observed = match serial::advance(
             root,
             actor,
+            key,
             work,
             &check,
             recorded.as_ref().map(|(run, age)| (run.as_deref(), *age)),
@@ -154,7 +155,10 @@ pub(super) fn step(
             Ok(value) => value,
             Err(error) => {
                 let tx = journal::store::begin(&mut db)?;
-                super::block::block(&tx, work, &error.to_string())?;
+                let current = checks::snapshot(&tx, work)?;
+                if current["binding"].is_null() && current["claim_version"] == 1 {
+                    super::block::block(&tx, work, &error.to_string())?;
+                }
                 if !hold_present(root) {
                     super::block::release_fence(&tx, work)?;
                 }
@@ -167,9 +171,8 @@ pub(super) fn step(
         }
         let tx = journal::store::begin(&mut db)?;
         // Preflight has no fence. Discard observations if the report or main changed.
-        let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND json_extract(document,'$.latest_report')=?2 AND json_extract(document,'$.state.phase')='reported')", params![work.task,work.report], |r| r.get(0))?;
-        if !live || lifecycle::main_session(&tx)?.as_deref() != Some(actor) {
-            checks::yield_lane(&tx, work)?;
+        if !checks::authorized(&tx, root, actor, key, work)? {
+            checks::yield_if_unstarted(&tx, work)?;
             tx.commit()?;
             return Ok(());
         }
@@ -324,10 +327,10 @@ pub(super) fn step(
     Ok(())
 }
 
-fn release_lane(root: &Path, work: &Work) -> Result<()> {
+fn release_unstarted(root: &Path, work: &Work) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
-    checks::yield_lane(&tx, work)?;
+    checks::yield_if_unstarted(&tx, work)?;
     tx.commit()?;
     Ok(())
 }
