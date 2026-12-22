@@ -120,11 +120,6 @@ impl Workspace {
         if let Ok(seconds) = std::fs::read_to_string(root.join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
         }
-        if let Ok(limit) = std::fs::read_to_string(root.join("budget-limit")) {
-            server
-                .env("AC_BUDGET_LIMIT", limit.trim())
-                .env("AC_BUDGET_FIRST_SECONDS", "0");
-        }
         if root.join("login-fast").exists() {
             server.env("AC_LOGIN_TICK_SECONDS", "1");
         }

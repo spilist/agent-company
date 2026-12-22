@@ -22,6 +22,7 @@ pub(in crate::workspace) fn workers_view(root: &Path, viewer: &str) -> Result<Va
         "threads": threads,
         "questions": questions,
         "conditions": conditions,
+        "seat": {"automatic_queue": crate::workspace::landing::serial::enabled()},
         "own_report_sequence": crate::workspace::readings::report_sequence(&tx, viewer)?,
     }))
 }

@@ -1,7 +1,7 @@
 use super::views;
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, budget, first, json, reading, store, terminal,
+    blocking, blocking_value, first, json, reading, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -51,7 +51,6 @@ impl ScreenHeaders {
 
 pub(super) enum Prepared {
     Json { tag: String, value: Value },
-    Bytes { tag: String, body: Vec<u8> },
     NotModified { tag: String },
 }
 
@@ -78,8 +77,6 @@ pub(super) fn build(
 ) -> crate::workspace::Result<Prepared> {
     let board = kind != "full";
     let omit = selection.omit.clone();
-    let whole =
-        kind == "full" && selection.task.is_none() && selection.session.is_none() && omit.is_none();
     let ScreenHeaders {
         refresh: screen_refresh,
         selected,
@@ -335,13 +332,7 @@ pub(super) fn build(
             }
         }
     }
-    if whole {
-        let body = serde_json::to_vec(&view)?;
-        budget::record(&app.root, &view, body.len() as u64);
-        Ok(Prepared::Bytes { tag, body })
-    } else {
-        Ok(Prepared::Json { tag, value: view })
-    }
+    Ok(Prepared::Json { tag, value: view })
 }
 
 pub(super) async fn snapshot(
@@ -438,15 +429,6 @@ pub(super) async fn snapshot(
         Prepared::Json { tag, value } => {
             ([("etag", tag), ("vary", VARY.into())], Json(value)).into_response()
         }
-        Prepared::Bytes { tag, body } => (
-            [
-                ("content-type", "application/json".into()),
-                ("etag", tag),
-                ("vary", VARY.into()),
-            ],
-            body,
-        )
-            .into_response(),
         Prepared::NotModified { tag } => (
             StatusCode::NOT_MODIFIED,
             [("etag", tag), ("vary", VARY.into())],

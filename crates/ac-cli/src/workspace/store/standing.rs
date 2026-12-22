@@ -1,5 +1,5 @@
 use super::{Condition, Connection, Path, Result};
-use crate::workspace::{readings, server::health, upgrade};
+use crate::workspace::{readings, upgrade};
 
 pub(super) fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
     let mut conditions = readings::all(db)?;
@@ -10,6 +10,5 @@ pub(super) fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
         }
     }
     conditions.extend(upgrade::pending(root));
-    conditions.extend(health::conditions(root));
     Ok(conditions)
 }

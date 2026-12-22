@@ -367,7 +367,6 @@ fn ready(
 ) -> crate::workspace::Result<Ready> {
     let (tag, raw) = match build(app, actor, selection, kind, None, screen)? {
         Prepared::Json { tag, value } => (tag, serde_json::to_vec(&value)?),
-        Prepared::Bytes { tag, body } => (tag, body),
         Prepared::NotModified { .. } => {
             return Err("a view built without a tag answered 304".into());
         }
