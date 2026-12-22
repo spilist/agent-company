@@ -106,6 +106,7 @@ A success within ten minutes of the last sighting is remembered, so a later recu
 The same waiting period first applied to timeouts only, so other failures, launcher failures and held routes still warned each time they alternated with a success.
 Every kind now shares one rule, which replaces the immediate retelling of a repaired route, marker or stale build.
 The Stop limit is not a fault and has no success to wait for, so it remembers the unanswered message IDs and digests it has named.
+A notice counts as told only after the answer carrying it has been written out, so a failed or killed hook leaves it for the next one, and two hooks at once may both tell it.
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
