@@ -38,7 +38,7 @@ fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
             while !seen.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
                 seen.push(byte[0]);
             }
-            let body = body(n);
+            let body = as_wake(&body(n));
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
@@ -48,6 +48,13 @@ fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
         }
     });
     port
+}
+
+fn as_wake(body: &[u8]) -> Vec<u8> {
+    let mut view: Value = serde_json::from_slice(body).unwrap();
+    view["own"] = json!({"tasks": view["journal"]["tasks"], "threads": view["threads"]});
+    view["view"] = json!("wake");
+    view.to_string().into_bytes()
 }
 
 fn wake(root: &Path, port: u16) -> Child {
@@ -367,7 +374,7 @@ fn contradictory_candidates_never_start_a_turn() {
 }
 
 #[test]
-fn an_unread_message_wakes_its_waiting_task_once_until_something_new_arrives() {
+fn an_unread_message_wakes_its_waiting_task_three_times_and_a_new_one_again() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let exit = root.join("exit");
@@ -386,6 +393,8 @@ fn an_unread_message_wakes_its_waiting_task_once_until_something_new_arrives() {
     });
     for (code, ids, act) in [
         ("1", json!(["m1"]), "ran"),
+        ("0", json!(["m1"]), "ran"),
+        ("0", json!(["m1"]), "ran"),
         ("0", json!(["m1"]), "ran"),
         ("0", json!(["m1"]), "idle"),
         ("0", json!(["m1", "m2"]), "ran"),
