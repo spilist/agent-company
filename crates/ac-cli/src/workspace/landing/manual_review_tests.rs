@@ -203,6 +203,7 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
     };
     let candidate = Integration {
         final_check: true,
+        resumed: false,
         work: &work,
         head: HEAD,
         base: BASE,
@@ -225,6 +226,7 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
         &view,
         &Integration {
             final_check: false,
+            resumed: false,
             ..candidate
         },
     )
@@ -287,6 +289,7 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
     };
     let candidate = Integration {
         final_check: false,
+        resumed: false,
         work: &work,
         head: HEAD,
         base: BASE,
@@ -399,5 +402,89 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
             .unwrap()
             .contains("issuecomment-13")
     );
+    assert!(!dir.join("sent").exists());
+}
+
+#[test]
+fn completed_review_wait_requires_stable_receipt_and_completed_verify() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let work = crate::workspace::landing::Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: TRIAL.into(),
+    };
+    let candidate = Integration {
+        final_check: false,
+        resumed: false,
+        work: &work,
+        head: HEAD,
+        base: BASE,
+        tree: TREE,
+    };
+    let mut view = workspace();
+    view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
+    view["comments"] = json!([]);
+    let run = || {
+        submit(
+            &gh,
+            &dir.join("hold"),
+            "task",
+            7,
+            false,
+            Source::Queue(&candidate),
+            || Ok(view.clone()),
+        )
+    };
+    let parked = run().unwrap();
+    assert_eq!(parked["review_wait"], true);
+    let decision = |review: &Value, verdict: &str| {
+        let mut after = view.clone();
+        after["comments"] = json!([{"thread":"task","report":"report","landing_review":true,
+            "main_at_write":true,"sequence":9,"amended":null,
+            "body":json!({"review":review,"verdict":verdict}).to_string()}]);
+        after
+    };
+    let resumed = Integration {
+        resumed: true,
+        ..candidate
+    };
+    let judged = |candidate: &Integration, before: &Value, after: &Value| {
+        let mut views = vec![after.clone(), before.clone()];
+        let source = Source::Queue(candidate);
+        submit(&gh, &dir.join("hold"), "task", 7, false, source, || {
+            Ok(views.pop().unwrap())
+        })
+        .unwrap()
+    };
+    let other = decision(&json!({"reference":"other","observation":"reply"}), "pass");
+    assert_eq!(judged(&resumed, &view, &other)["decided"], Value::Null);
+    let seen = judged(&resumed, &other, &other);
+    assert_eq!(
+        (&seen["review_wait"], &seen["decided"]),
+        (&json!(true), &json!(9))
+    );
+    assert_ne!(judged(&candidate, &other, &other)["review_wait"], true);
+    let unknown = decision(&parked["review"], "unknown");
+    assert_ne!(judged(&resumed, &unknown, &unknown)["review_wait"], true);
+    assert!(!dir.join("sent").exists());
+    store(
+        dir,
+        "next-comments",
+        json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("Changed after first read.")}]),
+    );
+    assert_ne!(run().unwrap()["review_wait"], true);
+    assert!(!dir.join("sent").exists());
+    fake(dir);
+    let mut ci: Value = serde_json::from_slice(&fs::read(dir.join("ci")).unwrap()).unwrap();
+    ci["workflow_runs"][0]["status"] = json!("in_progress");
+    ci["workflow_runs"][0]["conclusion"] = Value::Null;
+    store(dir, "ci", ci);
+    assert_ne!(run().unwrap()["review_wait"], true);
     assert!(!dir.join("sent").exists());
 }

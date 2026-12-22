@@ -1,6 +1,7 @@
 //! Whether a parked decision still waits once main may have moved past its base.
 use super::generated;
 use crate::slots::line;
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Where a parked check's integration base stands against the last fetched main.
@@ -57,6 +58,58 @@ pub(super) fn relation(repo: &Path, base: &str, main: &str) -> Base {
     } else {
         Base::Unknown
     }
+}
+
+pub(super) fn bound(repo: &Path, binding: &Value, main: &str) -> super::Result<(String, bool)> {
+    let base = binding["base"].as_str().unwrap_or(main).to_owned();
+    match relation(repo, &base, main) {
+        Base::Current => Ok((base, false)),
+        Base::Moved => Ok((base, true)),
+        Base::Unknown => Err(format!(
+            "Main {main} does not descend from publication base {base}. Reconcile the publication"
+        )
+        .into()),
+    }
+}
+
+pub(super) fn superseded(repo: &Path, base: &str, main: &str) -> super::Result<bool> {
+    Ok(bound(repo, &json!({ "base": base }), main)?.1)
+}
+
+pub(super) fn unlisted(report: &str, base: &str) -> Value {
+    json!({"flight":true,"hold_reason":format!("Queue report {report} held. Its confirmed PR on {base} is not listed. Reconcile it")})
+}
+
+pub(super) fn yielded(
+    gh: &super::github::GitHub,
+    pending: &Path,
+    work: &super::Work,
+    number: u64,
+    pr: &Value,
+    observed: Value,
+) -> super::Result<Value> {
+    let head = observed["head"].as_str().ok_or("Missing bound head")?;
+    let wait = |what: &str| {
+        Ok(json!({"flight":true,"hold_reason":format!(
+            "Queue report {} waits for the {what} of {head} to finish before yielding", work.report)}))
+    };
+    if !super::manual::settled(gh, number, head)? {
+        return wait("Verify run");
+    }
+    let git = pending.parent().ok_or("Missing hold directory")?;
+    let base = pr["base"]["sha"].as_str().ok_or("Missing PR base")?;
+    if let Err(error) = super::absence::collect(gh, git, work, number, head, base) {
+        if super::manual::review_pending(&*error) {
+            return wait("external review");
+        }
+        return Err(error);
+    }
+    let reason = format!(
+        "Queue report {} yielded. Main moved past {}",
+        work.report,
+        observed["base"].as_str().unwrap_or_default()
+    );
+    Ok(json!({"terminal_hold":true,"observed_publication":observed,"hold_reason":reason}))
 }
 
 /// Whether a report other than `report` awaits main's choice on the current base. Without a
