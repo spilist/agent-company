@@ -349,6 +349,18 @@ fn an_answered_wait_starts_again_only_when_the_accepted_work_it_named_is_read() 
         f.apply("done", "runner", json!({"operation":"report","task":RUNNING,"expected":f.expected(RUNNING),"sortie":f.sortie(RUNNING),"summary":"Done","evidence":[{"reference":"fixture","observation":"Seen"}]}));
         f.apply("accept", "commander", json!({"operation":"assess","task":RUNNING,"expected":f.expected(RUNNING),"report":"ws-done","verdict":"accept","summary":"Fine","evidence":[{"reference":"fixture","observation":"Counterexample: Not done.\nRuled out by reading it."}]}));
         assert_eq!(both(), (true, true), "the named work is accepted");
+        let goals: Vec<String> = [WAITING, RUNNING]
+            .iter()
+            .map(|task| {
+                let sql = "SELECT json_extract(document,'$.mission') FROM tasks WHERE id=?1";
+                f.db.query_row(sql, [task], |r| r.get(0)).unwrap()
+            })
+            .collect();
+        assert_ne!(goals[0], goals[1], "the named work serves another goal");
+        f.apply("reopen", "commander", json!({"operation":"revise","task":RUNNING,"expected":f.expected(RUNNING),"title":"Look again","requirements":"1. Check it","consumer":"commander","reason":"Fixture"}));
+        assert_eq!(both(), (false, false), "the named work is open again");
+        f.apply("cancel", "commander", json!({"operation":"cancel","task":RUNNING,"expected":f.expected(RUNNING),"reason":"Fixture"}));
+        assert_eq!(both(), (false, false), "the named work is cancelled");
     });
 }
 

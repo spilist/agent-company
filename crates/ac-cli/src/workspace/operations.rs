@@ -411,7 +411,7 @@ pub fn execute(
                 },
             )
         }
-        Command::ReturnThread { .. } => threads::return_to_main(db, root, &request.command),
+        Command::ReturnThread { .. } => threads::return_to_main(db, root, request),
         Command::Assign {
             thread,
             generation,

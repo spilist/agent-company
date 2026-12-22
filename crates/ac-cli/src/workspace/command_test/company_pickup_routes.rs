@@ -95,3 +95,33 @@ fn a_member_with_many_finished_conversations_starts_before_it_hands_most_of_them
         }
     }
 }
+
+#[test]
+fn a_return_read_before_the_same_session_took_the_work_again_is_refused_while_it_runs() {
+    let w = Workspace::new();
+    w.open();
+    let task = "ws-request-task";
+    let expected = || thread(&w, task)["basis"]["task"]["expected"].clone();
+    let take = |key: &str| {
+        w.apply(
+            key,
+            "worker-a",
+            json!({"operation":"take","task":task,"expected":expected()}),
+        )["result"]["key"]
+            .clone()
+    };
+    let report = |key: &str, sortie: &Value| {
+        w.apply(key, "worker-a", json!({"operation":"report","task":task,"expected":expected(),"sortie":sortie,"summary":"Finished","evidence":[{"reference":"fixture","observation":"Finished"}]}));
+    };
+    report("first-report", &take("first-take"));
+    let read = thread(&w, task);
+    let give_back = json!({"operation":"return_thread","thread":task,"generation":read["generation"],"session":"worker-a"});
+    w.apply("reject", "commander", json!({"operation":"assess","task":task,"expected":expected(),"report":"ws-first-report","verdict":"reject","summary":"Not yet","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
+    let again = take("second-take");
+    let now = thread(&w, task);
+    assert_eq!(now["generation"], read["generation"], "the take keeps it");
+    w.reject("stale-return", "worker-a", give_back.clone());
+    assert_eq!(thread(&w, task)["session"], "worker-a");
+    report("second-report", &again);
+    w.apply("return", "worker-a", give_back);
+}

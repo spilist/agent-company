@@ -47,6 +47,47 @@ fn run_event(root: &std::path::Path, provider: &str, prompt: &str, name: &str) -
     String::from_utf8(output.stdout).unwrap()
 }
 
+fn age(root: &std::path::Path) {
+    let memory = root.join("run/agent-company/context-fault");
+    for session in std::fs::read_dir(memory).unwrap() {
+        for file in std::fs::read_dir(session.unwrap().path()).unwrap() {
+            let path = file.unwrap().path();
+            let aged: String = std::fs::read_to_string(&path)
+                .unwrap()
+                .lines()
+                .map(|line| {
+                    let mut words = line.splitn(4, ' ');
+                    let [channel, kind, seen, detail] = [(); 4].map(|()| words.next().unwrap());
+                    let seen = seen.parse::<u64>().unwrap() - 600;
+                    format!("{channel} {kind} {seen} {detail}\n")
+                })
+                .collect();
+            std::fs::write(path, aged).unwrap();
+        }
+    }
+}
+
+fn seal_sources(root: &std::path::Path, dir: &std::path::Path) {
+    use sha2_10::{Digest, Sha256};
+    std::fs::create_dir(root.join("crates")).unwrap();
+    let mut manifest = String::new();
+    for file in [
+        ".claude/settings.json",
+        ".codex/hooks.json",
+        "vendor/overlord/src/file_state/input_box/row.rs",
+        "tools/xtask/main.rs",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+        manifest.push_str(&format!("{:x}  {file}\n", Sha256::digest(b"")));
+    }
+    std::fs::write(dir.join("source.manifest"), manifest).unwrap();
+}
+
 fn launcher_tree() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let tree = recent::worktree(tmp.path());
@@ -99,6 +140,38 @@ fn each_launcher_session_gets_its_first_warning_and_repeats_stay_quiet() {
 }
 
 #[test]
+fn a_launcher_failure_alternating_with_successes_is_told_once() {
+    use sha2_10::{Digest, Sha256};
+    use std::os::unix::fs::PermissionsExt;
+    let (_tmp, root) = launcher_tree();
+    let dir = root.join(".tools/context-generations/gen.test");
+    let binary = dir.join("ac-context");
+    std::fs::copy("/usr/bin/true", &binary).unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    seal_sources(&root, &dir);
+    let hash = Sha256::digest(std::fs::read(&binary).unwrap());
+    let good = format!("{hash:x}  .tools/context-generations/gen.test/ac-context\n");
+    let manifest = dir.join("binary.manifest");
+    let event =
+        json!({"hook_event_name":"UserPromptSubmit","session_id":"s","turn_id":"t","prompt":"p"})
+            .to_string();
+    let run = |content: &str| {
+        std::fs::write(&manifest, content).unwrap();
+        run_launcher(&root, "codex", &event)
+    };
+    let first = run("broken\n");
+    assert!(first.contains("unavailable"), "{first}");
+    for _ in 0..2 {
+        let good_run = run(&good);
+        assert_eq!(good_run, "", "a fresh hook is a success");
+        assert_eq!(run("broken\n"), "", "the same failure after a success");
+    }
+    age(&root);
+    let _ = run(&good);
+    assert!(run("broken\n").contains("unavailable"));
+}
+
+#[test]
 fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     use sha2_10::{Digest, Sha256};
     use std::os::unix::fs::PermissionsExt;
@@ -147,7 +220,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     assert_eq!(run("codex", &first), "", "a stale hook is told once");
     assert!(root.join(".tools/context-verified").exists());
     install(&success);
-    assert!(run("codex", &first).contains("failed verification"));
+    assert_eq!(run("codex", &first), "", "an unrepaired fault stays told");
     std::fs::copy(env!("CARGO_BIN_EXE_ac"), &binary).unwrap();
     assert!(
         Command::new("strip")
@@ -157,23 +230,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             .success()
     );
     seal();
-    std::fs::create_dir(root.join("crates")).unwrap();
-    let mut manifest = String::new();
-    for file in [
-        ".claude/settings.json",
-        ".codex/hooks.json",
-        "vendor/overlord/src/file_state/input_box/row.rs",
-        "tools/xtask/main.rs",
-        "Cargo.toml",
-        "Cargo.lock",
-        "rust-toolchain.toml",
-    ] {
-        let path = root.join(file);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "").unwrap();
-        manifest.push_str(&format!("{:x}  {file}\n", Sha256::digest(b"")));
-    }
-    std::fs::write(dir.join("source.manifest"), manifest).unwrap();
+    seal_sources(root, &dir);
     for agent in ["codex", "claude"] {
         std::fs::write(root.join("tools/xtask/main.rs"), "").unwrap();
         assert!(run(agent, "invalid").contains("may not be captured"));
@@ -255,8 +312,16 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     assert!(!run("claude", &prompt).contains("last verified"));
     std::fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
     assert!(
+        !run("claude", &prompt).contains("last verified"),
+        "stale again within the quiet time is the same fault"
+    );
+    std::fs::write(root.join("tools/xtask/main.rs"), "").unwrap();
+    age(root);
+    assert!(!run("claude", &prompt).contains("last verified"));
+    std::fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
+    assert!(
         run("claude", &prompt).contains("last verified"),
-        "a rebuilt then stale-again hook is told anew"
+        "a hook rebuilt for the quiet time and stale again is told anew"
     );
     std::fs::create_dir(root.join(".tools")).unwrap();
     symlink(

@@ -239,18 +239,30 @@ pub fn route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()>
     )?;
     Ok(())
 }
+fn running(db: &Connection, thread: &str, session: &str) -> Result<bool> {
+    let Target::Task { id } = target(db, thread)? else {
+        return Ok(false);
+    };
+    let task: Task = journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+    Ok(task.state.phase == journal::generated::Phase::Running
+        && task
+            .sorties
+            .iter()
+            .any(|s| task.current_sortie.as_ref() == Some(&s.id) && s.owner == session))
+}
+
 /// Returns the observed route to main without revising the task or invalidating its report.
 pub fn return_to_main(
     db: &Connection,
     root: &std::path::Path,
-    command: &Command,
+    request: &Request,
 ) -> Result<serde_json::Value> {
     let Command::ReturnThread {
         thread,
         session,
         generation,
         peer_recall,
-    } = command
+    } = &request.command
     else {
         return Err("A conversation return is required".into());
     };
@@ -264,11 +276,18 @@ pub fn return_to_main(
         [thread],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
+    let own_running = request.actor == *session && running(db, thread, session)?;
     if !super::generated::return_route(
         current_session.as_deref() == Some(session),
         u64::try_from(current_generation)? == generation,
+        own_running,
     ) {
-        return Err("Conversation route changed; read it before returning it".into());
+        return Err(if own_running {
+            "This session is running the task; report or wait before returning its conversation"
+        } else {
+            "Conversation route changed; read it before returning it"
+        }
+        .into());
     }
     db.execute(
         "INSERT OR IGNORE INTO workspace_returns(thread,session,through_sequence) SELECT id,session,COALESCE((SELECT MAX(sequence) FROM workspace_comments WHERE thread=?1),0) FROM workspace_threads WHERE id=?1 AND generation=?2 AND session=?3",
