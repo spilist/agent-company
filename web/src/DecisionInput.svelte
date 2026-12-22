@@ -5,17 +5,20 @@
   import HideKeyboard from './HideKeyboard.svelte';
   import Notice from './Notice.svelte';
   import { pressed } from './workspace.ts';
-  import type { DecisionAnswer } from './decision-answer.svelte.ts';
+  import { decisionDock, type DecisionAnswer } from './decision-answer.svelte.ts';
   let { model, loadImage, thread = true, turn }: { model: DecisionAnswer; loadImage: (id: string) => Promise<string>; thread?: boolean; turn?: Snippet } = $props();
+  const dock = decisionDock();
   let open = $state(false);
   $effect(() => { model.keyboard = open; return () => { model.keyboard = false; }; });
   let files: HTMLInputElement;
-  // The send keys send the words to main, as in Message; the answer is kept as typed, so the write keys have nothing to add.
+  // The send keys send the words to main with everything written, as in Message; the answer is kept as typed, so the write keys have nothing to add.
   function keyed(e: KeyboardEvent) {
     const action = pressed(e);
     if (action === 'nothing') return;
     e.preventDefault();
-    if (action === 'send' && !model.cannotPost) void model.postComment(false);
+    if (action !== 'send') return;
+    if (dock) void model.sendAll(dock.outbox());
+    else if (!model.cannotPost) void model.postComment(false);
   }
   const plus = 'M12 5v14M5 12h14';
 </script>

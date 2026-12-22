@@ -1,6 +1,6 @@
 import { getContext } from 'svelte';
 import type AnswerInput from './AnswerInput.svelte';
-import { attachments, type ImageRef, type Listing, type Question, type Submit } from './workspace.ts';
+import { attachments, type Draft, type ImageRef, type Listing, type Outbox, type Question, type Submit } from './workspace.ts';
 
 type Source = { question: Question; data: Listing; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef> };
 
@@ -10,6 +10,7 @@ export class DecisionAnswer {
   draft = $state('');
   images = $state<ImageRef[]>([]);
   uploading = $state(false);
+  posting = $state(false);
   uploadTotal = $state(0);
   uploadIndex = $state(0);
   problem = $state('');
@@ -19,7 +20,7 @@ export class DecisionAnswer {
   constructor(private readonly source: () => Source) {}
 
   get question() { return this.source().question; }
-  get disabled() { return this.source().disabled; }
+  get disabled() { return this.source().disabled || this.posting; }
   get unsent() { return !!this.answer.trim() || !!this.composing || this.images.length > 0; }
   get cannotPost() { return this.disabled || this.uploading || !this.unsent; }
 
@@ -42,21 +43,35 @@ export class DecisionAnswer {
     await this.respond(opinion ? `${option}\n\n${opinion}` : option);
   }
 
-  async postComment(opinionOnly: boolean) {
-    const { question, send } = this.source();
+  /** Answers false only when the words or images on this answer did not leave it. */
+  async postComment(opinionOnly: boolean, send: (command: Draft['command']) => Promise<boolean> = this.source().send) {
+    const { question } = this.source();
+    if (this.uploading) return false;
     this.problem = '';
     this.input?.flush();
     const submitted = this.answer;
     const attached = this.images;
     const opinion = submitted.trim();
-    if (!opinion && !attached.length) return;
-    if (await send({ operation: 'comment', ...(opinionOnly ? { opinion_only: true } : {}), thread: question.thread, body: opinion, ...attachments(attached) })) {
+    if (!opinion && !attached.length) return true;
+    this.posting = true;
+    const sent = await send({ operation: 'comment', ...(opinionOnly ? { opinion_only: true } : {}), thread: question.thread, body: opinion, ...attachments(attached) }).finally(() => { this.posting = false; });
+    if (sent) {
       if (this.answer === submitted && !this.composing) {
         this.input?.hide();
         this.answer = ''; this.draft = ''; localStorage.setItem(`ac.answer.${question.id}`, '');
       }
       this.images = this.images.filter(image => !attached.includes(image));
     }
+    return sent;
+  }
+
+  /** The send keys: the answer is written like any message, then everything written goes in order. */
+  sendAll(outbox: Outbox) {
+    return outbox.sendAll(async () => {
+      const kept = await this.postComment(false, command => outbox.write(command, undefined, true));
+      if (!kept && !this.uploading) this.problem = `Nothing was sent; your answer is still here. ${outbox.reason}`;
+      return kept;
+    });
   }
 
   async attach(files: File[]) {
@@ -71,6 +86,7 @@ export class DecisionAnswer {
 }
 
 export class DecisionDock {
+  constructor(readonly outbox: () => Outbox) {}
   model = $state.raw<DecisionAnswer>();
   /** The open decision that waits while the person writes to Message. */
   aside = $state.raw<DecisionAnswer>();

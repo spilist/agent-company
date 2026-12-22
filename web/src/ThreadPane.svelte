@@ -23,7 +23,7 @@
   let { recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
   let mode = $state('conversation');
-  const decision = setContext(DecisionDock, new DecisionDock());
+  const decision = setContext(DecisionDock, new DecisionDock(() => outbox));
   // The one bottom slot goes to an open decision unless the person is writing to Message or turns to it.
   let unsent = $state('');
   const asking = $derived(mode === 'conversation' ? decision.model : undefined);
@@ -144,7 +144,7 @@
   {/if}
 {/snippet}
 {#snippet turn()}
-  {#if !dock.current}<button type="button" class="turn" onclick={() => void takeTurn()}>{answering ? (unsent ? `Message · ${unsent}` : 'Write a message') : asking?.unsent ? 'Answer the decision · not sent yet' : 'Answer the decision'}</button>{/if}
+  {#if !dock.current}<button type="button" class="turn" onclick={() => void takeTurn()}>{answering ? (unsent ? `Message · ${unsent}` : 'Write a message') : asking?.problem ? 'Answer the decision · needs a look' : asking?.unsent || asking?.uploading ? 'Answer the decision · not sent yet' : 'Answer the decision'}</button>{/if}
 {/snippet}
 <aside class="pane" aria-label="Selected conversation" bind:this={pane!}>
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>

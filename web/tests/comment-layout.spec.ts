@@ -452,3 +452,96 @@ test('a choice shows the written answer it carries before it is sent', async ({ 
     expect((await f.state()).comments.at(-1)!.body).toBe('Later\n\nForgotten words');
   } finally { await f.close(); }
 });
+
+for (const answer of ['', 'Typed last']) test(`the send keys on ${answer ? 'a written' : 'an empty'} answer send everything written and leave the decision open`, async ({ page }) => {
+  const f = await started(page, ['Alpha plan']);
+  try {
+    const thread = (await f.state()).comments[0].thread;
+    await f.enroll();
+    await open(page, 'Alpha plan');
+    for (const body of ['Written first', 'Written second']) {
+      await message(page).fill(body);
+      await message(page).press('Control+Enter');
+      await expect(kept(page).filter({ hasText: body })).toHaveCount(1);
+    }
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+    const field = pane(page).getByLabel('Your answer', { exact: true });
+    await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).click();
+    await field.fill(answer);
+    await field.press('Control+Shift+Enter');
+    const expected = ['Alpha plan', 'Written first', 'Written second', ...answer ? [answer] : []];
+    await expect.poll(async () => (await f.state()).comments.filter(c => c.thread === thread && c.actor === 'commander').map(c => c.body)).toEqual(expected);
+    await expect(field).toHaveValue('');
+    const state = await f.state();
+    expect(state.questions.find(q => q.thread === thread)?.state).toBe('yours');
+    expect(state.drafts).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test('an answer the workspace could not keep stays in its input and nothing is sent', async ({ page }) => {
+  const f = await started(page, ['Alpha plan']);
+  try {
+    const thread = (await f.state()).comments[0].thread;
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Now?', options: ['Later'], respondent: 'commander', affects: [], supersedes: null });
+    await open(page, 'Alpha plan');
+    await page.route('**/api/drafts/**', route => route.fulfill({ status: 500, json: { error: 'No room' } }));
+    const field = pane(page).getByLabel('Your answer', { exact: true });
+    await field.fill('Still mine');
+    await field.press('Control+Shift+Enter');
+    await expect(pane(page).getByText('Nothing was sent; your answer is still here.')).toBeVisible();
+    await expect(field).toHaveValue('Still mine');
+    expect((await f.state()).comments.filter(c => c.thread === thread && c.actor === 'commander')).toHaveLength(1);
+  } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+});
+
+for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) test.describe(`an image on its way at ${width}px`, () => {
+  test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+  test('a choice waits for the image attached to its answer, also while the answer is out of sight', async ({ page }, info) => {
+    const f = await started(page, ['Alpha plan']);
+    let arrive = () => {};
+    try {
+      const thread = (await f.state()).comments[0].thread;
+      await f.enroll();
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Now?', options: ['Later'], respondent: 'commander', affects: [], supersedes: null });
+      await open(page, 'Alpha plan');
+      const held = new Promise<void>(done => { arrive = done; });
+      await page.route('**/api/images', async route => { await held; await route.continue(); });
+      const later = pane(page).getByRole('button', { name: 'Later', exact: true });
+      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
+      await expect(later).toBeDisabled();
+      await pane(page).getByRole('button', { name: 'Write a message', exact: true }).click();
+      await expect(later).toBeDisabled();
+      await expect(pane(page).getByText('The choices wait for the image on your answer')).toBeVisible();
+      await expect(pane(page).getByRole('button', { name: 'Answer the decision · not sent yet', exact: true })).toBeVisible();
+      await shot(page, info, `w${width}-choice-waits-for-image`);
+      arrive();
+      await expect(later).toBeEnabled();
+      await later.click();
+      await expect(pane(page).locator('[data-decision-composer] .thumb img')).toBeVisible();
+      await later.click();
+      await expect.poll(async () => (await f.state()).questions.find(q => q.thread === thread)?.state).toBe('answered');
+      expect((await f.state()).comments.at(-1)).toMatchObject({ body: 'Later', images: [expect.anything()] });
+    } finally { arrive(); await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
+
+  test('an image that failed to arrive is told before a choice goes without it', async ({ page }) => {
+    const f = await started(page, ['Alpha plan']);
+    let fail = () => {};
+    try {
+      const thread = (await f.state()).comments[0].thread;
+      await f.enroll();
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Now?', options: ['Later'], respondent: 'commander', affects: [], supersedes: null });
+      await open(page, 'Alpha plan');
+      const held = new Promise<void>(done => { fail = done; });
+      await page.route('**/api/images', async route => { await held; await route.fulfill({ status: 500, json: { error: 'Image store is full' } }); });
+      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
+      await pane(page).getByRole('button', { name: 'Write a message', exact: true }).click();
+      fail();
+      await expect(pane(page).getByRole('button', { name: 'Answer the decision · needs a look', exact: true })).toBeVisible();
+      await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
+      await expect(pane(page).locator('[data-decision-composer] [data-notice="question-problem"]')).toBeVisible();
+      expect((await f.state()).questions.find(q => q.thread === thread)?.state).toBe('yours');
+    } finally { fail(); await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
+});

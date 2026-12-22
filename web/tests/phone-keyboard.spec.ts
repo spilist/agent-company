@@ -370,12 +370,13 @@ test.describe('standalone keyboard', () => {
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 
-  test('a pending syllable survives moving the keyboard between phone and desktop', async ({ page }) => {
+  for (const slot of ['the answer', 'Message']) test(`a pending syllable in ${slot} survives moving the keyboard between phone and desktop`, async ({ page }) => {
     const f = new Fixture();
     try {
       await standalone(page, f, 'light');
       await page.locator('.decision .grounds').first().tap();
-      const field = pane(page).getByLabel('Your answer', { exact: true });
+      if (slot === 'Message') await pane(page).getByRole('button', { name: 'Write a message', exact: true }).tap();
+      const field = slot === 'Message' ? message(page) : pane(page).getByLabel('Your answer', { exact: true });
       await field.tap();
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap();
