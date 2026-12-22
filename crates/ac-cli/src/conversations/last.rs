@@ -10,7 +10,7 @@ pub(crate) struct LastTurn {
 
 /// What the assistant now stands by: its text since the last prompt, or since the last Stop answer
 /// containing `rejection` if it has written anything after that. A Stop sent back for any other
-/// reason keeps the earlier text, which may not have been judged.
+/// reason, or a prompt that arrives before the turn ended, keeps the earlier text, which may not have been judged.
 pub(crate) fn last_turn(
     agent: &dyn Agent,
     path: &Path,
@@ -22,10 +22,11 @@ pub(crate) fn last_turn(
     let mut fresh = true;
     for turn in agent.turns(&records).0 {
         let assistant = turn.origin == "assistant";
-        if !assistant || turn.feedback.contains(rejection) {
+        let opens = !assistant && !turn.queued;
+        if opens || turn.feedback.contains(rejection) {
             current.clear();
         }
-        if !assistant || std::mem::take(&mut fresh) {
+        if opens || std::mem::take(&mut fresh) {
             began = turn.at;
             fresh = false;
         }

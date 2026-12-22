@@ -85,6 +85,8 @@ pub struct Turn {
     pub at: Option<String>,
     /// What Stop hooks said to send the session back just before this assistant text.
     pub feedback: String,
+    /// A prompt that arrived while the assistant was still working on the one before it.
+    pub queued: bool,
     pub origin: &'static str,
     pub text: String,
 }

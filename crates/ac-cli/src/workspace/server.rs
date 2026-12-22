@@ -349,7 +349,8 @@ async fn hook_claim(
     Json(claim): Json<Value>,
 ) -> ApiResult {
     let session = claim["session"].as_str().unwrap_or_default().to_owned();
-    blocking(move || super::delivery::hand(&app.root, &actor.0, &session)).await
+    blocking(move || super::delivery::hand(&app.root, &actor.0, &session, claim["room"].as_u64()))
+        .await
 }
 
 async fn source_observation(

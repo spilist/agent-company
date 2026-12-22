@@ -7,9 +7,20 @@ struct Log<'a> {
     w: &'a Workspace,
     engine: &'a str,
     rows: Vec<Value>,
+    turn: u32,
 }
 
 impl Log<'_> {
+    /// A prompt sent while the turn runs: an attachment row in Claude, the same turn in Codex.
+    fn queued(&mut self, text: &str) {
+        if self.engine == "codex" {
+            return self.codex("user", "input_text", json!({"type":"user"}), text);
+        }
+        self.row(
+            json!({"type":"attachment","attachment":{"type":"queued_command",
+            "commandMode":"prompt","origin":{"kind":"human"},"prompt":text}}),
+        );
+    }
     fn row(&mut self, mut row: Value) {
         let last = self.rows.last().map(|row| row["uuid"].clone());
         row["parentUuid"] = last.unwrap_or(Value::Null);
@@ -21,9 +32,10 @@ impl Log<'_> {
     fn codex(&mut self, role: &str, part: &str, origin: Value, text: &str) {
         self.row(json!({"type":"response_item","payload":{"type":"message","role":role,
             "content":[{"type":part,"text":text}],
-            "internal_chat_message_metadata_passthrough":{"content_item_metadata":[{"provenance":origin}]}}}));
+            "internal_chat_message_metadata_passthrough":{"turn_id":format!("t{}", self.turn),"content_item_metadata":[{"provenance":origin}]}}}));
     }
     fn person(&mut self, text: &str) {
+        self.turn += 1;
         if self.engine == "codex" {
             return self.codex("user", "input_text", json!({"type":"user"}), text);
         }
@@ -76,6 +88,7 @@ fn log<'a>(w: &'a Workspace, engine: &'a str) -> Log<'a> {
         w,
         engine,
         rows: vec![],
+        turn: 0,
     };
     log.person("work");
     log
@@ -88,6 +101,8 @@ fn rewording_and_withdrawing_clear_the_block_in_both_clis() {
             (true, "규칙은 제가 직접 추가했습니다."),
             (true, "앞의 요청은 취소합니다. 하실 일은 없습니다."),
             (false, "규칙은 제가 직접 추가했습니다."),
+            (false, "앞의 요청은 취소합니다. 하실 일은 없습니다."),
+            (false, "추가해 주세요라고 한 말은 취소합니다."),
             (false, "I withdraw the request. Nothing is needed."),
         ] {
             let (w, _, mock) = setup(engine);
@@ -221,4 +236,43 @@ fn a_new_card_reopens_judgment_of_the_same_text() {
     let cleared = log.stop();
     assert!(cleared.get("decision").is_none(), "{cleared}");
     assert_eq!(mock.requests().len(), 2);
+}
+
+#[test]
+fn a_prompt_queued_during_the_turn_does_not_drop_the_unjudged_request() {
+    for engine in ["claude", "codex"] {
+        let (w, _, mock) = setup(engine);
+        let mut log = log(&w, engine);
+        log.says(ASK);
+        log.queued("Also check the logs.");
+        log.says("Logs are clean.");
+        mock.push(0.9);
+        log.blocked();
+        let input = mock.requests()[0].body["input"].to_string();
+        assert!(
+            input.contains(ASK) && input.contains("Logs are clean."),
+            "{engine}: {input}"
+        );
+        log.person("Next.");
+        log.says("Done.");
+        mock.push(0.1);
+        assert!(log.stop().get("decision").is_none(), "{engine}");
+        let input = mock.requests()[1].body["input"].to_string();
+        assert!(!input.contains(ASK), "{engine}: a new prompt starts over");
+    }
+}
+
+#[test]
+fn taking_one_request_back_does_not_hide_another_during_an_outage() {
+    let (w, _, mock) = setup("claude");
+    for text in [
+        "앞의 요청은 취소합니다. Grok Bot을 등록해 주세요.",
+        "Grok Bot을 등록해 주셔야 하고 다른 하실 일은 없습니다.",
+        "기존 구독을 취소해 주세요.",
+    ] {
+        let mut log = log(&w, "claude");
+        log.says(text);
+        mock.fail_next(1);
+        log.blocked();
+    }
 }

@@ -114,14 +114,21 @@ impl Agent for Codex {
     fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>) {
         let mut turns = Vec::new();
         let mut feedback = String::new();
+        let mut working = None;
         for record in records {
             if let Some(said) = stop_feedback(record) {
-                feedback.push_str(said);
+                feedback.push_str(&said);
                 continue;
             }
             let Ok(Some((kind, role, origin, content))) = message(record) else {
                 continue;
             };
+            let turn =
+                record["payload"]["internal_chat_message_metadata_passthrough"]["turn_id"].as_str();
+            let queued = role == "user" && turn.is_some() && turn == working;
+            if role == "assistant" {
+                working = turn;
+            }
             let part = if role == "assistant" {
                 "output_text"
             } else {
@@ -140,6 +147,7 @@ impl Agent for Codex {
                 text,
                 at: record["timestamp"].as_str().map(str::to_owned),
                 feedback: said,
+                queued,
             });
         }
         (turns, None)
@@ -147,9 +155,9 @@ impl Agent for Codex {
 }
 
 /// The message Codex writes for itself when a Stop hook blocks.
-fn stop_feedback(record: &Value) -> Option<&str> {
+fn stop_feedback(record: &Value) -> Option<String> {
     let payload = &record["payload"];
-    let text = payload["content"][0]["text"].as_str()?;
+    let text = super::text(payload["content"].as_array()?, "input_text");
     (record["type"] == "response_item"
         && payload["role"] == "user"
         && origin(payload) == "harness"

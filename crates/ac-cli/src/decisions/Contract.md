@@ -82,10 +82,13 @@ prefix.
 
 These forms are not recognised, so nobody assumes more: a value that was encrypted, hashed,
 compressed, reversed, spelled out in words or shown in an image; other encodings such as base32,
-ROT13 or HTML character references; base64 applied twice, or applied to an already escaped value;
+ROT13, full-width letters, HTML character references, octal or braced escapes, or hexadecimal with
+a prefix on every byte; base64 applied twice, or to a value already changed in case, escaped or
+stored as UTF-16;
 base64 of a value under five bytes; a part of a value shorter than twelve letters or digits that
 is not a whole line; a line with fewer than four; a value of fewer than eight split by other
-words, or a longer one cut into pieces under four; and a changed form of a value made only of
+words, or a longer one cut into pieces under four; and a changed or split form of a value made mostly of
 punctuation. A secret that is not in this machine's vault is unknown to the guard.
-A very short vault value (such as `1`) matches most text and makes the judge unavailable, so the
-local decision applies.
+The guard also refuses ordinary text. A short or common vault value (`1`, `true`, `main`) also occurs
+in the judge's own instructions, so nothing is sent while it is in the vault. A value that starts
+like a common address refuses text with that address. The local decision applies then.

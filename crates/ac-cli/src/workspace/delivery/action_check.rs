@@ -128,6 +128,8 @@ pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
             continue;
         }
         let trimmed = raw.trim_start_matches(['-', '*', '#', '>']).trim();
+        let standing = headers::standing(trimmed);
+        let trimmed = standing.as_ref();
         if trimmed.is_empty() {
             continue;
         }

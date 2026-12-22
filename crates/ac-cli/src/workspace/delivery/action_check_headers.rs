@@ -59,6 +59,50 @@ pub(super) fn commander_no_task(lower: &str) -> bool {
     !other_action && !other_choice
 }
 
+/// The line without the sentences that take a request back or say nothing is left to do.
+pub(super) fn standing(line: &str) -> std::borrow::Cow<'_, str> {
+    let sentences: Vec<&str> = line.split_inclusive(['.', '!', '?', '。']).collect();
+    if !sentences.iter().any(|sentence| takes_back(sentence)) {
+        return line.into();
+    }
+    let kept: String = sentences
+        .into_iter()
+        .filter(|sentence| !takes_back(sentence))
+        .collect();
+    kept.trim().to_owned().into()
+}
+
+fn takes_back(sentence: &str) -> bool {
+    let lower = sentence.to_lowercase();
+    // A quoted request inside the sentence is what is being taken back.
+    let own = ["주세요라고", "주세요라는", "주세요\"라고", "주세요\"라는"]
+        .iter()
+        .fold(lower.clone(), |text, quoted| text.replace(quoted, ""));
+    let asks = ACTION_CUES
+        .iter()
+        .filter(|cue| !matches!(**cue, "하실 일" | "하실 것"))
+        .chain(IMPERATIVE_CHOICE_CUES)
+        .any(|cue| own.contains(cue));
+    let plain: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
+    let ends = |tails: &[&str]| tails.iter().any(|tail| plain.ends_with(tail));
+    let cancels = ends(&[
+        "취소합니다",
+        "취소했습니다",
+        "취소하겠습니다",
+        "철회합니다",
+        "철회했습니다",
+        "철회하겠습니다",
+    ]);
+    let nothing = ["하실일", "하실것", "할일", "할것"]
+        .iter()
+        .any(|cue| plain.contains(cue))
+        && ends(&["없습니다", "없다", "없어요", "없음"]);
+    let english = ["i withdraw ", "i retract "]
+        .iter()
+        .any(|cue| lower.trim_start().starts_with(cue));
+    !asks && (cancels || nothing || english)
+}
+
 pub(super) fn heading_only(trimmed: &str, lower: &str) -> bool {
     if !commander_header(lower) {
         return false;

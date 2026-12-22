@@ -131,6 +131,7 @@ impl Agent for Claude {
                         text,
                         at: row["timestamp"].as_str().map(str::to_owned),
                         feedback: String::new(),
+                        queued: row["type"] == "attachment",
                     });
                 }
             }

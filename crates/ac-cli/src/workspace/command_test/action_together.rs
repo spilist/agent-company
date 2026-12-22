@@ -19,11 +19,13 @@ fn one_stop_delivers_the_block_the_owed_reply_and_the_waiting_message() {
         let reason = answer["reason"].as_str().unwrap();
         assert!(reason.contains("ac workspace ask"), "{reason}");
         assert!(reason.contains("Reply on the workspace page"), "{reason}");
-        let context = answer["hookSpecificOutput"]["additionalContext"].as_str();
-        assert_eq!(context.is_some(), size > 100, "{answer}");
-        let waiting = context.unwrap_or(reason);
+        assert!(reason.chars().count() <= 10_000, "{}", reason.len());
         assert!(
-            waiting.contains("delivery delivery-") && waiting.contains(&words),
+            reason.contains("delivery delivery-") && reason.contains("message words"),
+            "{answer}"
+        );
+        assert!(
+            reason.contains(&words) || reason.contains("too long to type"),
             "{answer}"
         );
         let again = stop(&w, &path, "claude").to_string();

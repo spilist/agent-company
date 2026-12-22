@@ -102,11 +102,17 @@ pub(in crate::workspace) fn mark(
     Ok((waiting, marked))
 }
 
-pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
+/// The least a claim may be held to, enough to name a message too long to include.
+const LEAST_ROOM: u64 = 2_000;
+/// How much of an owed message a reminder quotes beside a block.
+const QUOTED: usize = 400;
+
+pub fn hand(root: &Path, actor: &str, provider: &str, room: Option<u64>) -> Result<Value> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let adapter = ac_agents::agent(&store::load_session(&db, actor)?.engine);
     let limit = adapter.and_then(|agent| agent.limit());
     let limit = limit.ok_or("This session's adapter has no mid-turn channel")?;
+    let limit = room.map_or(limit, |room| limit.min(room.max(LEAST_ROOM)));
     let known = generated::Receiver::Ready;
     let channel = Channel::Hook(limit);
     let text = attempts::claim(&mut db, root, (actor, provider, None), known, channel)?;
@@ -361,33 +367,22 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .map(|error| format!("Commander action check skipped. {error}"));
         // The block carries what this Stop would otherwise have delivered.
         let block = |reason: String, notice: Option<String>| {
-            let waiting = if agent.limit().is_some() {
-                match query("hook-claims", json!({"session":hook.session})) {
+            let used = reason.chars().count() + notice.as_deref().map_or(0, |n| n.chars().count());
+            let waiting = agent.limit().and_then(|limit| {
+                let room = limit.saturating_sub(used as u64 + 4);
+                match query("hook-claims", json!({"session":hook.session,"room":room})) {
                     Ok(answer) => answer["text"].as_str().map(str::to_owned),
                     Err(error) => Some(format!("Workspace input check failed. {error}")),
                 }
-            } else {
-                None
-            };
-            let reason = [Some(reason), notice]
+            });
+            let parts: Vec<_> = [Some(reason), waiting, notice]
                 .into_iter()
                 .flatten()
-                .collect::<Vec<_>>();
-            let reason = reason.join("\n\n");
-            let mut output = json!({"decision":"block"});
-            match waiting {
-                // A hook text over the limit reaches the model only as a preview.
-                Some(text)
-                    if (reason.len() + text.len()) as u64 + 2 > agent.limit().unwrap_or(0) =>
-                {
-                    output["hookSpecificOutput"] =
-                        json!({"hookEventName":"Stop","additionalContext":text});
-                    output["reason"] = json!(reason);
-                }
-                Some(text) => output["reason"] = json!(format!("{reason}\n\n{text}")),
-                None => output["reason"] = json!(reason),
-            }
-            format!("{output}\n")
+                .collect();
+            format!(
+                "{}\n",
+                json!({"decision":"block","reason":parts.join("\n\n")})
+            )
         };
         let routes_work = owed.iter().all(|item| {
             let Some(thread) = item["thread"].as_str() else {
@@ -408,7 +403,14 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 None => warning(gap),
             });
         }
-        let lines = || {
+        let quote = |item: &Value, most: usize| {
+            let body = item["body"].as_str().unwrap_or("");
+            match body.char_indices().nth(most) {
+                Some((end, _)) => format!("{}… (read the rest in ac workspace show)", &body[..end]),
+                None => body.to_owned(),
+            }
+        };
+        let lines = |most: usize| {
             owed
             .iter()
             .map(|item| {
@@ -416,13 +418,13 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     let thread = item["thread"].as_str().unwrap_or("?");
                     let comment = item["comment"].as_str().unwrap_or("?");
                     let digest = item["digest"].as_str().unwrap_or("?");
-                    let body = item["body"].as_str().unwrap_or("");
+                    let body = quote(item, most);
                     return format!("Peer request from {actor}: {body} — ac workspace reply --to {thread} {comment} {digest} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON)");
                 }
                 format!(
                     "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT (ask needs manage)",
                     item["thread"].as_str().unwrap_or("?"),
-                    item["body"].as_str().unwrap_or(""),
+                    quote(item, most),
                     item["thread"].as_str().unwrap_or("?"),
                     item["thread"].as_str().unwrap_or("?"),
                     item["comment"].as_str().unwrap_or("?"),
@@ -446,7 +448,8 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             let reminder = remind.then(|| {
                 format!(
                     "Reply on the workspace page before ending the turn:\n{}\n{OVERDUE_REPLY_FORM}",
-                    lines()
+                    // Beside a block, a long body would leave no room for the waiting messages.
+                    lines(if act.is_some() { QUOTED } else { usize::MAX })
                 )
             });
             let spent = (!remind && !owed.is_empty())
@@ -473,7 +476,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 }
                 return Some(format!(
                     "{}\n",
-                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}\n{OVERDUE_REPLY_FORM}", lines())}})
+                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}\n{OVERDUE_REPLY_FORM}", lines(usize::MAX))}})
                 ));
             }
             if let Some(file) = hint
