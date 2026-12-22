@@ -22,7 +22,7 @@ pub(super) struct ScreenHeaders {
     after: Option<i64>,
     amended_after: Option<u64>,
     pub scope: Option<String>,
-    pub bounded: bool,
+    pub brief: bool,
 }
 
 impl ScreenHeaders {
@@ -36,7 +36,7 @@ impl ScreenHeaders {
             scope: text("ac-scope")
                 .filter(|scope| !scope.is_empty() && scope.len() <= 512)
                 .map(str::to_owned),
-            bounded: text("ac-wait") == Some("bounded"),
+            brief: text("ac-wait") == Some("bounded"),
         }
     }
 
@@ -77,7 +77,7 @@ pub(super) fn build(
         after,
         amended_after,
         scope,
-        bounded: _,
+        brief: _,
     } = screen.clone();
     // The board's statistics follow the clock: this view's tag changes once per refresh
     // interval and with nothing else, so an unchanged interval answers 304 without reading
@@ -378,7 +378,7 @@ pub(super) async fn snapshot(
         && selection.status.is_none()
         && selection.omit.is_none();
     if plain && matches!(kind, "first" | "board") {
-        let patience = if screen.bounded {
+        let patience = if screen.brief {
             views::Wait::Bounded
         } else {
             views::Wait::Held

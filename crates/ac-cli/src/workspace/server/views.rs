@@ -23,6 +23,7 @@ const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
 const MAX_BODY_AGE: Duration = Duration::from_secs(60);
 const MAX_FLIGHTS: usize = 4;
+const MAX_BUILDS: usize = 4;
 const UNFINISHED: Duration = Duration::from_secs(10);
 
 type Failure = (StatusCode, Value);
@@ -293,11 +294,8 @@ struct Reader<'a> {
 
 impl Views {
     fn with_limits(wait: Duration, expiry: Duration, entries: usize, bytes: usize) -> Self {
-        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
         Self(Arc::new(Inner {
-            builds: Arc::new(tokio::sync::Semaphore::new(
-                (cpus / 8).clamp(2, MAX_FLIGHTS),
-            )),
+            builds: Arc::new(tokio::sync::Semaphore::new(MAX_BUILDS)),
             slots: Mutex::default(),
             writes: Mutex::default(),
             wake: Default::default(),
