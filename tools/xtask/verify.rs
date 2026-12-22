@@ -444,7 +444,7 @@ pub fn run() -> Result {
     }
     let start = Instant::now();
     let before = super::reuse::begin(&tree, slot, super::reuse::full_scope())?;
-    phase("Local verification", verify_local)?;
+    super::reuse::judged(&tree, || phase("Local verification", verify_local))?;
     let elapsed = start.elapsed().as_millis();
     if let Some(tree) = &tree
         && clean_tree().as_ref() == Some(tree)

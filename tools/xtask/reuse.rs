@@ -279,15 +279,30 @@ fn took(millis: u128, ran: usize, reused: usize) -> String {
 
 pub(super) fn begin(tree: &Option<String>, slot: bool, scope: &str) -> Result<Option<String>> {
     let Some(tree) = tree else { return Ok(None) };
-    forget(&directory()?, tree, scope)?;
+    forget(&directory()?, tree, |saved| saved == scope)?;
     Ok(fingerprint_for(slot, scope))
 }
 
-fn forget(dir: &Path, tree: &str, scope: &str) -> Result {
+pub(super) fn judged(tree: &Option<String>, work: impl FnOnce() -> Result) -> Result {
+    judged_in(&directory()?, tree, work)
+}
+
+fn judged_in(dir: &Path, tree: &Option<String>, work: impl FnOnce() -> Result) -> Result {
+    let done = work();
+    if done.is_err()
+        && let Some(tree) = tree
+        && let Err(error) = forget(dir, tree, |_| true)
+    {
+        eprintln!("The reuse marker of failed tree {tree} is still there: {error}");
+    }
+    done
+}
+
+fn forget(dir: &Path, tree: &str, scope: impl Fn(&str) -> bool) -> Result {
     let Some((saved_tree, _, _, saved_scope)) = read_marker(dir, tree) else {
         return Ok(());
     };
-    if saved_tree != tree || saved_scope != scope {
+    if saved_tree != tree || !scope(&saved_scope) {
         return Ok(());
     }
     match fs::remove_file(dir.join(&tree[..2])) {
@@ -350,14 +365,24 @@ fn model_cases() -> Result {
     model(false, true)?;
     assert!(skips(full), "a full pass and its own records");
     assert!(!skips(DOCS_SCOPE), "another scope");
-    forget(&markers, &tree, DOCS_SCOPE)?;
-    forget(&markers, &format!("{}b", &tree[1..]), full)?;
+    forget(&markers, &tree, |saved| saved == DOCS_SCOPE)?;
+    forget(&markers, &format!("{}b", &tree[1..]), |_| true)?;
     assert!(skips(full), "another scope or tree began");
-    forget(&markers, &tree, full)?;
+    forget(&markers, &tree, |saved| saved == full)?;
     assert!(!skips(full), "a run began and has not passed");
-    forget(&markers, &tree, full)?;
+    forget(&markers, &tree, |saved| saved == full)?;
     mark(full)?;
     assert!(skips(full), "it passed");
+    let judge = |passes: bool| {
+        judged_in(&markers, &Some(tree.clone()), || {
+            passes.then_some(()).ok_or_else(|| "a check failed".into())
+        })
+    };
+    judge(true)?;
+    assert!(skips(full), "another run passed");
+    assert!(judge(false).is_err());
+    assert!(!skips(full), "another run of the tree failed after it");
+    mark(full)?;
     assert!(model(false, false).is_err());
     assert!(!skips(full), "a model failed after the full pass");
     model(false, true)?;

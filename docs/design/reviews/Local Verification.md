@@ -133,13 +133,14 @@ Local verification reuses a pass under a day old while those are [unchanged](../
 - A lock covers each read and write of a record.
 - A tree on which a model failed and then passed gets no whole-tree marker.
 - A run removes its own tree and scope's marker before it starts and writes one only when it passes. A failed or killed run leaves none.
+- A failed verification, documentation run, `cargo xtask suites` or `cargo xtask rust-test` also removes any marker its tree has by then, so a run that overlapped it and passed is not reused. Other commands do not.
 - The marker of a full verification counts only while every model's pass still stands, even if that run reused none. A later failure, a missing or damaged record and a pass over a day old all make verification run again.
 - A damaged record counts as no pass, the output names its model, and the next pass replaces it. The failures it held are forgotten.
 - The marker of a documentation-only pass does not depend on the models.
 - The last line and the marker say how many models ran and how many were reused. A run that reused any records no verification time.
 - `AC_VERIFY_NO_REUSE=1` runs them all. `cargo xtask model-check` always does.
 
-Hosted jobs call `model-check`, and a run with `CI` or `GITHUB_ACTIONS` set neither reads nor keeps a pass. A model that fails in such a run still drops its kept pass.
+Hosted jobs call `model-check`, and a run with `CI` or `GITHUB_ACTIONS` set neither reads nor keeps a pass. A model that starts in such a run still drops its kept pass.
 
 Rust and browser tests always run.
 A prototype traced the files each test read and kept its pass while they were unchanged. It missed a file opened folder by folder, which gave a false pass.

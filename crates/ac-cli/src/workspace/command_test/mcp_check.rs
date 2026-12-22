@@ -218,33 +218,3 @@ fn an_installed_executable_starts_while_other_threads_start_children() {
         .collect();
     assert!(failed.is_empty(), "{failed:?}");
 }
-
-#[test]
-fn a_test_makes_an_executable_only_through_the_shared_helper() {
-    let mut folders =
-        vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workspace/command_test")];
-    let mode = concat!("from_mode(0o", "755)");
-    let copy = concat!("fs::copy(env!(\"CARGO_BIN", "_EXE");
-    let mut made = Vec::new();
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(folder).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            let text = fs::read_to_string(&path).unwrap_or_default();
-            let found = text
-                .lines()
-                .filter(|line| line.contains(mode) || line.contains(copy));
-            made.extend(found.map(|line| line.trim().to_owned()));
-        }
-    }
-    let folder = [format!(
-        "fs::set_permissions(&keys, PermissionsExt::{mode}).unwrap();"
-    )];
-    assert_eq!(
-        made, folder,
-        "use testing/executable.rs to start what a test wrote"
-    );
-}

@@ -153,6 +153,7 @@ impl Book {
         work: impl FnOnce() -> Result,
     ) -> Result {
         if self.hosted {
+            self.change(name, |record| record["passed"] = Value::Null)?;
             let done = work();
             if done.is_err() {
                 self.failed(name, &[&inputs()?])?;
@@ -244,6 +245,12 @@ pub(super) fn cases() -> Result {
     assert_eq!(went(false, true, true)?, ran, "a hosted pass is not kept");
     assert_eq!(went(false, true, true)?, reused);
     assert!(!hosted.stands("a/b", &inputs()?)?, "hosted reads no pass");
+    let seen = hosted.check("a/b", true, inputs, || {
+        assert!(!book(false).stands("a/b", &inputs()?)?);
+        Ok(())
+    });
+    assert!(seen.is_ok(), "a hosted run first drops the kept pass");
+    assert_eq!(went(false, true, true)?, ran);
     assert!(run(false).is_err());
     assert_eq!(went(false, true, true)?, ran, "a hosted failure counts");
 
