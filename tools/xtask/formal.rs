@@ -31,7 +31,63 @@ fn lake(domain: &str) -> Result {
     run(command("lake").arg("build").current_dir(spec(domain)))
 }
 
+fn uncovered(root: &Path, kind: &str, covered: &[String]) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder)? {
+            let path = entry?.path();
+            if path.is_dir() && !path.ends_with(".lake") && !path.ends_with("generated") {
+                folders.push(path);
+            } else if path.is_file() && path.to_str().is_some_and(|name| name.ends_with(kind)) {
+                found.push(folder.to_str().ok_or("Invalid folder name")?.to_owned());
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found.retain(|folder| !covered.contains(folder));
+    Ok(found)
+}
+
+fn cover(kind: &str, covered: &[String]) -> Result {
+    let left = uncovered(Path::new("crates/ac-cli/src"), kind, covered)?;
+    if left.is_empty() {
+        return Ok(());
+    }
+    Err(format!("No check covers the {kind} files in {}", left.join(", ")).into())
+}
+
+pub(super) fn cases() -> Result {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let covered = root.join("old/spec").to_str().ok_or("Path")?.to_owned();
+    for folder in [
+        "old/spec",
+        "old/spec/generated",
+        "new/spec/.lake",
+        "new/spec",
+    ] {
+        fs::create_dir_all(root.join(folder))?;
+    }
+    for file in [
+        "old/spec/A.tla",
+        "old/spec/generated/B.tla",
+        "new/spec/.lake/C.tla",
+    ] {
+        fs::write(root.join(file), "")?;
+    }
+    let covered = std::slice::from_ref(&covered);
+    assert!(uncovered(root, ".tla", covered)?.is_empty());
+    fs::write(root.join("new/spec/D.tla"), "")?;
+    let new = root.join("new/spec").to_str().ok_or("Path")?.to_owned();
+    assert_eq!(uncovered(root, ".tla", covered)?, [new]);
+    Ok(())
+}
+
 pub fn build() -> Result {
+    let lean: Vec<_> = DOMAINS.iter().map(|domain| spec(domain)).collect();
+    cover("lakefile.toml", &lean)?;
     for domain in DOMAINS {
         lake(domain)?;
     }
@@ -132,6 +188,8 @@ fn all() -> Result<Vec<Model>> {
     for name in GROUPS {
         jobs.extend(group_models(name)?);
     }
+    let dirs: Vec<_> = jobs.iter().map(|job| job.dir.clone()).collect();
+    cover(".tla", &dirs)?;
     // Start full searches first. Broken variants usually stop at a short counterexample.
     jobs.sort_by_key(|job| job.variant.is_some());
     Ok(jobs)

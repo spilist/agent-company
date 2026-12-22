@@ -25,13 +25,33 @@ const UNIT_PARTS: usize = 8;
 
 fn names(binary: &str, ignored: bool) -> Result<Vec<String>> {
     let mut list = command(binary);
-    list.args(["--list", "--format", "terse"]);
+    list.arg("--list");
     if ignored {
         list.arg("--ignored");
     }
-    let list = output(&mut list)?;
+    listed(binary, &output(&mut list)?)
+}
+
+fn listed(binary: &str, list: &str) -> Result<Vec<String>> {
     let names = list.lines().filter_map(|line| line.strip_suffix(": test"));
-    Ok(names.map(str::to_owned).collect())
+    let names: Vec<_> = names.map(str::to_owned).collect();
+    let total = list
+        .lines()
+        .last()
+        .and_then(|line| line.split_once(" test"));
+    if total.and_then(|(count, _)| count.parse().ok()) != Some(names.len()) {
+        return Err(
+            format!("{binary} does not list its tests, so none can be shown to run").into(),
+        );
+    }
+    Ok(names)
+}
+
+fn owed_by(binary: &str, process: bool, names: Vec<String>) -> Result<Vec<String>> {
+    if process && names.is_empty() {
+        return Err(format!("The process test {binary} lists no tests").into());
+    }
+    Ok(names)
 }
 
 struct Built {
@@ -91,7 +111,7 @@ pub fn checks(suites: &mut Vec<Suite>, skipped: &mut Vec<String>) -> Result<Vec<
                 owed: owed.to_vec(),
             });
         };
-        let mut owed = names(&test.binary, false)?;
+        let mut owed = owed_by(&test.binary, test.process, names(&test.binary, false)?)?;
         if !test.process {
             for part in 1..=UNIT_PARTS {
                 let part = format!("--part={part}/{UNIT_PARTS}");
@@ -172,6 +192,14 @@ pub fn verify() -> Result {
 }
 
 pub fn cases() -> Result {
+    let list = "a::b: test\nc: test\n\n2 tests, 0 benchmarks";
+    assert_eq!(listed("x", list)?, ["a::b", "c"]);
+    assert!(listed("x", "0 tests, 0 benchmarks")?.is_empty());
+    for silent in ["", "it ran by itself", "a: test\n\n2 tests, 0 benchmarks"] {
+        assert!(listed("x", silent).is_err(), "{silent}");
+    }
+    assert!(owed_by("x", true, Vec::new()).is_err());
+    assert!(owed_by("x", false, Vec::new())?.is_empty());
     let workflow = super::fs::read_to_string(".github/workflows/verify.yml")?;
     let parts: Vec<_> = (1..=PARTS).map(|part| part.to_string()).collect();
     assert_eq!(

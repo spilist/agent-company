@@ -146,10 +146,11 @@ pub fn verify(hosted: bool) -> Result {
     playwright(hosted)
 }
 
+const FORBID_ONLY: &str = "--forbid-only";
 const PLAYWRIGHT_OUTPUT: &str = "--output=../target/web-test-results/playwright";
 
 pub(super) fn playwright_arguments(hosted: bool, scope: &str) -> Vec<String> {
-    let mut args = vec!["test".to_string()];
+    let mut args = vec!["test".to_string(), FORBID_ONLY.into()];
     if !matches!(scope, "all" | "") {
         args.extend(scope.split(' ').map(|p| format!("{}$", literal(p))));
     }
@@ -168,6 +169,7 @@ pub(super) fn cases() -> Result {
             .filter(|arg| arg.starts_with("--output="))
             .collect();
         assert_eq!(outputs, [PLAYWRIGHT_OUTPUT], "{args:?}");
+        assert!(args.contains(&FORBID_ONLY.into()), "{args:?}");
         let output = Path::new(PLAYWRIGHT_OUTPUT.trim_start_matches("--output="));
         assert_eq!(
             output.parent(),
@@ -272,6 +274,7 @@ pub(super) fn spec_checks(
             program: "node_modules/.bin/playwright".into(),
             args: vec![
                 "test".into(),
+                FORBID_ONLY.into(),
                 only(&dir, &spec)?,
                 format!("--workers={WORKERS}"),
                 format!("{PLAYWRIGHT_OUTPUT}/{}", spec.replace('/', "-")),

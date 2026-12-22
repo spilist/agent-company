@@ -52,6 +52,16 @@ impl Queue {
     }
 }
 
+pub fn finished(text: &str) -> Option<(usize, usize)> {
+    let mut last = text.lines().rev();
+    let last = last.find_map(|line| line.trim_start().strip_prefix("test result: ok. "))?;
+    let count = |word: &str| {
+        let mut parts = last.split("; ");
+        parts.find_map(|part| part.strip_suffix(word)?.trim().parse().ok())
+    };
+    Some((count(" passed")?, count(" ignored")?))
+}
+
 fn reported(text: &str) -> BTreeSet<String> {
     let rust = |line: &str| {
         let (name, _) = line.strip_prefix("test ")?.split_once(" ... ")?;
@@ -66,9 +76,12 @@ fn reported(text: &str) -> BTreeSet<String> {
         let (place, _) = rest.trim_start().split_once(" › ")?;
         Some(place.rsplitn(3, ':').nth(2)?.to_owned())
     };
-    text.lines()
-        .filter_map(|line| rust(line).or_else(|| browser(line)))
-        .collect()
+    let mut names: BTreeSet<_> = text.lines().filter_map(rust).collect();
+    if finished(text).is_none_or(|(passed, ignored)| passed + ignored != names.len()) {
+        names.clear();
+    }
+    names.extend(text.lines().filter_map(browser));
+    names
 }
 
 fn missing(owed: &[String], reported: &BTreeSet<String>) -> Vec<String> {
@@ -327,12 +340,20 @@ fn gap_cases() -> Result {
         "another file ran"
     );
     assert!(!said("", "tests/theme.spec.ts")?.passed, "nothing ran");
-    assert!(said("test a::b ... ok", "a::b")?.passed);
-    assert!(!said("test a::bc ... ok", "a::b")?.passed);
+    let one = "\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out";
+    let noisy = "test a::b ... child's words\nok\n";
+    for line in ["test a::b ... ok\n", noisy] {
+        assert!(said(&format!("{line}{one}"), "a::b")?.passed, "{line}");
+        assert!(!said(line, "a::b")?.passed, "the harness never finished");
+    }
+    assert!(!said("test a::b ... ", "a::b")?.passed, "the test left");
+    assert!(!said(&format!("test a::bc ... ok\n{one}"), "a::b")?.passed);
+    let two = "test a ... ok\ntest b ... ";
+    assert!(reported(&format!("{two}{one}")).is_empty());
 
     let parts = [
-        "Part 1/2: 2 of 4 tests\ntest a::b ... ok\ntest c - should panic ... ok\n",
-        "Part 2/2: 1 of 4 tests\ntest d ... ignored, by hand\n",
+        "Part 1/2: 2 of 4 tests\ntest a::b ... ok\ntest c - should panic ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured\n",
+        "Part 2/2: 1 of 4 tests\ntest d ... ignored, by hand\n\ntest result: ok. 0 passed; 0 failed; 1 ignored; 0 measured\n",
     ];
     let ran = |parts: &[&str]| {
         let ran = parts.iter().flat_map(|part| reported(part)).collect();
@@ -353,6 +374,9 @@ fn gap_cases() -> Result {
 pub(super) fn cases() -> Result {
     super::passed::cases()?;
     gap_cases()?;
+    super::formal::cases()?;
+    super::prepare::cases()?;
+    super::overlord::cases()?;
     let check = |name: &str, browsers: usize, shares| Check {
         name: name.into(),
         dir: PathBuf::new(),
