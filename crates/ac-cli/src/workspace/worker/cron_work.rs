@@ -189,7 +189,7 @@ pub(super) fn withheld(board: &Value) -> bool {
         .flatten()
         .any(|row| {
             row["candidate"] != true
-                && row["phase"] == "ready"
+                && crate::workspace::next_work::unstarted(row)
                 && !row["blocked"]
                     .as_array()
                     .into_iter()
@@ -220,7 +220,7 @@ pub(super) fn ready(board: &Value) -> (Vec<String>, Vec<String>) {
         .collect();
     let not_now = rows
         .iter()
-        .filter(|row| row["candidate"] != true && row["phase"] == "ready")
+        .filter(|row| row["candidate"] != true && crate::workspace::next_work::unstarted(row))
         .map(|row| {
             let codes: Vec<String> = row["blocked"]
                 .as_array()

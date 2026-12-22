@@ -136,7 +136,9 @@ impl super::GoalWork {
 
     /// A recorded hold on ready work comes before an earlier start, as the pool lists it.
     pub(in crate::workspace) fn step(&self) -> Option<&str> {
-        if (self.held && self.phase == Phase::Ready) || self.resumes_by.is_some() {
+        let released = self.resumes_by == Some(crate::journal::prerequisites::By::Member);
+        let offered = self.resumes_by.is_some() && !(released && self.start.is_some());
+        if (self.held && self.phase == Phase::Ready) || offered {
             return Some(&self.standing);
         }
         if !self.undecided

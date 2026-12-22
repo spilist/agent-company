@@ -128,6 +128,11 @@ fn valid_selection(view: &Value) -> Option<()> {
     targets.is_empty().then_some(())
 }
 
+pub(in crate::workspace) fn unstarted(row: &Value) -> bool {
+    let mut codes = row["blocked"].as_array().into_iter().flatten();
+    row["phase"] == "ready" || (row["phase"] == "waiting" && codes.all(|b| b["code"] != "phase"))
+}
+
 const DRILL: &str = "'.selection'";
 
 fn text(row: &Value, key: &str) -> String {
@@ -174,7 +179,7 @@ pub(super) fn selection_lines(view: &Value, availability: &str) -> Vec<String> {
     }
     for row in rows
         .iter()
-        .filter(|row| row["candidate"] != true && row["phase"] == "ready")
+        .filter(|row| row["candidate"] != true && unstarted(row))
     {
         let codes: Vec<String> = row["blocked"]
             .as_array()

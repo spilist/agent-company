@@ -254,12 +254,16 @@ pub fn home(
                     _ => working += 1,
                 }
             }
-            if work.undecided || work.resumes_by == Some(By::Member) {
+            let offered = work.resumes_by == Some(By::Member) && work.start.is_none();
+            if work.undecided || offered {
                 continue;
             }
             let reported = work.phase == Phase::Reported;
             let starts = |prefix: &str| reported && work.standing.starts_with(prefix);
-            let mut reason = work.why.as_deref().unwrap_or(&work.standing);
+            let mut reason = match (&work.start, &work.resumes_by) {
+                (Some(start), Some(By::Member)) => start.grounds.as_str(),
+                _ => work.why.as_deref().unwrap_or(&work.standing),
+            };
             let state = if starts("Gate failed ·") || starts("Gate not run ·") {
                 "verify_failed"
             } else if starts("Queue blocked ·") || starts("Not in the landing queue ·") {
