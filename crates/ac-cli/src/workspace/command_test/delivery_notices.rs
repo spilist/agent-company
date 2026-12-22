@@ -300,6 +300,21 @@ fn an_installed_queue_report_named_to_a_former_main_reaches_the_current_main() {
 }
 
 #[test]
+fn queue_pass_declared_outside_report_reaches_the_current_main() {
+    let (mut w, stand, thread, sortie) = taken_by_b();
+    w.stop();
+    for marker in ["serial-queue", "builtin-landing"] {
+        std::fs::write(w.directory.path().join(marker), "").unwrap();
+    }
+    w.start();
+    let command = json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Result","commit":"b".repeat(40),"evidence":[{"reference":"test","observation":"Pass"},{"reference":"ac:outside-queue","observation":"manual PR"}],"gate":{"status":"pass","observation":"verified"}});
+    w.apply("report-old", "worker-b", command.clone());
+    notice_to_main(&w, &stand, "report-old", &["Outside automatic queue (declared: manual PR)", "manual or private", "return the latest report"]);
+    w.apply("report-old", "worker-b", command);
+    delivered(&w, &stand, &[("worker-b", "request"), ("worker-c", "report-old")]);
+}
+
+#[test]
 fn waits_survive_main_rotation_and_follow_the_current_report() {
     let (mut w, stand, thread, sortie) = taken_by_b();
     let read = |w: &Workspace| crate::success(Command::new(env!("CARGO_BIN_EXE_ac"))
