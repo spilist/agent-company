@@ -115,7 +115,11 @@ export class AnswerTarget {
   async finish(command: Record<string, unknown>) {
     if (this.sending || !this.id || (command.question !== this.id && !this.closed) || uploads.has(answerKey(this.id))) return;
     const words = this.input?.words();
-    if (words && !words.body.trim() && !words.images.length) { await this.aim(); this.returned = !this.id; }
+    if (words && !words.body.trim() && !words.images.length) {
+      await this.aim();
+      const left = this.input?.words();
+      this.returned = !this.id && !!(left?.body.trim() || left?.images.length || this.source().outbox.items.length);
+    }
   }
   leave() {
     this.calm();

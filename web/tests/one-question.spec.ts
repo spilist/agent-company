@@ -382,7 +382,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.close(); }
   });
 
-  test('an older draft that returns after an answer waits for a touch before it can be sent', async ({ page }) => {
+  for (const act of ['a touch', 'Write']) test(`an older draft that returns after an answer waits for ${act} before it can be sent`, async ({ page }) => {
     const { f, said } = await asked(page);
     const at = (x: number, y: number) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
     try {
@@ -393,16 +393,33 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const place = (await control(page, 'Send answer ↗').boundingBox())!, x = place.x + place.width / 2, y = place.y + place.height / 2;
       await at(x, y);
       await expect(message(page)).toHaveValue('Old and unfinished');
-      await expect(pane(page).getByText('What waits here was not sent.')).toBeVisible();
+      await expect(pane(page).getByText('Messages still waiting were not sent.')).toBeVisible();
       await page.waitForTimeout(1500);
       await at(x, y);
       await expect(pane(page).locator('button.send')).toBeDisabled();
       await page.waitForTimeout(1000);
       expect(await said()).toEqual(['Alpha plan', 'Yes']);
-      await message(page).click();
-      await expect(pane(page).getByText('What waits here was not sent.')).toHaveCount(0);
+      if (act === 'Write') await control(page, 'Write').click(); else await message(page).click();
+      await expect(pane(page).getByText('Messages still waiting were not sent.')).toHaveCount(0);
       await pane(page).locator('button.send').click();
       await expect.poll(said).toEqual(['Alpha plan', 'Yes', 'Old and unfinished']);
+    } finally { await f.close(); }
+  });
+
+  test('an answer that leaves nothing waiting holds nothing back later', async ({ page }) => {
+    const { f, said } = await asked(page);
+    try {
+      const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Beta plan', session: 'fixture-codex' })).result.thread as string;
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answer(page).fill('Yes');
+      await control(page, 'Send answer ↗').click();
+      await expect(message(page)).toHaveValue('');
+      await turned(page);
+      await f.keep('commander', '0f8fad5b-d9cb-469f-a165-70867728950e', 0, { operation: 'comment', thread: other, body: 'Written elsewhere' });
+      await expect(pane(page).locator('button.send')).toBeEnabled();
+      await expect(pane(page).getByText('Messages still waiting were not sent.')).toHaveCount(0);
+      expect(await said()).toEqual(['Alpha plan', 'Yes']);
     } finally { await f.close(); }
   });
 
