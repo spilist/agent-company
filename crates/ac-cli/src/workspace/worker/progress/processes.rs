@@ -236,7 +236,7 @@ pub(in crate::workspace::worker) fn gained(
             found
         });
         let left = counted - found;
-        if !now.readable || (left > 0 && !was.ended) {
+        if left > 0 && (!now.readable || !was.ended) {
             let waited = was.waited.min(left);
             let rest = Usage {
                 own: left - waited,

@@ -497,7 +497,7 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await f.zoom(page);
     // Grow the board to a little over 12 MB of comments, as the live board grew past its bound.
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
     const template = JSON.parse((db.prepare('SELECT source FROM workspace_comments ORDER BY sequence LIMIT 1').get() as { source: string }).source);
     const insert = db.prepare('INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest,report,report_commit) VALUES (?,?,?,?,?,?,?,NULL,NULL)');
     for (let n = 0; n < 190; n++) {
@@ -576,6 +576,14 @@ test('merging a preview keeps the full message and report text already held', ()
   expect(merged.journal.tasks[0]!.revisions.map(row => row.revision)).toEqual([1, 2]);
   expect(merged.journal.tasks[0]!.revisions.at(-1)!.title).toBe('new two');
   expect(merged.comment_cursors).toEqual({ t: '4' });
+});
+
+
+test('a refresh without the page file keeps the decisions already read with it', () => {
+  const board = (page: Record<string, unknown>) => ({ comments: [], wiki: { proposals: [], publications: [{ id: 'p', digest: 'd', raised: [], ...page }] } } as unknown as Workspace & { screen: true });
+  const read = board({ html: '<p>Kept.</p>', decisions: [{ question: 'q', question_body: 'Which?', answer_body: 'This.' }] });
+  expect(mergeScreen(read, board({ decisions: [] })).wiki.publications[0]!.decisions).toHaveLength(1);
+  expect(mergeScreen(read, board({ html: '<p>Kept.</p>', decisions: [] })).wiki.publications[0]!.decisions).toEqual([]);
 });
 
 

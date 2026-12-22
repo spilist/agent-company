@@ -199,6 +199,7 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     q["options"] = json!(["Install 0123456789abcdef0123456789abcdef01234567", "Hold"]);
     w.apply("install", "worker-a", q);
     assert_eq!(main_pending(&w), before);
+    observed::connected_read_matches_full_status(&w);
     w.apply("hold","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":"Hold"}));
     let held = sample(&mut w, 2);
     let view = w.show();

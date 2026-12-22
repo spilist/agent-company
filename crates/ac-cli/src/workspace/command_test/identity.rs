@@ -19,11 +19,15 @@ fn identity(w: &Workspace, headers: &str) -> (String, String) {
 }
 
 fn get(w: &Workspace, route: &str, headers: &str) -> (String, String) {
-    use std::io::{Read, Write};
     let address = w
         .endpoint
         .trim_start_matches("http://")
         .trim_end_matches("/agent-company");
+    ask(address, route, headers)
+}
+
+fn ask(address: &str, route: &str, headers: &str) -> (String, String) {
+    use std::io::{Read, Write};
     let mut stream = std::net::TcpStream::connect(address).unwrap();
     stream.write_all(format!("GET /agent-company/api/{route} HTTP/1.1\r\nHost: localhost\r\n{headers}Connection: close\r\n\r\n").as_bytes()).unwrap();
     let mut reply = String::new();
@@ -104,6 +108,25 @@ fn only_the_configured_tailnet_login_receives_the_commander_credential() {
         granted["credential"].as_str().unwrap(),
         std::fs::read_to_string(w.credential("commander")).unwrap()
     );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_unlisted_local_socket_learns_nothing_about_the_configured_login() {
+    let w = Workspace::new();
+    let port = w.endpoint.rsplit(':').next().unwrap();
+    let mapped = format!(
+        "[::ffff:127.0.0.1]:{}",
+        port.trim_end_matches("/agent-company")
+    );
+    let answer = |headers: &str| ask(&mapped, "identity", headers);
+    let (status, body) = answer(&via_proxy("commander"));
+    assert!(status.contains("503"), "{status}");
+    assert!(!body.contains("credential"));
+    let strip = |(status, body): (String, String)| (status, body.contains("could not be checked"));
+    let right = strip((status, body));
+    assert_eq!(strip(answer(&via_proxy("visitor"))), right);
+    assert_eq!(strip(answer("X-Forwarded-For: 100.64.0.1\r\n")), right);
 }
 
 #[test]

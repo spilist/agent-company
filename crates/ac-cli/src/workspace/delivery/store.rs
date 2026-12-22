@@ -22,7 +22,7 @@ mod prior;
 mod selection;
 pub(in crate::workspace) use backlog::Backlog;
 pub(super) use pending::Waiting;
-pub(super) use pending::pending_for;
+pub(in crate::workspace) use pending::pending_for;
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
 pub(super) use selection::{marker_rows, pending};
@@ -68,7 +68,7 @@ pub fn project(
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every, false, detail, |thread, id| {
+    let pending = pending_for(db, session, every, None, false, detail, |thread, id| {
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
     for seen in &mut receivers {
@@ -102,7 +102,10 @@ pub fn project(
 }
 
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
-    let mut found = db.prepare(&format!(
+    if seen.refused.is_empty() {
+        return Ok(Refusal::Absent);
+    }
+    let mut found = db.prepare_cached(&format!(
         "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
     ))?;
     for message in &seen.refused {

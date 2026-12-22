@@ -24,8 +24,10 @@ pub(crate) use mention::mentions;
 pub use overlord::host;
 pub(super) use panes::facts;
 pub use panes::{Watch, chosen};
+pub(super) use store::pending_for;
 pub(super) use store::{Backlog, check_report, hosts::reach::reach, main_history};
 pub use store::{held, project, tick};
+pub(super) use types::Pending;
 pub use types::Projection;
 pub const RULES: &str = generated::RULES;
 

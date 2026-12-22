@@ -25,6 +25,7 @@ mod lifecycle;
 mod links;
 pub mod look;
 mod mcp;
+mod officer;
 mod operations;
 mod owed;
 mod partition;
@@ -267,7 +268,6 @@ pub fn run(args: &[String]) -> Result<()> {
             client::image(endpoint, Path::new(credential), id, Path::new(output))?;
             println!("Saved verified image to {output}");
         }
-
         ["key", root, tail @ ..] if tail.len() <= 1 => println!(
             "{}",
             credentials::key(Path::new(root), tail.first().copied())?
