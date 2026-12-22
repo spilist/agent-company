@@ -124,7 +124,6 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             &reviewers,
         )?;
         let only = [id.to_owned()].into();
-        // The officer reads what every earlier main received.
         let within = delivery::Within {
             threads: &only,
             history: true,

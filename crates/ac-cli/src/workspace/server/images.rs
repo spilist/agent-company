@@ -1,4 +1,3 @@
-//! Images a conversation or a draft carries, kept and served by their content.
 use super::*;
 
 pub(super) async fn upload(

@@ -38,7 +38,6 @@ pub fn stops(
     Ok(())
 }
 
-/// Why work stopped, read from the terminal of its worker while a message waits for them.
 pub(in crate::workspace) fn told(seen: &crate::workspace::delivery::Observation) -> Option<String> {
     use crate::workspace::delivery::generated::Receiver;
     match seen.receiver {

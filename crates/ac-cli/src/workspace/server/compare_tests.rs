@@ -1,5 +1,3 @@
-//! The first screen and one board are read from the rows that decide them. These tests build the
-//! same answer from every row and compare the two.
 use super::{Actor, App, state};
 use crate::workspace::{store, threads};
 use serde_json::{Value, json};
@@ -31,7 +29,6 @@ fn app(root: &Path) -> App {
     }
 }
 
-/// The first screen, whole or for one session, or one board with its open conversation.
 #[derive(Clone, Copy, Debug)]
 enum Read<'a> {
     First(Option<&'a str>),
@@ -57,8 +54,6 @@ fn answer(app: &App, viewer: &str, read: Read<'_>, whole: bool) -> Value {
     built.unwrap().1.unwrap()
 }
 
-/// Leaves out what a narrow answer omits on purpose: who else received a message it does not
-/// show, with the attempts, receivers and sessions that only those receipts name.
 fn omit(whole: &mut Value, narrow: &Value) {
     let ids = |rows: &Value, key: &str| -> BTreeSet<String> {
         let rows = rows.as_array().into_iter().flatten();
@@ -234,7 +229,6 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         "first",
         json!({"operation":"discuss","target":{"kind":"main"},"body":"What comes next","session":null}),
     );
-    // A goal a session proposes to main keeps its conversation on every other board.
     let proposal = json!({"key":"goal","title":"Shorter waits","intent":"Wait less"});
     let digest = crate::storage::digest(
         &serde_json::to_vec(&json!(["ws-plan-thread", "propose_goal", "goal"])).unwrap(),
@@ -313,8 +307,6 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         "worker",
         json!({"operation":"take","task":REPORTED,"expected":expected(REPORTED)}),
     );
-    // The worker stops at a terminal question while a message waits in a conversation no
-    // screen shows.
     let seen = json!({"session":"worker","receiver":"question","label":"","detail":"","observed_at":"2026-12-22T00:00:00.000Z"});
     db.execute(
         "INSERT INTO workspace_receivers(session,document) VALUES ('worker',?1)",
@@ -363,7 +355,6 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         json!({"operation":"conclude_goal","mission":mission,"mission_revision":1,"work_key":goal["work_key"],"outcome":"achieved","reason":"It works","evidence":evidence}),
     );
     check("conclude");
-    // Another session finishes later, so one session's own last work is not the company's.
     let later = "ws-later-task";
     apply(
         "later",
@@ -439,7 +430,6 @@ fn sortie(db: &rusqlite::Connection, task: &str) -> Value {
     json!(task)
 }
 
-/// Prints the CPU time and size of each answer over a private copy of a real store.
 #[test]
 #[ignore = "reads the store copy named by AC_COMPARE_STORE"]
 fn measure() {
@@ -465,85 +455,4 @@ fn measure() {
             );
         }
     }
-}
-
-/// A brief is written with its row, and a start fills in what another program left out.
-#[test]
-fn briefs_follow_their_rows_and_every_start_fills_them_again() {
-    let dir = tempfile::tempdir().unwrap();
-    store::initialize(dir.path()).unwrap();
-    let db = crate::storage::database(&dir.path().join("journal.sqlite3")).unwrap();
-    let missing = || -> i64 {
-        db.query_row(
-            "SELECT (SELECT COUNT(*) FROM (SELECT * FROM workspace_brief_rows EXCEPT SELECT * FROM workspace_briefs))
-                  + (SELECT COUNT(*) FROM (SELECT * FROM workspace_briefs EXCEPT SELECT * FROM workspace_brief_rows))",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap()
-    };
-    let title = || -> String {
-        db.query_row("SELECT json_extract(document,'$.revisions[0].title') FROM workspace_briefs WHERE kind='task'", [], |r| r.get(0))
-            .unwrap()
-    };
-    let task = json!({"id":"t","state":{"phase":"pending"},"revisions":[{"title":"One","requirements":"long"}],"reports":[],"assessments":[]});
-    let mission =
-        json!({"id":"m","revisions":[{"original":{"content":["long"]},"before":[],"after":[]}]});
-    db.execute(
-        "INSERT INTO missions(id,document) VALUES ('m',?1)",
-        [mission.to_string()],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO tasks(id,mission,document) VALUES ('t','m',?1)",
-        [task.to_string()],
-    )
-    .unwrap();
-    assert_eq!((title().as_str(), missing()), ("One", 0));
-    let renamed = task.to_string().replace("One", "Two");
-    db.execute("UPDATE tasks SET document=?1", [&renamed])
-        .unwrap();
-    assert_eq!((title().as_str(), missing()), ("Two", 0));
-    // A crash before the commit takes the brief back with its task.
-    db.execute_batch("BEGIN").unwrap();
-    let lost = task.to_string().replace("One", "Lost");
-    db.execute("UPDATE tasks SET document=?1", [&lost]).unwrap();
-    assert_eq!(title(), "Lost");
-    db.execute_batch("ROLLBACK").unwrap();
-    assert_eq!((title().as_str(), missing()), ("Two", 0));
-    // The next start repairs a brief that no longer says what its task says.
-    db.execute_batch("UPDATE workspace_briefs SET document=json_set(document,'$.revisions[0].title','Old') WHERE kind='task'; DELETE FROM workspace_briefs WHERE kind='mission';")
-        .unwrap();
-    assert_eq!((title().as_str(), missing()), ("Old", 3));
-    store::initialize(dir.path()).unwrap();
-    assert_eq!((title().as_str(), missing()), ("Two", 0));
-    // A backup from before briefs has neither the table nor what writes it.
-    let mut before = String::new();
-    for kind in ["trigger", "view", "table"] {
-        let named: Vec<String> = db
-            .prepare(
-                "SELECT name FROM sqlite_schema WHERE type=?1 AND name GLOB 'workspace_brief*'",
-            )
-            .unwrap()
-            .query_map([kind], |r| r.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap();
-        assert!(!named.is_empty());
-        for name in named {
-            before += &format!("DROP {kind} {name};");
-        }
-    }
-    db.execute_batch(&before).unwrap();
-    let restored = task.to_string().replace("One", "Restored");
-    db.execute("UPDATE tasks SET document=?1", [&restored])
-        .unwrap();
-    store::initialize(dir.path()).unwrap();
-    assert_eq!((title().as_str(), missing()), ("Restored", 0));
-    db.execute_batch("DELETE FROM tasks; DELETE FROM missions;")
-        .unwrap();
-    let left: i64 = db
-        .query_row("SELECT COUNT(*) FROM workspace_briefs", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(left, 0);
 }

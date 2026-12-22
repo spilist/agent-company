@@ -11,7 +11,7 @@ use crate::{
     workspace::{Result, generated as ws_generated, images, store, threads, types::Thread},
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use std::{collections::HashSet, fs, path::Path, time::Duration};
+use std::{fs, path::Path, time::Duration};
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
@@ -32,6 +32,8 @@ pub(in crate::workspace) mod hosts;
 use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
 pub(in crate::workspace) mod main_history;
 mod observation;
+mod only;
+pub use only::Only;
 mod undo;
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
@@ -39,14 +41,6 @@ pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
         .query_map([session], |r| r.get::<_, Option<i64>>(0))?
         .map(|age| Ok(u64::try_from(age?.unwrap_or(0).max(0))?))
         .collect::<Result<_>>()
-}
-
-/// What a narrow answer reads: these conversations, and any message that decides whether one of
-/// these workers is told as stopped.
-#[derive(Clone, Copy)]
-pub struct Only<'a> {
-    pub threads: &'a HashSet<String>,
-    pub owners: &'a HashSet<&'a str>,
 }
 
 pub fn project(
@@ -84,32 +78,10 @@ pub fn project(
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    // What waits for a main that cannot be reached is counted over every conversation.
-    let main = crate::workspace::lifecycle::main_session(db)?;
-    let blocked = receivers.iter().any(|seen| {
-        Some(&seen.session) == main.as_ref()
-            && (generated::receiver_blocked(seen.receiver, Refusal::Absent)
-                || !seen.refused.is_empty())
-    });
-    // Another receiver's refused message needs no earlier main's receipt (`incoming`).
-    let only = only.filter(|_| !blocked).and_then(|only| {
-        // A stop is told only while a message waits for the worker, in any conversation.
-        let troubled = receivers.iter().filter(|seen| {
-            only.owners.contains(seen.session.as_str())
-                && crate::workspace::board::told(seen).is_some()
-        });
-        let mut threads = only.threads.clone();
-        for seen in troubled {
-            if Some(&seen.session) == main.as_ref() {
-                return None;
-            }
-            let own = every
-                .iter()
-                .filter(|t| t.session.as_ref() == Some(&seen.session));
-            threads.extend(own.map(|t| t.id.clone()));
-        }
-        Some(threads)
-    });
+    let only = only
+        .map(|only| only.reached(db, &receivers, every))
+        .transpose()?
+        .flatten();
     let only = only.as_ref().map(|threads| Within {
         threads,
         history: false,
@@ -178,7 +150,6 @@ fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
     if seen.refused.is_empty() {
         return Ok(Refusal::Absent);
     }
-    // Finds the one message by its id instead of reading its whole conversation.
     let mut found = db.prepare_cached(&format!(
         "SELECT 1 {} AND c.id=?3 AND c.latest_digest=?4",
         UNREAD.replacen("WHERE thread=?1", "WHERE +thread=?1", 1)

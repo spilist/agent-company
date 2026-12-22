@@ -14,7 +14,6 @@ pub struct ScreenProgress {
     pub readers: Vec<super::history::Reader>,
     pub uncovered: Vec<String>,
     pub recent: Vec<String>,
-    /// For one board: the titles of what it leaves out, and each goal's newest reports.
     pub labels: Value,
     pub recent_reports: std::collections::BTreeSet<String>,
 }

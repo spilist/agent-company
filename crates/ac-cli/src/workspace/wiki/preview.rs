@@ -43,7 +43,6 @@ pub(in crate::workspace) fn preview(
         &format!(
             "SELECT document FROM workspace_proposals
              WHERE thread IN (SELECT value FROM json_each(?1)) {} ORDER BY sequence",
-            // The first screen names published pages only.
             match published {
                 true => "AND id IN (SELECT proposal FROM workspace_publications)",
                 false => "",

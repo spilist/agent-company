@@ -343,14 +343,6 @@ pub(crate) fn load<T: DeserializeOwned>(db: &Connection, sql: &str, id: &str) ->
     )?)
 }
 
-pub(crate) fn texts(db: &Connection, sql: &str) -> Result<Vec<String>> {
-    let rows = db
-        .prepare(sql)?
-        .query_map([], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>();
-    Ok(rows?)
-}
-
 pub(crate) fn query<T: DeserializeOwned>(
     db: &Connection,
     sql: &str,
@@ -479,17 +471,14 @@ pub(crate) fn current_in(
     } else {
         query(transaction, "SELECT document FROM missions ORDER BY id", [])?
     };
-    let outcomes = task.map(|_| missions[0].id.clone());
-    let outcomes = super::outcomes::query(transaction, outcomes.as_deref())?;
-    current_with(transaction, root, tasks, missions, outcomes)
+    let outcomes = super::outcomes::query(transaction, task.map(|_| missions[0].id.as_str()))?;
+    current_with(transaction, root, (tasks, missions, outcomes))
 }
 
 pub(crate) fn current_with(
     db: &Connection,
     root: &Path,
-    tasks: Vec<Task>,
-    missions: Vec<Mission>,
-    outcomes: Vec<MissionOutcome>,
+    (tasks, missions, outcomes): (Vec<Task>, Vec<Mission>, Vec<MissionOutcome>),
 ) -> Result<Journal> {
     let observed_at = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
         row.get(0)

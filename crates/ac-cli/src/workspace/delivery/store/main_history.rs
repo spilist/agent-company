@@ -14,7 +14,6 @@ pub(in crate::workspace) fn ensure(db: &Connection) -> Result<()> {
     ensure_for(db, None)
 }
 
-/// As `ensure`, with only the returns and receipts of these conversations.
 pub(super) fn ensure_for(db: &Connection, only: Option<&HashSet<String>>) -> Result<()> {
     register(db)?;
     let mut within = "";

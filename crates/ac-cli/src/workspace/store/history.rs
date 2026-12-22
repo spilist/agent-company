@@ -105,6 +105,27 @@ pub struct Reader {
     comments: Vec<String>,
 }
 
+pub(super) fn of_first(owed_replies: Vec<workspace::owed::OwedReply>) -> History {
+    History {
+        owed_replies,
+        ..History::default()
+    }
+}
+
+pub(super) fn of_task(
+    tx: &Connection,
+    (session, task, task_threads): (Option<&str>, Option<&str>, Option<&[String]>),
+    threads: &[Thread],
+    interpretations: &[Value],
+    comments: &mut [Comment],
+    promises: Vec<Promise>,
+) -> Result<History> {
+    let sources = super::task_view::history_sources(interpretations, task);
+    let mut history = read(tx, session, threads, &sources, comments, promises)?;
+    super::task_view::owed_replies(&mut history, task_threads);
+    Ok(history)
+}
+
 pub(super) fn readers(tx: &Connection, thread: &str) -> Result<Vec<Reader>> {
     let mut statement = tx.prepare(
         "SELECT a.session,c.id,a.amendment,

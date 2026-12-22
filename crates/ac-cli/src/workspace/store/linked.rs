@@ -43,7 +43,6 @@ fn short(row: &Value, keys: &[&str]) -> Value {
     Value::Object(short)
 }
 
-/// The five newest reports of each goal, whichever of its tasks a board leaves out.
 pub(super) fn recent_reports(
     journal: &crate::journal::types::Journal,
 ) -> std::collections::BTreeSet<String> {

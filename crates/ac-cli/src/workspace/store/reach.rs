@@ -1,6 +1,3 @@
-//! The rows a narrow answer needs: the first screen, or one board with one open conversation.
-//! Every selection here may take a row too many and never one too few; the same projection and
-//! the same cuts as the whole board then decide what is shown.
 use super::{Result, Value};
 use crate::journal::{self, generated::Phase, types::Journal};
 use crate::workspace::{
@@ -18,7 +15,6 @@ pub(super) struct Reach<'a> {
     pub selected: Option<&'a str>,
 }
 
-/// Every task and mission without its long texts; `detail` names the goals and tasks read whole.
 pub(super) fn journal(
     db: &Connection,
     root: &std::path::Path,
@@ -47,13 +43,11 @@ pub(super) fn journal(
         [],
     )?;
     let outcomes = journal::outcomes::query(db, None)?;
-    let mut journal = journal::store::current_with(db, root, tasks, missions, outcomes)?;
+    let mut journal = journal::store::current_with(db, root, (tasks, missions, outcomes))?;
     super::history::enrich(db, &mut journal)?;
     Ok(journal)
 }
 
-/// Questions that are unsettled, belong to one of these conversations, touch one of these tasks,
-/// or were replaced by one that is kept; in the order they were asked.
 pub(super) fn questions(
     db: &Connection,
     threads: &HashSet<&str>,
@@ -108,7 +102,6 @@ pub(super) fn questions(
     Ok(rows.into_iter().map(|row| (row.id, row.thread)).collect())
 }
 
-/// Each conversation's mission: its target, or the mission of the task it is about.
 pub(super) fn goals_of<'a>(
     journal: &'a Journal,
     threads: &'a [Thread],
@@ -133,7 +126,6 @@ pub(super) fn goals_of<'a>(
 }
 
 impl Reach<'_> {
-    /// The goals drawn whole on this board.
     pub(super) fn missions(
         &self,
         db: &Connection,
@@ -167,17 +159,12 @@ impl Reach<'_> {
         self.scope.and_then(|scope| scope.strip_prefix("mission:"))
     }
 
-    /// Whether this board or the open conversation shows it.
     pub(super) fn draws(&self, goal: Option<&str>, thread: &str) -> bool {
         self.selected == Some(thread)
             || self.scope == Some("other") && goal.is_none()
             || self.mission().is_some_and(|mission| goal == Some(mission))
     }
 
-    /// Conversations that may need the viewer, are drawn on this board, or are named by a row
-    /// that links to them. Another board's conversation stays (`scope_value`) for a question still
-    /// open or outdated (`questions`), an interpretation raised to the commander (`frames`), a
-    /// report to judge (`moving`) or a goal proposed to main (`named`).
     pub(super) fn threads(
         &self,
         db: &Connection,
@@ -203,10 +190,10 @@ impl Reach<'_> {
                 .filter(|row| row.1)
                 .map(|row| row.0.clone()),
         );
-        found.extend(journal::store::texts(
-            db,
-            "SELECT DISTINCT thread FROM workspace_publications",
-        )?);
+        let published = "SELECT DISTINCT thread FROM workspace_publications";
+        for thread in db.prepare(published)?.query_map([], |row| row.get(0))? {
+            found.insert(thread?);
+        }
         for thread in threads {
             let drawn = self.draws(goals.get(thread.id.as_str()).copied(), &thread.id);
             let task = match &thread.target {
@@ -235,7 +222,6 @@ fn strings<'a>(value: &'a Value, into: &mut BTreeSet<&'a str>) {
     }
 }
 
-/// Tasks whose report nobody judged yet, and those a stop may still put on Home.
 pub(super) fn moving<'a>(
     journal: &'a Journal,
     delays: &BTreeMap<String, String>,
@@ -249,7 +235,6 @@ pub(super) fn moving<'a>(
     tasks.map(|t| t.id.as_str()).collect()
 }
 
-/// Who holds running work: a message waiting for them decides whether their stop is told.
 pub(super) fn owners(journal: &Journal) -> HashSet<&str> {
     let running = journal
         .tasks
@@ -265,7 +250,6 @@ pub(super) fn owners(journal: &Journal) -> HashSet<&str> {
         .collect()
 }
 
-/// The first message a reader sees in a conversation, without the notices kept from its opener.
 pub(super) fn opening(
     db: &Connection,
     viewer: Option<&str>,
@@ -298,7 +282,6 @@ pub(super) fn opening(
     Ok(held)
 }
 
-/// The titles of every conversation and task, for the links to boards this answer leaves out.
 pub(super) fn labels(
     db: &Connection,
     viewer: Option<&str>,
@@ -359,7 +342,6 @@ pub(super) fn labels(
     Ok(json!({"threads": rows, "tasks": tasks}))
 }
 
-/// Unfinished tasks: a wait, a hold or a check may turn on any question about them.
 pub(super) fn unfinished(journal: &Journal) -> HashSet<&str> {
     let tasks = journal.tasks.iter();
     tasks

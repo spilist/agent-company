@@ -169,8 +169,6 @@ fn object(target: &Target) -> Option<String> {
     }
 }
 
-/// When the journal last wrote about any of these objects, in milliseconds; `None` for a time that
-/// cannot be read. Repeated times count once.
 fn changes(db: &Connection, objects: &[String]) -> Result<Vec<Option<u64>>> {
     db.prepare_cached(
             "SELECT DISTINCT CAST(ROUND((julianday(json_extract(receipt,'$.recorded_at'))-2440587.5)*86400000.0) AS INTEGER)

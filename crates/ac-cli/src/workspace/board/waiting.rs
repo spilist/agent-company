@@ -148,7 +148,7 @@ impl super::GoalWork {
 /// The recorded wait on a task's latest report (Lean `assessing`'s `held`): an unsettled question
 /// about it or a held installation choice. Every reader, the Board pulse, the premortem and the
 /// installed-report notice, reads it here from every question (`asked`, never one session's) and
-/// the stored comments that decide it.
+/// the task conversation's stored comments.
 pub(in crate::workspace) fn recorded_wait(
     db: &rusqlite::Connection,
     asked: &[super::QuestionView],
@@ -156,22 +156,8 @@ pub(in crate::workspace) fn recorded_wait(
     report: &str,
 ) -> super::Result<Option<serde_json::Value>> {
     crate::workspace::landing::manual::report_wait(asked, task, report, || {
-        // The rule reads what the commander said here and each question with its answer.
-        let mut ids: Vec<String> = db
-            .prepare_cached(
-                "SELECT id FROM workspace_comments WHERE thread=?1 AND actor='commander'",
-            )?
-            .query_map([task], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        for asked in asked.iter().filter(|q| q.question.thread == task) {
-            ids.push(asked.question.id.clone());
-            ids.extend(asked.answer.clone());
-        }
-        ids.sort();
-        ids.dedup();
-        Ok(serde_json::json!(crate::workspace::store::comments_by_id(
-            db, &ids
-        )?))
+        let said = crate::workspace::store::said_about_wait(db, asked, task)?;
+        Ok(serde_json::json!(said))
     })
 }
 

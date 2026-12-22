@@ -401,7 +401,6 @@ pub fn home(
     }
 }
 
-/// The main nobody can reach while messages wait for it.
 pub fn stuck(brief: &Brief) -> Option<HomeMainReceiver> {
     let main_pending: u64 = brief
         .waiting_delivery

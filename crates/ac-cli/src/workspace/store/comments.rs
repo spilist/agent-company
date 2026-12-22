@@ -34,7 +34,6 @@ pub(in crate::workspace) fn comments_for(tx: &Connection, ids: &[&str]) -> Resul
     )
 }
 
-/// The first message of each conversation, whole.
 pub(super) fn openings(
     tx: &Connection,
     threads: &[Thread],
@@ -47,10 +46,49 @@ pub(super) fn openings(
     comments_by_id(tx, &ids)
 }
 
-pub(in crate::workspace) fn comments_by_id(
+pub(super) fn on_screen(
     tx: &Connection,
-    ids: &[String],
+    threads: &[Thread],
+    viewer: Option<&str>,
+    screen: super::Screen<'_>,
+    said: &super::task_view::Said,
+) -> Result<(Vec<Comment>, Option<super::ScreenProgress>)> {
+    let ordinary = |t: &str, a: &str, id: &str| said.ordinary(viewer, t, a, id);
+    let preview = preview(tx, threads, screen, &ordinary)?;
+    let progress = super::ScreenProgress {
+        readers: match &preview.selected {
+            Some(thread) => super::history::readers(tx, thread)?,
+            None => Vec::new(),
+        },
+        selected: preview.selected,
+        comment_cursor: preview.comment_cursor,
+        amendment_cursor: preview.amendment_cursor,
+        pending: preview.pending,
+        ..Default::default()
+    };
+    Ok((preview.comments, Some(progress)))
+}
+
+pub(in crate::workspace) fn said_about_wait(
+    db: &Connection,
+    asked: &[crate::workspace::types::QuestionView],
+    task: &str,
 ) -> Result<Vec<Comment>> {
+    let said = "SELECT id FROM workspace_comments WHERE thread=?1 AND actor='commander'";
+    let mut ids: Vec<String> = db
+        .prepare_cached(said)?
+        .query_map([task], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for asked in asked.iter().filter(|q| q.question.thread == task) {
+        ids.push(asked.question.id.clone());
+        ids.extend(asked.answer.clone());
+    }
+    ids.sort();
+    ids.dedup();
+    comments_by_id(db, &ids)
+}
+
+fn comments_by_id(tx: &Connection, ids: &[String]) -> Result<Vec<Comment>> {
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     comments_where(tx, "c.id IN (SELECT value FROM json_each(?1))", &ids)
 }

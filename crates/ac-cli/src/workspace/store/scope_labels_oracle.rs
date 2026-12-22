@@ -1,4 +1,3 @@
-//! How a board found the titles it leaves out while it still held every row.
 use serde_json::Value;
 
 pub(in crate::workspace) fn labels(value: &Value) -> Value {

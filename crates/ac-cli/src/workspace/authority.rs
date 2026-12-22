@@ -18,7 +18,6 @@ pub fn grants(db: &Connection) -> Result<Vec<GrantView>> {
     views(db, "")
 }
 
-/// Grants nobody revoked. A revoked one authorizes nothing (Lean `granted`).
 pub fn standing(db: &Connection) -> Result<Vec<GrantView>> {
     views(db, "WHERE revoked_at IS NULL")
 }

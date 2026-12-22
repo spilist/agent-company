@@ -1,7 +1,3 @@
-//! What a board reads of finished and unfinished work without its long texts. The triggers write a
-//! brief with the row it shortens, whichever program writes it; every service start fills it again.
-//! `json()` around every part keeps it from being stored as quoted text.
-//! The text of the report a task still stands on stays, because boards quote it.
 pub(super) const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS workspace_briefs (
     kind TEXT NOT NULL, id TEXT NOT NULL, document TEXT NOT NULL, requirements TEXT,
@@ -72,3 +68,6 @@ CREATE INDEX IF NOT EXISTS workspace_main_history ON workspace_requests(
     json_extract(request, '$.command.digest'))
 WHERE json_extract(request, '$.command.operation') IN ('return_thread', 'acknowledge');
 "#;
+
+#[cfg(test)]
+mod tests;

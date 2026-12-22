@@ -52,8 +52,6 @@ impl Waiting {
     }
 }
 
-/// The conversations whose waiting messages are read; `history` still reads every earlier main's
-/// receipts, for a caller that lists them.
 #[derive(Clone, Copy)]
 pub(in crate::workspace) struct Within<'a> {
     pub threads: &'a HashSet<String>,

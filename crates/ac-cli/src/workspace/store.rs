@@ -21,7 +21,7 @@ mod standing;
 mod task_view;
 mod uncertain;
 mod workers_view;
-pub(super) use comments::{comments_by_id, comments_for, read_comments};
+pub(super) use comments::{comments_for, read_comments, said_about_wait};
 pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 use replay::replay;
@@ -85,7 +85,6 @@ pub fn initialize(root: &Path) -> Result<()> {
          WHERE json_extract(request,'$.command.request_reply')=1",
     )?;
     tx.execute_batch(
-        // Holds what `workspace_comment_reading` holds, or SQLite would read every author there.
         "DROP INDEX IF EXISTS workspace_commander_comments;
          CREATE INDEX IF NOT EXISTS workspace_commander_comments_read ON workspace_comments(
              thread,sequence,id,actor,json_extract(source,'$.kind'),

@@ -129,7 +129,6 @@ fn basis_at(
     }
     Ok(basis)
 }
-/// Every conversation without its message coverage, which `fill` reads for the ones a board shows.
 pub fn outline(db: &Connection) -> Result<Vec<Thread>> {
     let holds: std::collections::HashMap<String, i64> = db
         .prepare("SELECT thread,seconds FROM workspace_holds")?

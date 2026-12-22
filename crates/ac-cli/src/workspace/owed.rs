@@ -91,7 +91,6 @@ pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
     owed(db, None, true)
 }
 
-/// The replies among which the goals proposed to main are; nothing when nobody ever proposed one.
 pub fn goal_proposals(db: &Connection, session: Option<&str>) -> Result<Vec<OwedReply>> {
     let asked: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id>='mcp-' AND id<'mcp.' AND substr(body,1,length(?1))=?1)",
