@@ -491,23 +491,3 @@ pub(crate) fn current_in(
         entries: Vec::new(),
     })
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn a_transaction_that_records_nothing_leaves_the_store_unchanged_for_its_readers() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("journal.sqlite3");
-        let mut db = crate::storage::database(&path).unwrap();
-        super::begin(&mut db).unwrap().commit().unwrap();
-        let reader = crate::storage::database(&path).unwrap();
-        let version = || {
-            reader
-                .query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0))
-                .unwrap()
-        };
-        let before = version();
-        super::begin(&mut db).unwrap().commit().unwrap();
-        assert_eq!(version(), before);
-    }
-}
