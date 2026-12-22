@@ -48,5 +48,4 @@ export function nextThread(data: Workspace, held: Held, selected: string, spanni
   return spanning && !(shown && lacks(shown)) ? data.threads.find(t => lacks(t.id))?.id ?? shown : shown;
 }
 export const partial = (held: Held, data: Workspace) => data.threads.filter(t => held[t.id] !== t.coverage.digest).map(t => t.id);
-/** A refresh always carries the commander's latest message of a conversation, so Recent can lack a message only where there is one, or a relay still owed a reply. */
 export const recentLacks = (data: Workspace) => !!data.partial?.some(id => data.actor !== 'commander' || data.comments.some(c => c.thread === id && c.actor === data.actor) || data.owed_replies?.some(r => r.thread === id && !data.comments.some(c => c.id === r.comment)));

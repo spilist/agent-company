@@ -41,9 +41,7 @@
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
   let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void; from?: string; need?: string } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; a control used outside them (not a notice), Back, Write, Send or another identity drops them
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
-  // The first view stays drawn while a newer one is read: `unsure` is since when, and `settled` the decisions a goal read later no longer holds.
-  let unsure = $state(0), settled = $state.raw<string[]>([]); const opened = $derived(first && settled.length ? { ...first, decisions: first.decisions?.filter(d => !settled.includes(d.question)) } : first);
-  const shown = $derived<First | Workspace | null>(data ?? opened);
+  let unsure = $state(0), settled = $state.raw<string[]>([]); const opened = $derived(first && settled.length ? { ...first, decisions: first.decisions?.filter(d => !settled.includes(d.question)) } : first); const shown = $derived<First | Workspace | null>(data ?? opened);
   let receipt = $state(false), restoring = $state(false);
   const needsRecovery = (seen: First) => recover(!!loadPending(seen.actor), composing(seen.actor), first?.actor === seen.actor);
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && needsRecovery(seen), asked);

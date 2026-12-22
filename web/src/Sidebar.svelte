@@ -9,7 +9,7 @@
   import Recent from './Recent.svelte';
   import { recentLacks } from './boardScope.ts';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
-  // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for. Refreshes then bring closed conversations in part, and the page fills those one at a time.
+  // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
   let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: (again?: boolean) => () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state(''), awaiting = $state(false), readAt = 0;
   const q = $derived(search.trim().toLowerCase());
@@ -21,7 +21,6 @@
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
   const full = $derived(isFirst(data) || data.scope ? undefined : data);
   const searched = $derived(!!full && !awaiting && !full.partial?.length), listed = $derived(!!full && !recentLacks(full));
-  // A controller's notice arrives without any sign, so a new search of a refreshed board reads it whole, at most every 30 seconds while words are typed.
   $effect(() => {
     if (!q) { awaiting = false; readAt = 0; return; }
     return untrack(() => {

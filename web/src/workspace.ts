@@ -125,7 +125,6 @@ export interface Workspace {
   comment_cursors?: Record<string, string>;
   screen_pending?: boolean;
   message_state?: { thread: string; readers: { session: string; comments: string[] }[]; uncovered: string[]; recent: string[] };
-  /** Kept by the page, never sent: the conversations held only in part, and whether a refresh was merged since the whole board was read. */
   partial?: string[]; refreshed?: boolean;
   scope?: string;
   home?: Home;
