@@ -3,6 +3,8 @@ use crate::workspace::{store, threads};
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::Path, time::SystemTime};
 
+mod omissions;
+
 const TASK: &str = "ws-open-task";
 const REPORTED: &str = "ws-other-task";
 
