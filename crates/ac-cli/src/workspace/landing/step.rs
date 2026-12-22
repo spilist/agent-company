@@ -1,5 +1,7 @@
 //! One landing pass for one report: reserve, observe, publish, record and finalize.
-use super::repair::{bump, comment, freeze, retry_body, review_comment, rounds};
+use super::repair::{
+    bump, comment, freeze, limit_body, limit_comment, retry_body, review_comment, rounds,
+};
 use super::{
     Result, Work, checks, serial,
     supervisor::{builtin_scope, task_repository},
@@ -9,7 +11,7 @@ use crate::{
     workspace::{credentials, lifecycle},
 };
 use rusqlite::{OptionalExtension, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 fn hold_present(root: &Path) -> bool {
@@ -105,7 +107,7 @@ pub(super) fn step(
         || lifecycle::main_session(&tx)?.as_deref() != Some(actor)
     {
         if serial {
-            checks::yield_lane(&tx, work)?;
+            checks::yield_if_unstarted(&tx, work)?;
         }
         tx.commit()?;
         return Ok(());
@@ -113,10 +115,11 @@ pub(super) fn step(
     let mut check_changed = false;
     let tx = if serial {
         let check = checks::snapshot(&tx, work)?;
+        let recorded = super::rerun::recorded(&tx, work)?;
         let owner = match checks::reserve(&tx, work, &check) {
             Ok(owner) => owner,
             Err(error) => {
-                checks::yield_lane(&tx, work)?;
+                checks::yield_if_unstarted(&tx, work)?;
                 tx.commit()?;
                 return Err(error);
             }
@@ -126,12 +129,12 @@ pub(super) fn step(
             let parked = match pass.priority(None, root, actor, work, &check) {
                 Ok(rank) => matches!(rank, checks::Priority::Parked(_)),
                 Err(error) => {
-                    release_lane(root, work)?;
+                    release_unstarted(root, work)?;
                     return Err(error);
                 }
             };
             if parked {
-                release_lane(root, work)?;
+                release_unstarted(root, work)?;
                 pass.reasons.push(format!(
                     "Queue integration {} held. {}",
                     check["head"], check["reason"]
@@ -140,11 +143,21 @@ pub(super) fn step(
             }
         }
         // An unknown outcome must resume this publication on the next pass.
-        observed = match serial::advance(root, actor, work, &check) {
+        observed = match serial::advance(
+            root,
+            actor,
+            key,
+            work,
+            &check,
+            recorded.as_ref().map(|(run, age)| (run.as_deref(), *age)),
+        ) {
             Ok(value) => value,
             Err(error) => {
                 let tx = journal::store::begin(&mut db)?;
-                super::block::block(&tx, work, &error.to_string())?;
+                let current = checks::snapshot(&tx, work)?;
+                if current["binding"].is_null() && current["claim_version"] == 1 {
+                    super::block::block(&tx, work, &error.to_string())?;
+                }
                 if !hold_present(root) {
                     super::block::release_fence(&tx, work)?;
                 }
@@ -157,9 +170,8 @@ pub(super) fn step(
         }
         let tx = journal::store::begin(&mut db)?;
         // Preflight has no fence. Discard observations if the report or main changed.
-        let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND json_extract(document,'$.latest_report')=?2 AND json_extract(document,'$.state.phase')='reported')", params![work.task,work.report], |r| r.get(0))?;
-        if !live || lifecycle::main_session(&tx)?.as_deref() != Some(actor) {
-            checks::yield_lane(&tx, work)?;
+        if !checks::authorized(&tx, root, actor, key, work)? {
+            checks::yield_if_unstarted(&tx, work)?;
             tx.commit()?;
             return Ok(());
         }
@@ -206,6 +218,7 @@ pub(super) fn step(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
         params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
     )?;
+    let mut rerun_after = None;
     match result["action"].as_str() {
         Some("fence_install") => {
             let commit = result["merged_commit"]
@@ -213,6 +226,9 @@ pub(super) fn step(
                 .filter(|s| super::oid(s))
                 .ok_or("Missing merged revision for install fence")?;
             tx.execute("INSERT INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,merged_commit=excluded.merged_commit", params![work.task, work.report, commit])?;
+        }
+        Some("rerun") if serial => {
+            rerun_after = super::rerun::record(&tx, work, &result)?;
         }
         Some("rerun") => {
             tx.execute("INSERT INTO landing_rerun(task,report,head) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head", params![work.task, work.report, work.commit])?;
@@ -263,6 +279,10 @@ pub(super) fn step(
                 "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
             )?;
+            let mut observed = observed.clone();
+            if !serial && rerun_attempted {
+                observed["rerun"] = json!("requested");
+            }
             retry(&tx, root, actor, work, &observed)?;
         }
         Some("wait")
@@ -281,6 +301,14 @@ pub(super) fn step(
         _ => (),
     }
     tx.commit()?;
+    if let Some(id) = rerun_after
+        && let Err(error) = super::rerun::request(&id)
+    {
+        pass.reasons.push(format!(
+            "Queue report {} rerun of run {id} not confirmed. {error}",
+            work.report
+        ));
+    }
     if serial {
         let done = result["action"] == "done";
         if done {
@@ -297,10 +325,10 @@ pub(super) fn step(
     Ok(())
 }
 
-fn release_lane(root: &Path, work: &Work) -> Result<()> {
+fn release_unstarted(root: &Path, work: &Work) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
-    checks::yield_lane(&tx, work)?;
+    checks::yield_if_unstarted(&tx, work)?;
     tx.commit()?;
     Ok(())
 }
@@ -328,8 +356,9 @@ pub(super) fn retry(
     } else {
         body = Some(retry_body(work, observed, before_conflict, before_review));
     }
-    if let Some(text) = body {
-        comment(tx, root, actor, work, text)?;
+    match body {
+        Some(text) => comment(tx, root, actor, work, text)?,
+        None => limit_comment(tx, root, actor, work, limit_body(work, observed))?,
     }
     tx.execute(
         "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'retry')

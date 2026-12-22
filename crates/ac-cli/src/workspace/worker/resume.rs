@@ -21,13 +21,19 @@ pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
     Ok(holdings::locked(store)?.into_held())
 }
 
+pub(crate) type HeldSince = (String, Option<String>, Option<i64>);
+
+pub(crate) fn held_saved(store: &Path) -> Result<Vec<HeldSince>> {
+    Ok(holdings::saved(store)?.into_held_since())
+}
+
 pub(super) const AUTOMATIC: &str = "ar-";
 
 pub(crate) fn prefix(task: &str) -> String {
     format!("{AUTOMATIC}{}-", &storage::digest(task.as_bytes())[..16])
 }
 
-pub(super) fn serialize_launches(store: &Path) -> Result<fs::File> {
+pub(crate) fn serialize_launches(store: &Path) -> Result<fs::File> {
     let lock = fs::File::create(store.join("worker-launch.lock"))?;
     lock.lock()?;
     Ok(lock)

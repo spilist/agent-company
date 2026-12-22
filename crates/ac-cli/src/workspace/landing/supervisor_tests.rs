@@ -30,6 +30,7 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     db.execute_batch(
         "INSERT INTO workspace_report_gates VALUES('r1','fail','cargo xtask verify failed under load','2026-12-19');
          INSERT INTO workspace_report_gates VALUES('r2','fail','cargo xtask verify failed under load','2026-12-19');
+         INSERT INTO workspace_report_gates VALUES('unrun','not_run','Verification skipped','2026-12-19');
          INSERT INTO workspace_report_gates VALUES('r3','fail','cargo xtask verify failed under load','2026-12-19');",
     )
     .unwrap();
@@ -39,6 +40,8 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     let retry = |report: &str, commit: &str, item: &Value| {
         request_gate_retry(&db, root, "main", "ws-open-task", report, commit, item).unwrap()
     };
+    assert!(!retry("unrun", &first, &item));
+    assert!(!retry("missing", &first, &item));
     assert!(retry("r1", &first, &item));
     assert!(
         !retry("r1", &first, &item),
@@ -63,6 +66,14 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
         )
         .unwrap();
     assert_eq!(comments, 3);
+    let spent: i64 = db
+        .query_row(
+            "SELECT count(*) FROM workspace_comments WHERE thread='ws-open-task' AND id LIKE 'landing-limit-%' AND body LIKE '%다시 실패했습니다%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(spent, 1, "the capped second gate failure says so");
 }
 
 #[test]
@@ -84,4 +95,19 @@ fn one_remote_main_observation_judges_every_block_base() {
         arrival_block_reason(&failed, &current).as_deref(),
         Some("remote unreadable")
     );
+}
+
+#[test]
+fn a_failed_main_lookup_blocks_with_fixed_words_and_no_host_text() {
+    let token = "ghp_ArrivalReasonSecret0123456789abcdefAB";
+    let dir = tempfile::Builder::new().prefix(token).tempdir().unwrap();
+    let logs = dir.path().join("logs");
+    let args = ["rev-parse", "--verify", "refs/remotes/origin/main"];
+    let main: Result<String> =
+        crate::slots::git::git_logged(&logs, &dir.path().join("gone"), &args)
+            .map(|out| String::from_utf8_lossy(&out).trim().to_owned());
+    let current = json!({"review":"blocker","base":"b".repeat(40)});
+    let reason = arrival_block_reason(&main, &current).unwrap();
+    assert!(!reason.contains(token) && !reason.contains("/"), "{reason}");
+    assert!(reason.starts_with("git rev-parse failed, a file or directory was missing, exit 128; raw output stays on this host as host-output-"), "{reason}");
 }
