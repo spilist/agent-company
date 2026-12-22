@@ -113,9 +113,6 @@ pub(super) fn build(
         scope,
         brief: _,
     } = screen.clone();
-    // The board's statistics follow the clock: this view's tag changes once per refresh
-    // interval and with nothing else, so an unchanged interval answers 304 without reading
-    // the store. The board's tag leaves the statistics out, so they are current only here.
     if kind == "stats" {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
         let bucket = now.as_secs() / stats_refresh_seconds();

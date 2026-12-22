@@ -5,7 +5,6 @@ const pollMs = 3000;
 
 /**
  * The statistics follow the clock as well as the store: an open wait grows and a closed one leaves the seven-day window.
- * The board brings them with each full answer, but a change in them alone does not renew it; while Links is shown the stats view brings them again once a minute, and the later observation is drawn.
  */
 export function clockedStats(source: () => { endpoint: string; token: string; actor: string; board: Stats | null | undefined }) {
   let held = $state<{ actor: string; token: string; stats: Stats } | null>(null);
