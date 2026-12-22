@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import Machines from './Machines.svelte';
   import Notice from './Notice.svelte';
   import Limits from './Limits.svelte';
@@ -9,13 +8,11 @@
   export type RailPanelName = 'Tokens' | 'Machines';
   let { data, root, token, open, active, whole }: {
     data: First | Workspace; root: string; token: string;
-    open: (thread: string) => void; active: RailPanelName | undefined; whole?: () => () => void;
+    open: (thread: string) => void; active: RailPanelName | undefined; whole?: () => void;
   } = $props();
   const full = $derived(isFirst(data) || data.scope ? undefined : data);
   let quotas = $state<ReturnType<typeof limits>>();
   let usage = $state(false);
-  const reading = $derived(usage && !!active);
-  $effect(() => { if (reading) return untrack(() => whole?.()); });
   let quotaError = $state('');
   let now = $state(Date.now());
   let panel: HTMLDivElement;
@@ -201,7 +198,7 @@
     <p>Account limits require commander access.</p>
   {/if}
   {#if data.actor === 'commander'}
-    <details bind:open={usage}>
+    <details bind:open={usage} ontoggle={e => { if (e.currentTarget.open && !full) whole?.(); }}>
       <summary>AC usage &amp; weekly change</summary>
       {#if usage}
         {#await import('./Usage.svelte') then module}
