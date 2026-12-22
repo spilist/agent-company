@@ -78,6 +78,11 @@ Each other case is its own reason, stored once per change with overlord's state 
 The Lean `Receiver.action` names the action now needed for each reason and `Receiver.needsAction` marks the states that need a person rather than ordinary waiting (unconfigured, unanswered, unmatched, ambiguous, approximate and question; busy, occupied and ready wait or need none); `delivery.receivers[].action` carries the generated value.
 ac decides busy, approximate and question itself before asking, although overlord would refuse them too, so that a receiver that is plainly not ready costs no record and undo at every reading.
 Main and the other sessions have independent two-second polling clocks so a slow worker send cannot delay the next main pass.
+Both patrols read one [shared selection](store/backlog.rs) of waiting receivers and open sends.
+It is taken again when a [stamp](store/backlog.rs#STAMP) of the rows it depends on moves, so commits that carry no input, such as pane observations, do not repeat it.
+While input waits, each pass still reads the panes, so a pane that becomes free is typed into without a new selection.
+The stamp only decides when to look. The claim selects again inside its own transaction, so a stale selection cannot send a wrong or second text.
+Whatever the stamp says, the selection is taken again after 60 seconds. A change the stamp cannot see, a held reply route or an unreadable installation base waits at most that long.
 Both use the same transactional claim and recheck the bound main on each pass.
 The interval starts after each pass finishes, so host reads, a busy receiver, an earlier unobserved attempt or a queue can still increase latency.
 The pane and host are never configured, and nothing rebinds a session whose provider session changed.

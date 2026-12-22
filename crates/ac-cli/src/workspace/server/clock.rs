@@ -5,13 +5,22 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+/// Every patrol names its thread, so a profile of the live server says which one works.
+/// Linux keeps the first fifteen bytes.
+pub(super) fn named(name: &'static str, run: impl FnOnce() + Send + 'static) {
+    if let Err(error) = std::thread::Builder::new().name(name.into()).spawn(run) {
+        eprintln!("Agent Company could not start its {name} patrol: {error}");
+    }
+}
+
 pub(super) fn every(
+    name: &'static str,
     seconds: u64,
     app: Arc<App>,
     work: &'static str,
     mut pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
-    std::thread::spawn(move || {
+    named(name, move || {
         let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
         let mut last_error = None;
         loop {
@@ -43,25 +52,33 @@ pub(super) fn every(
 
 pub(super) fn landing(app: &Arc<App>) {
     let mut last_hold = None;
-    every(2, app.clone(), "integrate reported work", move |store| {
-        // At most one immediate follow-up, with a fresh lock, actor and selection.
-        let mut pass = || super::super::landing::supervisor::configured(store, &mut last_hold);
-        match pass()? {
-            Some(Duration::ZERO) => pass(),
-            wait => Ok(wait),
-        }
-    });
+    every(
+        "landing",
+        2,
+        app.clone(),
+        "integrate reported work",
+        move |store| {
+            // At most one immediate follow-up, with a fresh lock, actor and selection.
+            let mut pass = || super::super::landing::supervisor::configured(store, &mut last_hold);
+            match pass()? {
+                Some(Duration::ZERO) => pass(),
+                wait => Ok(wait),
+            }
+        },
+    );
 }
 
 pub(super) fn delivery(app: &Arc<App>, overlord: Option<String>, endpoint: String) {
-    for (primary, work) in [
-        (true, "deliver main input"),
-        (false, "deliver worker input"),
+    let backlog = Arc::new(super::super::delivery::Backlog::default());
+    for (primary, name, work) in [
+        (true, "deliver-main", "deliver main input"),
+        (false, "deliver-worker", "deliver worker input"),
     ] {
         let base = overlord.clone();
         let local = endpoint.clone();
-        every(2, app.clone(), work, move |store| {
-            super::super::delivery::tick(store, base.as_deref(), &local, primary)
+        let backlog = backlog.clone();
+        every(name, 2, app.clone(), work, move |store| {
+            super::super::delivery::tick(store, base.as_deref(), &local, primary, &backlog)
         });
     }
 }

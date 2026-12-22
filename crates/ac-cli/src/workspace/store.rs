@@ -66,6 +66,22 @@ pub fn initialize(root: &Path) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS workspace_request_operation
          ON workspace_requests(json_extract(request,'$.command.operation'))",
     )?;
+    // Choosing unread input asks every old comment its kind and whether main wrote it. Kept here,
+    // neither parses the comment's source. The first two columns replace the narrower index,
+    // which SQLite would otherwise prefer.
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_comment_routing
+         ON workspace_comments(thread,sequence,id,actor,
+             json_extract(source,'$.kind'),json_extract(source,'$.record.main'));
+         DROP INDEX IF EXISTS workspace_task_comments;
+         CREATE INDEX IF NOT EXISTS workspace_delivery_seen ON workspace_deliveries(session,seen_at)",
+    )?;
+    // Landing looks for the few reported tasks every few seconds;
+    // without this index each look parses every task ever recorded.
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_task_phase
+         ON tasks(json_extract(document,'$.state.phase'))",
+    )?;
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_dispositions_by_review ON workspace_dispositions(review)",
     )?;
