@@ -81,6 +81,12 @@ pub fn initialize(root: &Path) -> Result<()> {
          ON workspace_comments(thread,sequence) WHERE actor='commander'",
     )?;
     tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_effect_comments
+         ON workspace_comments(id) WHERE body GLOB 'ac:effect:*';
+         CREATE INDEX IF NOT EXISTS workspace_effect_amendments
+         ON workspace_amendments(comment) WHERE body GLOB 'ac:effect:*'",
+    )?;
+    tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_observe_by_actor
          ON workspace_requests(json_extract(request,'$.actor'),sequence)
          WHERE json_extract(request,'$.command.operation')='observe'",

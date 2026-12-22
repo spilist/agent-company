@@ -192,7 +192,11 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
       const task = (await f.apply('commander', { operation: 'open', title, body: title, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object;
       const mission = (await f.state()).goals.find(g => g.work.some(w => w.task === task))!.mission;
       await f.apply('commander', { operation: 'place_goal', mission, area: 'board', previous: null, reason: 'This goal concerns the board.' });
-      if (closed) await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'Retired design.' });
+      if (closed) {
+        await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'Retired design.' });
+        const goal = (await f.state()).goals.find(g => g.mission === mission)!;
+        await f.apply('commander', { operation: 'conclude_goal', mission, mission_revision: 1, work_key: goal.work_key!, outcome: 'stopped', reason: 'Retired design.', evidence: [{ reference: 'fixture', observation: 'Withdrawn.' }] });
+      }
       return mission;
     };
     const closed = await place('Earlier layout', true);
@@ -212,9 +216,11 @@ test('area cards count placed goals and zoom keeps closed goals behind their own
     await area.screenshot({ path: info.outputPath('area.png') });
     await area.getByText('Closed goals (1)').click();
     await expect(area.locator('li a')).toHaveText(['Readable board on a phone', 'Earlier layout']);
+    await expect(area.locator('li .outcome')).toHaveText('Stopped');
     await area.screenshot({ path: info.outputPath('area-expanded.png') });
     await archived.click();
     await expect(page.locator(`[data-zoom="mission:${closed}"]`)).toBeVisible();
+    await expect(page.locator(`[data-zoom="mission:${closed}"] [data-goal-outcome]`)).toHaveText('Stopped');
     await page.goBack();
     await active.click();
     await expect(page.locator(`[data-zoom="mission:${open}"]`)).toBeVisible();

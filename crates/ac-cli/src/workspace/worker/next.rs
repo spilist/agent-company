@@ -4,7 +4,7 @@ use super::super::{
     perf::Perf,
     types::{QuestionView, Target, Thread},
 };
-use crate::journal::{Journal, generated::Phase, prerequisites::By, types::Task};
+use crate::journal::{GoalOutcome, Journal, generated::Phase, prerequisites::By, types::Task};
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -189,12 +189,17 @@ pub fn project<C>(
         reason: format!("goal revision condition has no task: {}", open.condition),
     });
     let mut open_without_work: Option<&Goal> = None;
+    let mut awaiting_outcome: Option<&Goal> = None;
     for goal in &ordered {
         if goal.closed {
             continue;
         }
         if goal.work.is_empty() {
             open_without_work.get_or_insert(goal);
+            continue;
+        }
+        if goal.awaiting_outcome {
+            awaiting_outcome.get_or_insert(goal);
             continue;
         }
         let mut work_rows: Vec<&GoalWork> = goal
@@ -378,22 +383,36 @@ pub fn project<C>(
             reason: perf.summary.trim().to_owned(),
         }));
     }
+    if let Some(goal) = awaiting_outcome {
+        return Ok(Some(NextWork {
+            action: "stop",
+            mission: Some(goal.mission.clone()),
+            task: None,
+            title: Some(goal.title.clone()),
+            condition: None,
+            phase: None,
+            actor: None,
+            why: None,
+            revision: None,
+            reason: format!("awaiting_outcome:{}", goal.mission),
+        }));
+    }
     let closed: Vec<&Goal> = goals.iter().filter(|goal| goal.closed).collect();
     if !closed.is_empty() {
         let met: u64 = closed.iter().map(|goal| goal.met).sum();
         let dropped: u64 = closed.iter().map(|goal| goal.dropped).sum();
-        let reason = if dropped == 0 {
-            format!("achieved:{} goals,{} accepted work", closed.len(), met)
-        } else if met == 0 {
-            format!("stopped:{} goals,{} cancelled work", closed.len(), dropped)
+        let all = |outcome| closed.iter().all(|goal| goal.outcome == Some(outcome));
+        let label = if all(GoalOutcome::Achieved) {
+            "achieved"
+        } else if all(GoalOutcome::Stopped) {
+            "stopped"
         } else {
-            format!(
-                "closed:{} goals,accepted={},dropped={}",
-                closed.len(),
-                met,
-                dropped
-            )
+            "closed"
         };
+        let reason = format!(
+            "{label}:{} goals,accepted={met},dropped={dropped}",
+            closed.len()
+        );
         return Ok(Some(NextWork {
             action: "stop",
             mission: None,

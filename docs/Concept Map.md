@@ -174,21 +174,23 @@ Status: cites Lean names that resolve.
 
 - revision: The current statement of the goal.
 - work: The tasks belonging to this mission and their phases.
+- outcome: A manager's record that the reviewed work achieved the goal or that it was stopped.
 
 ### Actions
 
 - group: Keep contributions to the same outcome under one goal.
-- check: Recompute closure from all current task phases.
+- conclude: Record achieved or stopped with evidence against the exact finished work.
+- check: Recompute closure from the recorded outcome and all current task phases.
 
 ### Operational principle
 
-With no tasks the mission is open. With work it closes when every task is in one of these phases: accepted, cancelled. One cancelled task alone leaves it closed. Cancellation drops work without establishing success. The [roadmap](Roadmap.md) asks us to count the outcome once across repositories. This is a planning rule.
+Finished work alone leaves the mission open. It is closed while a recorded outcome applies and every task is in one of these phases: accepted, cancelled. A mission without tasks is closed once it is recorded as stopped. The [roadmap](Roadmap.md) asks us to count the outcome once across repositories. This is a planning rule.
 
 ### Evidence
 
 - Lean `AcBoard.goalClosed`
 - Lean `AcBoard.finishedPhases`
-- Lean `AcBoard.a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work`
+- Lean `AcBoard.a_goal_closes_exactly_when_an_outcome_is_recorded_and_met_and_dropped_account_for_all_its_work`
 - Code [crates/ac-cli/src/workspace/board/mod.rs](<../crates/ac-cli/src/workspace/board/mod.rs>)
 
 ## Area

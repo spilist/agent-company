@@ -4,7 +4,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use std::{fs, path::Path};
 
-pub(crate) const SCHEMA_VERSION: u32 = 28;
+pub(crate) const SCHEMA_VERSION: u32 = 29;
+pub(super) const GOAL_OUTCOMES_VERSION: usize = 29;
 
 pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
     let _writer = storage::writer_lock(root)?;
@@ -25,7 +26,7 @@ pub fn apply(root: &Path, request: &Request) -> Result<Receipt> {
 
 pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
     crate::workspace::return_rules(connection)?;
-    storage::transaction(
+    let (transaction, previous) = storage::upgrade(
         connection,
         "journal",
         &[
@@ -58,8 +59,13 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/report_gate.sql"),
             "CREATE TABLE IF NOT EXISTS workspace_tailscale_plans (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), document TEXT NOT NULL CHECK(json_valid(document))) STRICT; PRAGMA user_version = 27;",
             "CREATE TABLE IF NOT EXISTS workspace_issue_watches (question TEXT PRIMARY KEY REFERENCES workspace_questions(id), repository TEXT NOT NULL, number INTEGER NOT NULL CHECK(number > 0), baseline TEXT NOT NULL CHECK(json_valid(baseline)), stopped_at TEXT, stop_reason TEXT, attempted_at INTEGER NOT NULL DEFAULT 0, failed_attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT) STRICT; CREATE INDEX IF NOT EXISTS workspace_issue_watches_open ON workspace_issue_watches(stopped_at) WHERE stopped_at IS NULL; PRAGMA user_version = 28;",
+            super::outcomes::SCHEMA,
         ],
-    )
+    )?;
+    if previous < GOAL_OUTCOMES_VERSION {
+        super::outcomes::migrate_legacy(&transaction)?;
+    }
+    Ok(transaction)
 }
 
 pub(crate) fn apply_in(db: &Connection, root: &Path, request: &Request) -> Result<Receipt> {
@@ -122,6 +128,12 @@ fn execute(
             )?;
             Ok(receipt(request, &mission.id, 1, None, at))
         }
+        Command::ConcludeGoal { mission: id, .. } => {
+            let mission: Mission = load(db, "SELECT document FROM missions WHERE id = ?1", id)?;
+            let revision = mission.current().revision;
+            super::outcomes::conclude(db, request, revision, at)?;
+            Ok(receipt(request, id, revision, None, at))
+        }
         Command::ReviseMission {
             mission: id,
             expected_revision,
@@ -151,6 +163,10 @@ fn execute(
             db.execute(
                 "UPDATE missions SET document = ?2 WHERE id = ?1",
                 params![id, serde_json::to_string(&mission)?],
+            )?;
+            db.execute(
+                "UPDATE mission_outcomes SET superseded_at=?1 WHERE mission=?2 AND superseded_at IS NULL",
+                params![at, id],
             )?;
             Ok(receipt(request, id, revision, None, at))
         }
@@ -423,12 +439,19 @@ pub(crate) fn current_in(
         transaction.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
             row.get(0)
         })?;
+    let outcome_mission = if task.is_some() {
+        tasks.first().map(|task| task.mission.as_str())
+    } else {
+        None
+    };
+    let outcomes = super::outcomes::query(transaction, outcome_mission)?;
     Ok(Journal {
         schema: "ac.journal.v1",
         store: root.canonicalize()?.display().to_string(),
         observed_at,
         missions,
         tasks,
+        outcomes,
         entries: Vec::new(),
     })
 }

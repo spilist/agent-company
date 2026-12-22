@@ -59,6 +59,9 @@ fn goal(tasks: &[&str]) -> Goal {
         repository: "ac".into(),
         title: "goal".into(),
         closed: false,
+        outcome: None,
+        awaiting_outcome: false,
+        work_key: String::new(),
         met: 0,
         dropped: 0,
         untouched: false,
@@ -97,6 +100,7 @@ fn journal(tasks: Vec<Task>) -> Journal {
         observed_at: NEW.into(),
         missions: vec![],
         tasks,
+        outcomes: vec![],
         entries: vec![],
     }
 }
