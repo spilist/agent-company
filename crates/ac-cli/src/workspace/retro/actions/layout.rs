@@ -70,30 +70,9 @@ pub(super) fn accepted_row(
     assessment: Option<&crate::journal::types::Assessment>,
     (effect, record): (Effect, &Option<Record>),
 ) -> String {
-    let full = {
-        let phase = format!("과제 수락 · {}", shown(effect, record));
-        let mut line = format!(
-            "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {judge}",
-            task.id
-        );
-        if let Some(r) = report {
-            line.push_str(&format!(" · 마지막 보고 {} ({})", r.id, r.actor));
-            if let Some(a) = assessment {
-                let verdict = match a.verdict {
-                    Verdict::Accept => "수락",
-                    Verdict::Reject => "반려",
-                };
-                line.push_str(&format!(" · {verdict} {}", a.id));
-            }
-        } else {
-            line.push_str(" · 보고 미확인");
-        }
-        line
-    };
-    if full.len() <= ROW_LIMIT {
-        return full;
-    }
-    compact_accepted_row(&task.id, title, effect, record)
+    let phase = format!("과제 수락 · {}", shown(effect, record));
+    full_row(task, title, owner, judge, &phase, report, assessment)
+        .unwrap_or_else(|| compact_accepted_row(&task.id, title, effect, record))
 }
 
 pub(super) fn compact_accepted_row(
@@ -110,6 +89,34 @@ pub(super) fn compact_accepted_row(
     format!("{head}{}", compact_accepted(effect, record, room))
 }
 
+fn full_row(
+    task: &Task,
+    title: &str,
+    owner: &str,
+    judge: &str,
+    phase: &str,
+    report: Option<&crate::journal::types::Report>,
+    assessment: Option<&crate::journal::types::Assessment>,
+) -> Option<String> {
+    let mut line = format!(
+        "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {judge}",
+        task.id
+    );
+    if let Some(r) = report {
+        line.push_str(&format!(" · 마지막 보고 {} ({})", r.id, r.actor));
+        if let Some(a) = assessment {
+            let verdict = match a.verdict {
+                Verdict::Accept => "수락",
+                Verdict::Reject => "반려",
+            };
+            line.push_str(&format!(" · {verdict} {}", a.id));
+        }
+    } else {
+        line.push_str(" · 보고 미확인");
+    }
+    (line.len() <= ROW_LIMIT).then_some(line)
+}
+
 pub(super) fn open_row(
     task: &Task,
     title: &str,
@@ -119,29 +126,8 @@ pub(super) fn open_row(
     report: Option<&crate::journal::types::Report>,
     assessment: Option<&crate::journal::types::Assessment>,
 ) -> String {
-    let full = {
-        let mut line = format!(
-            "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {judge}",
-            task.id
-        );
-        if let Some(r) = report {
-            line.push_str(&format!(" · 마지막 보고 {} ({})", r.id, r.actor));
-            if let Some(a) = assessment {
-                let verdict = match a.verdict {
-                    Verdict::Accept => "수락",
-                    Verdict::Reject => "반려",
-                };
-                line.push_str(&format!(" · {verdict} {}", a.id));
-            }
-        } else {
-            line.push_str(" · 보고 미확인");
-        }
-        line
-    };
-    if full.len() <= ROW_LIMIT {
-        return full;
-    }
-    compact_row(&task.id, title, phase)
+    full_row(task, title, owner, judge, phase, report, assessment)
+        .unwrap_or_else(|| compact_row(&task.id, title, phase))
 }
 
 pub(super) struct Row {
