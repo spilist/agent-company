@@ -51,8 +51,6 @@ fn deliver(
     commit
 }
 
-/// Arrival reviews run concurrently, and the first saved pass may take a free lane.
-/// Wait for this one before letting the lane go to it.
 fn arrival_passed(w: &Workspace, name: &str, base: &str) {
     let report = format!("ws-{name}-report");
     wait(w.directory.path(), "arrival review off the lane", || {
@@ -292,7 +290,6 @@ fn exercise(mode: &str) {
     expose(&first, "first", false);
     w.start();
     wait(&root, "first CI", || helpers::pending(&root, head) > 0);
-    // The second report arrives once the first holds the lane, so only the lane keeps it back.
     let queued = if mode == "fresh" {
         String::new()
     } else {
