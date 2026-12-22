@@ -3,12 +3,13 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte';
   import OverlordSidebar from './OverlordSidebar.svelte';
   import Notice from './Notice.svelte';
   import Recent from './Recent.svelte';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
-  let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
+  let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { whole?: () => () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state(''), searchable = $state(false);
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -19,6 +20,7 @@
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
   const full = $derived(isFirst(data) || data.scope || (q && !searchable) ? undefined : data);
   $effect(() => { if (!q) searchable = false; else if (!isFirst(data) && !data.scope && !data.partial) searchable = true; });
+  $effect(() => { if (q) return untrack(() => whole?.()); });
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
@@ -50,7 +52,7 @@
   {/if}
   {#if expanded}
     <div class="panel">
-    {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} oninput={() => { if (!full) whole?.(); }} /></div>{/if}
+    {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
     <div class="list">
       {#if mode === 'terminals'}
         <h2 bind:this={terminalsHeading} tabindex="-1">Terminals</h2>

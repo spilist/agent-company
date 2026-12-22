@@ -7,6 +7,7 @@ export interface TaskRevision {
 }
 export interface Gate { status: 'pass' | 'fail' | 'not_run'; observation: string }
 export interface Report {
+  cut?: true;
   id: string; sortie: string; basis: Basis; actor: string;
   outcome: 'delivered' | 'waiting' | 'uncertain'; summary: string;
   resume_when: string | null; evidence: Evidence[]; recorded_at: string;

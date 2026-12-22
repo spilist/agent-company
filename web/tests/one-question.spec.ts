@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, pauseClock } from './workspace-fixture.ts';
 
 test.describe('decision replacement', () => {
   test('one decision survives replacement and old links explain closure', async ({ browser }, info) => {
@@ -11,8 +11,6 @@ test.describe('decision replacement', () => {
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Plan today', session: 'fixture-codex' })).result.thread;
       await f.enroll();
       await f.connect(page);
-      const jump = page.getByRole('button', { name: 'New messages ↓', exact: true });
-      await page.addLocatorHandler(jump, () => jump.click());
       const ask = async (body: string, grounds?: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, grounds, options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null })).key;
       const cards = page.locator('[data-decision]');
       const original = await ask('Which goals should we keep?', 'Retain the original calendar.');
@@ -96,8 +94,7 @@ for (const width of [390, 1280]) {
       if (width !== 390) await ask('Still pending?');
 
       // Count only reads caused by connecting and opening History.
-      await page.clock.install();
-      await page.clock.pauseAt(new Date(Date.now() + 1000));
+      await pauseClock(page);
       let projected = true;
       const reads: string[] = [];
       const delay = Promise.withResolvers<void>();

@@ -150,17 +150,45 @@ pub(in crate::workspace) struct CommentFacts {
     pub opened_by_commander: bool,
 }
 
+pub(super) type Facts = std::collections::HashMap<String, CommentFacts>;
+
+pub(super) struct Said {
+    pub facts: Facts,
+    landing: std::collections::HashSet<String>,
+}
+
+impl Said {
+    pub fn ordinary(&self, viewer: Option<&str>, thread: &str, actor: &str, id: &str) -> bool {
+        let row = self.facts.get(thread);
+        !self.landing.contains(id)
+            && !is_dropped(
+                viewer,
+                row.is_some_and(|r| r.opened_by_commander),
+                actor,
+                id,
+            )
+    }
+}
+
+fn is_dropped(viewer: Option<&str>, opened: bool, actor: &str, id: &str) -> bool {
+    viewer == Some("commander")
+        && opened
+        && actor == "controller"
+        && (id.starts_with("premortem-") || id.starts_with("duty-occurrence-"))
+}
+
 pub(super) fn comment_facts(
     tx: &rusqlite::Connection,
     threads: &[crate::workspace::types::Thread],
-) -> Result<std::collections::HashMap<String, CommentFacts>> {
+) -> Result<Said> {
     use std::collections::HashMap;
+    let mut landing = std::collections::HashSet::new();
     let visible: std::collections::HashSet<&str> =
         threads.iter().map(|thread| thread.id.as_str()).collect();
     let mut facts: HashMap<String, CommentFacts> = HashMap::new();
     let mut first: HashMap<String, String> = HashMap::new();
     let mut statement = tx.prepare(
-        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),'') FROM workspace_comments ORDER BY sequence",
+        "SELECT thread,actor,coalesce(json_extract(source,'$.kind'),''),id FROM workspace_comments ORDER BY sequence",
     )?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
@@ -170,6 +198,9 @@ pub(super) fn comment_facts(
         }
         let actor: String = row.get(1)?;
         let kind: String = row.get(2)?;
+        if kind == "landing_review" {
+            landing.insert(row.get(3)?);
+        }
         let entry = facts.entry(thread.clone()).or_default();
         if actor == "commander" {
             entry.spoken = true;
@@ -186,13 +217,13 @@ pub(super) fn comment_facts(
     for (thread, entry) in facts.iter_mut() {
         entry.opened_by_commander = first.get(thread).is_some_and(|actor| actor == "commander");
     }
-    Ok(facts)
+    Ok(Said { facts, landing })
 }
 
 pub(super) fn drop_controller_notices(
     viewer: Option<&str>,
     comments: &mut Vec<Comment>,
-    facts: Option<&std::collections::HashMap<String, CommentFacts>>,
+    facts: Option<&Facts>,
 ) {
     if viewer != Some("commander") {
         return;
@@ -223,9 +254,5 @@ pub(super) fn drop_controller_notices(
                 .collect()
         }
     };
-    comments.retain(|c| {
-        !(c.actor == "controller"
-            && (c.id.starts_with("premortem-") || c.id.starts_with("duty-occurrence-"))
-            && opened.contains(&c.thread))
-    });
+    comments.retain(|c| !is_dropped(viewer, opened.contains(&c.thread), &c.actor, &c.id));
 }

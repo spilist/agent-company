@@ -80,7 +80,7 @@ fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
             .iter()
             .filter(|id| id.starts_with("t1-"))
             .collect::<Vec<_>>(),
-        ["t1-c0005"]
+        ["t1-c0000", "t1-c0005"]
     );
     assert!(
         shown.iter().all(|id| id.starts_with('t')),
@@ -130,10 +130,49 @@ fn a_scoped_screen_does_not_grow_with_history_outside_its_board_or_inside_folded
     let size = |threads, history, elsewhere| {
         let mut value = scoped(board(threads, history, elsewhere), None);
         value["sessions"] = json!([]);
+        for row in value["labels"]["tasks"].as_array().unwrap() {
+            assert!(row.to_string().len() < 200, "{row}");
+        }
+        value["labels"] = Value::Null;
         serde_json::to_vec(&value).unwrap().len()
     };
     let base = size(4, 10, 3);
     assert_eq!(size(4, 10, 6), base);
     let open_growth = size(1, 20, 3) - size(1, 10, 3);
     assert_eq!(size(4, 20, 3) - base, open_growth);
+}
+
+#[test]
+fn a_folded_conversation_shows_that_the_commander_wrote_more_than_once() {
+    let value = scoped(board(2, 20, 0), None);
+    let commander: Vec<_> = value["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["thread"] == "t1" && row["actor"] == "commander")
+        .map(|row| row["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(commander, ["t1-c0010", "t1-c0015"]);
+    let single = scoped(board(2, 5, 0), None);
+    assert_eq!(
+        ids(&single, "/comments")
+            .iter()
+            .filter(|id| id.starts_with("t1-"))
+            .collect::<Vec<_>>(),
+        ["t1-c0000", "t1-c0004"]
+    );
+}
+
+#[test]
+fn a_finished_conversation_an_agent_opened_keeps_both_commander_messages_on_the_screen() {
+    let row = |id: &str, actor: &str| json!({"id": id, "thread": "t", "actor": actor});
+    let mut value = json!({
+        "threads": [{"id": "t", "done": true, "target": {"kind": "task", "id": "t"}}],
+        "comments": [row("opened", "worker"), row("first", "commander"), row("reply", "worker"), row("second", "commander"), row("last", "worker")],
+    });
+    narrow_to_open_work(&mut value, None);
+    assert_eq!(
+        ids(&value, "/comments"),
+        ["opened", "first", "second", "last"]
+    );
 }

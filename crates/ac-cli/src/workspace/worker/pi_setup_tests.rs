@@ -105,24 +105,23 @@ fn pi_session_directory_is_before_the_prompt() {
 #[cfg(unix)]
 #[test]
 fn verification_uses_the_bound_executable() {
-    use std::os::unix::fs::PermissionsExt;
-
     let root = tempfile::tempdir().unwrap();
     install_at(root.path()).unwrap();
     let executable = root.path().join("bound-pi");
-    let fixture = |version: &str| ["#!", "/bin/sh\nprintf '", version, "\\n'\n"].concat();
-    fs::write(&executable, fixture("1.10.0")).unwrap();
-    let mut permissions = fs::metadata(&executable).unwrap().permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).unwrap();
-
+    let prebuilt_because_a_freshly_written_one_can_be_busy = "unit-replay-pi";
+    crate::process_support::fixture(
+        &executable,
+        prebuilt_because_a_freshly_written_one_can_be_busy,
+    );
+    let answer = root.path().join("pi.out");
+    fs::write(&answer, "1.10.0\n").unwrap();
     verify(root.path(), &executable).unwrap();
-    fs::write(&executable, fixture("1.11.0")).unwrap();
+    fs::write(&answer, "1.11.0\n").unwrap();
     assert!(
         verify(root.path(), &executable)
             .unwrap_err()
             .to_string()
-            .contains("1.10.0")
+            .contains("Pi 1.10.0 is required")
     );
     assert!(
         verify(root.path(), Path::new("/missing/pi"))

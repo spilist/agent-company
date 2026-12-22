@@ -62,7 +62,7 @@ impl Workspace {
             .arg(path);
         process
     }
-    fn authorization(&self, actor: &str) -> String {
+    pub(super) fn authorization(&self, actor: &str) -> String {
         let credential = std::fs::read_to_string(self.credential(actor)).unwrap();
         format!("Bearer {}", credential.trim())
     }

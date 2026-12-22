@@ -1,113 +1,79 @@
+use super::tests::{Fake, pause, run_test};
 use super::*;
+use std::sync::atomic::Ordering::SeqCst;
+
+fn views(wait: Duration, cold: Duration) -> Views {
+    let limits = Views::with_limits(wait, MAX_STALE, MAX_IDLE_ENTRIES, MAX_IDLE_BYTES);
+    let mut inner = Arc::into_inner(limits.0).unwrap();
+    inner.cold = cold;
+    Views(Arc::new(inner))
+}
 
 #[test]
 fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read() {
-    runtime().block_on(async {
-        let store = Arc::new(AtomicI64::new(1));
-        let views = Arc::new(Views::with_cold(
-            Duration::from_secs(60),
-            Duration::from_millis(50),
-            MAX_STALE,
-            MAX_IDLE_ENTRIES,
-            MAX_IDLE_BYTES,
-        ));
-        let slow = gated(&store, true);
-        let started = std::time::Instant::now();
-        let (status, body) = views
-            .read("cold", Some(1), slow.source.clone(), Wait::Bounded)
-            .await
-            .unwrap_err();
+    run_test(async {
+        let fake = Fake::new(views(Duration::ZERO, Duration::from_millis(50)), true, 0);
+        let refused = fake.ask("cold", None, Wait::Bounded).await.unwrap();
+        let (status, body) = refused.unwrap_err();
         assert!(building(status, &body), "{status} {body}");
-        assert!(started.elapsed() < Duration::from_secs(2));
-        let (v, s) = (views.clone(), slow.source.clone());
-        let waiting = tokio::spawn(async move { v.read("cold", Some(1), s, Wait::Held).await });
-        slow.release.send(()).unwrap();
-        assert_eq!(state(&waiting.await.unwrap().unwrap()), 1);
-        assert_eq!(
-            state(
-                &views
-                    .read("cold", Some(1), slow.source.clone(), Wait::Bounded)
-                    .await
-                    .unwrap()
-            ),
-            1
-        );
-        assert_eq!(slow.started.load(Ordering::SeqCst), 1);
-        let failing = Arc::new(Source {
-            revision: Box::new(|| Some(1)),
-            build: Box::new(|| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
-        });
-        let (status, body) = views
-            .read("failing", Some(1), failing, Wait::Bounded)
-            .await
-            .unwrap_err();
-        assert!(!building(status, &body));
-    });
-}
-
-#[test]
-fn an_answer_older_than_the_journal_is_marked_stale() {
-    runtime().block_on(async {
-        let store = Arc::new(AtomicI64::new(1));
-        let views = Arc::new(Views::with_cold(
-            Duration::from_millis(10),
-            Duration::from_millis(50),
-            MAX_STALE,
-            MAX_IDLE_ENTRIES,
-            MAX_IDLE_BYTES,
+        let waiting = fake.ask("cold", None, Wait::Held);
+        pause().await;
+        fake.free();
+        assert_eq!(waiting.await.unwrap(), Ok((1, false)));
+        let next = fake.ask("cold", None, Wait::Bounded).await.unwrap();
+        assert_eq!(next.unwrap().0, 1);
+        assert_eq!(fake.builds.load(SeqCst), 1);
+        fake.state.store(2, SeqCst);
+        let held = fake.ask("cold", None, Wait::Bounded).await.unwrap();
+        assert_eq!(held, Ok((1, true)));
+        fake.free();
+        fake.state.store(-3, SeqCst);
+        fake.free();
+        let failed = fake.ask("failing", None, Wait::Bounded).await.unwrap();
+        assert!(!building(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &failed.unwrap_err().1
         ));
-        let quick = gated(&store, false);
-        let (_, stale) = views
-            .read("k", Some(1), quick.source.clone(), Wait::Bounded)
-            .await
-            .unwrap();
-        assert!(!stale);
-        store.store(2, Ordering::SeqCst);
-        let slow = gated(&store, true);
-        let (held, stale) = views
-            .read("k", Some(2), slow.source.clone(), Wait::Bounded)
-            .await
-            .unwrap();
-        assert_eq!((state(&held), stale), (1, true));
-        slow.release.send(()).unwrap();
-        until(|| {
-            lock(&views.0)
-                .get("k")
-                .is_some_and(|slot| slot.flight.is_none())
-        })
-        .await;
-        let (current, stale) = views
-            .read("k", Some(2), slow.source.clone(), Wait::Bounded)
-            .await
-            .unwrap();
-        assert_eq!((state(&current), stale), (2, false));
     });
 }
 
 #[test]
-fn a_fresh_read_waits_for_its_change_where_another_read_takes_the_held_answer() {
-    runtime().block_on(async {
-        let store = Arc::new(AtomicI64::new(1));
-        let views = views(Duration::from_millis(20), MAX_STALE);
-        let look = gated(&store, true);
-        look.release.send(()).unwrap();
-        views
-            .read("look", Some(1), look.source.clone(), Wait::Fresh)
+fn a_bounded_read_with_a_tag_waits_for_the_build_that_covers_it() {
+    run_test(async {
+        let fake = Fake::new(views(Duration::ZERO, Duration::from_millis(20)), true, 0);
+        fake.free();
+        fake.ask("board s", None, Wait::Held)
             .await
+            .unwrap()
             .unwrap();
-        store.store(2, Ordering::SeqCst);
-        let (held, stale) = views
-            .read("look", Some(2), look.source.clone(), Wait::Held)
+        fake.state.store(2, SeqCst);
+        let tagged = fake.ask("board s", Some("\"1\""), Wait::Bounded);
+        pause().await;
+        assert!(!tagged.is_finished(), "an older scoped board was shown");
+        fake.free();
+        assert_eq!(tagged.await.unwrap(), Ok((2, false)));
+    });
+}
+
+#[test]
+fn a_bounded_page_load_does_not_get_a_scoped_board_from_before_the_page_opened() {
+    run_test(async {
+        let fake = Fake::new(views(Duration::ZERO, Duration::from_millis(20)), true, 0);
+        fake.free();
+        fake.ask("board s", None, Wait::Held)
             .await
+            .unwrap()
             .unwrap();
-        assert_eq!((state(&held), stale), (1, true));
-        let (v, s) = (views.clone(), look.source.clone());
-        let fresh = tokio::spawn(async move { v.read("look", Some(2), s, Wait::Fresh).await });
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!fresh.is_finished());
-        look.release.send(()).unwrap();
-        let (answer, stale) = fresh.await.unwrap().unwrap();
-        assert_eq!((state(&answer), stale), (2, false));
-        assert_eq!(look.started.load(Ordering::SeqCst), 2);
+        fake.views.opened();
+        fake.state.store(2, SeqCst);
+        let refused = fake.ask("board s", None, Wait::Bounded).await.unwrap();
+        let (status, body) = refused.unwrap_err();
+        assert!(building(status, &body), "{status} {body}");
+        fake.free();
+        fake.built(2).await;
+        assert_eq!(
+            fake.ask("board s", None, Wait::Bounded).await.unwrap(),
+            Ok((2, false))
+        );
     });
 }

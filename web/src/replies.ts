@@ -1,4 +1,4 @@
-import { actorName, isLandingRecord, type Comment, type MessageOutcome, type Workspace } from './workspace.ts';
+import { actorName, isLandingRecord, parentTitle, type Comment, type MessageOutcome, type Workspace } from './workspace.ts';
 
 export type OutcomeLabel = 'Answered' | 'Work' | 'Declined' | 'Resolved' | 'No outcome yet';
 export function outcomeLabel(kind: string): OutcomeLabel {
@@ -53,5 +53,5 @@ export function threadReplies(data: Workspace, comments: Comment[]) {
   return { previews, earlier };
 }
 export function outcomeText(data: Workspace, kind: string, reference: string) {
-  return kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
+  return kind === 'work' ? parentTitle(data, { kind: 'task', id: reference }) : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
 }

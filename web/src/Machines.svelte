@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
-  import type { Listing, Machine, MachineWork } from './workspace.ts';
+  import { parentTitle, type Listing, type Machine, type MachineWork } from './workspace.ts';
   import Notice from './Notice.svelte';
   let { data, open, summary, evidence, credit, statusOverride, reach = '', token = '' }: { data: Listing; summary?: Snippet<[string]>; evidence?: Snippet<[Machine, string]>; credit?: Snippet<[Machine, string]>; statusOverride?: (m: Machine, cli: string) => [string, string] | undefined; open: (id: string) => void; reach?: string; token?: string } = $props();
   type Agent = Machine['agents'][number];
@@ -136,12 +136,11 @@
 </script>
 
 {#snippet report(work: MachineWork, label: string)}
-  {@const task = data.journal.tasks.find(t => t.id === work.task)}
-  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task)}
+  {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task) ?? data.labels?.threads.find(t => t.task === work.task) ?? data.labels?.tasks.find(t => t.open && t.id === work.task)}
   <div>
     {[label, stamp(work.reported_at), origin(work)].filter(Boolean).join(' · ')}
     {#if thread}
-      <button class="link" title={work.report} onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? work.task}</button>
+      <button class="link" title={work.report} onclick={() => open(thread.id)}>{parentTitle(data, { kind: 'task', id: work.task })}</button>
     {:else}
       {work.task}
     {/if}

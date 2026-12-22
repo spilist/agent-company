@@ -49,6 +49,8 @@ The standing-condition form stays quiet for a PR that only waits, since a line f
 
 ## One publication lane
 
+This records why publication was limited. The limit is now [two lanes](#two-publication-lanes).
+
 A merge moves main and invalidates every integration verified against the old base.
 Before the lane, a pass started a publication for every report that had no saved check, so four reports opened integration PRs on one base and all four were rebuilt and verified after a single merge.
 The #387 to #403 operation shows the shape: four integrations created within nine seconds on `f5ccd4ab`, one merge, then four rebuilds on `3ccddf68` whose report diffs were byte-identical (#388 and #393, #391 and #392), and further waves after each later merge.
@@ -85,7 +87,7 @@ The model checks interleavings and rejects unbounded re-entry, a permanent stale
 The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) covers a different case.
 Two decisions remain open, a third report lands, and the fourth fails its screen comparison.
 The fifth can then land before the fourth gets a new head. That extra publication lets other work proceed.
-[SerialPublication.tla](<../../../crates/ac-cli/src/journal/spec/SerialPublication.tla>) models the one-in-flight publication, the parked yield and the re-entry of a decision whose base main has passed; each variant violates its invariant, and the model is registered in the journal model list.
+[SerialPublication.tla](<../../../crates/ac-cli/src/journal/spec/SerialPublication.tla>) models two bounded publications, one merge at a time on the main it was checked on, the parked yield and the re-entry of a decision whose base main has passed; each variant violates its invariant, and the model is registered in the journal model list.
 A failed final validation drops the previous readiness before the next selection.
 An equal-priority candidate already waiting at the claim then outranks the failed attempt. An outstanding merge still owns its fence.
 The Rust tests and the server fixture exercise persistence, restart and supersession.
@@ -104,6 +106,52 @@ The first deployment drains the existing open integration PRs once: their saved 
 The lane does not close those PRs. The retirement sweep closes each one once its report's commit is on main.
 A report that loses eligibility while publishing (`serial::eligible` stops matching) releases the lane and may leave its integration PR open; the next merge also discards its saved check.
 That orphan stays open with its reason in the hold log until its commit lands or the operator closes it.
+
+## Two publication lanes
+
+One lane made every failure a wait for everyone.
+Between 2026-12-19 21:36Z and 2026-12-21 21:36Z, 171 integration PRs produced 56 merges, and the 115 others held the lane for 30.1 of 48 hours.
+A lane also ignored a blocker main had already recorded until Verify ended.
+
+Three designs were compared by a simulation fed with those measured failure times.
+It leaves out main's own delay and an empty queue, so only the ratios mean something.
+
+| Design | Merges per hour | PRs per merge |
+|---|---|---|
+| One lane | 1.85 | 2.4 |
+| One lane, freed on main's blocker | 2.52 | 2.4 |
+| Two lanes, freed on main's blocker | 3.16 | 3.9 |
+| Three lanes, freed on main's blocker | 3.46 | 5.5 |
+
+Two lanes keep most of the gain. A third adds 9% more merges for 39% more CI and reviews per merge.
+Stacking the second integration on the first was rejected: more than half of the first ones fail, and each failure would discard the second.
+Both integrations are therefore built on the same current main, and a merge costs at most one rebuilt integration.
+
+The [selector](../../../crates/ac-cli/src/workspace/landing/lanes.rs) resumes every recorded lane and claims free ones up to Lean `serialRoom`.
+The merge hold and installation fence are unchanged, so one report merges while the other lane keeps its binding and waits.
+GitHub keeps a PR's `base.sha` at its creation value after main moves. The queue's own fetch of main at the start of each publication step is what detects a stranded integration.
+A lane gives up an integration only after its Verify run ended or GitHub accepted the cancellation. Runs GitHub is still stopping can briefly exceed two.
+A run that is not listed yet, or a rerun the queue requested and GitHub has not shown, keeps the lane, because releasing it would let that run start unowned.
+A withdrawn report whose PR creation is unconfirmed is reconciled the same way. A listed PR is recorded as confirmed before its creation file is removed. Without that record, a missing creation file proves that nothing was asked, because the file is written before the request. A request still unseen after half an hour is treated as lost. If its PR appears later, its run is unowned but can never merge. A PR of a withdrawn report that GitHub gave no Verify run for half an hour after its creation is treated as having none.
+Main's blocker is read before any failed or cancelled run, so a restart after the cancellation still sends the blocker to repair.
+A withdrawn report whose PR creation is unknown now costs its own lane. It used to stop the whole queue.
+A stale decision counts as awaiting main's choice while a lane still checks it. Without that, both lanes could re-enter one each.
+
+The [process tests](../../../crates/ac-cli/src/workspace/command_test/serial_queue/lanes.rs) give each integration its own GitHub state and restart the controller between effects.
+
+After installation, compare merged integrations per hour and the run time of failed ones with the 48 hours before 2026-12-21 22:20Z: 167 integrations, 57 merged, 1.19 per hour, 18.7 run hours in the 110 failed ones, median 9.4 minutes.
+Read them from the `pull_request` runs of Verify on `ac-report-*` branches, from `created_at` to `updated_at`, matched to merged pull requests by branch.
+
+Known limits:
+
+- A ready integration in one lane can merge while main is deciding on a parked one, which then needs a new integration and choice.
+- Screen comparison runs inside the supervisor pass, so a slow build delays both lanes.
+- A crash between recording completion and removing the hold files still needs the manual reconciliation in the landing guide.
+- A failed Verify keeps its lane for the one automatic rerun, up to half an hour if the rerun never appears. The simulation predates that rerun, so measure its lane time separately.
+- Closing a PR before GitHub lists its run frees the lane at once, so that run can start unowned. It can never merge.
+- The age of a creation file is its modification time. A time in the future holds the lane until the clock passes it by half an hour.
+- When a withdrawn report's commit is reported again on the same base, both PRs share one head. Verification reads only the newest run of that head, so the new report can wait until main moves.
+- Main receives more integrations to judge. If its verdicts regularly take longer than Verify, return to `AC_LANDING_LANES=1`.
 
 ## Resuming after progress
 
@@ -175,8 +223,9 @@ In the clean case the block requested a restart and the second shell read both e
 | Eligible handoff, owner or oldest ready report, load, held attempt and repair | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) | The supervisor reads report order and the gate table under the writer transaction |
 | Publication lane, parked yield, rotation by journal sequence and claim order and lane release | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialPrefer`/`serialRelease`, [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) and [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) | The selector reads each position by report key. Claim counts remain diagnostic |
 | Immediate follow-up | [Review.lean](../../../crates/ac-cli/src/journal/spec/Landing/Review.lean) `serialRescan` and `serial_rest_iff_unchanged` | Rust observes committed changes and bounds the extra call. The theorem covers the four inputs. |
-| One in-flight publication and a parked report not holding the lane | [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) | The concurrent, stale-ready and parked-lane variants violate OnePublication and ParkedNotHolding |
-| A parked decision waits only on its own base, re-enters for main's missing choice once main moves past it without reusing an approval, and at most one such re-entry awaits a choice per base | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialParked`, [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) with four reports, [stale](../../../crates/ac-cli/src/workspace/landing/stale.rs) and [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) | The reused-approval and unbounded variants violate NoStaleApproval and OneRequeuedAwaiting; StaleHasExit pins the re-entry guard and the server fixture shows the wait end; holds are fixed per behavior; the base relation is local Git ancestry; #587's pre-upgrade check without a receipt still preflights once on the current base before the rule applies |
+| At most two publications, a parked report not holding a lane, and a merge only of the integration checked on current main | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialRoom`, [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) | The concurrent, stale-ready, parked-lane and stale-merge variants violate BoundedPublication, ParkedNotHolding and MergedOnMain |
+| Main's blocker precedes the Verify state, and an abandoned run is stopped before its lane is reused | Handwritten in [manual](../../../crates/ac-cli/src/workspace/landing/manual.rs) and [stale](../../../crates/ac-cli/src/workspace/landing/stale.rs), since GitHub's replies are outside the model | The blocker process test refuses a cancellation, then restarts after one |
+| A parked decision waits only on its own base, re-enters for main's missing choice once main moves past it without reusing an approval, and at most one such re-entry awaits a choice per base | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialParked`, [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) with four reports, [stale](../../../crates/ac-cli/src/workspace/landing/stale.rs) and [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) | The reused-approval, unbounded and reentry-race variants violate NoStaleApproval and OneRequeuedAwaiting; StaleHasExit pins the re-entry guard and the server fixture shows the wait end; holds are fixed per behavior; the base relation is local Git ancestry; #587's pre-upgrade check without a receipt still preflights once on the current base before the rule applies |
 | Closing a superseded integration PR, and when the sweep may read the provider | [Retire.lean](../../../crates/ac-cli/src/journal/spec/Landing/Retire.lean) `retirement` with `retirement_closes_exactly`, `held_is_never_closed` and `unmerged_is_never_closed`, and `retirementDue` | Identity, ancestry, the queue's hold on the report and the task phase come from Git, the provider listing and the journal in [retire](../../../crates/ac-cli/src/workspace/landing/retire.rs); its test runs one sweep on a real repository against a provider double |
 | CI outcome pending, failure or infra | [verify](../../../crates/ac-cli/src/workspace/landing/verify.rs) and Landing.lean `serialAction` | The workflow run, conclusion, run identity and failed job names come from the API, never from message text |
 | Only one reservation through installation | [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) | The early-reservation variant violates OneTurn |

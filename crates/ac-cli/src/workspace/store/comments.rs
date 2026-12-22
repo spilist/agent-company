@@ -102,6 +102,7 @@ pub(super) fn preview(
     tx: &Connection,
     threads: &[Thread],
     screen: super::Screen<'_>,
+    ordinary: &dyn Fn(&str, &str, &str) -> bool,
 ) -> Result<SelectedPreview> {
     use std::collections::{BTreeMap, BTreeSet};
     let visible: BTreeSet<&str> = threads.iter().map(|t| t.id.as_str()).collect();
@@ -138,10 +139,10 @@ pub(super) fn preview(
             continue;
         }
         let entry = order.entry(thread.clone()).or_default();
-        if actor != "controller" && entry.head.len() < 2 {
-            entry.head.push(id.clone());
-        }
-        if actor != "controller" {
+        if ordinary(&thread, &actor, &id) {
+            if entry.head.len() < 2 {
+                entry.head.push(id.clone());
+            }
             entry.tail.push(id.clone());
             if entry.tail.len() > 2 {
                 entry.tail.remove(0);
