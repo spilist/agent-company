@@ -1,6 +1,8 @@
 mod derived;
 pub(super) mod generated;
+mod stops;
 mod waiting;
+pub use stops::{UNKNOWN, requests, stops};
 pub use waiting::{Wait, pulse, waiting};
 pub(super) use waiting::{queue_steps, recorded_wait};
 mod fold;
@@ -9,6 +11,8 @@ pub use home::*;
 mod mark;
 pub use mark::mark;
 mod row;
+#[cfg(test)]
+pub(in crate::workspace) use row::conditions_of;
 pub(in crate::workspace) use row::{asks, work_row};
 mod view;
 pub use view::*;
@@ -24,25 +28,6 @@ use std::collections::HashMap;
 /// The area that holds the standing checks of the legacy runtime: its evidence in the home
 /// repository's `docs/Areas.yaml` names them as the conditions of the company's work.
 const READINGS_AREA: &str = "company";
-
-/// The numbered lines of a task's requirements; a task with none is one condition, its title.
-pub(super) fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
-    let mut found: Vec<String> = vec![];
-    for line in requirements.lines() {
-        if let Some(condition) = crate::journal::numbered_condition(line) {
-            found.push(condition.to_owned());
-        } else if let Some(last) = found.last_mut()
-            && !line.trim().is_empty()
-        {
-            last.push(' ');
-            last.push_str(line.trim());
-        }
-    }
-    if found.is_empty() {
-        found.push(title.to_owned());
-    }
-    found
-}
 
 /// The whiteboards of level 0 in the order they are drawn: the goals with work still open, the
 /// areas, the board of everything else, then the finished goals. Each conversation is on exactly

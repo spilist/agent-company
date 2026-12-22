@@ -1,3 +1,4 @@
+use super::super::response_perf::RawBytes;
 use super::{Arc, Failure, IntoResponse, Ready, Response, StatusCode, Value, broken, json};
 
 pub(super) fn still_building() -> Failure {
@@ -41,6 +42,9 @@ pub(in crate::workspace::server) async fn respond(
     let json = [("content-type", "application/json")];
     if takes_gzip(headers) {
         let mut response = (tag, json, ready.gzip.clone()).into_response();
+        response
+            .extensions_mut()
+            .insert(RawBytes(ready.raw_bytes()));
         let fields = response.headers_mut();
         fields.insert("content-encoding", "gzip".parse().map_err(broken)?);
         fields.append("vary", "accept-encoding".parse().map_err(broken)?);

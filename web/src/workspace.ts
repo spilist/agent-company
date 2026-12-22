@@ -120,10 +120,10 @@ export interface CheckMove { id: string; thread: string; by: string; at: string 
 export interface CheckItem { task: string; state: string; since?: string; next?: string; hold?: CheckHold; comment?: CheckMove; changed?: boolean }
 export interface GoalCheck { state: 'changed' | 'uncertain' | 'unobserved' | 'stale' | 'stalled' | 'unconfirmed' | 'watching' | 'paused' | 'waiting' | 'recovered' | 'clear'; at: string | null; age_seconds: number | null; changed_open?: number; watching: number; stalled: number; unrouted: number; paused: number; waiting: number; unconfirmed: number; recovered: number; commented: number; silent: number; oldest_since: string | null; moved: CheckMove | null; items: CheckItem[] }
 export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; working: number; ready: number; reported: number; waiting: number; held: number; queued: number; more: number; check?: GoalCheck }
-export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'verify_failed' | 'queue_blocked'; reason: string; who: string | null; main: boolean; former: boolean; since: string | null }
+export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'verify_failed' | 'queue_blocked' | 'stopped' | 'unknown'; reason: string; who: string | null; main: boolean; former: boolean; since: string | null }
 export interface HomeMainReceiver { session: string; receiver: string; label: string; detail: string; action: string; pending: number; observed_at: string }
-export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null }
-export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null }
+export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null; attention?: string[] }
+export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null; machines?: string[]; requests?: string[]; requests_more?: number }
 export interface Workspace {
   home?: Home;
   read_publications?: string[];
@@ -148,7 +148,7 @@ export interface Workspace {
   main_conversation?: string | null;
   wip: { max_open_goals: number; open_goals: number; full: boolean };
   retro: { time_kst: string; period_hours: number; latest: { id: string; thread: string; window_start: string; window_end: string; next_proposal: string } | null };
-  seat?: { machines?: Machine[]; enabled: boolean; skip: string[]; unknown_skip?: string[]; version: number; reason: string | null };
+  seat?: { machines?: Machine[]; enabled: boolean; skip: string[]; unknown_skip?: string[]; version: number; reason: string | null; failing?: boolean };
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
   main_brief?: { possible_answers?: { thread: string; question: string; comment: string; body: string }[]; main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number; messages?: { id: string; actor: string; recorded_at: string; body: string; digest: string; amended_at?: string | null }[] }[]; main_receiver?: { session: string; receiver: string; label: string; detail: string; action: string; blocked: boolean; observed_at: string } | null; waiting_tasks: string[] };
 }

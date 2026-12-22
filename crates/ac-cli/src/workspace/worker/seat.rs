@@ -1,6 +1,6 @@
 use super::{
     Result, client, generated, resume,
-    seat_backoff::{seat_backoff_set, seat_cooldown},
+    seat_backoff::{delay, seat_backoff_set},
     seat_idle, seat_settings,
     seat_skip::apply_skip,
     start,
@@ -122,31 +122,23 @@ pub(super) fn read_state(store: &Path, key: &str) -> Option<String> {
 }
 
 fn set_reason(store: &Path, reason: &str) {
+    record(store, reason, false);
+}
+
+fn set_failure(store: &Path, reason: &str) {
+    record(store, reason, true);
+}
+
+fn record(store: &Path, reason: &str, failing: bool) {
     let _ = (|| -> Result<()> {
         let mut db = reserved_db(store)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("INSERT INTO seat_state(key,value) VALUES('reason',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [reason])?;
         tx.execute("INSERT INTO seat_state(key,value) VALUES('reason_at',datetime('now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
+        tx.execute("INSERT INTO seat_state(key,value) VALUES('failing',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [failing.to_string()])?;
         tx.commit()?;
         Ok(())
     })();
-}
-
-fn resume_preflight(store: &Path, main: &str) -> Option<String> {
-    let Some(key) = std::env::var_os("AC_WORKER_RESUME_KEY").map(PathBuf::from) else {
-        return Some("resume_missing: set AC_WORKER_RESUME_KEY to the current main key and restart the service".to_owned());
-    };
-    let target_missing = std::env::var("AC_WORKER_RESUME_TARGET").is_err()
-        || std::env::var("AC_WORKER_RESUME_TARGET").is_ok_and(|v| v.is_empty());
-    if target_missing {
-        return Some("resume_target_missing: set AC_WORKER_RESUME_TARGET to a shell pane and restart the service".to_owned());
-    }
-    if seat_credential(store, &key, main).is_none() {
-        return Some(format!(
-            "resume_key_mismatch: mint with ac workspace key STORE {main} and restart the service"
-        ));
-    }
-    None
 }
 
 pub(super) fn fail(
@@ -154,7 +146,7 @@ pub(super) fn fail(
     what: &str,
     error: impl std::fmt::Display,
 ) -> Box<dyn std::error::Error> {
-    set_reason(store, &format!("{what}: {error}"));
+    set_failure(store, &format!("{what}: {error}"));
     format!("Seat loop cannot {what}: {error}").into()
 }
 
@@ -163,11 +155,14 @@ pub(crate) struct Status {
     pub seat: seat_settings::Settings,
     pub version: u64,
     pub reason: Option<String>,
+    pub failing: bool,
 }
 
 pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     let seat = seat_settings::settings(db).unwrap_or_default();
     let missing = seat.enabled && std::env::var_os("AC_SEAT_KEY").is_none_or(|v| v.is_empty());
+    let failing =
+        seat.enabled && (missing || read_state(store, "failing").as_deref() == Some("true"));
     let current = missing.then_some("needs AC_SEAT_KEY".to_owned());
     let stored = match (read_state(store, "reason"), read_state(store, "reason_at")) {
         (Some(reason), Some(at)) => Some(format!("{reason} (at {at} UTC)")),
@@ -186,6 +181,7 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
         version: seat.version,
         seat,
         reason,
+        failing,
     }
 }
 /// `seat_idle` skips the board when this would select nothing; a new source of work here belongs there too.
@@ -314,13 +310,13 @@ fn tick(
         return Ok(Some(Duration::from_secs(2)));
     }
     let Some(main) = lifecycle::main_session(&db)? else {
-        set_reason(store, "no_main");
+        set_failure(store, "no_main");
         return Ok(Some(Duration::from_secs(2)));
     };
     let key = match seat_credential(store, key, &main) {
         Some(key) => key,
         None => {
-            set_reason(
+            set_failure(
                 store,
                 &format!(
                     "key_mismatch: mint with ac workspace key STORE {main} and restart the service"
@@ -329,8 +325,8 @@ fn tick(
             return Ok(Some(Duration::from_secs(2)));
         }
     };
-    if let Some(reason) = resume_preflight(store, &main) {
-        set_reason(store, &reason);
+    if let Some(reason) = seat_idle::resume_preflight(store, &main) {
+        set_failure(store, &reason);
         return Ok(Some(Duration::from_secs(2)));
     }
     // A skip that names a machine needs this machine's own name; an unread name stops the tick
@@ -338,12 +334,12 @@ fn tick(
     let skipped = match seat_settings.skipped_here(|| seat_settings::here(&super::base()?)) {
         Ok(skipped) => skipped,
         Err(error) => {
-            set_reason(store, &format!("skip_host: {error}"));
+            set_failure(store, &format!("skip_host: {error}"));
             return Ok(Some(Duration::from_secs(2)));
         }
     };
     if let Err(error) = apply_skip(store, &skipped) {
-        set_reason(
+        set_failure(
             store,
             &format!(
                 "skip_error: {error}; check the worker-agents.json file and restart the service"
@@ -389,13 +385,10 @@ fn tick(
     let holdings =
         super::holdings::locked(store).map_err(|error| fail(store, "read held slots", error))?;
     let mut problems = Vec::new();
-    let mut reasoned = false;
+    let mut reasons = Vec::new();
     for task_id in &list {
         if let Some(hold) = holdings.of(task_id) {
-            if !reasoned {
-                set_reason(store, &hold.grounds);
-                reasoned = true;
-            }
+            reasons.push(hold.grounds);
             continue;
         }
         let task = view["journal"]["tasks"]
@@ -404,18 +397,14 @@ fn tick(
         let Some(task) = task else { continue };
         let generation = task["state"]["generation"].as_u64().unwrap_or(1);
         let basis = super::seat_policy::attempt_basis(task).to_owned();
-        let wait = resume::pending_deadline(store, task_id, &basis, TRIGGER)
-            .map_err(|error| fail(store, "check backoff", error))?
-            .map(|until| ("backoff", until, String::new()))
-            .or_else(|| seat_cooldown(store, task_id, &basis).map(|(t, c)| ("cooldown", t, c)));
-        if let Some((reason, deadline, cause)) = wait {
-            if !reasoned {
-                set_reason(
-                    store,
-                    &format!("{reason} until {}{cause}", resume::until_text(deadline)),
-                );
-                reasoned = true;
-            }
+        let wait = resume::attempts_db(store)
+            .and_then(|db| {
+                let pending = resume::pending_in(&db, task_id, &basis, TRIGGER)?;
+                delay(&db, task_id, &basis, pending)
+            })
+            .map_err(|error| fail(store, "check backoff", error))?;
+        if let Some(reason) = wait {
+            reasons.push(reason);
             continue;
         }
         let reserved = match resume::reserve(
@@ -430,10 +419,7 @@ fn tick(
             Err(error) => return Err(fail(store, "reserve a name", error)),
         };
         let Some(name) = reserved else {
-            if !reasoned {
-                set_reason(store, "exhausted");
-                reasoned = true;
-            }
+            reasons.push(format!("restart limit reached · {task_id}"));
             continue;
         };
         match start(
@@ -460,7 +446,7 @@ fn tick(
                     seat_backoff_set(store, task_id, &basis, &error.to_string());
                 }
                 problems.push(format!("{task_id}: {error}"));
-                set_reason(store, &format!("start_failed: {error}"));
+                set_failure(store, &format!("start_failed: {task_id}: {error}"));
                 break;
             }
         }
@@ -468,8 +454,10 @@ fn tick(
     if !problems.is_empty() {
         return Err(format!("Seat loop needs attention: {}", problems.join("; ")).into());
     }
-    if !reasoned {
+    if reasons.is_empty() {
         set_reason(store, "already_held");
+    } else {
+        set_reason(store, &reasons.join("; "));
     }
     Ok(Some(Duration::from_secs(2)))
 }

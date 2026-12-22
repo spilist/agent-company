@@ -1,8 +1,5 @@
 //! One task's Board row, built the same way for the Board's goals and the installed-report notice.
-use super::{
-    GoalCondition, GoalWork, StartHold, conditions_of, generated, generated::Asking, object,
-    repository,
-};
+use super::{GoalCondition, GoalWork, StartHold, generated, generated::Asking, object, repository};
 use crate::journal::types::{GateStatus, Outcome};
 use crate::workspace::types::{QuestionView, Thread};
 
@@ -95,4 +92,23 @@ pub(in crate::workspace) fn work_row<C>(
             && crate::workspace::threads::task_held(threads, &task.id),
     );
     row
+}
+
+/// The numbered lines of a task's requirements; a task with none is one condition, its title.
+pub(in crate::workspace) fn conditions_of(title: &str, requirements: &str) -> Vec<String> {
+    let mut found: Vec<String> = vec![];
+    for line in requirements.lines() {
+        if let Some(condition) = crate::journal::numbered_condition(line) {
+            found.push(condition.to_owned());
+        } else if let Some(last) = found.last_mut()
+            && !line.trim().is_empty()
+        {
+            last.push(' ');
+            last.push_str(line.trim());
+        }
+    }
+    if found.is_empty() {
+        found.push(title.to_owned());
+    }
+    found
 }

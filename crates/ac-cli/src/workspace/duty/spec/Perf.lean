@@ -66,27 +66,63 @@ theorem retired_active_is_retained : retainRetiredBaseline true = true := by dec
 theorem no_uninstalled_deferral (slow : Bool) : deferInvalid false slow = false := by
   cases slow <;> decide
 
-/-- Only a measured install can supply recovery evidence. -/
+/-- An open incident closes only when paired reads show the new release clearly faster. A good sample
+without that evidence is noted once and leaves it open. -/
 inductive SampleAction where
-  | skip | openWork | evidence | recover
+  | skip | openWork | evidence | recover | unproven
   deriving DecidableEq, Repr
 
-def sampleAction (configured active measured slow : Bool) : SampleAction :=
-  if !measured || (!configured && slow) then .skip
-  else if active then if slow then .evidence else .recover
-  else if slow then .openWork else .skip
+def sampleAction (configured active measured confirmed slow improved noted : Bool) :
+    SampleAction :=
+  if !measured then .skip
+  else if active then
+    if slow then (if confirmed && configured then .evidence else .skip)
+    else if improved then .recover
+    else if configured && !noted then .unproven else .skip
+  else if confirmed && slow && configured then .openWork else .skip
 
-theorem repeated_delay (active : Bool) :
-    sampleAction true active true true = (if active then .evidence else .openWork) := by
-  cases active <;> decide
+theorem repeated_delay (active improved noted : Bool) :
+  sampleAction true active true true true improved noted =
+    (if active then .evidence else .openWork) := by
+  cases active <;> cases improved <;> cases noted <;> decide
 
-theorem no_sample_no_recovery (configured active slow : Bool) :
-    sampleAction configured active false slow = .skip := by
-  cases configured <;> cases active <;> cases slow <;> decide
+theorem no_sample_no_action (configured active confirmed slow improved noted : Bool) :
+  sampleAction configured active false confirmed slow improved noted = .skip := by
+  simp [sampleAction]
 
-theorem unset_only_finishes_active (active measured slow : Bool) :
-    sampleAction false active measured slow =
-      (if active && measured && !slow then .recover else .skip) := by
-  cases active <;> cases measured <;> cases slow <;> decide
+theorem recovery_needs_a_clearly_faster_release
+    (configured active measured confirmed slow improved noted : Bool) :
+  sampleAction configured active measured confirmed slow improved noted = .recover ↔
+    active = true ∧ measured = true ∧ slow = false ∧ improved = true := by
+  cases configured <;> cases active <;> cases measured <;> cases confirmed <;> cases slow <;>
+    cases improved <;> cases noted <;> decide
+
+theorem unset_only_finishes_active (active measured confirmed slow improved noted : Bool) :
+  sampleAction false active measured confirmed slow improved noted =
+    (if active && measured && improved && !slow then .recover else .skip) := by
+  cases active <;> cases measured <;> cases confirmed <;> cases slow <;> cases improved <;>
+    cases noted <;> decide
+
+theorem single_candidate_does_not_open (configured improved noted : Bool) :
+  sampleAction configured false true false true improved noted = .skip := by
+  cases configured <;> cases improved <;> cases noted <;> decide
+
+theorem confirmed_probation_does_not_open (configured improved noted : Bool) :
+  sampleAction configured false true true false improved noted = .skip := by
+  cases configured <;> cases improved <;> cases noted <;> decide
+
+/-- A budget state is unknown (0), healthy (1), warning (2) or abnormal (3). -/
+def budgetStep (level : Nat) (valid over warning healthy : Bool) : Nat :=
+  if !valid then level
+  else if over then 3
+  else if healthy then 1
+  else if warning && !(level == 3) then 2
+  else level
+
+theorem missing_budget_samples_keep_state (level : Nat) (over warning healthy : Bool) :
+    budgetStep level false over warning healthy = level := by
+  cases over <;> cases warning <;> cases healthy <;> rfl
+
+theorem abnormal_does_not_clear_above_half : budgetStep 3 true false true false = 3 := by decide
 
 end AcDuty

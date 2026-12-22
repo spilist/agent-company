@@ -210,8 +210,10 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     let view = w.show();
     let reason = view["seat"]["reason"].as_str().unwrap();
     assert!(
-        reason.starts_with(&format!("backoff until {backoff} (at "))
-            || reason.starts_with(&format!("cooldown until {cooldown} after: No ")),
+        reason.starts_with(&format!("backoff until {backoff} UTC · {TASK} (at "))
+            || reason.starts_with(&format!(
+                "cooldown until {cooldown} UTC · {TASK} after: No "
+            )),
         "waiting names its deadline and the failure behind it: {reason}"
     );
     assert!(
@@ -335,4 +337,106 @@ fn overloaded_local_seat_defers_starts_with_a_visible_reason() {
         stand.posts(201).is_empty(),
         "overloaded host starts no window"
     );
+}
+
+#[test]
+fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    super::delivery::worker::register_starter(&w);
+    let open = |key: &str, title: &str| -> String {
+        w.apply(
+            key,
+            "commander",
+            json!({"operation":"open","title":title,"body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
+        )["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let a = open("limit-a", "Restart limit A");
+    let b = open("limit-b", "Restart limit B");
+    let source = w.show()["comments"][0]["source"].clone();
+    seat_loop::bind_main(&w, source);
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT;")
+        .unwrap();
+    for id in [&a, &b] {
+        db.execute(
+            "INSERT INTO attempts(task,report,trigger,last,count) VALUES(?1,'','seat','3',2)",
+            [id],
+        )
+        .unwrap();
+    }
+    seat_loop::enable(&w);
+    let view = until("the seat tick to name both restart-limited tasks", || {
+        let view = w.show();
+        view["seat"]["reason"]
+            .as_str()?
+            .starts_with("restart limit reached")
+            .then_some(view)
+    });
+    let reason = view["seat"]["reason"].as_str().unwrap();
+    for id in [&a, &b] {
+        assert!(
+            reason.contains(&format!("restart limit reached · {id}")),
+            "the check names both tasks: {reason}"
+        );
+    }
+    let check = |task: &str, title: &str, delay: &str| {
+        let view = w.show();
+        let rows = view["home"]["blocked"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["task"] == task).unwrap();
+        assert_eq!(
+            (&row["title"], &row["state"]),
+            (&json!(title), &json!("stopped"))
+        );
+        assert!(row["reason"].as_str().unwrap().contains(delay), "{row}");
+        let matches =
+            |line: &str| line.contains(title) && line.contains(task) && line.contains(delay);
+        let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "look"])
+            .arg(&w.endpoint)
+            .arg(w.credential("commander"))
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.lines().any(matches), "{text}");
+    };
+    check(&a, "Restart limit A", "restart limit reached · ");
+    check(&b, "Restart limit B", "restart limit reached · ");
+    let tx = db.unchecked_transaction().unwrap();
+    tx.execute_batch("DELETE FROM attempts;").unwrap();
+    for (id, deadline) in [(&a, 4102444800_i64), (&b, 4102444860)] {
+        tx.execute(
+            "INSERT OR REPLACE INTO seat_state VALUES('backoff:' || ?1,?2)",
+            rusqlite::params![
+                id,
+                json!({"basis":"","deadline":deadline,"cause":"x".repeat(180)}).to_string()
+            ],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+    check(&a, "Restart limit A", "cooldown until 2100-01-01 00:00:00");
+    check(&b, "Restart limit B", "cooldown until 2100-01-01 00:01:00");
+    until("both cooldowns labeled in tick", || {
+        let view = w.show();
+        let reason = view["seat"]["reason"].as_str()?;
+        (reason.contains(&a) && reason.contains(&b) && reason.contains("cooldown")).then_some(())
+    });
+    db.execute(
+        "INSERT INTO retry_after VALUES(?1,'','seat',4102444920,1)",
+        [&a],
+    )
+    .unwrap();
+    check(&a, "Restart limit A", "backoff until 2100-01-01 00:02:00");
+    db.execute("UPDATE retry_after SET report='older'", [])
+        .unwrap();
+    check(&a, "Restart limit A", "cooldown until 2100-01-01 00:00:00");
+    assert!(!stand.requested_window(), "no window for blocked tasks");
+    w.stop();
 }

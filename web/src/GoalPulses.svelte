@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import GoalPulse from './GoalPulse.svelte';
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
+  import WorkSummary from './WorkSummary.svelte';
+  import { addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
   // The goals of a phone's first read: each goal still on the goal overview carries its pulse, the same
   // rows the goal cards of the full board draw, so progress and stalls read before anything else loads.
   let { data, root, open, zoom }: { data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
@@ -16,9 +17,6 @@
   const threadOf = (id: string | null) => id ? data.threads.find(t => t.id === id) : undefined;
   const threadLink = (thread: Thread) => ({ href: addressOf(data, root, placeOf(data, thread), thread.id), run: () => open(thread.id) });
   const pulseOf = (row: HomeGoal): Pulse => cards.find(g => g.mission === row.mission)?.pulse ?? { met: row.met, total: row.total, last: row.last, latest_known: row.latest_known, turns: [], more: row.more };
-  const sessionName = (session: string) => { const label = actorName(data, session); if (label !== session) return label; const engine = (data.sessions.find(s => s.id === session) as { engine?: string; } | undefined)?.engine; return engine ? `${engine[0].toUpperCase()}${engine.slice(1)} worker` : session; };
-  const whoText = (row: NonNullable<Listing['home']>['blocked'][number]) => row.state === 'on_hold' && !row.who ? '' : row.who ? `${row.main ? 'main' : row.former ? `${sessionName(row.who)} (former main)` : sessionName(row.who)}` : '';
-  const stateLabel = (value: string) => value === 'on_hold' ? 'On hold' : value === 'queued' ? 'Queued' : value === 'verify_failed' || value === 'queue_blocked' ? 'Blocked' : 'Waiting';
   const when = (at: string | null) => at ? elapsed(at, clock) : '';
   const promiseLink = (thread: string) => { const found = threadOf(thread); return found ? threadLink(found) : null; };
 </script>
@@ -30,7 +28,7 @@
       {#if home.stalled.main_receiver}{@const receiver = home.stalled.main_receiver}<Notice id="workspace-main-receiver" class="stall need" data-stall="main-receiver"><strong>Main cannot receive messages:</strong> {receiver.label}{#if receiver.detail}{` · ${receiver.detail}`}{/if}. {receiver.pending} {receiver.pending === 1 ? 'message waits' : 'messages wait'}. {receiver.action}.</Notice>{/if}
       {#if home.stalled.wip_full}<Notice id="workspace-wip-limit" class="stall need" data-stall="wip">Goal limit reached ({home.stalled.wip_open} of {home.stalled.wip_limit}). Close a goal or raise the limit in Settings.</Notice>{/if}
       {#if home.stalled.conditions_attention || home.stalled.conditions_unknown}
-        <Notice id="workspace-condition-checks" class="stall" data-stall="conditions">{#if home.stalled.conditions_board}{@const link = { href: addressOf(data, root, home.stalled.conditions_board), run: () => zoom(home.stalled.conditions_board!) }}<a href={link.href} onclick={e => inside(e, link.run)}>{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''} ↗</a>{:else}{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''}{/if}</Notice>
+        <Notice id="workspace-condition-checks" class="stall" data-stall="conditions">{#if home.stalled.conditions_board}{@const link = { href: addressOf(data, root, home.stalled.conditions_board), run: () => zoom(home.stalled.conditions_board!) }}<a href={link.href} onclick={e => inside(e, link.run)}>{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''} ↗</a>{:else}{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''}{/if}{#each home.stalled.attention ?? [] as line}<br />{line}{/each}</Notice>
       {/if}
     </section>
   {/if}
@@ -53,18 +51,7 @@
   {:else}
     <p class="recent board-section" data-recent-change>Recently changed: No accepted result yet.</p>
   {/if}
-  {#if home.blocked.length}
-    <section class="blocked-brief board-section" aria-label="Blocked and waiting">
-      <p class="head section-title"><strong>Blocked and waiting</strong><span class="count">{home.blocked.length}</span></p>
-      {#each home.blocked as row (row.task)}
-        {@const thread = threadOf(row.thread)}
-        {@const target = thread ? threadLink(thread) : { href: addressOf(data, root, `mission:${row.mission}`), run: () => zoom(`mission:${row.mission}`) }}
-        <p class="blocked-row" data-blocked={row.task} data-state={row.state}>
-          <b>{stateLabel(row.state)}</b> · <a href={target.href} onclick={e => inside(e, target.run)}>{row.title} ↗</a>{#if whoText(row)}{` · ${whoText(row)}`}{/if}{#if row.since}{` · ${when(row.since)}`}{/if}{#if row.reason}{` · ${row.reason}`}{/if}
-        </p>
-      {/each}
-    </section>
-  {/if}
+  <WorkSummary {data} {root} {open} {zoom} />
   {#if home.goals.length}
     <section class="goals board-section" aria-label="Goals" data-destination="goals">
       <p class="head section-title"><strong>Goals</strong><span class="count">{home.goals.filter(g => !g.closed).length}{#if home.goals.some(g => g.closed)}{` open · ${home.goals.filter(g => g.closed).length} closed awaiting a decision`}{/if}</span></p>
@@ -103,8 +90,6 @@
   .promise-row { margin: var(--g1) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .promise-row.overdue, .promise-row.overdue strong { color: var(--need); }
   .recent { margin: var(--g2) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
-  .blocked-row { margin: var(--g1) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
-  .blocked-row b { color: var(--dim); font-weight: 600; }
   .goal { padding-block: var(--g1) 0; }
   .goal-head { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
   .goal-head a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }

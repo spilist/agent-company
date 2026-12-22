@@ -204,22 +204,19 @@ pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Valu
     pane
 }
 pub(super) fn whole_request(stream: &mut impl Read) -> Option<(String, Vec<u8>)> {
-    let (mut request, mut chunk) = (Vec::new(), [0u8; 4096]);
-    loop {
-        let read = stream.read(&mut chunk).ok().filter(|&read| read > 0)?;
-        request.extend_from_slice(&chunk[..read]);
-        let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
-        let Some(end) = text.find("\r\n\r\n").map(|end| end + 4) else {
-            continue;
-        };
-        let length = text[..end]
-            .lines()
-            .find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok())
-            .unwrap_or(0);
-        if request.len() >= end + length {
-            return Some((text[..end].to_owned(), request[end..end + length].to_vec()));
-        }
+    let (mut head, mut byte) = (Vec::new(), [0u8]);
+    while !head.ends_with(b"\r\n\r\n") {
+        stream.read_exact(&mut byte).ok()?;
+        head.push(byte[0]);
     }
+    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:")?.trim().parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).ok()?;
+    Some((head, body))
 }
 pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     // The wait itself is on an observed event; this cap is only a watchdog for CI load.

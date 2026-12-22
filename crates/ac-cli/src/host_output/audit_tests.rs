@@ -121,6 +121,8 @@ fn acquisitions(source: &str, producers: &BTreeSet<String>) -> Vec<String> {
         }
         let before = text(at.wrapping_sub(1));
         let name = text(at);
+        let field = before == "." && text(at.wrapping_sub(2)) != "."
+            || text(at + 1) == ":" && text(at + 2) != ":";
         let reading = tokens[at].0 == TokenKind::Ident
             && match name {
                 "output" => matches!(before, "." | ":") && matches!(text(at + 1), "(" | ")" | ","),
@@ -128,6 +130,7 @@ fn acquisitions(source: &str, producers: &BTreeSet<String>) -> Vec<String> {
                 "stdout" | "stderr" => before == "." && text(at + 1) != "(",
                 _ => {
                     producers.contains(name)
+                        && !field
                         && !matches!(before, "fn" | "struct" | "impl" | "mod" | "let" | "mut")
                         && text(at + 1) != "."
                 }
@@ -256,6 +259,9 @@ fn every_subprocess_output_form_is_a_site_and_lookalikes_are_not() {
         "let run = bounded_for;",
         "let key = key_text(ac, copy)?;",
         "let tail = BoundedTail::default();",
+        "let o = super::bounded(command, &[])?;",
+        "let run = Runner { bounded: bounded_for };",
+        "let run = Runner { bounded };",
     ] {
         assert_eq!(sites(&format!("fn f() {{ {source} }}")), 1, "{source}");
         assert_eq!(sites(&format!("m! {{ {source} }}")), 1, "{source}");
@@ -269,6 +275,8 @@ fn every_subprocess_output_form_is_a_site_and_lookalikes_are_not() {
         "pub(crate) fn bounded_for(command: Command) {}",
         "use super::landing::{bounded_for, key_text};",
         "mod bounded;",
+        "struct Read { pub bounded: bool }",
+        "fn f() { let Read { bounded: _, .. } = read; if read.bounded { wait(); } }",
         "fn f() { let mut bounded = reader.take(9); bounded.read(b)?; }",
         "#[cfg(test)]\nmod tests { fn t() { let _ = c.output(); } }",
         "#[cfg(all(test, unix))]\nmod tests { fn t() { let _ = c.output(); } }",

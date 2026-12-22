@@ -98,17 +98,26 @@ pub(crate) fn requires_linux(task: &Value) -> bool {
     .any(|marker| text.contains(marker))
 }
 
+fn attempt_basis_parts<'a>(latest: Option<&'a str>, rejected: Option<&'a str>) -> &'a str {
+    latest.or(rejected).unwrap_or_default()
+}
+
 pub(in crate::workspace::worker) fn attempt_basis(task: &Value) -> &str {
-    task["latest_report"]
-        .as_str()
-        .or_else(|| {
-            task["assessments"]
-                .as_array()?
-                .last()
-                .filter(|a| a["verdict"] == "reject")?["report"]
-                .as_str()
-        })
-        .unwrap_or_default()
+    let rejected = task["assessments"]
+        .as_array()
+        .and_then(|a| a.last())
+        .filter(|a| a["verdict"] == "reject")
+        .and_then(|a| a["report"].as_str());
+    attempt_basis_parts(task["latest_report"].as_str(), rejected)
+}
+
+pub(crate) fn attempt_basis_task(task: &crate::journal::types::Task) -> &str {
+    let rejected = task
+        .assessments
+        .last()
+        .filter(|a| a.verdict == crate::journal::types::Verdict::Reject)
+        .map(|a| a.report.as_str());
+    attempt_basis_parts(task.latest_report.as_deref(), rejected)
 }
 
 pub(crate) fn report_commit(task: &Value) -> Option<&str> {
