@@ -206,7 +206,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     clock::delivery(&state, overlord, local.clone());
     push::start(state.clone());
     let resume_endpoint = local.clone();
-    every(
+    clock::every_beside(
         "resume",
         2,
         state.clone(),

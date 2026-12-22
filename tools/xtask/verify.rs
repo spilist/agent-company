@@ -1,7 +1,7 @@
 //! Admission and timing for full local verification.
 #[cfg(target_os = "linux")]
 mod cancel;
-use super::{Result, clean_tree, git, phase, verify_local};
+use super::{Result, clean_tree, git, phase, verify_run::verify_local};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -98,7 +98,7 @@ mod lanes {
         Ok(cpus(&sched_getaffinity(None)?))
     }
 
-    fn state_dir() -> PathBuf {
+    pub(super) fn state_dir() -> PathBuf {
         let runtime = PathBuf::from(format!("/run/user/{}", rustix::process::getuid().as_raw()));
         let root = if runtime.is_dir() {
             runtime
@@ -394,6 +394,21 @@ mod lanes {
     }
 }
 
+pub(super) fn machine_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    return lanes::state_dir();
+    #[cfg(not(target_os = "linux"))]
+    PathBuf::from("target")
+}
+
+pub fn reserved(work: impl FnOnce() -> Result) -> Result {
+    #[cfg(target_os = "linux")]
+    let lease = phase("Verification CPU reservation", lanes::run)?;
+    #[cfg(target_os = "linux")]
+    super::verify_run::set_lease_fd(lease.lock_fd()?);
+    work()
+}
+
 pub fn run() -> Result {
     let tree = clean_tree();
     let slot = super::slot()?;
@@ -454,6 +469,7 @@ pub fn cases() -> Result {
     lanes::cases()?;
     super::docscope::cases()?;
     super::reuse::cases()?;
+    super::suites::cases()?;
     Ok(())
 }
 

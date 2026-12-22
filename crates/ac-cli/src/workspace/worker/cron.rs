@@ -205,11 +205,13 @@ pub(super) fn tick(
     }
     let board = client::wake_call(endpoint, key)?;
     let recovery = super::cron_recovery::recover()?;
-    let early = super::cron_work::give_back(endpoint, key, &board);
-    let early = match early {
-        Ok((_, refused)) => refused,
-        Err(error) => vec![error.to_string()],
+    let routes = super::cron_work::returnable(&board);
+    let (first, rest) = routes.split_at(routes.len().min(super::cron_work::BEFORE_CLAIM));
+    let hand_back = |routes: &[(String, u64)]| {
+        super::cron_work::give_back(endpoint, key, &board, routes)
+            .map_or_else(|error| vec![error.to_string()], |(_, refused)| refused)
     };
+    let mut early = hand_back(first);
     let mut tasks = ready(&board);
     let stopped = continuable(&recovery, &board);
     let mut opened = Value::Null;
@@ -219,6 +221,8 @@ pub(super) fn tick(
         tasks = after.as_ref().map_or(tasks, ready);
     }
     if stopped.is_empty() && tasks.len() <= recovery.pending {
+        guard.take();
+        early.extend(hand_back(rest));
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
@@ -346,8 +350,10 @@ pub(super) fn tick(
     };
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = client::wake_call(endpoint, &key)
-        .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
+    let returned = client::wake_call(endpoint, &key).and_then(|board| {
+        let routes = super::cron_work::returnable(&board);
+        super::cron_work::give_back(endpoint, &key, &board, &routes)
+    });
     Ok(json!({
         "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,

@@ -214,7 +214,7 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> 
         return Ok(false);
     };
     let not_forced = env::var_os("AC_VERIFY_NO_REUSE").is_none_or(|v| v.is_empty());
-    if !not_forced {
+    if !not_forced || super::passed::hosted() {
         return Ok(false);
     }
     let Some((saved_tree, saved_fingerprint, millis, saved_scope)) =
@@ -233,14 +233,23 @@ pub(super) fn skip_if_reused(tree: &Option<String>, slot: bool, scope: &str) -> 
         super::clean_tree().as_ref() == Some(tree),
         not_forced,
     ) && saved_scope == scope
+        && (!built_on_reuse(&millis) || super::formal::kept()?)
     {
         eprintln!(
-            "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis} ms) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
+            "== Local verification reuse ==\nReused passing {} for tree {tree} (recorded {millis}) with matching environment; set AC_VERIFY_NO_REUSE=1 to run again.",
             scope
         );
         return Ok(true);
     }
     Ok(false)
+}
+
+fn took(millis: u128, ran: usize, reused: usize) -> String {
+    format!("{millis} ms; models: {ran} ran, {reused} reused")
+}
+
+fn built_on_reuse(took: &str) -> bool {
+    took.contains(" reused") && !took.contains(", 0 reused")
 }
 
 pub(super) fn record(
@@ -257,7 +266,9 @@ pub(super) fn record(
     let dir = directory()?;
     fs::create_dir_all(&dir)?;
     let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(file.path(), format!("{tree}\n{key}\n{millis}\n{scope}\n"))?;
+    let counts = super::passed::counts();
+    let took = took(millis, counts.ran, counts.reused);
+    fs::write(file.path(), format!("{tree}\n{key}\n{took}\n{scope}\n"))?;
     file.persist(dir.join(&tree[..2]))?;
     Ok(())
 }
@@ -265,6 +276,8 @@ pub(super) fn record(
 pub(super) fn cases() -> Result {
     let tree = "a".repeat(40);
     let other = "b".repeat(40);
+    assert!(built_on_reuse(&took(9, 0, 89)) && built_on_reuse(&took(9, 88, 1)));
+    assert!(!built_on_reuse(&took(9, 89, 0)) && !built_on_reuse(&took(9, 0, 0)));
     let dir = tempfile::tempdir()?;
     let marker = dir.path().join(&tree[..2]);
     fs::write(&marker, format!("{tree}\nfp1\n123\nfull verification\n"))?;

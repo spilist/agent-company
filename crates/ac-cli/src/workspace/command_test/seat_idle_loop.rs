@@ -94,3 +94,61 @@ fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
     assert_eq!(view["seat"]["enabled"], true);
     w.stop();
 }
+
+#[test]
+fn a_start_by_hand_under_an_automatic_name_is_registered_while_the_resume_loop_rests() {
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    seat_loop::ready_task(&w);
+    let cwd = root.join("slots/1");
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":77,"started":5,"cwd":cwd}),
+    )]);
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    let hash = <sha2::Sha256 as sha2::Digest>::digest(TASK.as_bytes());
+    let hash: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let name = format!("ar-{}-1", &hash[..16]);
+    let started = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "start"])
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args([&name, TASK, "codex", "%1"])
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                root.join("bin").display(),
+                crate::serve::server_tools(&root).display()
+            ),
+        )
+        .env("CODEX_HOME", root.join("codex-home"))
+        .env("AC_WORKER_AGENTS", root.join("agents.json"))
+        .env("AC_REPOSITORIES", root.join("repositories.json"))
+        .env("AC_SLOTS", root.join("slots"))
+        .env(
+            "AC_OVERLORD",
+            std::fs::read_to_string(root.join("overlord")).unwrap(),
+        )
+        .output()
+        .unwrap();
+    assert!(started.status.success(), "{started:?}");
+    super::super::delivery::worker_helpers::worker_entry(&stand);
+    std::fs::write(root.join("slots/1/tree/.worker/.ac/agent"), "123").unwrap();
+    stand.set(vec![pane(
+        "%5",
+        "codex",
+        "native-seat",
+        "running",
+        json!({"pid":123,"started":6,"cwd":cwd,"task":{"finished_at":null}}),
+    )]);
+    super::super::delivery::worker_helpers::registered(&w, &name);
+    w.stop();
+}

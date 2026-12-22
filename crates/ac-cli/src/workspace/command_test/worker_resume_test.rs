@@ -189,9 +189,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         "running",
         json!({"pid":123,"started":6,"cwd":root.join("slots/2"),"task":{"finished_at":null}}),
     )]);
-    until("resumed worker registration", || {
-        w.credential(&name).exists().then_some(())
-    });
+    super::super::worker_helpers::registered(&w, &name);
     let assigned = w.show();
     let task = assigned["journal"]["tasks"]
         .as_array()
