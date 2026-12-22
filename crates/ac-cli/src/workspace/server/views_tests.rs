@@ -170,7 +170,7 @@ fn a_reader_that_has_the_held_answer_gets_the_change_from_its_next_read() {
         assert!(!slow.is_finished(), "a build of 2.5 seconds was missed");
         assert_eq!(fake.read("k").await, Ok((1, true)));
         fake.state.store(3, SeqCst);
-        let later = fake.ask("k", Some("\"1\""), Wait::Held);
+        let later = fake.ask("k", Some("\"0\""), Wait::Held);
         fake.built(3).await;
         fake.free();
         assert_eq!(slow.await.unwrap(), Ok((2, false)));
@@ -178,28 +178,6 @@ fn a_reader_that_has_the_held_answer_gets_the_change_from_its_next_read() {
         assert!(!later.is_finished(), "the read lacks a change before it");
         fake.free();
         assert_eq!(later.await.unwrap(), Ok((3, false)));
-    });
-}
-
-#[test]
-fn a_page_one_answer_behind_also_waits_for_the_change_before_its_read() {
-    run_test(async {
-        let fake = Fake::held(Duration::from_millis(30));
-        fake.free();
-        fake.read("k").await.unwrap();
-        fake.state.store(2, SeqCst);
-        fake.free();
-        assert_eq!(
-            fake.ask("k", None, Wait::Fresh).await.unwrap(),
-            Ok((2, false))
-        );
-        fake.state.store(3, SeqCst);
-        let page = fake.ask("k", Some("\"1\""), Wait::Held);
-        fake.built(3).await;
-        tokio::time::sleep(Duration::from_millis(2500)).await;
-        assert!(!page.is_finished(), "the page got the answer in between");
-        fake.free();
-        assert_eq!(page.await.unwrap(), Ok((3, false)));
     });
 }
 
@@ -399,19 +377,44 @@ fn a_board_that_lacks_what_the_first_view_names_is_not_shown() {
 }
 
 #[test]
-fn an_address_opened_during_the_first_build_waits_for_one_that_can_name_it() {
+fn an_address_opens_for_any_reader_with_an_answer_that_can_name_it() {
     run_test(async {
         let fake = Fake::held(Duration::ZERO);
-        let warm = fake.ask("board commander", None, Wait::Fresh);
-        fake.built(1).await;
-        fake.state.store(2, SeqCst);
-        fake.views.opened(&"/ac/main/thread-2".parse().unwrap());
-        let page = fake.ask("board commander", None, Wait::Held);
+        let address = "/ac/main/thread-2".parse().unwrap();
+        fake.free();
+        fake.read("board worker").await.unwrap();
+        let first = fake.ask("board commander", None, Wait::Fresh);
         fake.built(2).await;
-        fake.free();
-        fake.free();
-        assert_eq!(page.await.unwrap().unwrap().0, 2);
-        warm.await.unwrap().unwrap();
+        fake.state.store(2, SeqCst);
+        fake.views.opened(&address);
+        for (reader, builds) in [("board commander", 3), ("board worker", 4)] {
+            let page = fake.ask(reader, None, Wait::Held);
+            fake.built(builds).await;
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            assert!(!page.is_finished(), "{reader} got an answer without it");
+            fake.free();
+            fake.free();
+            assert_eq!(page.await.unwrap(), Ok((2, false)));
+        }
+        first.await.unwrap().unwrap();
+    });
+}
+
+#[test]
+fn an_unknown_address_opened_again_and_again_builds_nothing() {
+    run_test(async {
+        let fake = Fake::quick();
+        fake.read("board worker").await.unwrap();
+        for _ in 0..20 {
+            fake.views.opened(&"/ac/main/none".parse().unwrap());
+        }
+        pause().await;
+        assert!(lock(&fake.views.0)["board worker"].idle());
+        for _ in 0..3 {
+            fake.views.opened(&"/ac/main/none".parse().unwrap());
+            assert_eq!(fake.read("board worker").await, Ok((1, false)));
+        }
+        assert_eq!(fake.builds.load(SeqCst), 1);
     });
 }
 

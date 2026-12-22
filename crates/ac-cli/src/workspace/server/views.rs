@@ -105,6 +105,7 @@ struct Slot {
     waiters: usize,
     used: Instant,
     page: Option<(Instant, Arc<Source>)>,
+    opened: Option<Instant>,
     done: tokio::sync::watch::Sender<u64>,
 }
 
@@ -119,6 +120,7 @@ impl Slot {
             waiters: 0,
             used: Instant::now(),
             page: None,
+            opened: None,
             done: tokio::sync::watch::channel(0).0,
         }
     }
@@ -342,19 +344,20 @@ impl Views {
         let named = named.parse().ok().and_then(|uri| {
             axum::extract::Query::<HashMap<String, String>>::try_from_uri(&uri).ok()
         });
-        let lacking = named.is_some_and(|named| {
-            let slots = lock(&self.0);
-            let held = slots
-                .get("board commander")
-                .and_then(|slot| slot.held.as_ref());
+        let named = named.unwrap_or_default();
+        let mut slots = lock(&self.0);
+        for (_, slot) in slots
+            .iter_mut()
+            .filter(|(key, _)| key.starts_with("board "))
+        {
+            let held = slot.held.as_ref();
             let mut names = ["at", "decision"]
                 .iter()
                 .filter_map(|name| named.get(*name))
                 .filter(|name| !name.is_empty());
-            names.any(|name| held.is_none_or(|held| !held.answer.names.contains(name)))
-        });
-        if lacking {
-            self.announce("commander");
+            if names.any(|name| held.is_none_or(|held| !held.answer.names.contains(name))) {
+                slot.opened = Some(Instant::now());
+            }
         }
     }
 
@@ -381,9 +384,10 @@ impl Views {
             let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
             shown.is_none_or(|shown| shown.answer.names.is_subset(&held.names))
         };
-        let (ticket, mut changed) = {
+        let (ticket, floor, mut changed) = {
             let mut slots = lock(inner);
             let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
+            let floor = floor.max(slot.opened.filter(|_| !drawn));
             let covering = slot.flights.iter().find(|flight| {
                 patience == Wait::Held
                     && seen.is_some()
@@ -403,7 +407,7 @@ impl Views {
                 slot.page = Some((Instant::now(), source.clone()));
             }
             slot.waiters += 1;
-            (ticket, slot.done.subscribe())
+            (ticket, floor, slot.done.subscribe())
         };
         let _waiting = Waiting { inner, key };
         let deadline = Instant::now() + if drawn { inner.drawn } else { inner.wait };
