@@ -156,6 +156,22 @@ pub(super) fn stage(
     Err("Preparing arrival review".into())
 }
 
+pub(super) fn off_lane(
+    db: &Connection,
+    root: &Path,
+    repo: &Path,
+    work: &Work,
+    base: Option<&str>,
+) -> Result<Option<Value>> {
+    let found = stage(db, root, repo, work, base)?;
+    let (None, Some(base)) = (&found, base) else {
+        return Ok(found);
+    };
+    let row: Value = serde_json::from_slice(&fs::read(receipt(root, work, base))?)?;
+    Ok((row["verdict"] == "conflict")
+        .then(|| json!({"conflict":true,"action":"retry","base":base})))
+}
+
 pub(super) fn remote_main(repo: &Path) -> Result<String> {
     serial::fetch(repo)
 }

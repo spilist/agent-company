@@ -1,4 +1,4 @@
-use super::{Claim, Kind, Processes, RECORD, Result, millis, observe};
+use super::{Claim, Kind, Processes, RECORD, Result, load, millis, observe};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -144,7 +144,8 @@ fn describe<'a>(
 pub(in crate::workspace::worker) fn members(base: &str, now: u64) -> Option<Vec<Member>> {
     let list = crate::slots::list().ok()?;
     let processes = Processes::read();
-    let panes = crate::workspace::delivery::overlord::sessions(base).unwrap_or_default();
+    let listed = crate::workspace::delivery::overlord::sessions(base).ok();
+    let panes = listed.as_deref().unwrap_or_default();
     let mut found = Vec::new();
     for slot in list["slots"].as_array().into_iter().flatten() {
         let (Some(owner), Some(tree), Some(token)) = (
@@ -161,15 +162,24 @@ pub(in crate::workspace::worker) fn members(base: &str, now: u64) -> Option<Vec<
             task: None,
             sortie: None,
             kinds: Vec::new(),
-            sampled_at: now,
+            sampled_at: 0,
             advanced_at: 0,
             readable: false,
             candidate: false,
         };
-        let Some((claim, mut row)) = describe(owner, token, Path::new(tree), &panes, now) else {
+        let Some((claim, mut row)) = describe(owner, token, Path::new(tree), panes, now) else {
             found.push(unknown);
             continue;
         };
+        if listed.is_none() && !owner.starts_with("cron2-") {
+            if let Some(last) = load(&claim.record, claim.token) {
+                row.kinds = last.kinds;
+                row.sampled_at = last.sampled_at;
+                row.advanced_at = last.advanced_at;
+            }
+            found.push(row);
+            continue;
+        }
         let Ok(state) = observe(&claim, Some(&processes), now) else {
             found.push(Member {
                 task: row.task,
@@ -247,3 +257,7 @@ fn save_json(path: &Path, value: &serde_json::Value) -> Result<()> {
     fs::rename(staged, path)?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "members_tests.rs"]
+mod tests;

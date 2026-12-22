@@ -1,4 +1,4 @@
-mod output;
+pub(super) mod output;
 mod recent;
 pub(super) use recent::read_recent;
 

@@ -9,7 +9,10 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod notice;
 mod stamp;
+pub(crate) use notice::retire_session_state;
+use notice::{STALE_NOTICE, first_notice};
 use stamp::{source_fresh, source_stamp};
 
 const CURRENT: &str = ".tools/context-current";
@@ -148,7 +151,13 @@ pub(super) fn current_checkout() -> Result<PathBuf> {
     Ok(worktree(&cwd).unwrap_or(&cwd).to_path_buf())
 }
 
-fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str)) -> Result<()> {
+fn run(
+    provider: &str,
+    pending: bool,
+    event: Option<&str>,
+    warning: impl Fn(&str),
+    stale_news: impl Fn() -> bool,
+) -> Result<()> {
     let cwd = env::current_dir()?;
     let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
     let root = project
@@ -199,7 +208,7 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
         .args(["conversations", "context-hook", provider])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if !fresh {
+    if !fresh && stale_news() {
         cmd.env("AC_CONTEXT_SOURCE_STALE", "1");
     }
     if event.is_some() {
@@ -226,28 +235,59 @@ fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str
     Ok(())
 }
 
+fn event_input(pending: bool) -> Result<Option<String>> {
+    if pending {
+        return pending_event();
+    }
+    let mut event = String::new();
+    io::stdin().read_to_string(&mut event)?;
+    Ok((!event.is_empty()).then_some(event))
+}
+
 pub(super) fn launch(provider: &str, pending: bool) {
-    let input = if pending { pending_event() } else { Ok(None) };
+    let input = event_input(pending);
     if pending && matches!(input, Ok(None)) {
         return;
     }
     let event = input.as_ref().ok().and_then(|v| v.as_deref());
+    let value = event.and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+    let session = value.as_ref().and_then(|v| v["session_id"].as_str());
+    let hook = value
+        .as_ref()
+        .and_then(|v| ac_agents::hook(v).ok().flatten());
+    let warned = std::cell::Cell::new(false);
+    let stale_asked = std::cell::Cell::new(false);
     let warning = |message: &str| {
+        warned.set(true);
+        first_notice(provider, session, "stale", "", false);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
+        if !first_notice(provider, session, "failure", &reason, true) {
+            return;
+        }
         if let Some(agent) = ac_agents::agent(provider)
-            && let Some(raw) = event
-            && let Ok(value) = serde_json::from_str(raw)
-            && let Ok(Some(hook)) = ac_agents::hook(&value)
+            && let (Some(value), Some(hook)) = (&value, &hook)
         {
-            print!("{}", agent.hook_warning(&hook, &value, &reason));
+            print!("{}", agent.hook_warning(hook, value, &reason));
         } else {
             println!("{}", serde_json::json!({"systemMessage":reason}));
         }
     };
-    if input.is_err() || run(provider, pending, event, warning).is_err() {
+    let stale_news = || {
+        stale_asked.set(true);
+        hook.as_ref()
+            .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment))
+            && first_notice(provider, session, "stale", STALE_NOTICE, true)
+    };
+    if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
         warning(
             "Agent Company context hook is unavailable or its executable failed verification; this input may not be captured.",
         )
+    }
+    if !warned.get() {
+        first_notice(provider, session, "failure", "", false);
+    }
+    if !stale_asked.get() {
+        first_notice(provider, session, "stale", "", false);
     }
 }
 

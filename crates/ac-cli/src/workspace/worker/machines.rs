@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
+mod credit;
 mod facts;
 mod lane;
 mod login;
@@ -21,10 +22,14 @@ pub(in crate::workspace) use login::{LoginState, LoginWatch, watch as watch_logi
 mod history;
 pub(super) mod host;
 mod members;
+mod own;
 mod reading;
 pub(in crate::workspace) use host::retire;
 use members::MemberView;
 pub(super) use members::reported;
+pub(crate) use own::start;
+#[cfg(test)]
+use own::step;
 pub(crate) mod limits;
 pub(super) mod network;
 mod settings;
@@ -112,6 +117,8 @@ struct Reading {
     free_exhausted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Lane>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    credits: Option<credit::Reading>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -133,7 +140,11 @@ pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
 
-pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
+pub(super) fn survey_credits(base: &str) -> Result<(Survey, Vec<String>)> {
+    survey_with(base, true)
+}
+
+fn survey_with(base: &str, collect_credits: bool) -> Result<(Survey, Vec<String>)> {
     let roster = overlord::roster(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
@@ -184,6 +195,16 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .and_then(|b| Lane::read(b, listed));
+        let credits = (collect_credits && spec.name == "pi" && profile == Profile::Recognized)
+            .then(|| {
+                let key = binding
+                    .as_ref()
+                    .ok()
+                    .and_then(|b| b.verified_provider_key(rotation::PROVIDER_KEYS).ok())
+                    .flatten()
+                    .map(|(_, value)| value);
+                credit::collect(key.as_deref())
+            });
         // A profile alone can explain a failed probe, never authorize a start.
         let missing = format!("{} CLI not found by the service", spec.name);
         let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
@@ -212,6 +233,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 free,
                 free_exhausted,
                 route,
+                credits,
             },
         );
     }
@@ -225,62 +247,6 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
         },
         roster.peers.into_keys().collect(),
     ))
-}
-
-pub(crate) fn start(root: &Path, base: Option<&str>) {
-    let Some(base) = base.filter(|s| !s.is_empty()).map(str::to_owned) else {
-        return;
-    };
-    let root = root.to_owned();
-    std::thread::spawn(move || {
-        let mut last = None;
-        loop {
-            let due = last.as_ref().is_none_or(|(_, at): &(Local, Instant)| {
-                rules::refresh_due(at.elapsed().as_secs())
-            });
-            let fresh = due.then(|| survey(&base).ok()).flatten();
-            let mut after = 300;
-            if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now())) {
-                after = next;
-                if let Some(((survey, _), _)) = &mut last
-                    && let Some(members) = super::progress::members(&base, now())
-                {
-                    survey.members = members;
-                }
-                if let Some((reading, _)) = &last
-                    && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)
-                    && serde_json::to_writer(&mut tmp, reading).is_ok()
-                {
-                    let _ = tmp.persist(root.join(LOCAL));
-                }
-            }
-            std::thread::sleep(Duration::from_secs(after));
-        }
-    });
-}
-
-type Local = (Survey, Vec<String>);
-
-/// One pass of the controller's own reading. The survey asks Overlord and every CLI, so it keeps
-/// its own cadence: a FRESH one replaces everything. Otherwise only the host's own facts are read
-/// again by OBSERVE, keeping the survey's time and CLI readings. Returns the seconds until the
-/// next pass when there is a reading to store, and nothing before the first survey succeeded.
-fn step(
-    last: &mut Option<(Local, Instant)>,
-    fresh: Option<Local>,
-    observe: impl FnOnce(&str) -> facts::Facts,
-) -> Option<u64> {
-    match (fresh, &mut *last) {
-        (Some(fresh), _) => *last = Some((fresh, Instant::now())),
-        (None, Some(((s, _), _))) => s.machine = Some(observe(&s.host)),
-        (None, None) => return None,
-    }
-    let ((survey, _), _) = last.as_ref()?;
-    let mobility = survey
-        .machine
-        .as_ref()
-        .map_or(Mobility::Unknown, |m| m.mobility);
-    Some(rules::observe_after(mobility))
 }
 
 fn load<T: serde::de::DeserializeOwned>(root: &Path, file: &str) -> Option<T> {

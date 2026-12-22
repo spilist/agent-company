@@ -24,49 +24,67 @@ fn the_installed_unit_gives_the_wake_its_slot_count_and_runs_this_command() {
 }
 
 #[test]
-fn an_owned_sortie_is_continued_only_while_no_cron_slot_is_live_or_unknown() {
+fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
+    use super::super::cron_recovery::{Cover, Recovery};
     let board = json!({"actor":"cron","journal":{"tasks":[
         {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}
     ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
-    let recovery = |live, unknown| super::super::cron_recovery::Recovery {
+    let recovery = |covers| Recovery {
         released: Vec::new(),
         held: Vec::new(),
-        live,
-        unknown,
+        live: 0,
+        unknown: 0,
         pending: 0,
+        covers,
     };
+    let free = continuable(&recovery(Vec::new()), &board);
     assert_eq!(
-        continuable(&recovery(0, 0), &board),
-        [(
-            "r".to_owned(),
-            "s".to_owned(),
-            super::super::super::report_commit::handoff_branch("cron", "r")
-        )]
+        free[0].handoff,
+        super::super::super::report_commit::handoff_branch("cron", "r")
     );
-    assert!(continuable(&recovery(1, 0), &board).is_empty());
-    assert!(continuable(&recovery(0, 1), &board).is_empty());
+    for unknown in [false, true] {
+        let cover = Cover {
+            unknown,
+            ..Cover::default()
+        };
+        assert!(continuable(&recovery(vec![cover]), &board).is_empty());
+    }
 }
 
 #[test]
-fn a_turn_behind_a_live_or_unknown_slot_is_told_to_take_only_ready_work() {
+fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
     let tasks = ["ready-one".to_owned()];
-    let turn = |quiet| {
+    let stopped = ["a", "b"].map(|id| Stopped {
+        task: id.to_owned(),
+        sortie: format!("s-{id}"),
+        handoff: format!("h-{id}"),
+        fresh: false,
+    });
+    let turn = |stopped| {
         prompt(&Turn {
             ac: Path::new("/bin/ac"),
             endpoint: "http://endpoint",
             key: Path::new("/key"),
             scratch: "/scratch",
-            stopped: &[],
-            quiet,
+            stopped,
             tasks: &tasks,
         })
     };
-    let unsettled = "continue none this turn and take only a ready task";
-    assert!(turn(false).contains(unsettled));
-    assert!(!turn(true).contains(unsettled));
-    assert!(turn(false).contains("ready-one"));
-    assert!(!turn(false).contains("continue one that stopped"));
-    assert!(turn(true).contains("continue one that stopped"));
+    let handed = turn(stopped.first());
+    assert!(handed.contains("continue the stopped task a with its existing sortie s-a"));
+    assert!(!handed.contains("s-b"));
+    let none = turn(None);
+    assert!(none.contains("Take only a ready task."));
+    assert!(!none.contains("continue one that stopped"));
+    for said in [handed, none] {
+        assert!(said.contains("Leave every other running or waiting task alone"));
+        assert!(said.contains("ready-one"));
+    }
+    let next = |last| next_stopped(&stopped, last).map(|s| s.task.as_str());
+    assert_eq!(next(""), Some("a"));
+    assert_eq!(next("a"), Some("b"));
+    assert_eq!(next("b"), Some("a"));
+    assert_eq!(next_stopped(&[], "a"), None);
 }
 
 #[test]

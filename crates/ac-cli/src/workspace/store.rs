@@ -18,6 +18,7 @@ pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 use replay::replay;
 pub(super) use seat_view::seat_view;
+pub(super) use task_view::reviewers;
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
@@ -170,9 +171,10 @@ pub(crate) fn apply_with_gh(
     super::drafts::leave(&tx, request)?;
     let authority = operations::decision_authority(&tx, request)?;
     let push_before = super::push::outbox::start(&tx, root, &request.command);
-    let result = operations::execute(&tx, root, request, &at, issue_baseline)?;
+    let mut result = operations::execute(&tx, root, request, &at, issue_baseline)?;
+    super::report_handoff::attach(&tx, &request.command, &mut result)?;
     super::issue_watch::stop_stale(&tx, &at)?;
-    operations::insert_report_or_wait_notice(&tx, request, &at);
+    operations::insert_report_or_wait_notice(&tx, request, &at, &result);
     super::push::outbox::finish(&tx, root, push_before, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
     if let Some(acting) = &request.acting {
