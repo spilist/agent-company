@@ -878,7 +878,7 @@ test.describe('answering where the grounds are open', () => {
     }, question)).toBe(false);
     await expect(card(page, question).getByRole('status')).toHaveText('The page just moved. Choose again.');
     expect(sent).toEqual([]);
-    await expect(card(page, question).getByRole('status')).toHaveCount(0);
+    await expect(card(page, question).getByRole('status')).toBeEmpty();
     await expect(card(page, question)).toContainText('밀린 일 세 건이 바로 시작됩니다.');
     await expect(choice(page, question, '내일 켠다')).toBeEnabled();
     for (const box of await Promise.all(['오늘 밤 켠다', '내일 켠다'].map(name => choice(page, question, name).boundingBox()))) expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -957,14 +957,29 @@ test.describe('answering where the grounds are open', () => {
     await expect.poll(() => sent).toEqual([question]);
   });
 
-  test('Enter answers with the choice that holds the focus', async ({ page, workspace: f }) => {
+  for (const key of ['Enter', 'Space']) test(`${key} answers with the choice that holds the focus`, async ({ page, workspace: f }) => {
     const { question } = await asked(f), sent = answersOf(page);
     await f.openAuthenticated(page);
     await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
     await choice(page, question, '내일 켠다').focus();
-    await page.keyboard.press('Enter');
+    await page.keyboard.press(key);
     await expect.poll(() => sent).toEqual([question]);
     await expect(page.getByRole('status').filter({ hasText: 'Answer recorded: “내일 켠다”' })).toBeVisible();
+  });
+
+  test('Enter held while a question is replaced answers neither the old nor the new one', async ({ page, workspace: f }) => {
+    const { thread, question, ask } = await asked(f), sent = answersOf(page);
+    await f.openAuthenticated(page, `/agent-company/other/${thread}`);
+    const target = (id: string) => page.locator(`[data-decision-target="${id}"]`).getByRole('button', { name: '오늘 밤 켠다', exact: true });
+    await (await stood(target(question))).focus();
+    const next = await ask('저장된 기록을 모두 지울까요?', question);
+    await expect(target(next)).toBeVisible();
+    for (let n = 0; n < 5; n++) await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await page.waitForTimeout(700);
+    expect(sent).toEqual([]);
+    expect((await f.state()).questions.map(q => q.answer ?? null)).toEqual([null, null]);
+    await expect(target(next)).toBeEnabled();
   });
 
   test('nothing covers the choices of long grounds at any place of the page', async ({ page, workspace: f }) => {

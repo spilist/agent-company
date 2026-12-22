@@ -188,7 +188,7 @@
   "question-early-press": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "QuestionCard.svelte: a choice pressed in the half second after it moved",
+    "where": "QuestionCard.svelte: beside the choices, empty until one is pressed in the half second after it moved",
     "disappears": "Cause: a later press counts, or 2.5 seconds pass"
   },
   "question-saved-answer": {

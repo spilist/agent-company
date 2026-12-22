@@ -66,7 +66,7 @@
 </script>
 {#snippet offered(off: boolean, take: (option: string) => void)}
   <div class="offered" class:pinned bind:this={options} {@attach choices.watch}>
-    {#if choices.early}<Notice id="question-early-press" class="question-early-press" revision={choices.early}>The page just moved. Choose again.</Notice>{/if}
+    <Notice id="question-early-press" class="question-early-press">{choices.early ? 'The page just moved. Choose again.' : ''}</Notice>
     <div class="options" role="group" aria-label="Choices">{#each question.options as option}<button type="button" disabled={off} onfocus={() => choices.focus(option)} onkeydown={e => choices.key(e)} onpointerdown={() => choices.down(option)} onpointercancel={() => choices.cancel()} onclick={() => { if (choices.chosen(option)) take(option); }}>{option}</button>{/each}</div>
   </div>
 {/snippet}
@@ -120,7 +120,7 @@
 </section>
 <style>
   .reason { overflow-wrap: anywhere; white-space: pre-wrap; }
-.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.offered { position: relative; }.offered.pinned { position: sticky; bottom: 0; z-index: 1; background: var(--row); }.offered :global(.question-early-press) { position: absolute; bottom: 100%; left: 0; z-index: 2; margin: 0; padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.offered { position: relative; }.offered.pinned { position: sticky; bottom: 0; z-index: 1; background: var(--row); }.offered :global(.question-early-press) { position: absolute; bottom: 100%; left: 0; z-index: 2; margin: 0; padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); }.offered :global(.question-early-press:empty) { padding: 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   .choices { margin: var(--g3) 0; padding-left: var(--g7); font-size: var(--fs-read); line-height: 1.6; overflow-wrap: anywhere; }
   .question.inplace { padding: 0; border: 0; min-width: 0; }.inplace .grounds { margin-top: 0; }.inplace .offered { position: sticky; bottom: var(--request-height, 0px); z-index: 1; background: var(--row); border-top: 1px solid var(--line); }.inplace .options { max-height: 45vh; overflow-y: auto; margin: 0; padding: var(--g3) 0; }
   .elsewhere { min-height: var(--tap); padding: var(--g2) var(--g5); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg); }
