@@ -16,6 +16,13 @@ fn retry_due(at: Option<Instant>, now: Instant) -> bool {
     at.is_none_or(|at| now.saturating_duration_since(at) >= RETRY)
 }
 
+fn retry_open(at: Option<Instant>) -> bool {
+    match std::env::var_os("AC_TERMINAL_ADMISSION_FIXTURE") {
+        Some(socket) if at.is_some() => Path::new(&socket).with_extension("due").exists(),
+        _ => retry_due(at, Instant::now()),
+    }
+}
+
 #[derive(Default)]
 struct Attempt {
     path: PathBuf,
@@ -57,7 +64,7 @@ pub(super) fn changed(root: &Path) -> Vec<String> {
         .filter(|((store, _), a)| {
             store == root
                 && !a.busy
-                && (a.observed != stamp(&a.path) || (a.retry && retry_due(a.at, Instant::now())))
+                && (a.observed != stamp(&a.path) || (a.retry && retry_open(a.at)))
         })
         .map(|((_, session), _)| session.clone())
         .collect()
@@ -187,7 +194,7 @@ impl Watch {
         }
         a.observed = self.observed;
         a.retry = needed && (self.replaced || self.observed != a.imported);
-        if !a.retry || self.observed.is_none() || !retry_due(a.at, Instant::now()) {
+        if !a.retry || self.observed.is_none() || !retry_open(a.at) {
             return false;
         }
         let (done, finished) = mpsc::channel();
