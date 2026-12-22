@@ -81,8 +81,9 @@ pub fn json_call_timed(
     acting_call_timed(endpoint, credential, None, route, request, seconds)
 }
 
+mod rows;
+pub use rows::{READINGS, RESUME, worker_rows};
 pub const WORKERS: &str = "state?workers=true";
-
 pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     crate::journal::store::validate_key(task)?;
     let route = format!("state?task={task}");
@@ -294,7 +295,7 @@ fn send(
     match parsed {
         Ok(value) => {
             static WARNED: std::sync::Once = std::sync::Once::new();
-            if route == WORKERS && value["view"] != "workers" {
+            if route.starts_with(WORKERS) && value["view"] != "workers" {
                 WARNED.call_once(|| {
                     eprintln!(
                         "Workspace server predates the narrow worker read; reading the whole snapshot"

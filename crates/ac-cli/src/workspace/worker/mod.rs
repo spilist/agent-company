@@ -25,6 +25,8 @@ pub(super) mod holdings;
 mod launch;
 mod limit_peer;
 mod limit_recovery;
+#[cfg(test)]
+mod loop_rows_tests;
 mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;

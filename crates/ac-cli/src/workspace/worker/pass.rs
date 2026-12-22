@@ -22,7 +22,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(&base)?;
-    let view = client::json_call(endpoint, starter, client::WORKERS, None)?;
+    let mine = client::worker_rows(name, record["task"].as_str().unwrap_or_default());
+    let view = client::json_call(endpoint, starter, &mine, None)?;
     let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
     let task_id = &record["task"];
     let task = named(&view["journal"]["tasks"], "id", task_id);
@@ -93,7 +94,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         Ok(())
     };
     let recheck = || -> Result<()> {
-        let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
+        let now = client::json_call(endpoint, starter, &mine, None)?;
         let current = overlord::sessions(&base)?;
         if !restart.displaced(&tree, &now, &facts, &current)?
             || (!facts.gone && !current.iter().any(|p| here(&p)))
@@ -224,7 +225,8 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             );
             // A moved route releases the slot; a route still ours, or one that cannot be read, keeps it.
             if let Err(error) = sent {
-                let current = client::json_call(endpoint, starter, client::WORKERS, None);
+                let route = client::worker_rows(name, thread_id);
+                let current = client::json_call(endpoint, starter, &route, None);
                 if current.is_ok_and(|now| route_left(&now, thread_id, name)) {
                     continue;
                 }
@@ -270,7 +272,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         && lost_to_other(&view, task_id, name)
     {
         // Decide again on fresh state: one that registered, took or changed hands in between stays.
-        let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
+        let now = client::json_call(endpoint, starter, &mine, None)?;
         if lost_to_other(&now, task_id, name) && slots::uncommitted(&tree)?.is_empty() {
             window::write(&token, files.join("exit"), "")?;
             act = Act::Close;
@@ -306,7 +308,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 send(starter, "assign", None, assign)?;
             }
             if record["resume_report"].is_string() {
-                let now = client::json_call(endpoint, starter, client::WORKERS, None)?;
+                let now = client::json_call(endpoint, starter, &mine, None)?;
                 if !restart.assigned(&now)? {
                     return Err("Restart assignment changed before credential delivery".into());
                 }

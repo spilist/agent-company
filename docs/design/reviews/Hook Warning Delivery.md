@@ -96,7 +96,22 @@ Post-header failures other than a stall, remote proxies and concurrent marker ra
 While the reply check succeeded, “Workspace input check failed. Controller timed out after 2 seconds.” returned after ordinary tool calls.
 The input claim was the one failure that [ask](../../../crates/ac-cli/src/workspace/delivery/hook.rs) reported without recording it as a fault, so every slow claim warned again.
 Recording it alone would still repeat, because a slow controller answers some claims between timeouts and each success cleared the memory.
-A timeout now ends only at a success with no recorded timeout in the preceding ten minutes. Other failures still end at the next success.
+A timeout now ends only at a success with no recorded timeout in the preceding ten minutes. Other failures then still ended at the next success, until the one forgetting rule below.
 At Stop this failure no longer asks for the continuation described above. The claim may have taken effect, the hook does not send it again, and an extra turn cannot settle it.
 The [process test](../../../crates/ac-cli/src/workspace/command_test/hook_input_fault.rs) alternates timeouts and answers, then checks recovery, recurrence, one request per hook and an uninterrupted Stop.
-Sessions with calls more than ten minutes apart can hide a recurrence behind the first notice until one quiet success. The slow read itself is outside this repair.
+A success within ten minutes of the last sighting is remembered, so a later recurrence after that time is told. The slow read itself is outside this repair.
+
+## One forgetting rule
+
+The same waiting period first applied to timeouts only, so other failures, launcher failures and held routes still warned each time they alternated with a success.
+Every kind now shares one rule, which replaces the immediate retelling of a repaired route, marker or stale build.
+The Stop limit is not a fault and has no success to wait for, so it remembers the unanswered message IDs and digests it has named.
+A notice counts as told only after the answer carrying it has been written out, so a failed or killed hook leaves it for the next one, and two hooks at once may both tell it.
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Forget a told fault only after it was seen to succeed and was last seen ten minutes ago | [Lean](../../../crates/ac-cli/src/journal/spec/Delivery/Recipient.lean) `faultForgotten` | | |
+| Which lines a check observes, refreshes and tells | [memory.rs](../../../crates/ac-cli/src/workspace/delivery/memory.rs) | It rewrites a locked runtime file | Its unit tests and the hook process tests |
+| Name the Stop limit once per unanswered message | [fault.rs](../../../crates/ac-cli/src/workspace/delivery/fault.rs) `stop_limit` | It reads and writes the session's count file | The Stop limit process test |
+
+The smaller alternative, one waiting stamp per kind, would never forget a repaired route while another stayed broken.

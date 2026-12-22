@@ -23,7 +23,7 @@ pub(super) fn may_have_worker_rows(view: &Value) -> bool {
 /// Standalone passes and the final resume check take a new snapshot.
 pub(super) fn sweep_ended(endpoint: &str, starter: &Path, store: &Path) {
     let started = Instant::now();
-    if let Ok(view) = client::json_call_timed(endpoint, starter, client::WORKERS, None, TIMEOUT) {
+    if let Ok(view) = client::json_call_timed(endpoint, starter, client::READINGS, None, TIMEOUT) {
         from_view(endpoint, starter, store, &view, started);
     }
 }
@@ -148,7 +148,7 @@ fn marker_path(store: &Path, name: &str) -> Option<PathBuf> {
     )
 }
 
-fn retained_names(store: &Path) -> Vec<String> {
+pub(super) fn retained_names(store: &Path) -> Vec<String> {
     let Some(dir) = credentials::path(store, Some("worker"))
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf))

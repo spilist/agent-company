@@ -12,6 +12,8 @@ pub(super) struct Selection {
     seat: Option<bool>,
     workers: Option<bool>,
     wake: Option<bool>,
+    #[serde(flatten)]
+    loops: share::Loops,
     omit: Option<String>,
     pub task: Option<String>,
     status: Option<String>,
@@ -402,9 +404,7 @@ pub(super) async fn snapshot(
             .map(IntoResponse::into_response);
     }
     if selection.workers == Some(true) {
-        return blocking(move || store::workers_view(&app.root, &actor.0))
-            .await
-            .map(IntoResponse::into_response);
+        return share::workers(app, actor, selection.loops, &headers).await;
     }
     if selection.wake == Some(true) {
         return share::wake(app, actor, &headers).await;

@@ -72,19 +72,23 @@ Run `cargo xtask-meta ci-test` for the same scope, aggregate and cache cases as 
 Hosted verification runs those cases in Plan only; local full verification runs them explicitly, apart from the hook fixture.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
-It runs the documentation and structural checks right after the tool doctor, so a document, source language or file length error fails before the Lean build, models and test suites.
+With at least ten CPUs it checks documents and structure beside the Lean, model, lint and web checks; otherwise they come first. Both must pass before a test suite starts.
 On a clean change in the documentation-only scope, local verification skips the machine and lane reservation and runs only the documentation and structural checks, then prints the scope and changed files and records the scoped reuse marker.
 Changes outside that scope run the full local verification.
 On Linux with at least ten available CPUs and no explicit `RUST_TEST_THREADS`, local verification overlaps the model checks with hook tests, Clippy and web preparation after Lean and generated freshness pass.
-Both sides must finish successfully before Rust tests and Playwright run concurrently.
+Both sides must finish successfully before the Rust and browser tests start.
+The run names each check as it starts, names every minute those running over a minute, and ends with the tests it did not run.
+It reuses a [model result](<design/reviews/Local Verification.md#kept-model-results>) while the declared inputs are unchanged, and its last line counts them. `AC_VERIFY_NO_REUSE=1` runs every model; Rust and browser tests always run.
+Run `cargo xtask suites NAME...` for the checks whose name holds one of the given texts, such as `cargo xtask suites theme.spec seat_loop`. It builds what they read first and takes a verification lane. It requires Linux; elsewhere run `cargo xtask verify`.
+A unit test that runs for ten seconds is named beside its part, and a part that ends early names the test it was in.
 Local verification and [the CI plan](../tools/xtask/ci.rs) share a handwritten rule for Playwright.
 Changes confined to Lean specifications, their toolchain or Markdown under `docs/design/reviews/` skip the browser suite.
 Editing existing or adding new top-level `web/tests/*.spec.ts` files with simple names runs those specs, even alongside the exempt paths.
 Other changes, including Rust, shared styles, fixtures, most documentation and unknown paths, run the full suite. An empty or unavailable diff also selects the full suite.
 Local verification includes untracked files and changes since the merge base with `origin/main` and records the selection in its reuse fingerprint.
 The CI web job skips browser setup and execution for an empty selection while retaining its other checks. A main push that needs verification selects the full suite.
-Local verification reserves four browser workers and uses [six to twelve Rust test threads](<design/Verification Efficiency.md#local-verification>) according to the available CPUs.
-An explicit thread setting keeps both pairs serial.
+Local verification [shares its lane](<design/reviews/Local Verification.md#shares-of-a-lane>) between at most four browser workers and the Rust tests, and lets up to eight browser workers finish once no other test waits.
+An explicit `RUST_TEST_THREADS` keeps the preparation serial and is the most checks that run at once.
 A successful full local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
@@ -106,7 +110,7 @@ A run holds one lane's file lock with its descriptor inheritable by child proces
 An interrupted run keeps its lane until the last descendant holding the inherited descriptor exits.
 Runs without a free lane wait, report that wait separately from verification time, and remain subject to the same complete checks.
 A run that starts clean and changes while waiting stops instead of certifying a tree different from the one it queued for.
-The effective affinity tells the existing Rust and browser budget its available CPUs; an explicit `RUST_TEST_THREADS` still keeps the two suites serial.
+The effective affinity tells the existing Rust and browser budget its available CPUs; an explicit `RUST_TEST_THREADS` still limits the checks that run at once.
 The shared lock files live under the user's runtime directory, then their cache directory, with a temporary-directory fallback, and need no cleanup after the last process holding a lock descriptor exits.
 An older checkout without this rule can still run beside a new one until its current verification finishes; the rule takes effect for every run that contains it.
 Every test must pass alone and inside the full run, on an idle or a loaded machine.

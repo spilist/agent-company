@@ -195,9 +195,7 @@ fn the_loop_follows_a_main_rotation_through_the_store_credential() {
         "running",
         json!({"pid":123,"started":6,"cwd":root.join("slots/1"),"task":{"finished_at":null}}),
     )]);
-    until("worker registration", || {
-        w.credential(&entry_name).exists().then_some(())
-    });
+    super::delivery::worker_helpers::registered(&w, &entry_name);
     w.apply(
         "seat-take",
         &entry_name,

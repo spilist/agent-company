@@ -15,18 +15,23 @@ pub(crate) fn decision_authority(db: &Connection, request: &Request) -> Result<O
 }
 
 pub fn grants(db: &Connection) -> Result<Vec<GrantView>> {
-    views(db, "")
+    views(db, "", [])
 }
 
 pub fn standing(db: &Connection) -> Result<Vec<GrantView>> {
-    views(db, "WHERE revoked_at IS NULL")
+    views(db, "WHERE revoked_at IS NULL", [])
 }
 
-fn views(db: &Connection, wanted: &str) -> Result<Vec<GrantView>> {
+pub fn held_by(db: &Connection, name: &str) -> Result<Vec<GrantView>> {
+    let wanted = "WHERE id=?1||'-grant' OR json_extract(document,'$.session')=?1";
+    views(db, wanted, [name])
+}
+
+fn views(db: &Connection, wanted: &str, named: impl rusqlite::Params) -> Result<Vec<GrantView>> {
     db.prepare(&format!(
         "SELECT document,revoked_at,revocation_reason FROM workspace_grants {wanted} ORDER BY id"
     ))?
-    .query_map([], |row| {
+    .query_map(named, |row| {
         Ok((row.get::<_, String>(0)?, row.get(1)?, row.get(2)?))
     })?
     .map(|row| {
