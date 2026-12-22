@@ -144,7 +144,6 @@ fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
     exercise("moved");
 }
 
-/// The evidence main cites after reading the comments GitHub shows now.
 fn updated(root: &std::path::Path, prior: &Value) -> Value {
     use sha2::{Digest, Sha256};
     let items: Vec<Value> =
@@ -165,8 +164,6 @@ fn updated(root: &std::path::Path, prior: &Value) -> Value {
     fresh
 }
 
-/// Two whole queue scans. Only a scan removes stale progress, and the second one starts after the
-/// first has finished.
 fn scans(root: &std::path::Path, db: &rusqlite::Connection) {
     for _ in 0..2 {
         db.execute(
@@ -382,7 +379,6 @@ fn exercise(mode: &str) {
         expose(&first, "first", true);
         verify(&first);
         w.start();
-        // Main read the reply on GitHub. The queue has neither read it nor sent a notice for it.
         let fresh = updated(&root, &prior);
         helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
         wait(&root, "merge after the newer decision", || sent.exists());
@@ -432,7 +428,6 @@ fn exercise(mode: &str) {
     assert_eq!(posts().len(), 2);
     save(first["head"]["ref"].as_str().unwrap(), first.clone());
     let fresh = helpers::review(&w, "ws-first-task", head, Some(&prior));
-    // The old pass cost one read. It neither merges nor reads GitHub again on later scans.
     wait(&root, "parked after the old pass", parked);
     w.stop();
     fs::write(root.join("count-polls"), "").unwrap();

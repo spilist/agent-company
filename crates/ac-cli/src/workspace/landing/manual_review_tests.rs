@@ -443,7 +443,6 @@ fn completed_review_wait_requires_stable_receipt_and_completed_verify() {
     };
     let parked = run().unwrap();
     assert_eq!(parked["review_wait"], true);
-    // A decision recorded while GitHub is read stays new to the parked check.
     let decision = |review: &Value, verdict: &str| {
         let mut after = view.clone();
         after["comments"] = json!([{"thread":"task","report":"report","landing_review":true,
@@ -470,7 +469,6 @@ fn completed_review_wait_requires_stable_receipt_and_completed_verify() {
         (&seen["review_wait"], &seen["decided"]),
         (&json!(true), &json!(9))
     );
-    // A decision made before the first complete review, or an explicit unknown, keeps the lane.
     assert_ne!(judged(&candidate, &other, &other)["review_wait"], true);
     let unknown = decision(&parked["review"], "unknown");
     assert_ne!(judged(&resumed, &unknown, &unknown)["review_wait"], true);

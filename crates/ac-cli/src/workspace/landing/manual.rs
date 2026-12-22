@@ -181,7 +181,6 @@ pub(super) struct Integration<'a> {
     pub base: &'a str,
     pub tree: &'a str,
     pub final_check: bool,
-    /// This review was parked before, so main's latest decision may name an older discussion.
     pub resumed: bool,
 }
 
@@ -302,7 +301,6 @@ pub(super) fn submit(
                     mergeable,
                     (choice.clear || choice.needs_main) && !choice.open_offer,
                 ) {
-                    // From before the read, so a decision recorded during it still counts as new.
                     let decided = super::external::decided(&first, task, id);
                     return Ok(
                         json!({"review_wait":true,"review":last.evidence,"decided":decided,

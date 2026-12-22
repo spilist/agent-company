@@ -415,7 +415,6 @@ fn probe_completed_review_wait_allows_another_report() {
     pass.main
         .set(Ok(check["base"].as_str().unwrap().into()))
         .unwrap();
-    // Only an unedited pass or blocker that this check has not tried wakes it.
     for (verdict, amended, tried, wakes) in [
         ("pass", json!(null), json!(null), true),
         ("blocker", json!(null), json!(7), true),

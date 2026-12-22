@@ -220,12 +220,8 @@ fn publish(
         return super::stale::yielded(gh, &pending, work, number, &pr, observed);
     }
     if !confirmed && pr["state"] == "open" && pr["base"]["sha"] == base {
-        super::checks::confirm(
-            &storage::database(&root.join("journal.sqlite3"))?,
-            work,
-            &base,
-            &head,
-        )?;
+        let db = storage::database(&root.join("journal.sqlite3"))?;
+        super::checks::confirm(&db, work, &base, &head)?;
     }
     let state = || {
         let mut db = storage::read_database(&root.join("journal.sqlite3"))?;

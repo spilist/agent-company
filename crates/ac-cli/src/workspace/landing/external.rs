@@ -99,8 +99,8 @@ impl Decision {
     }
 }
 
-/// Report-bound comments are in journal order. Never search past a superseding decision.
 fn latest<'a>(view: &'a Value, task: &str, report: &str) -> Option<&'a Value> {
+    // Report-bound comments are in journal order. Never search past a superseding decision.
     view["comments"].as_array()?.iter().rev().find(|c| {
         generated::review_slot(
             c["thread"] == task,
@@ -110,8 +110,6 @@ fn latest<'a>(view: &'a Value, task: &str, report: &str) -> Option<&'a Value> {
     })
 }
 
-/// Main's latest decision when it is an unedited pass or blocker. A parked review compares it with
-/// the one already tried. Nothing else is worth a new read.
 pub(super) fn decided(view: &Value, task: &str, report: &str) -> Option<u64> {
     let last = latest(view, task, report).filter(|c| c["amended"].is_null())?;
     let decision: Decision = serde_json::from_str(last["body"].as_str()?).ok()?;
@@ -155,7 +153,6 @@ impl Receipt {
                 .is_some_and(|(review, discussion)| digest(review) && digest(discussion))
     }
 
-    /// Main has not judged this evidence: no decision, or the latest names other evidence.
     pub(super) fn undecided(&self, view: &Value, task: &str, report: &str) -> bool {
         !latest(view, task, report)
             .and_then(|c| serde_json::from_str::<Decision>(c["body"].as_str()?).ok())
