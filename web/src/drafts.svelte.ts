@@ -8,11 +8,9 @@ type Upload = { index: number; total: number; problem: string };
 export const composeKey = (actor: string, context: string) => actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${actor}.${context}`;
 const answers = 'ac.answer.';
 export const answerKey = (question: string) => answers + question;
-// An answer keeps its text and its images where earlier releases read them, so either release finds what the other left.
 const beside = (key: string, actor: string) => key.startsWith(answers) ? ['images', 'held'].map(part => `${answers}${part}.${actor}.${key.slice(answers.length)}`) : [];
 const put = (key: string, value: string | null) => { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); };
 
-/** What is stored for one input, to notice that another tab changed it. */
 export function record(key: string, actor: string) {
   const [images, held] = beside(key, actor);
   if (!images || !held) return localStorage.getItem(key);

@@ -7,7 +7,6 @@ type Input = { words: () => Words; spend: (sent: Words, done?: boolean) => void;
 type Source = { data: Workspace; thread: string; send: Submit; outbox: Outbox; pending: SavedSubmission | null };
 
 const memory = (thread: string) => `ac.target.${thread}`;
-/** What the person last turned this conversation's input to: a decision, '' for a message, or null when it was never open or a decision was left with nothing written. */
 export const chosen = (thread: string) => sessionStorage.getItem(memory(thread));
 
 export class AnswerTarget {
@@ -15,7 +14,6 @@ export class AnswerTarget {
   problem = $state('');
   sending = $state('');
   typing = $state(false);
-  /** Set while a second tap of the same finger could still land: what appears under it must not send. */
   settling = $state(false);
   input = $state<Input>();
   private calm = () => {};
@@ -28,7 +26,6 @@ export class AnswerTarget {
   }
   private get asked() { return this.source().data.questions.filter(q => q.thread === this.source().thread); }
   private kept(q: Question) { return read(answerKey(q.id), this.source().outbox.actor); }
-  /** Whether words written for this decision were never sent; an answer already recorded with them was. */
   private left(q: Question) {
     if (this.sending === q.id) return false;
     const { body, images } = this.kept(q), text = body.trim();
@@ -40,7 +37,6 @@ export class AnswerTarget {
   private settle() {
     this.calm();
     this.settling = true;
-    // Counted from when the change is on the screen, so a slow device waits as long.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => { timer = setTimeout(() => { this.settling = false; }, 500); });
     this.calm = () => { cancelAnimationFrame(frame); clearTimeout(timer); };
@@ -67,7 +63,6 @@ export class AnswerTarget {
     catch { return ' · needs a look'; }
   }
 
-  /** Only a person's own press calls this. Reload and Back then find that choice, not the decision the address named. */
   async aim(id = '', carry = false) {
     if (id === this.id) return;
     const words = carry ? this.input?.words() : undefined;
@@ -112,14 +107,12 @@ export class AnswerTarget {
       return sent;
     } finally { this.sending = ''; }
   }
-  /** Sent words leave the decision they were written for, also when the input has turned away since. */
   private spend(question: string, sent: Words) {
     if (question === this.id) { this.input?.spend(sent, true); return; }
     const { actor } = this.source().outbox, kept = read(answerKey(question), actor);
     if (kept.body === sent.body) keep(answerKey(question), actor, { ...kept, body: '', images: kept.images.filter(image => !sent.images.some(one => one.id === image.id)) });
   }
 
-  /** A send whose receipt was lost is now recorded: its words leave the decision they were written for. */
   confirmed(command: Record<string, unknown>) {
     if (this.sending) return;
     const body = String(command.body ?? ''), images = (command.images as string[] | undefined) ?? [];

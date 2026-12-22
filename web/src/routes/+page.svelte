@@ -19,8 +19,7 @@
   import Sidebar, { type RailPanel } from '../Sidebar.svelte';
   import RailPanelView from '../RailPanel.svelte';
   import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
-  import QuestionCard from '../QuestionCard.svelte';
-  import { chosen } from '../answer-target.svelte.ts';
+  import QuestionCard from '../QuestionCard.svelte'; import { chosen } from '../answer-target.svelte.ts';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
@@ -352,9 +351,7 @@
     const known = segmentOf(data!, parts[0]) === 'repository';
     const [slug, board, id] = known ? parts : ['', ...parts];
     const query = new URLSearchParams(location.search), asked = query.get('decision');
-    const thread = id ? data!.threads.find(t => t.id === id) : undefined;
-    // An address the person comes back to gives way to what they turned the input to since; a link or notification just opened does not.
-    const decision = asked && (!visited || !thread || [null, asked].includes(chosen(thread.id))) ? asked : null;
+    const thread = id ? data!.threads.find(t => t.id === id) : undefined, decision = asked && (!visited || !thread || [null, asked].includes(chosen(thread.id))) ? asked : null;
     const found = !!board && data!.boards.list.some(b => b.key === board && (!slug || b.repository === slug));
     lost = id ? !thread : !!board && !found;
     if (thread) { open(thread.id, decision ?? undefined); zoomed = placeOf(data!, thread); repo = repositoryOf(data!, zoomed); }
