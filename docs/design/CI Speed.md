@@ -78,6 +78,8 @@ Adding each run's build time, its other test binaries and about a minute of setu
 A fourth part would lower the median by 2 seconds, because single queue tests take 160 seconds.
 Dealing tests out in turn separates slow neighbours, such as the three screen capture failures of the serial queue. It needs no list of test times to maintain.
 Building once and sharing the result would make every part wait for that build and its upload, while a repeated build runs in parallel with the others.
+The [landing queue](../../crates/ac-cli/src/workspace/landing/github_provider.rs) compares the parts as one `rust` job when it asks whether a failure is already on main, because added tests move a test between parts.
+Nothing restores the stored workspace archive now; GitHub evicts it once it goes unused.
 
 ## Recommendation
 
