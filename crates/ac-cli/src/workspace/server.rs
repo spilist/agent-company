@@ -32,6 +32,7 @@ mod first;
 mod fold;
 mod headers;
 pub(super) mod identity;
+pub use identity::same_origin;
 mod login;
 mod push;
 use clock::every;
@@ -292,20 +293,30 @@ async fn authenticate(
     next: Next,
 ) -> Response {
     let bearer = super::credentials::bearer(request.headers());
-    let Some(actor) = bearer.and_then(|token| super::credentials::authenticate(&app.root, token))
-    else {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error":"Enter a valid workspace access credential to connect."})),
-        )
-            .into_response();
+    let refused =
+        |status: StatusCode, error: &str| (status, Json(json!({"error":error}))).into_response();
+    let known = bearer.map(|token| super::credentials::authenticate(&app.root, token));
+    let actor = match known.transpose().map(Option::flatten) {
+        Ok(Some(actor)) => actor,
+        Ok(None) => {
+            return refused(
+                StatusCode::UNAUTHORIZED,
+                "Enter a valid workspace access credential to connect.",
+            );
+        }
+        Err(error) => {
+            eprintln!("workspace credential unread: {error}");
+            return refused(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The access key could not be checked; try again.",
+            );
+        }
     };
     if !same_origin(&app.origin, request.headers()) {
-        return (
+        return refused(
             StatusCode::FORBIDDEN,
-            Json(json!({"error":"The browser origin must match the configured workspace origin."})),
-        )
-            .into_response();
+            "The browser origin must match the configured workspace origin.",
+        );
     }
     let writes = !request.method().is_safe();
     request.extensions_mut().insert(Actor(actor.clone()));
@@ -317,11 +328,6 @@ async fn authenticate(
         app.views.wrote(&actor);
     }
     response
-}
-
-pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
-    !headers.contains_key("origin")
-        || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
 }
 
 async fn command(

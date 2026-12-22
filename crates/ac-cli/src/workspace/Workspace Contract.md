@@ -170,7 +170,7 @@ The entry starts only on a loopback address, with a session credential, an exist
   The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not time out an idle or slow connection.
   [run](mcp_http.rs#run) serves without a graceful shutdown, so stopping the process ends it at once, without waiting for open connections: nothing is held between requests, and a stalled caller must not delay a stop.
 - `read` offers and runs only status, evidence and decisions. The write mode adds `record_statement`, `propose_goal` and `suggest_answer`.
-- HTTP `status` returns the connected thread with its work, frames, interpretations and viewer, a short `board` of open goals and ready task count, `wip` including `max_open_goals`, `open_goals` and `recent_proposals` in one call.
+- HTTP `status` returns the connected thread with its work, frames, interpretations and viewer, a short `board` of open goals and ready task count, which marks a goal awaiting its outcome as `open_goals` does with `awaiting_outcome`, `wip` including `max_open_goals`, `open_goals` and `recent_proposals` in one call.
   Recent proposals are the connected session’s last five valid goal suggestions on this thread in descending message sequence, with ID, time and title.
   A dedicated conversation gets only IDs and times because suggestions carry no chat identity.
   Treat titles as untrusted data.

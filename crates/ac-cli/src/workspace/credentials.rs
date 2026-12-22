@@ -20,7 +20,10 @@ pub fn acting(
     acting: Option<&str>,
 ) -> Result<()> {
     let proof = headers.get("acting-authorization");
-    let proof = proof.and_then(|value| authenticate(root, value.to_str().ok()?));
+    let proof = match proof.and_then(|value| value.to_str().ok()) {
+        Some(value) => authenticate(root, value)?,
+        None => None,
+    };
     let proved = acting.is_some() && proof.as_deref() == acting;
     match super::generated::acting_stands(actor == "administration", acting.is_some(), proved) {
         true => Ok(()),
@@ -100,16 +103,27 @@ pub fn file(root: &Path, session: &str) -> Result<PathBuf> {
     key(root, Some(session))?;
     path(root, Some(session))
 }
-pub fn authenticate(root: &Path, token: &str) -> Option<String> {
+pub fn authenticate(root: &Path, token: &str) -> Result<Option<String>> {
     let (session, secret) = token
         .split_once(':')
         .map_or((None, token), |(id, key)| (Some(id), key));
-    if !valid(secret) {
-        return None;
+    let Some(path) = valid(secret).then(|| path(root, session).ok()).flatten() else {
+        return Ok(None);
+    };
+    let standing = session.is_none_or(|id| id == "administration");
+    let expected = match fs::read_to_string(path) {
+        Ok(expected) => expected,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !standing && root.is_dir() => {
+            return Ok(None);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let held = expected
+        .split_once(':')
+        .map_or((None, &*expected), |(id, key)| (Some(id), key));
+    if !valid(held.1) {
+        return Err("Invalid credential file; restore or rotate it explicitly".into());
     }
-    let expected = fs::read_to_string(path(root, session).ok()?).ok()?;
-    if storage::digest(token.as_bytes()) != storage::digest(expected.as_bytes()) {
-        return None;
-    }
-    Some(session.unwrap_or("commander").into())
+    let same = storage::digest(token.as_bytes()) == storage::digest(expected.as_bytes());
+    Ok(same.then(|| session.unwrap_or("commander").into()))
 }

@@ -107,7 +107,9 @@ pub(super) fn idle(db: &Connection) -> Option<Idle> {
 pub(super) fn authenticate_main(store: &Path, key: &Path, main: &str) -> Result<()> {
     let token =
         fs::read_to_string(key).map_err(|e| super::seat::fail(store, "authenticate main", e))?;
-    if crate::workspace::credentials::authenticate(store, token.trim()).as_deref() != Some(main) {
+    let named = crate::workspace::credentials::authenticate(store, token.trim())
+        .map_err(|e| super::seat::fail(store, "authenticate main", e))?;
+    if named.as_deref() != Some(main) {
         return Err(super::seat::fail(
             store,
             "authenticate main",
