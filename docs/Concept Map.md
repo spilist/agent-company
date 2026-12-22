@@ -13,8 +13,10 @@ Not covered yet: the product apps, and vocabulary entries for Area, Landing, Cro
 An arrow points from a concept to one it cannot do without in this product, after the dependency diagram in Daniel Jackson’s *The Essence of Software*.
 Rounded concepts need no other: Mission, Conversation. That does not make them enough alone; a mission closes only once it has work.
 Thick blue concepts are the smallest set that carries work to a judged end: Mission, Task, Report, Verdict.
+People judged the needs, their reasons and the choice of Verdict. Lean checks their form: names exist, no need is circular and none is repeated or already implied.
 
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 50}}}%%
 flowchart TD
     conversation(["Conversation"])
     replay["Request<br/>replay"]
@@ -48,8 +50,6 @@ The synchronization map below answers a different question: what follows or is c
 Two concepts can move together without a need: a retry after a lost reply synchronizes Correction across channels with Request replay, yet neither needs the other.
 A need can also have no synchronization, as Session needs Conversation.
 
-People judged the needs, their reasons and the choice of Verdict as the end of the smallest set. Lean checks only that the names exist, no need is circular and none repeats an implied one.
-
 | Concept | Needs | Through those | Why |
 |---|---|---|---|
 | Mission | none | none | It needs no other concept. |
@@ -57,7 +57,7 @@ People judged the needs, their reasons and the choice of Verdict as the end of t
 | Task | Mission | none | Every task here is a contribution to a recorded goal, and its changes name that goal’s revision. |
 | Report | Task | Mission | A report is the evidence for one sortie of a task. |
 | Verdict | Report | Mission, Task | A verdict judges a delivered report; with none there is nothing to accept or reject. |
-| Landing | Report, Conversation | Mission, Task | It publishes the commit that a report names. A change that needs a choice is installed only after the choice is recorded in a conversation. |
+| Landing | Report, Conversation | Mission, Task | It publishes the commit that a report names. Its install step reads the choices recorded there; a change that needs none installs without one. |
 | Cron wake | Task, Session | Mission, Conversation | A wake looks for tasks that can move. The CLI it starts works as the machine’s registered standing session. |
 | Session | Conversation | none | The identity is for receiving messages, which conversations hold. |
 | Relief | Session | Conversation | The main role passes from one registered session to another. |
@@ -208,7 +208,7 @@ Status: cites Lean names that resolve.
 ### Actions
 
 - place: Use the first matching question in the [area catalogue](Areas.yaml) to choose one area for a goal.
-- lookup: Read the recorded placement through the goal. Work without a goal has no area.
+- lookup: Read the recorded placement through the goal. Work whose goal has no placement has no area.
 
 ### Operational principle
 
@@ -367,7 +367,7 @@ Status: cites Lean names that resolve.
 ### Actions
 
 - reconcile: Check abandoned slots and record why any stay held.
-- select: Look for eligible work. When live turns already cover all of it, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
+- select: Look for eligible work. With none left that a live turn does not cover, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
 - run: Run the next CLI non-interactively in one slot.
 - release: Attempt safe slot cleanup and return eligible conversation routes.
 

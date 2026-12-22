@@ -126,7 +126,7 @@ def concepts : List Concept := [
     state := [⟨"standard", "What good means for this concern and what evidence shows its current quality."⟩,
       ⟨"placements", "The goals assigned to the area."⟩]
     actions := [⟨"place", "Use the first matching question in the [area catalogue](Areas.yaml) to choose one area for a goal."⟩,
-      ⟨"lookup", "Read the recorded placement through the goal. Work without a goal has no area."⟩]
+      ⟨"lookup", "Read the recorded placement through the goal. Work whose goal has no placement has no area."⟩]
     principle := "The area persists after its missions close. " ++ areaExample
     evidence := [.lean ``AcBoard.areaOf, .lean ``AcBoard.a_conversation_outside_a_goal_has_no_area,
       .lean ``AcBoard.no_area_is_found_where_no_goal_names_one, .design "docs/design/Areas.md"] },
@@ -163,7 +163,7 @@ def concepts : List Concept := [
   { id := "landing", name := "Landing", alias := "queue, merge, install", vocabulary := none,
     purpose := "Publish a verified commit to main so that what is merged is what was tested, and install only what the decisions allow."
     needs := [⟨"report", "It publishes the commit that a report names."⟩,
-      ⟨"conversation", "A change that needs a choice is installed only after the choice is recorded in a conversation."⟩]
+      ⟨"conversation", "Its install step reads the choices recorded there; a change that needs none installs without one."⟩]
     state := [⟨"reported head", "The commit a report names."⟩,
       ⟨"tested merge", "The merge of that head and the base that CI ran on."⟩,
       ⟨"CI result", "Success, failure or still running."⟩,
@@ -184,7 +184,7 @@ def concepts : List Concept := [
       ⟨"task choice", "Eligible stopped work owned by the session takes priority over ready work."⟩,
       ⟨"CLI rotation", "Which installed CLI without a recorded usage limit runs next."⟩]
     actions := [⟨"reconcile", "Check abandoned slots and record why any stay held."⟩,
-      ⟨"select", "Look for eligible work. When live turns already cover all of it, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
+      ⟨"select", "Look for eligible work. With none left that a live turn does not cover, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
       ⟨"run", "Run the next CLI non-interactively in one slot."⟩,
       ⟨"release", "Attempt safe slot cleanup and return eligible conversation routes."⟩]
     principle := "After checking slots, a wake can resume owned stopped work only when " ++
@@ -369,11 +369,12 @@ def within : Nat → List String → List String
 def Concept.reach (c : Concept) : List String := within concepts.length (c.needs.map (·.name))
 
 def reachOf (id : String) : List String := ((concepts.find? (·.id == id)).map (·.reach)).getD []
--- Ids are unique, and needs name declared concepts, form no cycle and repeat nothing already implied.
+-- Ids are unique, and needs name declared concepts, form no cycle and repeat nothing stated or implied.
 #guard (concepts.map (·.id)).eraseDups.length == concepts.length
 #guard concepts.all fun c => c.needs.all fun n => !n.says.isEmpty && concepts.any (·.id == n.name)
 #guard concepts.all fun c => !c.reach.contains c.id
-#guard concepts.all fun c => c.needs.all fun n => !c.needs.any fun m => (reachOf m.name).contains n.name
+#guard concepts.all fun c => (c.needs.map (·.name)).eraseDups.length == c.needs.length &&
+  c.needs.all fun n => !c.needs.any fun m => (reachOf m.name).contains n.name
 
 /-- The smallest set that carries work to a judged end: Verdict, chosen by hand, and all it needs. -/
 def smallest : List Concept := concepts.filter fun c => c.id == "verdict" || (reachOf "verdict").contains c.id
@@ -395,9 +396,8 @@ def named (ids : List String) : String :=
   let found := (concepts.filter (ids.contains ·.id)).map (·.name)
   if found.isEmpty then "none" else String.intercalate ", " found
 
-/-- An arrow points at what is needed. Line breaks and node order keep it readable on a phone. -/
-def needsMermaid : String :=
-  "flowchart TD\n" ++
+/-- An arrow points at what is needed. Line breaks, node order and spacing keep it clear on a phone. -/
+def needsMermaid : String := "%%{init: {\"flowchart\": {\"rankSpacing\": 50}}}%%\nflowchart TD\n" ++
   String.join (concepts.reverse.map fun c =>
     let label := "[\"" ++ c.name.replace " " "<br/>" ++ "\"]"
     "    " ++ c.id ++ (if c.needs.isEmpty then "(" ++ label ++ ")" else label) ++ "\n") ++
@@ -408,12 +408,12 @@ def needsMermaid : String :=
 def needsText : String :=
   "An arrow points from a concept to one it cannot do without in this product, after the dependency diagram in Daniel Jackson’s *The Essence of Software*.\n" ++
   "Rounded concepts need no other: " ++ named ((concepts.filter (·.needs.isEmpty)).map (·.id)) ++ ". That does not make them enough alone; a mission closes only once it has work.\n" ++
-  "Thick blue concepts are the smallest set that carries work to a judged end: " ++ named (smallest.map (·.id)) ++ ".\n\n" ++
+  "Thick blue concepts are the smallest set that carries work to a judged end: " ++ named (smallest.map (·.id)) ++ ".\n" ++
+  "People judged the needs, their reasons and the choice of Verdict. Lean checks their form: names exist, no need is circular and none is repeated or already implied.\n\n" ++
   "```mermaid\n" ++ needsMermaid ++ "```\n\n" ++
   "The synchronization map below answers a different question: what follows or is constrained when an action happens.\n" ++
   "Two concepts can move together without a need: a retry after a lost reply synchronizes Correction across channels with Request replay, yet neither needs the other.\n" ++
   "A need can also have no synchronization, as Session needs Conversation.\n\n" ++
-  "People judged the needs, their reasons and the choice of Verdict as the end of the smallest set. Lean checks only that the names exist, no need is circular and none repeats an implied one.\n\n" ++
   "| Concept | Needs | Through those | Why |\n|---|---|---|---|\n" ++
   String.join (concepts.map fun c =>
     let direct := c.needs.map (·.name)
