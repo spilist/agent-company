@@ -17,7 +17,6 @@ pub struct Amended {
     pub at: String,
     pub digest: String,
     pub original: String,
-    #[serde(skip)]
     pub sequence: u64,
     #[serde(skip)]
     pub body: String,

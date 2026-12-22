@@ -437,3 +437,34 @@ test('a receipt recorded after two long messages shows on the older one, open or
     await expect(receipt('The first request.')).toContainText('Recorded for');
   } finally { await f.close(); }
 });
+
+test('an older cached board never takes back a correction the phone already read', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Shared conversation', session: 'fixture-codex' })).result.thread as string;
+    const said = (await f.apply('commander', { operation: 'comment', thread, body: 'Meet on Friday.' })).key as string;
+    for (const n of [1, 2]) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Long ${n} ${'x'.repeat(40000)}` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.openAuthenticated(page, '/agent-company/other');
+    const note = page.locator(`article[data-thread="${thread}"] .note-content`);
+    await expect(note).toBeVisible();
+    const old = await (await fetch(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '1', 'AC-Scope': 'other' } })).text();
+    expect(old).toContain('Meet on Friday.');
+    await f.apply('commander', { operation: 'amend', thread, comment: said, body: 'Meet on Monday.' });
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await note.click();
+    await expect(pane.getByText('Meet on Monday.')).toBeVisible();
+    await expect(pane.getByRole('article').filter({ hasText: 'Long 1' })).toHaveCount(1);
+    let replayed = 0;
+    await page.route('**/api/state', route => { if (route.request().headers()['ac-thread']) return route.continue(); replayed++; return route.fulfill({ body: old, contentType: 'application/json', headers: { ETag: '"old"', 'AC-Stale': '1' } }); });
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await expect.poll(() => replayed).toBeGreaterThan(1);
+    await note.click();
+    await wake(page);
+    await page.waitForTimeout(1500);
+    await wake(page);
+    await expect(pane.getByText('Meet on Monday.')).toBeVisible();
+    await expect(pane.getByText('Meet on Friday.', { exact: true })).toBeHidden();
+  } finally { await f.closeRouted(page); }
+});
