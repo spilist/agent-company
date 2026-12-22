@@ -30,7 +30,7 @@ export class AnswerTarget {
   }
   private get asked() { return this.source().data.questions.filter(q => q.thread === this.source().thread); }
   private reported(id: string) { return id.startsWith(report) ? this.source().data.journal.tasks.flatMap(task => task.reports).find(r => r.id === id.slice(report.length)) : undefined; }
-  private left(id: string) {
+  left(id: string) {
     if (id && this.sending === id) return false;
     const { data, outbox } = this.source(), key = this.key(id), known = recorded(outbox);
     if (!unsent(key, outbox.actor, known)) return false;
@@ -40,7 +40,7 @@ export class AnswerTarget {
     return !(sent && (sent.body === text || sent.body.endsWith(`\n\n${text}`)) && images.every(image => sent.images.some(one => one.id === image.id)));
   }
   private remember() { sessionStorage.setItem(memory(this.source().thread), this.id); }
-  private settle() {
+  settle() {
     this.calm();
     this.settling = true; this.edited = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +70,8 @@ export class AnswerTarget {
     const { data, thread } = this.source(), open = this.id ? undefined : this.open?.id, whole = covers(data, thread), under = this.key('') + reports;
     const known = (q: Question) => whole || !q.answer || data.comments.some(c => c.id === q.answer && !c.preview);
     const closed = this.asked.filter(q => q.id !== this.id && q.id !== open && known(q) && this.left(q.id));
-    const replies = recordsUnder(under).map(key => report + key.slice(under.length)).filter(id => id !== this.id && this.waits(id));
+    const filed = data.journal.tasks.flatMap(task => task.reports.map(one => report + one.id));
+    const replies = recordsUnder(under).map(key => report + key.slice(under.length)).filter(id => id !== this.id && this.waits(id)).sort((a, b) => filed.indexOf(a) - filed.indexOf(b));
     return [
       ...(open ? [{ id: open, label: 'Answer the decision', saved: false }] : []),
       ...closed.map(q => ({ id: q.id, label: q.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision', saved: q.id !== this.open?.id })),

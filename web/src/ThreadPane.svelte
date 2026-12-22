@@ -219,7 +219,7 @@
   .jump.filling { pointer-events: none; background: var(--bg); padding-left: var(--g2); color: var(--dim); font-size: var(--fs-meta); }
   .jump { position: absolute; bottom: 6px; right: 12px; z-index: 2; }
   .jump button { min-height: var(--tap); background: var(--fg); color: var(--bg); padding: 0 var(--g5); }
-  .pane-body { height: 100%; min-width: 0; padding: var(--g3) var(--g5) 0; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; overflow-anchor: none; overscroll-behavior: contain; scroll-padding-block: var(--g1); }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.earlier { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.earlier .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
+  .pane-body { height: 100%; min-width: 0; padding: var(--g3) var(--g5) 0; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; overflow-anchor: none; overscroll-behavior: contain; scroll-padding-block: var(--g1); }.pane > :global(.composer) { flex-shrink: 1; min-height: 0; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.earlier { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.earlier .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }
   details { font-size: var(--fs-ui); margin: var(--g4) 0; }summary { cursor: pointer; line-height: 1.5; }.prose { font-size: var(--fs-body); }code { font-size: var(--fs-ui); overflow-wrap: anywhere; }.assessment { padding: var(--g3); background: var(--row); font-size: var(--fs-ui); margin-top: var(--g4); }.evidence { line-height: 1.5; overflow-wrap: anywhere; }.review-status { font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; margin: var(--g2) 0; color: var(--fg-muted); }
   @media (max-width: 650px) { .pane-body { padding: var(--g4) var(--g4) 0; } .pane-body :global(.report-card), .pane-body :global(.interpretation) { margin-left: 0; margin-right: 0; padding-inline: var(--g3); } header { padding: var(--space-top) var(--g5) 0; }h2 { margin: var(--g1) var(--g5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }nav button { padding: 0 var(--g4); font-size: var(--fs-ui); } }
   @media (max-width: 650px), (pointer: coarse) { .close, .head-actions button { min-width: var(--tap); min-height: var(--tap); } }
@@ -227,10 +227,9 @@
     .pane { width: 100%; }
     header { padding-top: var(--space-top); }
     .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer:not(:has(.recovery))) { display: none; }
-    .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.recovery)) { display: none; }
+    .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.above)), .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer .stack > :not(.recovery)) { display: none; }
     .pane:has(> :global(.composer.keyboard-open)) .reader { min-height: min(120px, calc(var(--app-height, 100dvh) * .125)); }
     .pane:has(:global(.keyboard-open)) h2 { flex: none; }
-    .pane > :global(.composer.keyboard-open) { overflow-y: auto; }
   }
   @media (max-width: 650px) { :global(.withPanel) header { padding-top: var(--g1); } }
   @media (max-width: 650px) and (max-height: 740px) {
