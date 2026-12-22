@@ -5,7 +5,7 @@ use super::state::{Selection, build};
 use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
 use axum::body::Bytes;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{BufWriter, Read},
     sync::Mutex,
     time::{Duration, Instant},
@@ -39,6 +39,8 @@ pub(super) enum Wait {
 pub(super) struct Ready {
     pub tag: String,
     pub gzip: Bytes,
+    /// The conversations and questions it names.
+    names: HashSet<String>,
 }
 
 impl Ready {
@@ -47,9 +49,14 @@ impl Ready {
         let mut encoder = BufWriter::new(encoder);
         serde_json::to_writer(&mut encoder, value)?;
         let gzip = encoder.into_inner().map_err(|e| e.into_error())?.finish()?;
+        let rows = ["threads", "questions"]
+            .iter()
+            .filter_map(|rows| value[rows].as_array());
+        let names = rows.flatten().filter_map(|row| row["id"].as_str());
         Ok(Self {
             tag,
             gzip: gzip.into(),
+            names: names.map(str::to_owned).collect(),
         })
     }
 
@@ -117,8 +124,12 @@ impl Slot {
     }
 
     /// The held answer, unless it predates the reader's own write, went unconfirmed for too
-    /// long, or a later build failed.
+    /// long, or a later build failed or has run for a twentieth of that.
     fn usable(&self, floor: Option<Instant>, expiry: Duration) -> Option<&Arc<Ready>> {
+        let hung = |flight: &Flight| flight.began.elapsed() >= expiry / 20;
+        if self.flights.iter().any(hung) {
+            return None;
+        }
         self.held
             .as_ref()
             .filter(|held| self.failure.is_none() && Some(held.began) >= floor)
@@ -139,6 +150,7 @@ struct Inner {
     slots: Mutex<HashMap<String, Slot>>,
     /// When each identity's latest write ended.
     writes: Mutex<HashMap<String, Instant>>,
+    wake: tokio::sync::Notify,
     wait: Duration,
     drawn: Duration,
     expiry: Duration,
@@ -150,7 +162,7 @@ pub(super) struct Views(Arc<Inner>);
 
 impl Default for Views {
     fn default() -> Self {
-        // Tests set the wait to nothing, so that no build is quick enough to hide an old answer.
+        // Tests choose the wait, so that how quick a build is decides nothing.
         let wait = std::env::var("AC_VIEW_WAIT_MS").ok();
         let wait = wait.and_then(|value| value.parse().ok());
         let wait = wait.map_or(REBUILD_WAIT, Duration::from_millis);
@@ -201,8 +213,10 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
     loop {
         let known = lock(inner)
             .get(key)
-            .and_then(|slot| slot.held.as_ref().map(|held| held.answer.tag.clone()));
-        let guarded = std::panic::AssertUnwindSafe(|| (source.build)(known.as_deref()));
+            .and_then(|slot| slot.held.as_ref().map(|held| held.answer.clone()));
+        let guarded = std::panic::AssertUnwindSafe(|| {
+            (source.build)(known.as_deref().map(|held| held.tag.as_str()))
+        });
         let built = std::panic::catch_unwind(guarded)
             .unwrap_or_else(|_| Err(broken("the view build panicked")));
         let next = Instant::now();
@@ -213,11 +227,7 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
         };
         let answer = match built {
             Ok(Some(ready)) => Ok(Arc::new(ready)),
-            Ok(None) => slot
-                .held
-                .as_ref()
-                .map(|held| held.answer.clone())
-                .ok_or_else(|| broken("the view build ended without an answer")),
+            Ok(None) => known.ok_or_else(|| broken("the view build ended without an answer")),
             Err(failure) => Err(failure),
         };
         slot.flights.retain(|flight| flight.covers != covers);
@@ -274,6 +284,8 @@ impl Drop for Waiting<'_> {
 struct Reader<'a> {
     actor: &'a str,
     known: Option<&'a str>,
+    /// The entry whose names this reader can follow here: a held answer must have them all.
+    after: Option<&'a str>,
     patience: Wait,
 }
 
@@ -282,6 +294,7 @@ impl Views {
         Self(Arc::new(Inner {
             slots: Mutex::default(),
             writes: Mutex::default(),
+            wake: Default::default(),
             wait,
             drawn: wait.max(DRAWN_WAIT),
             expiry,
@@ -298,6 +311,13 @@ impl Views {
         writes.insert(actor.to_owned(), Instant::now());
     }
 
+    /// Tell `actor` of something: from now on only answers that can hold it are theirs to read,
+    /// and the kept ones are built again at once.
+    pub(super) fn announce(&self, actor: &str) {
+        self.wrote(actor);
+        self.0.wake.notify_one();
+    }
+
     /// The answer, and whether the store has moved on since it was built.
     async fn read(
         &self,
@@ -309,6 +329,7 @@ impl Views {
         let Reader {
             actor,
             known,
+            after,
             patience,
         } = reader;
         let floor = {
@@ -317,6 +338,10 @@ impl Views {
         };
         let seen = (source.revision)();
         let shown = |answer: &Ready| known.is_some_and(|known| known.contains(&answer.tag));
+        let follows = |slots: &HashMap<String, Slot>, held: &Ready| {
+            let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
+            shown.is_none_or(|shown| shown.answer.names.is_subset(&held.names))
+        };
         let (ticket, mut changed, drawn) = {
             let mut slots = lock(inner);
             let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
@@ -336,22 +361,28 @@ impl Views {
                 }
             }
             slot.waiters += 1;
-            let drawn = slot.usable(floor, inner.expiry).is_some_and(|a| shown(a));
-            (ticket, slot.done.subscribe(), drawn)
+            let done = slot.done.subscribe();
+            let drawn = slots[key].usable(floor, inner.expiry);
+            let drawn = drawn.is_some_and(|held| shown(held) && follows(&slots, held));
+            (ticket, done, drawn)
         };
         let _waiting = Waiting { inner, key };
         let deadline = Instant::now() + if drawn { inner.drawn } else { inner.wait };
         loop {
             let late = Instant::now() >= deadline;
-            if let Some(slot) = lock(inner).get(key) {
-                if slot.finished >= ticket {
-                    return slot.outcome(ticket).map(|answer| (answer, false));
-                }
-                if let Some(held) = slot.usable(floor, inner.expiry)
-                    && patience == Wait::Held
-                    && (late || (drawn && !shown(held)))
-                {
-                    return Ok((held.clone(), true));
+            {
+                let slots = lock(inner);
+                if let Some(slot) = slots.get(key) {
+                    if slot.finished >= ticket {
+                        return slot.outcome(ticket).map(|answer| (answer, false));
+                    }
+                    if let Some(held) = slot.usable(floor, inner.expiry)
+                        && patience == Wait::Held
+                        && (late || (drawn && !shown(held)))
+                        && follows(&slots, held)
+                    {
+                        return Ok((held.clone(), true));
+                    }
                 }
             }
             let ended = if late {
@@ -384,9 +415,12 @@ pub(super) async fn read(
                 .map_err(|e| super::failure(e.as_ref()))
         }),
     });
+    // A page opened from its first view reads the board next.
+    let first = format!("first {}", actor.0);
     let reader = Reader {
         actor: &actor.0,
         known,
+        after: (kind == "board").then_some(&first),
         patience,
     };
     app.views
@@ -404,7 +438,8 @@ pub(super) async fn keep_open(app: Arc<App>) {
             // A failure stays in the entry, where the next reader is told of it.
             let _ = read(&app, &commander, kind, None, Wait::Fresh).await;
         }
-        tokio::time::sleep(WARM_EVERY.max(10 * began.elapsed())).await;
+        let rest = WARM_EVERY.max(10 * began.elapsed());
+        let _ = tokio::time::timeout(rest, app.views.0.wake.notified()).await;
     }
 }
 

@@ -154,14 +154,12 @@ fn legacy_request_mend_store_stays_readable_in_show_board_and_conversation() {
         .http_status_as_error(false)
         .build()
         .into();
-    let mut response = crate::fixture::current(|| {
-        agent
-            .get(format!("{}/api/state", w.endpoint))
-            .header("authorization", format!("Bearer {}", key.trim()))
-            .header("ac-view", "board")
-            .call()
-            .unwrap()
-    });
+    let mut response = agent
+        .get(format!("{}/api/state", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .header("ac-view", "board")
+        .call()
+        .unwrap();
     assert_eq!(response.status().as_u16(), 200);
     let board: Value = response.body_mut().read_json().unwrap();
     let board_open = board["questions"]

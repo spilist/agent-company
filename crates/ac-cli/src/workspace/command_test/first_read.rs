@@ -20,16 +20,14 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         .into();
     let read = |actor: &str, view: &str, tag: &str, query: &str| {
         let key = fs::read_to_string(w.credential(actor)).unwrap();
-        let mut response = crate::fixture::current(|| {
-            agent
-                .get(format!("{}/api/state{query}", w.endpoint))
-                .header("authorization", format!("Bearer {}", key.trim()))
-                .header("accept-encoding", "identity")
-                .header("ac-view", view)
-                .header("if-none-match", tag)
-                .call()
-                .unwrap()
-        });
+        let mut response = agent
+            .get(format!("{}/api/state{query}", w.endpoint))
+            .header("authorization", format!("Bearer {}", key.trim()))
+            .header("accept-encoding", "identity")
+            .header("ac-view", view)
+            .header("if-none-match", tag)
+            .call()
+            .unwrap();
         let tag = response.headers()["etag"].to_str().unwrap().to_owned();
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
@@ -379,18 +377,16 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .into();
     let key = fs::read_to_string(w.credential("commander")).unwrap();
     let read_first = || {
-        crate::fixture::current(|| {
-            agent
-                .get(format!("{}/api/state", w.endpoint))
-                .header("authorization", format!("Bearer {}", key.trim()))
-                .header("accept-encoding", "identity")
-                .header("ac-view", "first")
-                .call()
-                .unwrap()
-        })
-        .body_mut()
-        .read_to_string()
-        .unwrap()
+        agent
+            .get(format!("{}/api/state", w.endpoint))
+            .header("authorization", format!("Bearer {}", key.trim()))
+            .header("accept-encoding", "identity")
+            .header("ac-view", "first")
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap()
     };
     let body = read_first();
     let first: Value = serde_json::from_str(&body).unwrap();

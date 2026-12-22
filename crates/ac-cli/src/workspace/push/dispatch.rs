@@ -183,6 +183,7 @@ fn next_delay(db: &Connection) -> Result<Duration> {
 
 /// One bounded pass. The lock is shared with settings writes and is held from route selection
 /// through the send, so a successful route switch cannot race an already selected old route.
+/// `announce` runs before the send: whoever opens the address must find what it names.
 /// Call on a background thread; network waits never hold the workspace database transaction.
 pub(in crate::workspace) fn tick(
     root: &Path,
@@ -190,6 +191,7 @@ pub(in crate::workspace) fn tick(
     overlord: Option<&str>,
     direct: &Direct,
     lock: &Mutex<()>,
+    announce: impl FnOnce(),
 ) -> Result<Duration> {
     let _guard = lock.lock().map_err(|_| "Push dispatch lock poisoned")?;
     let targets = devices::all(root)?;
@@ -229,6 +231,7 @@ pub(in crate::workspace) fn tick(
         .collect::<String>();
     let payload = json!({"title":"Agent Company", "body":text, "url":format!("{}{path}",origin.trim_end_matches('/')), "tag":format!("ac-{tag}")});
     let endpoint = device.endpoint.as_deref().unwrap_or_default();
+    announce();
     // Persist before sending: if this process dies or the response is ambiguous, another
     // route must not resend the same event and ring the same device twice.
     db.execute(

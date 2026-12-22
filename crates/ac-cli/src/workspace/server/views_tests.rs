@@ -42,7 +42,7 @@ impl Fake {
                     .map(|part| crate::storage::digest(&part.to_le_bytes()))
                     .collect();
                 Ok(Some(
-                    Ready::new(tag, &json!({"state": state, "pad": pad})).unwrap(),
+                    Ready::new(tag, &json!({"state": state, "pad": pad, "threads": [{"id": format!("thread-{state}")}]})).unwrap(),
                 ))
             }),
         });
@@ -75,6 +75,7 @@ impl Fake {
             let reader = Reader {
                 actor: "reader",
                 known: known.as_deref(),
+                after: (key == "board").then_some("first"),
                 patience,
             };
             let (ready, stale) = views.read(&key, reader, source).await?;
@@ -166,6 +167,7 @@ fn a_slow_build_shows_the_held_answer_and_a_reader_that_has_it_gets_the_next() {
         assert_eq!(fake.read("k").await, Ok((1, false)));
         fake.state.store(2, SeqCst);
         assert_eq!(fake.read("k").await, Ok((1, true)));
+        fake.built(2).await;
         // The store moves on during the build: its answer is still newer than the one shown.
         fake.state.store(3, SeqCst);
         let drawn = fake.ask("k", Some("\"1\""), Wait::Held);
@@ -188,6 +190,7 @@ fn a_look_waits_for_a_check_that_began_after_it() {
         fake.read("k").await.unwrap();
         fake.state.store(2, SeqCst);
         assert_eq!(fake.read("k").await, Ok((1, true)));
+        fake.built(2).await;
         let look = fake.ask("k", None, Wait::Fresh);
         until(|| lock(&fake.views.0)["k"].requested == 3).await;
         fake.state.store(3, SeqCst);
@@ -236,11 +239,14 @@ fn an_older_build_that_ends_last_does_not_replace_the_newer() {
         let (hold, gate) = mpsc::channel::<()>();
         let (gate, state) = (Mutex::new(gate), Arc::new(AtomicI64::new(1)));
         let store = state.clone();
+        let begun = Arc::new(AtomicUsize::new(0));
+        let started = begun.clone();
         let source = Arc::new(Source {
             revision: Box::new(|| None),
             build: Box::new(move |_| {
                 let state = store.load(SeqCst);
                 if state == 1 {
+                    started.store(1, SeqCst);
                     gate.lock().unwrap().recv().unwrap();
                 }
                 Ok(Some(
@@ -252,17 +258,12 @@ fn an_older_build_that_ends_last_does_not_replace_the_newer() {
         let reader = || Reader {
             actor: "reader",
             known: None,
+            after: None,
             patience: Wait::Held,
         };
         let (older, build) = (views.clone(), source.clone());
         let older = tokio::spawn(async move { older.read("k", reader(), build).await });
-        until(|| {
-            lock(&views.0)
-                .get("k")
-                .is_some_and(|slot| slot.waiters == 1)
-        })
-        .await;
-        pause().await;
+        until(|| begun.load(SeqCst) == 1).await;
         state.store(2, SeqCst);
         views.wrote("reader");
         let newer = views.read("k", reader(), source.clone()).await.unwrap();
@@ -321,6 +322,41 @@ fn an_answer_nobody_confirmed_for_too_long_is_not_shown() {
         assert!(!expired.is_finished(), "an expired answer was shown");
         fake.free();
         assert_eq!(expired.await.unwrap(), Ok((2, false)));
+    });
+}
+
+#[test]
+fn a_board_that_lacks_what_the_first_view_names_is_not_shown() {
+    run_test(async {
+        let fake = Fake::held(Duration::ZERO);
+        fake.free();
+        fake.read("board").await.unwrap();
+        fake.state.store(2, SeqCst);
+        fake.free();
+        assert_eq!(fake.read("first").await, Ok((2, false)));
+        let board = fake.ask("board", Some("\"1\""), Wait::Held);
+        fake.built(3).await;
+        pause().await;
+        assert!(!board.is_finished(), "the tapped conversation is missing");
+        fake.free();
+        assert_eq!(board.await.unwrap(), Ok((2, false)));
+    });
+}
+
+#[test]
+fn a_build_that_hangs_does_not_hide_behind_the_held_answer() {
+    run_test(async {
+        let fake = Fake::new(limits(Duration::ZERO, Duration::from_secs(4)), true, 0);
+        fake.free();
+        fake.read("k").await.unwrap();
+        fake.state.store(2, SeqCst);
+        assert_eq!(fake.read("k").await, Ok((1, true)));
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let reader = fake.ask("k", None, Wait::Held);
+        pause().await;
+        assert!(!reader.is_finished(), "a hung build was hidden");
+        fake.free();
+        assert_eq!(reader.await.unwrap(), Ok((2, false)));
     });
 }
 
