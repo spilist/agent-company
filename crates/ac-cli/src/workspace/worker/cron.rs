@@ -221,8 +221,8 @@ pub(super) fn tick(
         tasks = after.as_ref().map_or(tasks, ready);
     }
     if stopped.is_empty() && tasks.len() <= recovery.pending {
-        guard.take();
         early.extend(hand_back(rest));
+        guard.take();
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
