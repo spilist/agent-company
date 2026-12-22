@@ -518,7 +518,7 @@ Each page examines at most 33 rowid-ordered rows, returns at most 32, and bounds
 Each page uses one SQLite read transaction, but the pages are not fenced together: their combined completeness, source authorship and authority are unknown, including at the end of pagination.
 This inventory neither attests a source nor authorizes, changes, or quarantines a grant or commission; activation requires a separate current, fenced revalidation.
 The source-origin decisions are translated from [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and compared with it by the workspace's single rule comparison: no verified observations means unknown, an internal observation excludes human-source eligibility, and contradictory human and internal observations remain visible as conflict.
-The same model attributes archived user events for the [conversation statements read](<../conversations/Conversation Contract.md#statements>), which reads the delivery table through one function and writes nothing.
+The same model attributes archived user events for the [conversation statements read](<../conversations/Conversation Contract.md#statements>), which reads the delivery table through one function and may write only through the existing conversation import path to catch up the prompt-hook-recorded sources before reading; it reports unknown coverage when that catch-up or attribution cannot be verified.
 Its inputs must be independently validated and bound to the exact source identity and content; neither native `user` role nor the absence of a match establishes a human observation.
 The current inventory supplies no attribution observations, and the decision table is not yet an admission gate or a migration of existing authority.
 An authenticated commander can record `attest_source` with an exact preserved `source`, its `content_digest` and supporting `evidence`.
@@ -613,6 +613,16 @@ They reject duplicate review contexts, insufficient perspectives, unexplained ex
 [Browser observations](../../../../web/tests/workspace.spec.ts) exercise original text, drafts, independent evidence, authenticated adoption, mobile layout and visible invalidation after new input.
 Synthetic fixtures do not establish a production human decision or autonomous terminal wake.
 The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps live delivery, main handoff, remote lifecycle and legacy cutover distinct from this repair.
+
+## Host output
+
+In controller and worker code (the workspace and slot modules), raw subprocess output stays on the host that produced it. No comment, board row, decision or notice carries a child's stdout or stderr or a failure text built from them. The one declared exception is a watch check, whose single summary line is its published reading; a check that cannot start or finish is reported in fixed words without its command.
+A failure that needs diagnosis becomes a [`HostFailure`](../host_output.rs). It carries a step named in code, a kind from the installer's closed vocabulary (missing, denied, space, memory, network, other), the exit code and the name of a host log.
+The log lives in `agent-company/host-output` under an absolute `XDG_STATE_HOME` or `~/.local/state`. The directory is created 0700 and opened without following a symlink, and the log is written only when that open directory is owned by the user and has no group or other access. Otherwise nothing is kept and the text says so.
+Each log is written through a 0600 temporary file in that open directory and renamed to a name derived from its content, so a repeated failure shares the same text and keeps one log. Through the same open directory, only generated log names are listed and the newest two hundred kept, and a failure that printed nothing writes none.
+The landing runners discard stderr, and [runner tests](runner_output_tests.rs) require every runner that `landing/bounded.rs` defines to fail with no child output in its error. The cases are a child that prints a token and exits nonzero, times out, floods past 64 KiB or cannot start. A slot's git failure is a `HostFailure`, its git runs under the C locale, and the reading for a worker that ended with uncommitted changes gives their count, not a file name.
+The [site audit](../host_output/tests.rs) lexes the workspace and slot sources and fails when a file reads subprocess output (`.output()`, `.wait_with_output()`, a `stdout` or `stderr` field, a landing runner call) more often than its [reviewed entry](../host_output/sites.txt), which says where that output goes.
+The audit is a per-file count, not a data-flow proof. It does not see a reviewed site that later formats parsed stdout into shared text, a caller that publishes a value an existing producer already returned, or a read of a host diagnostic file.
 
 ## Provider identity
 

@@ -447,6 +447,7 @@ rust_module rules where
   emit_fn installClear
   emit_fn needsMainInstall
   emit_fn serialParked
+  emit_fn serialReviewWait
   emit_type Retirement
   emit_fn retirement
   emit_fn retirementDue

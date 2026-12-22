@@ -2,6 +2,10 @@ use super::{Conversation, Entry, Event, Result, Source};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::{collections::HashSet, path::Path};
 
+pub(super) fn instant(timestamp: &str) -> Option<time::OffsetDateTime> {
+    time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339).ok()
+}
+
 pub(crate) fn exact_index(db: &Connection) -> Result<bool> {
     let definition: Option<String> = db
         .query_row(
@@ -79,7 +83,7 @@ fn read_view(
         "SELECT e.sequence, e.event_json FROM conversation_selection s
          JOIN events e ON e.sequence = s.event_sequence WHERE s.session_id = ?1 ORDER BY s.position"
     } else {
-        "SELECT sequence, event_json FROM events WHERE session_id = ?1 ORDER BY timestamp, sequence"
+        "SELECT sequence, event_json FROM events WHERE session_id = ?1 ORDER BY sequence"
     })?;
     let rows = query.query_map([session], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
@@ -90,9 +94,9 @@ fn read_view(
         let (sequence, encoded) = row?;
         let event: Event = serde_json::from_str(&encoded)?;
         let mut sources = transaction.prepare(if named {
-            "SELECT o.snapshot, o.line, s.agent FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1 ORDER BY o.snapshot, o.line"
+            "SELECT o.snapshot, o.line, s.agent, s.original_path FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1 ORDER BY o.snapshot, o.line"
         } else {
-            "SELECT snapshot, line, NULL FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line"
+            "SELECT snapshot, line, NULL, NULL FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line"
         })?;
         let sources = sources
             .query_map([sequence], |row| {
@@ -100,6 +104,7 @@ fn read_view(
                     snapshot: row.get(0)?,
                     line: row.get(1)?,
                     agent: row.get(2)?,
+                    path: row.get(3)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -108,6 +113,9 @@ fn read_view(
             sources,
             selected: head.as_ref().map(|_| selected.contains(&sequence)),
         });
+    }
+    if !use_selection {
+        entries.sort_by_cached_key(|entry| instant(&entry.event.timestamp));
     }
     if entries.is_empty() && head.is_none() {
         return Err(format!("no preserved conversation for session {session}").into());
