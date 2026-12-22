@@ -83,7 +83,7 @@
   {#each proposals as proposal (proposal.id)}
     {@const thread = proposal.thread}
     <article class="decision board-card" data-goal-proposal={proposal.id}>
-      <p class="owner">Main decision · {proposal.owner}</p>
+      <p class="owner">Main decision · {actorName(data, proposal.owner)}</p>
       <p class="ask"><strong>{proposal.title}</strong><br />{proposal.intent}</p>
       <a class="grounds" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>Open goal proposal ↗</a>
     </article>

@@ -25,7 +25,7 @@ test.describe('decision replacement', () => {
       await expect(cards).toHaveCount(0);
       await page.goto(new URL(href!, page.url()).href);
       const old = page.locator(`[data-decision-target="${original}"]`);
-      await expect(old).toContainText('fixture-codex replaced this decision');
+      await expect(old).toContainText('main replaced this decision');
       await expect(page.locator(`[data-decision-target="${next}"] [data-state="answered"]`)).toBeVisible();
       await expect(old.getByText('Retain the original calendar.', { exact: true })).toBeVisible();
       await page.screenshot({ path: info.outputPath('answered.png') });
@@ -42,14 +42,14 @@ test.describe('decision replacement', () => {
       const digest = (await f.state()).comments.find(c => c.id === comment)!.source.snapshot;
       await f.apply('fixture-codex', { operation: 'recognize_answer', thread, question: recognized, basis: (await f.thread(thread)).basis, comment, digest, choice: 'Keep it', rationale: 'The commander asked to retain this milestone.' });
       await page.goto(new URL(href!.replace(original, recognized), page.url()).href);
-      await expect(page.locator(`[data-decision-target="${recognized}"]`)).toContainText("fixture-codex recorded the commander's comment as Keep it.");
+      await expect(page.locator(`[data-decision-target="${recognized}"]`)).toContainText("main recorded the commander's comment as Keep it.");
       await expect(page.locator(`[data-decision-target="${recognized}"]`)).toContainText('The commander asked to retain this milestone.');
       const question = await ask('Which tools should run?', 'Review both launch schedules.');
       const reason = 'Both tools can start automatically, as you clarified in the conversation.';
       await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question, reason });
       await page.goto(new URL(href!.replace(original, question), page.url()).href);
       const closed = page.locator(`[data-decision-target="${question}"]`);
-      await expect(closed).toContainText('Withdrawn by fixture-codex');
+      await expect(closed).toContainText('Withdrawn by main');
       await expect(closed).toContainText(reason);
       await expect(closed).toBeInViewport();
       await expect(closed.getByText('Review both launch schedules.', { exact: true })).toBeVisible();
@@ -137,10 +137,10 @@ for (const width of [390, 1280]) {
       await expect(entries.first()).toBeInViewport();
       expect(reads).toEqual(width === 390 ? ['first', 'board'] : ['board']);
       await page.screenshot({ path: info.outputPath(`opened-${width}.png`) });
-      await expect(entries.first()).toContainText('Withdrawn by fixture-codex');
+      await expect(entries.first()).toContainText('Withdrawn by main');
       await entries.first().locator('summary').click();
       await expect(history.getByText('Scheduled already.')).toBeVisible();
-      await expect(entries.nth(1)).toContainText('Replaced by fixture-codex');
+      await expect(entries.nth(1)).toContainText('Replaced by main');
       // The source comment precedes the other thread's answer, but recognition closes the decision later.
       await expect(entries.nth(2)).toContainText('Keep the date?');
       await expect(entries.nth(2).locator('time')).toHaveAttribute('datetime', recognized.result.recognition.recorded_at);
@@ -151,12 +151,12 @@ for (const width of [390, 1280]) {
       await entries.locator('summary').click();
       await expect(entries).toContainText('Answered by Commander');
       await expect(entries).toContainText(words);
-      await expect(entries).toContainText('Keep · recorded by fixture-codex');
+      await expect(entries).toContainText('Keep · recorded by main');
       await expect(entries).toContainText('The date was confirmed.');
       await filter.selectOption('Main');
       await expect(entries).toHaveCount(1);
       await entries.locator('summary').click();
-      await expect(entries).toContainText('Answered by Main · fixture-codex');
+      await expect(entries).toContainText('Answered by main');
       await expect(entries).toContainText('Keep the original');
       await expect(entries).toContainText('A record for next year.');
       await expect(entries.locator('time')).toHaveAttribute('datetime', (await f.state()).comments.find(c => c.body === 'Keep the original')!.recorded_at);

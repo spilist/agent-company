@@ -542,19 +542,21 @@ test('the company shows each product with its decisions, owners, linked work and
       { who: 'You', count: 3 }, { who: 'Commander', count: 1 },
     ]);
     for (const label of ['You', 'Commander', 'Unassigned']) {
-      const named = products({ ...view, sessions: view.sessions.map(s => s.id === 'fixture-claude' ? { ...s, label } : s) });
+      const named = products({ ...view, sessions: view.sessions.map(s => s.id === 'fixture-claude' ? { ...s, label, name: undefined } : s) });
       expect(named.find(p => p.slug === 'overlord')!.owners).toContainEqual({ who: `${label} (fixture-claude)`, count: 1 });
     }
     // If both reports go to distinct sessions with the same label, keep both counts.
-    const peers = products({ ...view,
-      sessions: view.sessions.map(session => ({ ...session, label: 'Reviewer' })),
-      waiting: view.waiting!.map(row => row.thread === t.mine ? { ...row, session: 'fixture-codex' } : row),
-    });
-    const owners = peers.find(p => p.slug === 'overlord')!.owners;
-    expect(owners).toHaveLength(3);
-    expect(owners).toEqual(expect.arrayContaining([
-      { who: 'You', count: 3 }, { who: 'Reviewer (fixture-codex)', count: 1 }, { who: 'Reviewer (fixture-claude)', count: 1 },
-    ]));
+    for (const same of [{ label: 'Reviewer', name: undefined }, { label: 'Codex', name: 'Reviewer' }]) {
+      const peers = products({ ...view,
+        sessions: view.sessions.map(session => ({ ...session, ...same })),
+        waiting: view.waiting!.map(row => row.thread === t.mine ? { ...row, session: 'fixture-codex' } : row),
+      });
+      const owners = peers.find(p => p.slug === 'overlord')!.owners;
+      expect(owners).toHaveLength(3);
+      expect(owners).toEqual(expect.arrayContaining([
+        { who: 'You', count: 3 }, { who: 'Reviewer (fixture-codex)', count: 1 }, { who: 'Reviewer (fixture-claude)', count: 1 },
+      ]));
+    }
     {
       const [width, height, touch] = [390, 844, true] as const;
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
@@ -570,7 +572,7 @@ test('the company shows each product with its decisions, owners, linked work and
       const linked = products(view).find(p => p.slug === 'overlord')!.running.filter(r => r.place === 'linked' && !pulsed.has(r.work.task));
       // overlord has no goal of its own, yet shows its decision, its judge and the work it ran for ac.
       await expect(overlord).toContainText('0 open goals · 5 conversations');
-      await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3 · fixture-claude 1');
+      await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3 · Claude worker 1');
       await expect(overlord.locator('[data-linked] li')).toHaveCount(linked.length);
       expect(pulsed.has(t.lag)).toBe(true);
       await expect(page.locator(`main [data-task="${t.lag}"], main [data-turn="${t.lag}"]`)).toHaveCount(1);
@@ -661,7 +663,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await kit.locator(`[data-accepted] [data-task="${later.work.task}"] a`).click();
       await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText(later.work.title);
       await page.goto(`${f.origin}/agent-company/overlord`);
-      await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toContainText('Queue · judge fixture-claude · Measure overlord input lag');
+      await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toContainText('Queue · judge Claude worker · Measure overlord input lag');
       // Without matching assessments, phase still establishes acceptance but cannot establish recency.
       await page.route('**/api/state', route => route.fulfill({ json: { ...view, goals: undate(() => true) } }));
       await page.goto(`${f.origin}/agent-company/`);

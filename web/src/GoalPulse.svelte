@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, addressOf, elapsed, parentTitle, type CheckItem, type GoalCheck, type HomeGoal, type Listing, type Pulse } from './workspace.ts';
+  import { actorName, addressOf, elapsed, holderName, parentTitle, type CheckItem, type GoalCheck, type HomeGoal, type Listing, type Pulse } from './workspace.ts';
   // The goal's visible summary comes from the server's bounded home projection. The full turns stay
   // one open away; raw resume prose never reaches the home.
   let { pulse, summary, mission, repository = '', data, root, open, zoom }: { pulse: Pulse; summary?: HomeGoal; mission: string; repository?: string; data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
@@ -8,10 +8,8 @@
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const board = $derived(`mission:${mission}`);
-  const engine = (session: string) => { const name = (data.sessions.find(s => s.id === session) as { engine?: string } | undefined)?.engine; return name ? name[0].toUpperCase() + name.slice(1) : ''; };
-  // A worker session registered without a name is named by its engine rather than its ID.
-  const named = (session: string) => { const label = actorName(data, session); return label === session && engine(session) ? `${engine(session)} worker` : label; };
-  const holder = (t: Pulse['turns'][number]) => t.who === null ? 'Nobody yet' : t.main ? `main (${engine(t.who) || named(t.who)})` : t.former ? `${named(t.who)} (former main)` : named(t.who);
+  const named = (session: string) => actorName(data, session);
+  const holder = (t: Pulse['turns'][number]) => t.who === null ? 'Nobody yet' : holderName(data, t);
   type Turn = Pulse['turns'][number];
   const next = (t: Turn) => {
     if (t.next === 'hold') return t.turn === 'judge' ? 'on hold awaiting judgment' : 'no worker named';

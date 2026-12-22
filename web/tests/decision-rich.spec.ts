@@ -22,7 +22,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
     await page.goto(`${f.origin}${address}?decision=${question}`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Move to the new workspace now?', { exact: true })).toBeVisible();
+    await expect(pane.getByRole('article', { name: 'Message from main' }).getByText('Move to the new workspace now?', { exact: true })).toBeVisible();
     const card = pane.locator(`[data-decision-target="${question}"]`);
     await expect(card.locator('.grounds-html').getByText('Workspace', { exact: true })).toBeVisible();
     await expect(card.locator('.grounds-html table')).toBeVisible();
@@ -43,7 +43,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     const secondId = (second as { key: string }).key;
     await page.goto(`${f.origin}${address}?decision=${secondId}`);
     const opinion = pane.locator(`[data-decision-target="${secondId}"]`);
-    await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Keep the old backup?', { exact: true })).toBeVisible();
+    await expect(pane.getByRole('article', { name: 'Message from main' }).getByText('Keep the old backup?', { exact: true })).toBeVisible();
     const field = opinion.getByLabel('Your answer', { exact: true });
     const post = opinion.getByRole('button', { name: 'Note only', exact: true });
     const hide = pane.getByRole('button', { name: 'Hide keyboard', exact: true });

@@ -416,7 +416,7 @@ pub struct View {
     pub schema: &'static str,
     pub actor: Option<String>,
     pub journal: Journal,
-    pub sessions: Vec<Session>,
+    pub sessions: Vec<super::lifecycle::NamedSession>,
     pub grants: Vec<GrantView>,
     pub commissions: Vec<CommissionView>,
     pub frames: Vec<Frame>,
