@@ -168,6 +168,7 @@
                 <p class="reply" data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br /><LinkedText text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
                 {@render receipt(reply)}{/if}
               {/each}
+              <button type="button" class="reply-here" aria-pressed={target.report === card.id} aria-disabled={target.settling || undefined} onclick={e => { if (target.settling) return; e.currentTarget.blur(); void target.aim(AnswerTarget.of(card.id)); }}>{target.report === card.id ? 'Replying on this report' : `Reply on this report…${target.waits(AnswerTarget.of(card.id))}`}</button>
             </article>
           {/each}
           {#each one.assessments.slice(-1) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>{#if assessment.cut}{@render wholeTask(one.id, 'assessment')}{/if}
@@ -206,7 +207,7 @@
   .report-card .commit { font-size: var(--fs-ui); color: var(--fg-muted); margin: var(--g1) 0; }
   .report-card .preview { font-size: var(--fs-ui); margin: var(--g2) 0; }.report-card .preview a { text-decoration: underline; }.report-card :global(.thread-preview-failed) { font-size: var(--fs-ui); font-weight: 600; margin: var(--g2) 0; color: var(--need); }
   .report-card .reply { border-top: 1px solid var(--line); padding-top: var(--g2); margin: var(--g2) 0; font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
-  .report-card :global(.composer) { margin-top: var(--g3); }
+  .reply-here { min-height: var(--tap); margin-top: var(--g3); padding: 0 var(--g4); font-size: var(--fs-ui); }
   .pane { position: absolute; inset: 0 0 0 auto; width: var(--width-pane); max-width: 100vw; min-width: 0; z-index: 20; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; color: var(--fg); }
   header { padding: var(--g1) var(--g5) 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--g1); }
   .parent { margin: 0; font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.head-actions { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: var(--g0); }.close { background: none; font-size: var(--fs-title); padding: 0 var(--g2); }

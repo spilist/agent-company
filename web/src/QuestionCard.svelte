@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { shiftConversation, syncConversationLayout } from './reading.ts';
   import { answerTarget } from './answer-target.svelte.ts';
-  import { answerKey, readable, uploads } from './drafts.svelte.ts';
+  import { answerKey, lostImage, unsent, uploads } from './drafts.svelte.ts';
   import { SteadyChoices } from './steady.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
   import Notice from './Notice.svelte';
@@ -38,7 +38,6 @@
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
   const adding = $derived(uploads.get(answerKey(question.id)));
-  const saved = () => { const kept = readable(answerKey(question.id), data.actor); return !kept || kept.body || kept.images.length || kept.lost; };
   $effect(() => {
     if (reading?.id !== id) return;
     showGrounds = true;
@@ -56,7 +55,7 @@
   function fetchTable() { if (table) return; tableFailed = false; loadEvidence(`${question.id}/table`).then(html => { table = html; }).catch(() => { tableFailed = true; }); }
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
-  const kept = $derived.by(() => { void looked; return !!adding || saved(); });
+  const kept = $derived.by(() => { void looked; const key = answerKey(id); return adding?.total || unsent(key, data.actor) ? 'Your saved answer is waiting in the conversation.' : lostImage(key, data.actor); });
   async function pick(option: string) {
     looked++; if (kept) return;
     problem = '';
@@ -105,7 +104,7 @@
   {/if}
   {#if question.state === 'yours'}
     {#if elsewhere}
-    {#if kept}<Notice id="question-saved-answer" class="question-saved-answer">Your saved answer is waiting in the conversation.</Notice>{/if}
+    {#if kept}<Notice id="question-saved-answer" class="question-saved-answer">{kept}</Notice>{/if}
     {#if choose && !kept}{@render offered(disabled, option => void pick(option))}
     {:else}<ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>{/if}
     {#if problem}<Notice id="question-problem" class="question-stale-line">{problem}</Notice>{/if}

@@ -8,7 +8,7 @@
   import { written } from './input-status.ts';
   import Notice from './Notice.svelte';
   import { noticeInput } from './noticeInput.ts';
-  import { answerKey, attach as arrive, composeKey, gather, keep as store, read, receive, record, uploads, type Held } from './drafts.svelte.ts';
+  import { attach as arrive, composeKey, giveBack, keep as store, read, receive, record, recorded, uploads, words as wordsOf, type Held } from './drafts.svelte.ts';
   import { answerTarget, type AnswerTarget } from './answer-target.svelte.ts';
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder, grouped = false }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; grouped?: boolean } = $props();
@@ -100,7 +100,7 @@
   }
   const around = answerTarget();
   const settling = $derived(!!around?.settling);
-  const answering = $derived(decision?.id ?? '');
+  const replying = $derived(decision?.report ?? ''), answering = $derived(replying ? '' : decision?.id ?? '');
   const over = $derived(decision?.closed && (decision.question?.state === 'answered' ? 'Answered' : 'Closed'));
   $effect(() => { if (decision) decision.typing = keyboardOpen && !!answering; });
   function followEnd() {
@@ -178,13 +178,13 @@
   let removed = $state<Draft | null>(null);
   let removedRevision = $state(0);
   let keeping = $state<Held | null>(null);
-  let unkept = $state('');
+  let unkept = $state(''), failed = $state('');
   let input: HTMLInputElement;
   const conversationDraft = $derived(Boolean(thread));
   const actor = $derived(outbox.actor);
-  const key = $derived(answering ? answerKey(answering) : composeKey(actor, context));
+  const key = $derived(decision?.key() ?? composeKey(actor, context));
   const upload = $derived(uploads.get(key)), uploading = $derived(!!upload?.total);
-  const lost = $derived(uploading ? 'An image was still uploading when this page closed. Attach it again.' : upload?.problem || undefined);
+  const lost = $derived(uploading ? 'An image was still uploading when this page closed. Attach it again.' : (upload?.unseen && upload.problem) || undefined);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
   const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
   const ready = $derived(loaded && !uploading && (!!body.trim() || !!composing || images.length > 0));
@@ -198,25 +198,22 @@
   const writeHint = 'Write · Ctrl / ⌘ + Enter';
   const sendHint = $derived(`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`);
   // What this editor restored and the record it last read or wrote, kept until the editor is edited.
-  let restored: { key: string; body: string; images: ImageRef[]; keeping: Held | null; original: string | null; lost?: string } | undefined;
+  let restored: { key: string; body: string; images: ImageRef[]; keeping: Held | null; original: string | null; lost?: string; failed: string } | undefined;
   let resumed: Held | null = null;
   let detach = () => {}, visit = 0;
-  const unrecorded = (held: Held) => !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id);
   function open(key: string) {
     detach(); loaded = false; visit += 1;
-    body = ''; images = []; keeping = previousKeep = null; unkept = draftProblem = '';
+    body = ''; images = []; keeping = previousKeep = null; unkept = failed = draftProblem = '';
     let original: string | null = null;
     try {
-      gather(composeKey(actor, context), actor, unrecorded);
       const raw = record(key, actor);
       const draft = read(key, actor, raw), held = draft.keeping;
-      if (draft.lost && !uploads.has(key)) uploads.set(key, { index: 0, total: 0, problem: draft.lost });
+      if (draft.lost && !uploads.has(key)) uploads.set(key, { index: 0, total: 0, problem: draft.lost, unseen: true });
       const writing = held && outbox.writes.get(held.id);
-      const left = held && !writing && unrecorded(held) ? held : null;
-      const text = [left?.body, draft.body].filter(Boolean).join('\n');
-      const files = [...left?.images ?? [], ...draft.images];
-      body = text;
-      images = files;
+      const left = writing ? draft : wordsOf(draft, recorded(outbox));
+      body = left.body;
+      images = left.images;
+      failed = draft.failed ?? '';
       if (held) original = raw;
       if (held && writing) {
         keeping = held;
@@ -225,7 +222,7 @@
       }
     } catch { draftProblem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     // Opening an editor must not write a stale read over another tab's newer draft.
-    restored = { key, body, images, keeping, original, lost };
+    restored = { key, body, images, keeping, original, lost, failed };
     cursorStart = cursorEnd = body.length;
     detach = receive(key, { count: () => images.length, add: image => { images = [...images, image]; }, spend });
     loaded = true;
@@ -235,6 +232,7 @@
   export function spend(sent: { body: string; images: ImageRef[] }, done = false) {
     if (body === sent.body) { body = ''; cursorStart = cursorEnd = 0; if (done && keyboardOpen) toggleKeyboard(); }
     if (!uploading) uploads.delete(key);
+    failed = '';
     images = images.filter(image => !sent.images.some(one => one.id === image.id));
   }
   export function focus() {
@@ -256,10 +254,11 @@
     if (!loaded) return;
     // Keyboard teardown clears the live syllable before the parent is destroyed.
     const storage = key, owner = actor;
-    const draft = { body: shown, images, keeping: keeping ?? undefined, lost };
+    if (failed && !shown && !images.length) untrack(() => failed = '');
+    const draft = { body: shown, images, keeping: keeping ?? undefined, lost, failed: failed || undefined };
     const empty = !draft.body && !draft.images.length && !draft.keeping && !lost;
     const initial = restored;
-    const unchanged = initial?.key === storage && initial.body === draft.body && initial.images === images && initial.keeping === keeping && initial.lost === lost;
+    const unchanged = initial?.key === storage && initial.body === draft.body && initial.images === images && initial.keeping === keeping && initial.lost === lost && initial.failed === failed;
     if (!unchanged) restored = undefined;
     if (unchanged && initial.original === null) { previousKeep = keeping; return; }
     pendingSave = () => {
@@ -282,8 +281,15 @@
   let turn: Promise<unknown> = Promise.resolve();
   function write(posting = false) {
     finishInput();
-    const epoch = outbox.connection, from = visit;
-    const next = turn.then(() => loaded && epoch === outbox.connection && from === visit && keep(posting));
+    const epoch = outbox.connection, from = visit, at = key, owner = actor;
+    const next = turn.then(() => {
+      if (epoch !== outbox.connection) return false;
+      if (loaded && from === visit) return keep(posting);
+      const why = `This was not ${posting ? 'sent' : 'written'}: the input turned while an earlier message was being saved.`;
+      if (loaded && at === key) failed = why;
+      giveBack(at, owner, why);
+      return false;
+    });
     turn = next;
     return next;
   }
@@ -294,13 +300,18 @@
   }
   async function keep(posting: boolean) {
     if (!ready) return !uploading;
-    const held = { id: crypto.randomUUID(), body, images }; const files = attachments(images);
-    keeping = held; cursorStart = cursorEnd = 0; body = ''; images = []; unkept = ''; uploads.delete(key);
+    const held = { id: crypto.randomUUID(), body, images }, at = key, owner = actor, files = { ...attachments(images), ...(replying ? { report: replying } : {}) };
+    keeping = held; cursorStart = cursorEnd = 0; body = ''; images = []; unkept = failed = ''; uploads.delete(key);
     const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, ...files } : { operation: 'discuss', target, body: held.body, session: null, ...files }, held.id, posting);
     outbox.writes.set(held.id, writing);
-    try { return await finish(held, writing); }
+    try {
+      const kept = await finish(held, writing);
+      if (!kept) giveBack(at, owner, refused(), held);
+      return kept;
+    }
     finally { outbox.writes.delete(held.id); }
   }
+  const refused = () => `The written message was not kept; it is still in its input. ${outbox.reason}`;
   async function finish(held: Held, writing: Promise<boolean>) {
     const from = visit, kept = await writing;
     if (!loaded || visit !== from) return kept;
@@ -317,10 +328,11 @@
         editor.setSelectionRange(cursorStart + inline.length, (inline ? cursorStart : cursorEnd) + inline.length, direction);
       }
       images = [...held.images, ...images];
-      unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`;
+      failed = refused();
+      decision?.returnedWords();
     }
     // Settling a Write resumed by an unedited editor is still restoration, so it keeps the same check.
-    if (resumed === held) { if (restored) Object.assign(restored, { body: shown, images, keeping }); resumed = null; }
+    if (resumed === held) { if (restored) Object.assign(restored, { body: shown, images, keeping, failed }); resumed = null; }
     return kept;
   }
   // An emptied edit keeps the editor open: the written text is deleted only by Delete.
@@ -355,13 +367,13 @@
 {#snippet pendingImages()}
   {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
 {/snippet}
-<ComposerFrame label={answering ? 'Decision answer' : label} decision={!!answering} thread={!!thread} open={keyboardOpen} submit={() => { if (answering) void decision!.answer(); else void outbox.sendAll(prepareSend); }}>
+<ComposerFrame label={answering ? 'Decision answer' : replying ? 'Report reply' : label} decision={!!answering} thread={!!thread} open={keyboardOpen} submit={() => { if (answering) void decision!.answer(); else void outbox.sendAll(prepareSend); }}>
 {#snippet top()}
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}
       <div class="written" role="group" aria-label="Written message">
-        <p class="state">{locked ? 'Sending' : written}</p>
+        <p class="state">{locked ? 'Sending' : written}{item.command.report ? ' · Reply on a report' : ''}</p>
         {#if outbox.failures[item.id]}<Notice id="composer-outbox-failure" class="problem">{outbox.failures[item.id]}</Notice>{/if}
         {#if editing === item.id}
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit written message" placeholder="" onkeydown={e => keyed(e, revise)} />
@@ -378,16 +390,20 @@
   </div>{/if}
   {@render recovery?.()}
   {#if decision}
-    {@const { offered, question, replacement, closed } = decision}
+    {@const { question, replacement, closed } = decision}
     {#if closed}<Notice id="decision-closed" tag="div" class="closed-target"><p>{question?.state === 'superseded' ? 'A new question replaced this decision.' : question?.state === 'answered' ? 'This decision is answered.' : 'This decision is closed.'}{ready ? ' Your words are kept and nothing is sent.' : ''}</p>
       {#if ready || uploading}<button type="button" disabled={!ready || !outbox.online || settling} onclick={() => void decision!.comment()}>Send as a message</button>{/if}{#if replacement}<button type="button" disabled={settling || uploading} onclick={() => void decision!.aim(replacement.id, true)}>Answer the new question</button>{/if}</Notice>{/if}
-    {#if answering}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>{over ? `${over}:` : 'Answering'}</strong> {question?.body}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>{decision.waits() ? `Message${decision.waits()}` : 'Write a message'}</button>{/if}</div>
-    {:else if offered}<Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-disabled={settling || undefined} aria-label={(offered.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision') + decision.waits(offered)} aria-describedby={hint + '-target'} onclick={() => { if (!settling) void decision!.aim(offered.id); }}><strong>{offered.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision'}{decision.waits(offered)}</strong> <span id={hint + '-target'}>{offered.body}</span></button></Notice>{/if}
+    {#if decision.id}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>{over ? `${over}:` : replying ? 'Replying on the report:' : 'Answering'}</strong> {decision.about()}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>{decision.waits() ? `Message${decision.waits()}` : 'Write a message'}</button>{/if}</div>
+    {/if}
+    {#if !decision.id || !keyboardOpen}{#each decision.offered as { id, label: name }, index (id)}
+      {@const waits = decision.waits(id)}
+      <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${index}`} onclick={() => { if (!settling) void decision!.aim(id); }}><strong>{name}{waits}</strong> <span id={`${hint}-offered-${index}`}>{decision.about(id)}</span></button></Notice>
+    {/each}{/if}
     {#if untouched}<Notice id="draft-returned" class="muted">Messages still waiting were not sent. Tap the input before you send them.</Notice>{/if}
   {/if}
 {/snippet}
 {#snippet field()}
-  <textarea class="text" aria-label={answering ? 'Your answer' : label} aria-describedby={answering ? hint + '-target' : undefined} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
+  <textarea class="text" aria-label={answering ? 'Your answer' : replying ? 'Your reply on the report' : label} aria-describedby={decision?.id ? hint + '-target' : undefined} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
     onbeforeinput={finishInput} oninput={e => { take(); if (around) around.edited = true; if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
       take(); finishInput();
@@ -397,7 +413,7 @@
     onselect={rememberCursor} onclick={() => {
       take(); rememberCursor();
       if (touch && !keyboardOpen) toggleKeyboard();
-    }} onkeyup={rememberCursor} rows="1" placeholder={over ? 'Write a message to continue.' : answering ? 'Your opinion (optional)' : placeholder} maxlength="65536" onpaste={paste}
+    }} onkeyup={rememberCursor} rows="1" placeholder={over ? 'Write a message to continue.' : answering ? 'Your opinion (optional)' : replying ? 'Reply on this report…' : placeholder} maxlength="65536" onpaste={paste}
     onkeydown={e => { take(); finishInput(); keyed(e, write); }}></textarea>
 {/snippet}
 {#snippet between()}
@@ -417,7 +433,7 @@
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => { take(); void write(); })}>
       <span aria-hidden="true">{#if !grouped}✎{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z"/></svg>{/if}</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
     </button>
-    <button class="send action" type="submit" aria-label="Send" aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}
+    <button class="send action" type="submit" aria-label={replying ? 'Send reply' : 'Send'} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e)}>
       <span aria-hidden="true">{#if !grouped}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
@@ -425,9 +441,9 @@
 {/snippet}
 {#snippet after()}
   {#if grouped && !keyboardOpen}{@render pendingImages()}{/if}
-  {#if unkept}<Notice id="composer-unkept" class="problem">{unkept}</Notice>{/if}
+  {#if unkept || failed}<Notice id="composer-unkept" class="problem">{unkept || failed}</Notice>{/if}
   {#if draftProblem}<Notice id="composer-draft-unreadable" class="problem" onclear={() => draftProblem = ''}>{draftProblem}</Notice>{/if}
-  {#if upload?.problem}<Notice id="composer-upload" class="problem">{upload.problem}</Notice>{/if}
+  {#if upload?.problem}<Notice id="composer-upload" class="problem dismissible"><span>{upload.problem}</span> <button type="button" onclick={() => uploads.delete(key)}>Dismiss</button></Notice>{/if}
   {#if decision?.problem}<Notice id="question-problem" class="problem">{decision.problem}</Notice>{/if}
   {#if clipboardProblem}<Notice id="composer-clipboard" class="problem" revision={clipboardRevision} onclear={() => clipboardProblem = ''}>{clipboardProblem}</Notice>{/if}
   {#if keyboardOpen && dock.host === 'local'}{@render keys()}{/if}
@@ -452,6 +468,7 @@
   @media (max-width: 650px), (pointer: coarse) { .written :global(textarea) { font-size: var(--fs-input); } .acts button, :global(.undo) button { min-height: var(--tap); min-width: var(--tap); }.acts { gap: var(--g4); } }
   .target { display: flex; align-items: center; gap: var(--g3); min-width: 0; border-left: 3px solid var(--need); padding-left: var(--g3); font-size: var(--fs-ui); }
   .target p, :global(.offered) .aim span { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :global(.dismissible) button { min-height: var(--tap); min-width: var(--tap); }
   .target.tight { height: var(--g8); margin-bottom: calc(-1 * var(--g1)); }
   :global(.composer) .aim[aria-disabled] { opacity: var(--off); }
   .target button { flex: none; min-height: var(--tap); padding: 0 var(--g3); }

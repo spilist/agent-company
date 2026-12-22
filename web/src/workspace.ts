@@ -4,6 +4,7 @@ import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 import { mergeDecisions, mergeQuestion, mergeWikiRow } from './screenMerge.ts';
 import type { GoalOutcome } from './outcome.ts';
+import { unsent } from './drafts.svelte.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
@@ -312,7 +313,7 @@ export function cachedRead(url: (id: string) => string, token: () => string, fai
 export const narrow = () => !matchMedia('(min-width: 900px)').matches;
 /** Whether a composer keeps text on this device for the identity, under the keys Composer gives it. */
 export function composing(actor: string) {
-  try { return Object.keys(localStorage).some(key => !key.includes('.report.') && (actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`))); }
+  try { return Object.keys(localStorage).some(key => !key.includes('.report.') && unsent(key, actor) && (actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`))); }
   catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
 }
 
@@ -457,7 +458,7 @@ export function frameOf<D extends Listing>(data: D, thread: Thread): D['frames']
 export function actorName(data: Pick<Listing, 'sessions'>, actor: string | null): string { const session = data.sessions.find(s => s.id === actor); return actor === 'commander' ? 'You' : session?.name ?? session?.label ?? actor ?? 'No owner'; }
 export function holderName(data: Pick<Listing, 'sessions'>, turn: { who: string | null; main: boolean; former: boolean }): string {
   const name = actorName(data, turn.who);
-  return turn.main ? 'main' : turn.former && name !== 'former main' ? `${name} (former main)` : name;
+  return turn.main ? 'main' : turn.former && !name.startsWith('former main') ? `${name} (former main)` : name;
 }
 export function parentTitle(data: Listing, target: Target): string {
   if (target.kind === 'main') return 'Main';

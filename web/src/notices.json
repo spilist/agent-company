@@ -105,7 +105,7 @@
     "role": "alert",
     "lifetime": { "kind": "cause" },
     "where": "Composer.svelte: image upload failure",
-    "disappears": "Cause: a later attach attempt succeeds"
+    "disappears": "Cause: Dismiss is pressed, a later attach attempt succeeds or the words are sent"
   },
   "composer-uploading": {
     "role": "status",
@@ -128,7 +128,7 @@
   "composer-unkept": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "Composer.svelte: written, edited, deleted or restored message was not kept",
+    "where": "Composer.svelte: written, edited, deleted or restored message was not kept, also while the input was turned away",
     "disappears": "Cause: a later Write, Save, Delete, Undo or Send keeps its change"
   },
   "composer-removed": {
@@ -158,7 +158,7 @@
   "decision-offered": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "Composer.svelte: a decision waits, or words are left for one that closed, while the input writes to the conversation",
+    "where": "Composer.svelte: a decision waits while the input writes to the conversation, or words are left for another decision or report",
     "disappears": "Cause: the person turns the input to that decision, or it closes with nothing written for it"
   },
   "draft-returned": {
@@ -194,7 +194,7 @@
   "question-saved-answer": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "QuestionCard.svelte: saved answer waiting in the conversation",
+    "where": "QuestionCard.svelte: saved answer waiting in the conversation, or an image that did not arrive for it",
     "disappears": "Cause: the answer is sent or the card state changes"
   },
   "image-unavailable": {

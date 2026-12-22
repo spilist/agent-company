@@ -1073,7 +1073,7 @@ test.describe('answering where the grounds are open', () => {
     const { question } = await asked(f);
     await f.openAuthenticated(page, '/agent-company/', { [`ac.answer.held.commander.${question}`]: JSON.stringify({ lost: 'An image did not reach the workspace. Attach it again.' }) });
     await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
-    await expect(card(page, question)).toContainText('Your saved answer is waiting in the conversation.');
+    await expect(card(page, question)).toContainText('An image did not reach the workspace. Attach it again.');
     await expect(card(page, question).getByRole('button', { name: '오늘 밤 켠다', exact: true })).toHaveCount(0);
     await card(page, question).getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).tap();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('An image did not reach the workspace. Attach it again.');

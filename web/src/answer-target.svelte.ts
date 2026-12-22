@@ -1,12 +1,13 @@
 import { getContext, tick } from 'svelte';
 import { covers } from './boardScope.ts';
-import { answerKey, composeKey, keep, read, readable, uploads } from './drafts.svelte.ts';
-import { attachments, type ImageRef, type Outbox, type Question, type SavedSubmission, type Submit, type Workspace } from './workspace.ts';
+import { answerKey, composeKey, keep, lostImage, read, readable, recorded, recordsUnder, unsent, uploads, words as wordsOf, type Words } from './drafts.svelte.ts';
+import { attachments, type Outbox, type SavedSubmission, type Submit, type Workspace } from './workspace.ts';
 
-type Words = { body: string; images: ImageRef[] };
 type Input = { words: () => Words; spend: (sent: Words, done?: boolean) => void; stow: () => Promise<void>; focus: () => void };
 type Source = { data: Workspace; thread: string; send: Submit; outbox: Outbox; pending: SavedSubmission | null };
 
+const report = 'report:', reports = '.report.';
+const unsaved = 'What you wrote here is still being saved. Choose again when that is done.';
 const memory = (thread: string) => `ac.target.${thread}`;
 export const chosen = (thread: string) => sessionStorage.getItem(memory(thread));
 
@@ -23,18 +24,19 @@ export class AnswerTarget {
   private readonly source: () => Source;
   constructor(source: () => Source, asked?: string) {
     this.source = source;
-    this.id = [asked, chosen(source().thread)].find(id => this.asked.some(q => q.id === id && (q.state === 'yours' || this.left(q)))) ?? '';
+    this.id = [asked, chosen(source().thread)].find(id => id && (this.asked.some(q => q.id === id && q.state === 'yours') || this.reported(id) || this.left(id))) ?? '';
     if (this.id || chosen(source().thread) === null) this.remember();
     this.settle();
   }
   private get asked() { return this.source().data.questions.filter(q => q.thread === this.source().thread); }
-  private left(q: Question) {
-    if (this.sending === q.id) return false;
-    const kept = readable(answerKey(q.id), this.source().outbox.actor);
-    if (!kept) return true;
-    const { images } = kept, text = kept.body.trim();
-    if (!text && !images.length) return false;
-    const sent = q.answer && this.source().data.comments.find(c => c.id === q.answer);
+  private reported(id: string) { return id.startsWith(report) ? this.source().data.journal.tasks.flatMap(task => task.reports).find(r => r.id === id.slice(report.length)) : undefined; }
+  private left(id: string) {
+    if (id && this.sending === id) return false;
+    const { data, outbox } = this.source(), key = this.key(id), known = recorded(outbox);
+    if (!unsent(key, outbox.actor, known)) return false;
+    const kept = readable(key, outbox.actor), answer = this.asked.find(q => q.id === id)?.answer, sent = answer && data.comments.find(c => c.id === answer);
+    if (!kept || !sent) return true;
+    const { body, images } = wordsOf(kept, known), text = body.trim();
     return !(sent && (sent.body === text || sent.body.endsWith(`\n\n${text}`)) && images.every(image => sent.images.some(one => one.id === image.id)));
   }
   private remember() { sessionStorage.setItem(memory(this.source().thread), this.id); }
@@ -46,6 +48,13 @@ export class AnswerTarget {
     this.calm = () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }
 
+  static of(id: string) { return report + id; }
+  get report() { return this.id.startsWith(report) ? this.id.slice(report.length) : ''; }
+  key(id = this.id) {
+    const { outbox, thread } = this.source(), message = composeKey(outbox.actor, `thread.${thread}`);
+    return id.startsWith(report) ? message + reports + id.slice(report.length) : id ? answerKey(id) : message;
+  }
+  about(id = this.id) { return this.reported(id)?.summary ?? this.asked.find(q => q.id === id)?.body ?? id.replace(report, ''); }
   get question() { return this.asked.find(q => q.id === this.id); }
   get open() { return this.asked.findLast(q => q.state === 'yours'); }
   get replacement() {
@@ -55,25 +64,31 @@ export class AnswerTarget {
   }
   get closed() {
     const { pending } = this.source();
-    return !!this.id && this.question?.state !== 'yours' && !this.sending && !(pending && !pending.committed && pending.input.command.question === this.id);
+    return !!this.id && !this.report && this.question?.state !== 'yours' && !this.sending && !(pending && !pending.committed && pending.input.command.question === this.id);
   }
-  get offered() { const { data, thread } = this.source(); return this.id ? undefined : this.open ?? (covers(data, thread) ? this.asked.findLast(q => this.left(q)) : undefined); }
-  waits(question?: Question) {
-    const { outbox, thread } = this.source(), message = composeKey(outbox.actor, `thread.${thread}`), upload = uploads.get(question ? answerKey(question.id) : message);
-    if (upload?.problem) return ' · needs a look';
-    if (upload) return ' · not sent yet';
-    const kept = readable(question ? answerKey(question.id) : message, outbox.actor);
-    if (!kept) return ' · needs a look';
-    return (question ? this.left(question) : kept.body.trim() || kept.images.length) ? ' · not sent yet' : '';
+  get offered() {
+    const { data, thread } = this.source(), open = this.id ? undefined : this.open?.id, whole = covers(data, thread), under = this.key('') + reports;
+    const closed = whole ? this.asked.filter(q => q.id !== this.id && q.id !== open && this.left(q.id)) : [];
+    const replies = recordsUnder(under).map(key => report + key.slice(under.length)).filter(id => id !== this.id && this.waits(id));
+    return [
+      ...(open ? [{ id: open, label: 'Answer the decision' }] : []),
+      ...closed.map(q => ({ id: q.id, label: q.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision' })),
+      ...replies.map(id => ({ id, label: 'Reply on a report' })),
+    ];
+  }
+  waits(id = '') {
+    const { actor } = this.source().outbox, key = this.key(id), upload = uploads.get(key);
+    if (upload?.problem || (!upload && lostImage(key, actor)) || !readable(key, actor)) return ' · needs a look';
+    return upload || this.left(id) ? ' · not sent yet' : '';
   }
 
   async aim(id = '', carry = false) {
-    if (id === this.id || (carry && uploads.get(answerKey(this.id))?.total)) return;
+    if (id === this.id || (carry && uploads.get(this.key())?.total)) return;
     const words = carry ? this.input?.words() : undefined;
     try {
       if (words?.body || words?.images.length) {
-        const { actor } = this.source().outbox, there = read(answerKey(id), actor);
-        keep(answerKey(id), actor, { ...there, body: [there.body, words.body].filter(Boolean).join('\n'), images: [...there.images, ...words.images] });
+        const { actor } = this.source().outbox, there = read(this.key(id), actor);
+        keep(this.key(id), actor, { ...there, body: [there.body, words.body].filter(Boolean).join('\n'), images: [...there.images, ...words.images] });
       }
       if (words) this.input?.spend(words);
       await this.input?.stow();
@@ -89,9 +104,10 @@ export class AnswerTarget {
   async answer(option = '', question = this.question) {
     if (!question || this.sending) return;
     const { data, outbox } = this.source(), aimed = question.id === this.id;
-    if (!aimed && (this.left(question) || uploads.has(answerKey(question.id)))) {
+    const key = this.key(question.id), held = readable(key, outbox.actor)?.keeping, saving = held && !recorded(outbox)(held.id);
+    if (saving || (!aimed && (this.left(question.id) || uploads.get(key)?.total || lostImage(key, outbox.actor)))) {
       await this.aim(question.id);
-      this.problem = 'What you wrote here goes with your choice. Check it, then choose again.';
+      this.problem = saving ? unsaved : 'What you wrote here goes with your choice. Check it, then choose again.';
       return;
     }
     const words = aimed ? this.input?.words() : undefined;
@@ -106,14 +122,14 @@ export class AnswerTarget {
     this.problem = ''; this.sending = question;
     let sent = false;
     try {
-      sent = await this.source().send({ ...command, ...attachments(words?.images ?? []) }, undefined, words && { key: answerKey(question), ...words });
+      sent = await this.source().send({ ...command, ...attachments(words?.images ?? []) }, undefined, words && { key: this.key(question), ...words });
       if (sent) this.settle();
     } finally { this.sending = ''; }
     if (sent) { await this.finish(command); this.input?.focus(); }
     return sent;
   }
   async finish(command: Record<string, unknown>) {
-    if (this.sending || !this.id || (command.question !== this.id && !this.closed) || uploads.has(answerKey(this.id))) return;
+    if (this.sending || !this.id || (command.question !== this.id && !this.closed) || uploads.has(this.key())) return;
     const words = this.input?.words();
     if (words && !words.body.trim() && !words.images.length) {
       await this.aim();
@@ -121,9 +137,10 @@ export class AnswerTarget {
       this.returned = !this.id && !!(left?.body.trim() || left?.images.length || this.source().outbox.items.length);
     }
   }
+  returnedWords() { if (this.problem === unsaved) this.problem = ''; }
   leave() {
     this.calm();
-    if (this.id && !(this.question && this.left(this.question))) sessionStorage.removeItem(memory(this.source().thread));
+    if (this.id && !this.left(this.id)) sessionStorage.removeItem(memory(this.source().thread));
   }
 }
 export const answerTarget = () => getContext<AnswerTarget | undefined>(AnswerTarget);
