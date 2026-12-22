@@ -2,7 +2,7 @@ use crate::{conversations, storage::digest};
 use serde::Serialize;
 use std::{
     collections::HashMap,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex, mpsc},
     time::{Duration, Instant, SystemTime},
@@ -11,6 +11,10 @@ use std::{
 type Stamp = (u64, Option<SystemTime>);
 type Key = (PathBuf, String);
 const RETRY: Duration = Duration::from_secs(10);
+
+fn retry_due(at: Option<Instant>, now: Instant) -> bool {
+    at.is_none_or(|at| now.saturating_duration_since(at) >= RETRY)
+}
 
 #[derive(Default)]
 struct Attempt {
@@ -53,8 +57,7 @@ pub(super) fn changed(root: &Path) -> Vec<String> {
         .filter(|((store, _), a)| {
             store == root
                 && !a.busy
-                && (a.observed != stamp(&a.path)
-                    || (a.retry && a.at.is_none_or(|at| at.elapsed() >= RETRY)))
+                && (a.observed != stamp(&a.path) || (a.retry && retry_due(a.at, Instant::now())))
         })
         .map(|((_, session), _)| session.clone())
         .collect()
@@ -184,7 +187,7 @@ impl Watch {
         }
         a.observed = self.observed;
         a.retry = needed && (self.replaced || self.observed != a.imported);
-        if !a.retry || self.observed.is_none() || a.at.is_some_and(|at| at.elapsed() < RETRY) {
+        if !a.retry || self.observed.is_none() || !retry_due(a.at, Instant::now()) {
             return false;
         }
         let (done, finished) = mpsc::channel();
@@ -200,8 +203,14 @@ impl Watch {
             return false;
         }
         a.busy = true;
-        a.at = Some(Instant::now());
         drop(tried);
+        #[cfg(unix)]
+        if let Some(path) = std::env::var_os("AC_TERMINAL_ADMISSION_FIXTURE")
+            && let Ok(socket) = std::os::unix::net::UnixDatagram::unbound()
+            && socket.set_nonblocking(true).is_ok()
+        {
+            let _ = socket.send_to(self.key.1.as_bytes(), path);
+        }
         if !wait {
             return false;
         }
@@ -222,8 +231,16 @@ static QUEUE: LazyLock<mpsc::SyncSender<Job>> = LazyLock::new(|| {
     let (send, receive) = mpsc::sync_channel::<Job>(32);
     std::thread::spawn(move || {
         for Job { watch, agent, done } in receive {
-            let ok = conversations::import(&agent, &watch.key.0, std::slice::from_ref(&watch.path))
-                .is_ok();
+            let imported =
+                conversations::import(&agent, &watch.key.0, std::slice::from_ref(&watch.path));
+            if imported.is_err() {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "ac terminal import failed session={:?}",
+                    watch.key.1
+                );
+            }
+            let ok = imported.is_ok();
             let mut tried = TRIED.lock().unwrap_or_else(|e| e.into_inner());
             let a = tried.get_mut(&watch.key).unwrap();
             if a.path != watch.path {
@@ -231,6 +248,7 @@ static QUEUE: LazyLock<mpsc::SyncSender<Job>> = LazyLock::new(|| {
             }
             a.busy = false;
             a.retry = !ok;
+            a.at = Some(Instant::now());
             if ok {
                 a.imported = watch.observed;
             }
@@ -248,4 +266,37 @@ fn prefix_digest(path: &Path, bytes: u64) -> Option<String> {
         .read_to_end(&mut found)
         .ok()?;
     (found.len() as u64 == bytes).then(|| digest(&found))
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    #[test]
+    fn retry_becomes_due_at_ten_seconds() {
+        let start = Instant::now();
+        assert!(retry_due(None, start));
+        assert!(!retry_due(
+            Some(start),
+            start + Duration::from_secs(10) - Duration::from_nanos(1)
+        ));
+        assert!(retry_due(Some(start), start + Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn a_read_waits_a_quarter_second_for_its_imports() {
+        assert_eq!(Budget::default().wait, Duration::from_millis(250));
+        assert_eq!(Budget::default().remaining, 1024 * 1024);
+        let dir = tempfile::tempdir().unwrap();
+        for (kib, inline) in [(600, true), (1100, false)] {
+            let path = dir.path().join(format!("{kib}.jsonl"));
+            std::fs::File::create(&path)
+                .unwrap()
+                .set_len(kib * 1024)
+                .unwrap();
+            let mut budget = Budget::default();
+            let watch = Watch::new(dir.path(), "s", &path, &mut budget);
+            assert_eq!(watch.inline(), inline, "{kib} KiB");
+        }
+    }
 }

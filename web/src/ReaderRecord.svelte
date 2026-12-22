@@ -19,7 +19,7 @@
   {#if decision && question}
     <section data-decision-target={question.id}>
       <p class="muted">Decision · {question.state}</p>
-      <h1>{question.body}</h1>
+      <h1>{question.body.endsWith('…') ? messages.find(m => m.id === question.id && !m.preview)?.body ?? question.body : question.body}</h1>
       {#if question.grounds}<p class="prose">{question.grounds}</p>{/if}
       {#each links.decisionLinks(question) as subject}
         {#if subject.href}<p><a data-sveltekit-reload data-reader={subject.href.startsWith(root + '?') ? true : undefined} href={subject.href}>{subject.title}</a></p>{/if}

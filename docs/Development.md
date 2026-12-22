@@ -304,7 +304,7 @@ The same comparison covers vendored Overlord files.
 
 Before asking the commander, make the observation yourself: read the log, run the command, build, or start the session; ask only for a decision reserved to them.
 Read the commander's original statements, not a summary of them, before acting on what they asked.
-`ac conversations statements STORE SESSION` prints them from the conversation archive; the workspace imports a main's log itself when Recent needs it, but this command reads only the archive, so run `ac conversations import AGENT` on that session's log first, per session.
+`ac conversations statements STORE SESSION` prints them from the conversation archive and first catches up every source log the local prompt hook recorded for that session, as the workspace also does when Recent needs a main's log, so explicit `ac conversations import AGENT` is no longer required for captured sessions. `--status` reports freshness (`read_through`, `captured_later`, sources, unread reasons), and any missing, partial or unmatched coverage is reported unknown rather than as no speech; manual import remains available for sessions the hook did not capture.
 Pieces of work that share no files run at the same time, each delegated into its own work slot; sequence only what touches the same files, and say which.
 The session that delegates reads the result, has it reviewed at a consequential boundary, and owns its merge.
 A piece of work ends with what it left behind removed: its slot released, its branch deleted locally and on the remote after merge, its temporary files purged, and anything deliberately kept named in the report.
@@ -363,7 +363,7 @@ A linked worktree without a local hook selection can use the primary checkout’
 Run `cargo xtask context-hook-build` after changes to the CLI; bootstrap and `cargo xtask verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
 On Linux, builds serialize with `flock` and atomically select one generation.
 A build keeps the three newest generations, turns each older one into a link to the selected generation so that a path a session cites keeps running, and removes all but the thirty newest of those links.
-The hook verifies the selected executable before running it, hashing it once and again only when its size, time or inode differs from the record in `.tools/context-verified`; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
+The hook verifies the selected executable before running it, hashing it once and again only when its size, time or inode differs from the record in `.tools/context-verified`; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt. Fault notices are remembered per hook-event session, provider and checkout, so one session's warning does not silence another's first warning, and ending a session removes its runtime fault state.
 Whether the sources match that build is remembered per checkout under `.tools/context-sources`: while every source file's size, inode, modification time and change time stand still, the hook does not hash them again, and a changed stamp hashes them once more.
 An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
 A hook that fails while running is reported the same way in both CLIs.

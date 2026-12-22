@@ -3,6 +3,7 @@ pub mod conversations;
 pub mod decisions;
 pub mod docs;
 mod frontmatter;
+mod host_output;
 pub mod issues;
 pub mod journal;
 pub mod mutation;

@@ -3,101 +3,57 @@ use super::{Workspace, run, workspace};
 mod arrival;
 use serde_json::{Value, json};
 use std::fs;
-
+#[path = "serial_queue/entry.rs"]
+mod entry;
 #[path = "serial_queue/helpers.rs"]
 mod helpers;
+#[path = "serial_queue/install_failure.rs"]
+mod install_failure;
 #[path = "serial_queue/retired.rs"]
 mod retired;
-use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
-
+#[path = "serial_queue/screen.rs"]
+mod screen;
+use helpers::{pause, twice, wait};
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
-    exercise_queue(false);
+    exercise_queue(false, None);
 }
 
 #[test]
 fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
-    exercise_queue(true);
+    exercise_queue(true, None);
 }
 
-fn exercise_queue(close_first: bool) {
-    let macos_scope = include_str!("../../../../../tools/verification_scope.txt").trim();
-    let mut w = workspace();
-    let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    arrival::setup(&root, &repo);
-    let git = |args: &[&str]| run(&repo, args);
-    let mut base = git(&["rev-parse", "main"]);
-    let mut reports = Vec::new();
-    w.apply(
-        "six-goals",
-        "commander",
-        json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
-    );
-    for name in [
+#[path = "serial_queue/review_wait.rs"]
+mod review_wait;
+use review_wait::setup;
+#[path = "serial_queue/lanes.rs"]
+mod lanes;
+
+fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
+    let (mut w, reports) = setup(&[
         "manual",
         "decision-a",
         "decision-b",
         "first",
         "second",
         "third",
-    ] {
-        git(&["switch", "-qc", name, "main"]);
-        let file = if name == "second" { "web/second" } else { name };
-        fs::write(repo.join(file), name).unwrap();
-        git(&["add", file]);
-        git(&["commit", "-qm", name]);
-        let commit = git(&["rev-parse", "HEAD"]);
-        let task = if name == "manual" {
-            "ws-request-task".to_owned()
-        } else {
-            w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}));
-            reports.push(commit.clone());
-            format!("ws-{name}-task")
-        };
-        w.apply(
-            &format!("{name}-take"),
-            "worker-a",
-            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
-        );
-        let marker = if name == "manual" {
-            "fixture"
-        } else {
-            "ac:queue"
-        };
-        let mode = if name.starts_with("decision") {
-            "decision"
-        } else {
-            "routine"
-        };
-        w.apply(
-            &format!("{name}-report"),
-            "worker-a",
-            json!({"operation":"report","task":task,"expected":w.basis_for(&task),
-            "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":if name=="first" {macos_scope} else {"Verified locally"}},
-            "evidence":[{"reference":marker,"observation":mode}]}),
-        );
-    }
-    git(&["switch", "-q", "main"]);
+    ]);
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    let capture_failure = capture_case.map(|case| case != 3);
+    let git = |args: &[&str]| run(&repo, args);
+    let mut base = git(&["rev-parse", "main"]);
     let save = |file: &str, data: Value| {
         let tmp = root.join("staging");
         fs::write(&tmp, data.to_string()).unwrap();
         fs::rename(tmp, root.join(file)).unwrap();
     };
-    save("repositories.json", json!({"ac":repo}));
-    for file in ["serial-queue", "builtin-landing"] {
-        fs::write(root.join(file), "").unwrap();
-    }
-    w.stop();
-    w.start();
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let revision = w.store.join("runtime/current/revision");
     let hold = repo.join(".git/ac-landing-pending");
     // One publication lane: at most one recorded publisher, however many reports wait.
     let branches = || git(&["ls-remote", "--heads", "origin", "ac-report-*"]);
-    // Publications follow the lane: one new branch per turn. A report waiting for main's choice is
-    // rebuilt once main moves past its base; the commander's hold on decision-b keeps it parked.
 
     let store = w.store.clone();
     let lane = move || -> Vec<String> {
@@ -110,9 +66,8 @@ fn exercise_queue(close_first: bool) {
             .unwrap()
     };
     // The second integration cannot capture its screen. The third can land while it yields.
-    // Main has moved past decision-a's base, so it is integrated again and parks on the new base
-    // before the second needs a new publication there.
     let mut failed_screen_head = None;
+    let mut failed_screen_install = None;
     for (turn, position) in [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate() {
         let report = &reports[position];
         let index = position.saturating_sub(2);
@@ -195,6 +150,10 @@ fn exercise_queue(close_first: bool) {
         let name = ["decision-a", "decision-b", "first", "second", "third"][position];
         let task: &str = &format!("ws-{name}-task");
         let current: &str = &format!("ws-{name}-report");
+        if matches!(turn, 1 | 2) {
+            w.apply(&format!("undetermined-{turn}"),"worker-b",json!({"operation":"comment","landing_review":true,"thread":task,"report":current,
+                "body":json!({"review":{"reference":"pending","observation":"Awaiting exact discussion"},"verdict":"unknown"}).to_string()}));
+        }
         if turn == 2 {
             // An earlier review names another head: the receipt waits until the new one arrives.
             save(
@@ -275,13 +234,13 @@ fn exercise_queue(close_first: bool) {
             save(
                 "ci",
                 json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
+            "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
             )
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.
         if turn == 6 {
+            screen::web_trial(&w, &root, &repo, &head, &merged, verified, capture_case);
             pause(&w, task, "pause-merge", "worker-b");
-            web_trial(&root, &repo, &merged, &head, verified);
         } else {
             if turn == 3 {
                 git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
@@ -330,23 +289,20 @@ fn exercise_queue(close_first: bool) {
             continue;
         }
         if turn == 6 {
-            handoff_while_waiting(
+            screen::handoff(
                 &mut w,
                 &root,
                 task,
                 current,
                 &head,
                 failed_screen_head.as_deref().unwrap(),
+                capture_failure,
             );
         }
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         if index == 1 {
-            let saved: Value = serde_json::from_slice(&fs::read(&hold).unwrap()).unwrap();
-            let screens = &saved["screens"];
-            assert_eq!(screens["merge"], merged);
-            assert_eq!(screens["outcome"], "no visible change");
-            assert_eq!(screens["photos"].as_array().unwrap().len(), 12);
+            screen::assert_record(&hold, &merged, capture_failure);
         }
         if turn == 6 {
             reply(&mut comments);
@@ -362,7 +318,14 @@ fn exercise_queue(close_first: bool) {
         if clock.is_some() {
             save("inline", json!([{"id":42}]));
         }
+        let failing = turn == 2 && !close_first;
+        if failing {
+            install_failure::arm(&w);
+        }
         green(&merged);
+        if failing {
+            install_failure::recover(&w, &root, task, &merged);
+        }
         if let Some(path) = clock {
             twice(&root, "inline-reads");
             assert!(!path.exists());
@@ -444,6 +407,9 @@ fn exercise_queue(close_first: bool) {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
         });
         assert_eq!(git(&["rev-parse", "main"]), merged);
+        if capture_failure.is_some() && index == 1 {
+            failed_screen_install = Some(merged.clone());
+        }
         let requests = fs::read(root.join("sent")).unwrap();
         assert_eq!(serde_json::from_slice::<Value>(&requests).unwrap(), sent);
         let launches = fs::read_to_string(root.join("launches")).unwrap();
@@ -460,6 +426,7 @@ fn exercise_queue(close_first: bool) {
     );
     assert!(!repo.join("manual").exists());
     retired::check(&root);
+    screen::assert_installed(&w.store, failed_screen_install.as_deref(), capture_failure);
     let view = w.show();
     helpers::check_wait(&view, "ws-first-task", "Awaiting judgement", false);
     helpers::check_repair(&w);

@@ -95,8 +95,8 @@ pub fn screen_path(web: bool, markdown: bool, workspace_test: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn screens_ready(web: bool, changed: Option<bool>) -> bool {
-    !web || changed.is_some()
+pub fn screens_ready(web: bool, recorded: bool) -> bool {
+    !web || recorded
 }
 
 #[rustfmt::skip]
@@ -193,6 +193,14 @@ pub fn needs_main_install(pending: bool, screen: bool, requested: bool, held: bo
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn serial_parked(clear: bool, needs_main: bool, moved: bool, other_awaiting: bool) -> bool {
     !clear && !((needs_main && moved) && !other_awaiting)
+}
+
+/// Only a completed, stable external review with no main decision on it may yield its lane.
+/// A first review also keeps the lane when a decision names other evidence.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_review_wait(external: bool, absent: bool, stable: bool, current: bool, mergeable: bool, no_hold: bool) -> bool {
+    ((((external && absent) && stable) && current) && mergeable) && no_hold
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,6 +327,18 @@ pub fn serial_earlier(seq: u64, turn: u64, other: u64, prior: u64) -> bool {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn serial_prefer(parked: bool, empty: bool, priority: u64, previous: u64, earlier: bool) -> bool {
     !parked && ((empty || (previous < priority)) || ((priority == previous) && earlier))
+}
+
+/// A publication lane is claimed only below the limit: two, or one when the operator asks for a
+/// single lane. A stale decision re-enters one at a time, counting one still being checked.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_room(single: bool, reentry: bool, reentering: bool, held: u64) -> bool {
+    (held < (if single {
+        1
+    } else {
+        2
+    })) && !(reentry && reentering)
 }
 
 /// A finished attempt or a hold without outstanding work gives up priority.
@@ -856,6 +876,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "install_clear" => install_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "needs_main_install" => needs_main_install(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "serial_parked" => serial_parked(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "serial_review_wait" => serial_review_wait(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "retirement" => retirement(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "retirement_due" => retirement_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "displaces_commander" => displaces_commander(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
@@ -869,6 +890,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "serial_yield" => serial_yield(Case::read(&args[0]), Case::read(&args[1])).show(),
         "serial_earlier" => serial_earlier(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_prefer" => serial_prefer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "serial_room" => serial_room(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_release" => serial_release(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),
         "infra_failure" => infra_failure(&<Option<String>>::read(&args[0])).show(),

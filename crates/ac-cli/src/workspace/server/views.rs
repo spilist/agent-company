@@ -1,21 +1,35 @@
-use super::state::{Prepared, ScreenHeaders, Selection, VARY, build};
+use super::state::{ScreenHeaders, Selection, build};
 use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
 use axum::body::Bytes;
 use std::{
     collections::HashMap,
-    io::Write,
+    io::{BufWriter, Read},
     sync::Mutex,
     time::{Duration, Instant},
 };
 
+mod keep;
+mod respond;
+pub(super) use keep::{follow, keep_open};
+use respond::still_building;
+pub(super) use respond::{building, respond};
+
 const MAX_STALE: Duration = Duration::from_secs(600);
-const FRESH: Duration = Duration::from_secs(5);
-const REBUILD_WAIT: Duration = Duration::from_millis(200);
+const REBUILD_WAIT: Duration = Duration::from_millis(100);
+const DRAWN_WAIT: Duration = Duration::from_secs(8);
 const COLD_WAIT: Duration = Duration::from_secs(3);
 const MAX_IDLE_ENTRIES: usize = 128;
-const MAX_IDLE_BYTES: usize = 256 << 20;
+const MAX_IDLE_BYTES: usize = 128 << 20;
+const MAX_BODY_AGE: Duration = Duration::from_secs(60);
+const MAX_FLIGHTS: usize = 4;
+const UNFINISHED: Duration = Duration::from_secs(10);
 
 type Failure = (StatusCode, Value);
+
+fn broken(error: impl std::fmt::Display) -> Failure {
+    let body = json!({"error": error.to_string()});
+    (StatusCode::INTERNAL_SERVER_ERROR, body)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Wait {
@@ -31,63 +45,62 @@ pub(super) struct Ready {
 }
 
 impl Ready {
-    fn new(tag: String, raw: Vec<u8>) -> Result<Self, Failure> {
-        let mut encoder = flate2::write::GzEncoder::new(
-            Vec::with_capacity(raw.len() / 4),
-            flate2::Compression::default(),
-        );
-        let gzip = encoder
-            .write_all(&raw)
-            .and_then(|()| encoder.finish())
-            .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"error": e.to_string()}),
-                )
-            })?;
+    fn new(tag: String, value: &Value) -> crate::workspace::Result<Self> {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut encoder = BufWriter::new(encoder);
+        serde_json::to_writer(&mut encoder, value)?;
+        let gzip = encoder.into_inner().map_err(|e| e.into_error())?.finish()?;
         Ok(Self {
             tag,
             gzip: gzip.into(),
         })
     }
 
-    pub fn raw(&self) -> std::io::Result<Vec<u8>> {
-        use std::io::Read;
+    fn raw(&self) -> std::io::Result<Vec<u8>> {
         let mut raw = Vec::with_capacity(self.gzip.len() * 4);
         flate2::read::GzDecoder::new(&self.gzip[..]).read_to_end(&mut raw)?;
         Ok(raw)
     }
-
-    fn size(&self) -> usize {
-        self.gzip.len()
-    }
 }
+
+type Build = dyn Fn(Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
 
 struct Source {
     revision: Box<dyn Fn() -> Option<i64> + Send + Sync>,
-    build: Box<dyn Fn() -> Result<Ready, Failure> + Send + Sync>,
+    build: Box<Build>,
 }
 
 struct Held {
-    revision: Option<i64>,
+    began: Instant,
     at: Instant,
+    made: Instant,
+    changed: Instant,
     answer: Arc<Ready>,
     covers: u64,
 }
 
 struct Flight {
     covers: u64,
+    began: Instant,
     revision: Option<i64>,
+}
+
+impl Flight {
+    fn hung(&self, expiry: Duration) -> bool {
+        self.began.elapsed() >= expiry / 20
+    }
 }
 
 struct Slot {
     held: Option<Held>,
-    flight: Option<Flight>,
+    flights: Vec<Flight>,
     requested: u64,
     finished: u64,
     failure: Option<(u64, Failure)>,
     waiters: usize,
     used: Instant,
+    page: Option<(Instant, Arc<Source>)>,
+    opened: Option<Instant>,
     done: tokio::sync::watch::Sender<u64>,
 }
 
@@ -95,12 +108,14 @@ impl Slot {
     fn new() -> Self {
         Self {
             held: None,
-            flight: None,
+            flights: Vec::new(),
             requested: 0,
             finished: 0,
             failure: None,
             waiters: 0,
             used: Instant::now(),
+            page: None,
+            opened: None,
             done: tokio::sync::watch::channel(0).0,
         }
     }
@@ -109,25 +124,36 @@ impl Slot {
         match (&self.held, &self.failure) {
             (Some(held), _) if held.covers >= ticket => Ok(held.answer.clone()),
             (_, Some((covers, failure))) if *covers >= ticket => Err(failure.clone()),
-            _ => Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"error": "the view build ended without an answer"}),
-            )),
+            _ => Err(broken("the view build ended without an answer")),
         }
     }
 
+    fn usable(&self, floor: Option<Instant>, expiry: Duration) -> Option<&Arc<Ready>> {
+        if self.flights.iter().any(|flight| flight.hung(expiry)) {
+            return None;
+        }
+        self.held
+            .as_ref()
+            .filter(|held| self.failure.is_none() && Some(held.began) >= floor)
+            .filter(|held| held.at.elapsed() < expiry)
+            .map(|held| &held.answer)
+    }
+
     fn idle(&self) -> bool {
-        self.flight.is_none() && self.requested == self.finished && self.waiters == 0
+        self.flights.is_empty() && self.requested == self.finished && self.waiters == 0
     }
 
     fn size(&self) -> usize {
-        self.held.as_ref().map_or(0, |held| held.answer.size())
+        self.held.as_ref().map_or(0, |held| held.answer.gzip.len())
     }
 }
 
 struct Inner {
     slots: Mutex<HashMap<String, Slot>>,
+    writes: Mutex<HashMap<String, Instant>>,
+    wake: tokio::sync::Notify,
     wait: Duration,
+    drawn: Duration,
     cold: Duration,
     expiry: Duration,
     entries: usize,
@@ -138,7 +164,10 @@ pub(super) struct Views(Arc<Inner>);
 
 impl Default for Views {
     fn default() -> Self {
-        Self::with_limits(REBUILD_WAIT, MAX_STALE, MAX_IDLE_ENTRIES, MAX_IDLE_BYTES)
+        let wait = std::env::var("AC_VIEW_WAIT_MS").ok();
+        let wait = wait.and_then(|value| value.parse().ok());
+        let wait = wait.map_or(REBUILD_WAIT, Duration::from_millis);
+        Self::with_limits(wait, MAX_STALE, MAX_IDLE_ENTRIES, MAX_IDLE_BYTES)
     }
 }
 
@@ -147,29 +176,16 @@ fn lock(inner: &Inner) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
 }
 
 fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
-    let expired: Vec<String> = slots
-        .iter()
-        .filter(|(_, slot)| {
-            slot.idle()
-                && slot
-                    .held
-                    .as_ref()
-                    .is_none_or(|held| held.at.elapsed() >= inner.expiry)
-        })
-        .map(|(key, _)| key.clone())
-        .collect();
-    for key in expired {
-        slots.remove(&key);
-    }
+    slots.retain(|_, slot| {
+        let kept = slot.held.as_ref();
+        !slot.idle() || kept.is_some_and(|held| held.at.elapsed() < inner.expiry)
+    });
     let mut idle: Vec<(Instant, String, usize)> = slots
         .iter()
         .filter(|(_, slot)| slot.idle())
         .map(|(key, slot)| (slot.used, key.clone(), slot.size()))
         .collect();
     let (mut count, mut bytes) = (idle.len(), idle.iter().map(|row| row.2).sum::<usize>());
-    if count <= inner.entries && bytes <= inner.bytes {
-        return;
-    }
     idle.sort();
     for (_, key, size) in idle {
         if count <= inner.entries && bytes <= inner.bytes {
@@ -182,53 +198,73 @@ fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
 }
 
 fn start(inner: &Arc<Inner>, key: &str, source: &Arc<Source>, slot: &mut Slot, covers: u64) {
-    let revision = (source.revision)();
-    slot.flight = Some(Flight { covers, revision });
+    let began = Instant::now();
+    slot.flights.push(Flight {
+        covers,
+        began,
+        revision: (source.revision)(),
+    });
     let (inner, key, source) = (inner.clone(), key.to_owned(), source.clone());
-    tokio::task::spawn_blocking(move || run(&inner, &key, &source, covers, revision));
+    tokio::task::spawn_blocking(move || run(&inner, &key, &source, covers, began));
 }
 
-fn run(
-    inner: &Arc<Inner>,
-    key: &str,
-    source: &Arc<Source>,
-    mut covers: u64,
-    mut revision: Option<i64>,
-) {
+fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: Instant) {
     loop {
-        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (source.build)()))
-            .unwrap_or_else(|_| {
-                Err((
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"error": "the view build panicked"}),
-                ))
-            });
-        let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (source.revision)()))
-            .ok()
-            .flatten();
+        let known = lock(inner)
+            .get(key)
+            .and_then(|slot| slot.held.as_ref())
+            .map(|held| (held.answer.clone(), held.made));
+        let fresh = known
+            .as_ref()
+            .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
+        let guarded = std::panic::AssertUnwindSafe(|| {
+            (source.build)(fresh.map(|(held, _)| held.tag.as_str()))
+        });
+        let built = std::panic::catch_unwind(guarded)
+            .unwrap_or_else(|_| Err(broken("the view build panicked")));
+        let next = Instant::now();
+        let revision = (source.revision)();
         let mut slots = lock(inner);
         let Some(slot) = slots.get_mut(key) else {
             return;
         };
-        match built {
-            Ok(ready) => {
-                slot.held = Some(Held {
-                    revision,
-                    at: Instant::now(),
-                    answer: Arc::new(ready),
-                    covers,
-                });
-                slot.failure = None;
+        let answer = match built {
+            Ok(Some(ready)) => Ok((Arc::new(ready), Instant::now())),
+            Ok(None) => known.ok_or_else(|| broken("the view build ended without an answer")),
+            Err(failure) => Err(failure),
+        };
+        slot.flights.retain(|flight| flight.covers != covers);
+        if covers > slot.finished {
+            slot.finished = covers;
+            match answer {
+                Ok((answer, made)) => {
+                    let at = Instant::now();
+                    let same = slot
+                        .held
+                        .as_ref()
+                        .filter(|held| held.answer.tag == answer.tag);
+                    slot.held = Some(Held {
+                        began,
+                        at,
+                        made,
+                        changed: same.map_or(at, |held| held.changed),
+                        answer,
+                        covers,
+                    });
+                    slot.failure = None;
+                }
+                Err(failure) => slot.failure = Some((covers, failure)),
             }
-            Err(failure) => slot.failure = Some((covers, failure)),
         }
-        slot.finished = covers;
-        slot.flight = None;
-        let more = slot.requested > covers;
+        let coming = slot.flights.iter().map(|flight| flight.covers).max();
+        let more = slot.requested > slot.finished.max(coming.unwrap_or(0));
         if more {
-            covers = slot.requested;
-            revision = next;
-            slot.flight = Some(Flight { covers, revision });
+            (covers, began) = (slot.requested, next);
+            slot.flights.push(Flight {
+                covers,
+                began,
+                revision,
+            });
         }
         slot.done.send_modify(|count| *count += 1);
         if !more {
@@ -254,217 +290,182 @@ impl Drop for Waiting<'_> {
     }
 }
 
+struct Reader<'a> {
+    actor: &'a str,
+    known: Option<&'a str>,
+    after: Option<&'a str>,
+    patience: Wait,
+}
+
 impl Views {
     fn with_limits(wait: Duration, expiry: Duration, entries: usize, bytes: usize) -> Self {
-        Self::with_cold(wait, COLD_WAIT, expiry, entries, bytes)
-    }
-
-    fn with_cold(
-        wait: Duration,
-        cold: Duration,
-        expiry: Duration,
-        entries: usize,
-        bytes: usize,
-    ) -> Self {
         Self(Arc::new(Inner {
             slots: Mutex::default(),
+            writes: Mutex::default(),
+            wake: Default::default(),
             wait,
-            cold,
+            drawn: wait.max(DRAWN_WAIT),
+            cold: COLD_WAIT,
             expiry,
             entries,
             bytes,
         }))
     }
 
+    pub(super) fn wrote(&self, actor: &str) {
+        let mut writes = self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
+        writes.retain(|_, at| at.elapsed() < 2 * self.0.expiry);
+        writes.insert(actor.to_owned(), Instant::now());
+    }
+
+    pub(super) fn writing(&self, actor: &str) {
+        self.wrote(actor);
+        let mut writes = self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
+        writes.insert(actor.to_owned(), Instant::now() + UNFINISHED);
+    }
+
+    pub(super) fn announce(&self, actor: &str) {
+        self.wrote(actor);
+        self.0.wake.notify_one();
+    }
+
     async fn read(
         &self,
         key: &str,
-        seen: Option<i64>,
+        reader: Reader<'_>,
         source: Arc<Source>,
-        patience: Wait,
     ) -> Result<(Arc<Ready>, bool), Failure> {
         let inner = &self.0;
-        let (ticket, mut changed, stale) =
-            {
-                let mut slots = lock(inner);
-                if !slots.contains_key(key) {
-                    trim(inner, &mut slots);
-                }
-                let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
-                slot.used = Instant::now();
-                if let Some(held) = slot.held.as_ref().filter(|held| {
-                    seen.is_some() && held.revision == seen && held.at.elapsed() < FRESH
-                }) {
-                    return Ok((held.answer.clone(), false));
-                }
-                let stale = slot
-                    .held
-                    .as_ref()
-                    .filter(|held| patience != Wait::Fresh && held.at.elapsed() < inner.expiry)
-                    .map(|held| held.answer.clone());
-                let ticket = match &slot.flight {
-                    Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
-                    _ => {
-                        slot.requested += 1;
-                        slot.requested
-                    }
+        let Reader {
+            actor,
+            known,
+            after,
+            patience,
+        } = reader;
+        let floor = {
+            let writes = inner.writes.lock().unwrap_or_else(|e| e.into_inner());
+            writes.get(actor).copied()
+        };
+        let seen = (source.revision)();
+        let drawn = known.is_some() && patience != Wait::Fresh;
+        let (ticket, floor, mut changed) = {
+            let mut slots = lock(inner);
+            let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
+            let shown = shown.map(|held| held.changed);
+            let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
+            let floor = floor.max(slot.opened.max(shown).filter(|_| !drawn));
+            let covering = slot.flights.iter().find(|flight| {
+                patience != Wait::Fresh
+                    && seen.is_some()
+                    && flight.revision >= seen
+                    && Some(flight.began) >= floor
+                    && !flight.hung(inner.expiry)
+            });
+            let ticket = covering.map_or(slot.requested + 1, |flight| flight.covers);
+            if covering.is_none() {
+                slot.requested = ticket;
+                let mut live = slot
+                    .flights
+                    .iter()
+                    .filter(|flight| !flight.hung(inner.expiry));
+                let behind = match (live.next(), live.next()) {
+                    (None, _) => true,
+                    (Some(flight), None) => drawn || Some(flight.began) < floor,
+                    _ => false,
                 };
-                if slot.flight.is_none() {
+                if behind && slot.flights.len() < MAX_FLIGHTS {
                     start(inner, key, &source, slot, ticket);
                 }
-                slot.waiters += 1;
-                (ticket, slot.done.subscribe(), stale)
-            };
+            }
+            if drawn && patience == Wait::Held {
+                slot.page = Some((Instant::now(), source.clone()));
+            }
+            slot.waiters += 1;
+            (ticket, floor, slot.done.subscribe())
+        };
         let _waiting = Waiting { inner, key };
-        let wait = async {
-            loop {
-                {
-                    let slots = lock(inner);
-                    if let Some(slot) = slots.get(key).filter(|slot| slot.finished >= ticket) {
-                        return slot.outcome(ticket);
+        let asked = Instant::now();
+        let deadline = asked + if drawn { inner.drawn } else { inner.wait };
+        let cold = (patience == Wait::Bounded).then(|| deadline.max(asked + inner.cold));
+        loop {
+            let late = Instant::now() >= deadline;
+            {
+                let slots = lock(inner);
+                if let Some(slot) = slots.get(key) {
+                    if slot.finished >= ticket {
+                        return slot.outcome(ticket).map(|answer| (answer, false));
+                    }
+                    if let Some(held) = slot.usable(floor, inner.expiry)
+                        && patience != Wait::Fresh
+                        && late
+                    {
+                        return Ok((held.clone(), true));
                     }
                 }
-                if changed.changed().await.is_err() {
-                    return Err((
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        json!({"error": "the view entry was dropped"}),
-                    ));
-                }
             }
-        };
-        match stale {
-            Some(held) => Ok(tokio::time::timeout(inner.wait, wait)
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .map_or((held, true), |answer| (answer, false))),
-            None if patience == Wait::Bounded => tokio::time::timeout(inner.cold, wait)
-                .await
-                .unwrap_or_else(|_| Err(still_building()))
-                .map(|answer| (answer, false)),
-            None => wait.await.map(|answer| (answer, false)),
+            let ended = match (late, cold) {
+                (true, Some(cold)) if Instant::now() >= cold => return Err(still_building()),
+                (true, None) => changed.changed().await,
+                (_, cold) => {
+                    let until = cold.filter(|_| late).unwrap_or(deadline);
+                    match tokio::time::timeout_at(until.into(), changed.changed()).await {
+                        Ok(ended) => ended,
+                        Err(_) => continue,
+                    }
+                }
+            };
+            ended.map_err(|_| broken("the view entry was dropped"))?;
         }
     }
-}
-
-fn still_building() -> Failure {
-    (
-        StatusCode::SERVICE_UNAVAILABLE,
-        json!({"building": true, "error": "The board is still being prepared; it is read again shortly."}),
-    )
-}
-
-pub(super) fn building(status: StatusCode, body: &Value) -> bool {
-    status == StatusCode::SERVICE_UNAVAILABLE && body["building"] == true
-}
-
-fn ready(
-    app: &Arc<App>,
-    actor: &Actor,
-    selection: &Selection,
-    kind: &str,
-    screen: &ScreenHeaders,
-) -> crate::workspace::Result<Ready> {
-    let (tag, raw) = match build(app, actor, selection, kind, None, screen)? {
-        Prepared::Json { tag, value } => (tag, serde_json::to_vec(&value)?),
-        Prepared::NotModified { .. } => {
-            return Err("a view built without a tag answered 304".into());
-        }
-    };
-    Ready::new(tag, raw).map_err(|(_, body)| body.to_string().into())
 }
 
 pub(super) async fn read(
     app: &Arc<App>,
     actor: &Actor,
-    selection: &Selection,
     kind: &'static str,
-    screen: Option<ScreenHeaders>,
+    known: Option<&str>,
+    screen: ScreenHeaders,
     patience: Wait,
-) -> std::result::Result<(Arc<Ready>, bool), (StatusCode, Json<Value>)> {
-    let screen = screen.unwrap_or_default();
-    let key = format!("{:?}{}{kind}{}", app.started, actor.0, screen.key());
-    let seen = app.revision();
-    let source = {
-        let (app, actor, selection) = (app.clone(), actor.clone(), selection.clone());
-        let revision = app.clone();
-        Arc::new(Source {
-            revision: Box::new(move || revision.revision()),
-            build: Box::new(move || {
-                ready(&app, &actor, &selection, kind, &screen)
-                    .map_err(|e| super::failure(e.as_ref()))
-            }),
-        })
+) -> Result<(Arc<Ready>, bool), Failure> {
+    let revision = app.clone();
+    let (builder, viewer) = (app.clone(), actor.clone());
+    let key = match &screen.scope {
+        Some(_) => format!("{kind} {}{}", actor.0, screen.key()),
+        None => format!("{kind} {}", actor.0),
     };
-    app.views
-        .read(&key, seen, source, patience)
-        .await
-        .map_err(|(status, body)| (status, Json(body)))
+    let source = Arc::new(Source {
+        revision: Box::new(move || revision.revision()),
+        build: Box::new(move |known| {
+            build(
+                &builder,
+                &viewer,
+                &Selection::default(),
+                kind,
+                known,
+                &screen,
+            )
+            .and_then(|(tag, view)| view.map(|view| Ready::new(tag, &view)).transpose())
+            .map_err(|e| super::failure(e.as_ref()))
+        }),
+    });
+    let first = format!("first {}", actor.0);
+    let reader = Reader {
+        actor: &actor.0,
+        known,
+        after: (kind == "board").then_some(&first),
+        patience,
+    };
+    app.views.read(&key, reader, source).await
+}
+
+pub(super) fn refuse((status, body): Failure) -> (StatusCode, Json<Value>) {
+    (status, Json(body))
 }
 
 #[cfg(test)]
 #[path = "views_tests.rs"]
 mod tests;
 
-pub(super) fn respond(
-    ready: &Ready,
-    known: Option<&axum::http::HeaderValue>,
-    headers: &axum::http::HeaderMap,
-) -> Response {
-    let vary = format!("{VARY}, Accept-Encoding");
-    if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&ready.tag))) {
-        return (
-            StatusCode::NOT_MODIFIED,
-            [("etag", ready.tag.clone()), ("vary", vary)],
-        )
-            .into_response();
-    }
-    let gzip = headers
-        .get_all("accept-encoding")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .any(|coding| {
-            let mut parts = coding.split(';');
-            parts
-                .next()
-                .is_some_and(|name| name.trim().eq_ignore_ascii_case("gzip"))
-                && parts.all(|param| {
-                    param
-                        .trim()
-                        .strip_prefix("q=")
-                        .and_then(|q| q.trim().parse::<f32>().ok())
-                        .is_none_or(|q| q > 0.0)
-                })
-        });
-    let body = if gzip {
-        ready.gzip.clone()
-    } else {
-        match ready.raw() {
-            Ok(raw) => raw.into(),
-            Err(e) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"error": e.to_string()})),
-                )
-                    .into_response();
-            }
-        }
-    };
-    let mut response = (
-        [
-            ("content-type", "application/json".to_owned()),
-            ("etag", ready.tag.clone()),
-            ("vary", vary),
-        ],
-        body,
-    )
-        .into_response();
-    if gzip {
-        response.headers_mut().insert(
-            axum::http::header::CONTENT_ENCODING,
-            axum::http::HeaderValue::from_static("gzip"),
-        );
-    }
-    response
-}
+#[cfg(test)]
+#[path = "views_bounded_tests.rs"]
+mod bounded_tests;

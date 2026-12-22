@@ -2,6 +2,8 @@ use serde_json::Value;
 
 pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected: Option<&str>) {
     use std::collections::BTreeSet;
+    let linked = super::linked::linked_tasks(value, selected);
+    let named = labels(value);
     let board = value["boards"]["list"]
         .as_array()
         .into_iter()
@@ -44,13 +46,14 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
             rows.retain(|row| keep(row));
         }
     };
-    let tasks: BTreeSet<String> = value["threads"]
+    let mut tasks: BTreeSet<String> = value["threads"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|thread| within(thread, "id") && thread["target"]["kind"] == "task")
         .filter_map(|thread| thread["target"]["id"].as_str().map(str::to_owned))
         .collect();
+    tasks.extend(linked.iter().cloned());
     keep(&mut value["threads"], &|row| {
         within(row, "id") || attention(row)
     });
@@ -101,7 +104,7 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
                 .is_some_and(|id| goals.contains(id))
                 && let Some(work) = goal.get_mut("work").and_then(Value::as_array_mut)
             {
-                work.clear();
+                work.retain(|row| row["task"].as_str().is_some_and(|id| linked.contains(id)));
             }
         }
     }
@@ -111,7 +114,99 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
         row.insert("grants".into(), Value::Array(vec![]));
         row.insert("scope".into(), Value::String(scope.to_owned()));
     }
+    value["labels"] = elsewhere(named, value);
     finished_detail(value, selected);
+}
+
+fn labels(value: &Value) -> Value {
+    use std::collections::{BTreeMap, BTreeSet};
+    let rows = |rows: &'_ Value| rows.as_array().cloned().unwrap_or_default();
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let mut boards = BTreeMap::new();
+    for board in rows(&value["boards"]["list"]) {
+        for id in rows(&board["threads"]) {
+            boards
+                .entry(text(&id))
+                .or_insert_with(|| board["key"].clone());
+        }
+    }
+    let frames: BTreeMap<String, Value> = rows(&value["frames"])
+        .iter()
+        .map(|frame| (text(&frame["id"]), frame["title"].clone()))
+        .collect();
+    let mut opening: BTreeMap<String, String> = BTreeMap::new();
+    for comment in value["comments"].as_array().into_iter().flatten() {
+        if comment["landing_review"].as_bool() != Some(true) {
+            opening.entry(text(&comment["thread"])).or_insert_with(|| {
+                let words: Vec<&str> = comment["body"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .collect();
+                words.join(" ").chars().take(95).collect()
+            });
+        }
+    }
+    let mut open = BTreeSet::new();
+    let mut threads = Vec::new();
+    for thread in value["threads"].as_array().into_iter().flatten() {
+        let id = text(&thread["id"]);
+        let frame = frames.get(&text(&thread["interpretation"]["frame"]));
+        let task = &thread["target"]["id"];
+        if frame.is_none() && thread["target"]["kind"] == "task" && *task == thread["id"] {
+            open.insert(id);
+            continue;
+        }
+        let title = frame
+            .cloned()
+            .unwrap_or_else(|| Value::String(opening.get(&id).cloned().unwrap_or_default()));
+        let mut row = serde_json::json!({"id": id, "title": title});
+        if let Some(board) = boards.get(&id) {
+            row["board"] = board.clone();
+        }
+        if thread["target"]["kind"] == "task" {
+            row["task"] = task.clone();
+        }
+        threads.push(row);
+    }
+    let tasks: Vec<Value> = value["journal"]["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|task| {
+            let id = text(&task["id"]);
+            let title = task["revisions"].as_array().and_then(|rows| rows.last());
+            let mut row = serde_json::json!({"id": id, "mission": task["mission"], "title": title.map(|last| last["title"].clone())});
+            if open.contains(&id) {
+                row["open"] = Value::Bool(true);
+            }
+            row
+        })
+        .collect();
+    serde_json::json!({"threads": threads, "tasks": tasks})
+}
+
+fn elsewhere(mut labels: Value, value: &Value) -> Value {
+    let held = |rows: &Value| -> std::collections::BTreeSet<String> {
+        rows.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["id"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let (threads, tasks) = (held(&value["threads"]), held(&value["journal"]["tasks"]));
+    for list in ["threads", "tasks"] {
+        if let Some(rows) = labels[list].as_array_mut() {
+            rows.retain(|row| {
+                let id = row["id"].as_str().unwrap_or_default();
+                match list {
+                    "threads" => !threads.contains(id),
+                    _ => !tasks.contains(id) || (row["open"] == true && !threads.contains(id)),
+                }
+            });
+        }
+    }
+    labels
 }
 
 fn finished_detail(value: &mut Value, selected: Option<&str>) {
@@ -142,7 +237,7 @@ fn finished_detail(value: &mut Value, selected: Option<&str>) {
         for (index, comment) in comments.iter().enumerate() {
             let thread = comment["thread"].as_str().unwrap_or_default();
             if folded.contains(thread) {
-                if comment["actor"] != "controller" {
+                if comment["landing_review"].is_null() {
                     last.insert(thread.to_owned(), index);
                 }
                 if comment["actor"] == "commander" {

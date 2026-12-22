@@ -127,6 +127,17 @@ fn arrival_block_reason(main: &Result<String>, block: &Value) -> Option<String> 
     }
 }
 
+fn arrival_authority(db: &Connection, actor: &str, work: &Work) -> Result<()> {
+    super::super::authority::find(
+        db,
+        actor,
+        Some(&format!("task:{}", work.task)),
+        super::super::generated::Capability::Manage,
+    )?
+    .ok_or("Arrival requires task management authority")?;
+    Ok(())
+}
+
 struct ArrivalCheck<'a> {
     actor: &'a str,
     checkout: &'a Path,
@@ -272,6 +283,7 @@ fn tick(
         }
         out
     };
+    let mut withdrawn = Vec::new();
     for (task, report) in olds {
         if seen.contains(&(task.clone(), report.clone())) {
             continue;
@@ -281,6 +293,12 @@ fn tick(
             params![task, report],
             |r| r.get(0),
         )?;
+        if serial
+            && !fenced
+            && checks::orphaned(&tx, &task, &report, &mut candidates, &mut withdrawn)?
+        {
+            continue;
+        }
         if fenced || (!serial && root.join("landing-install.json").exists()) {
             tx.commit()?;
             return Err(
@@ -319,27 +337,22 @@ fn tick(
         let arrival = super::arrival::required(root)?;
         let main = super::notice::Main::new();
         let mut blockers = std::collections::BTreeMap::new();
-        let holds =
-            checks::select(
-                &tx,
-                &mut candidates,
-                held || installing,
-                |work, check| match pass
+        let waiting = candidates.clone();
+        let mut visited = std::collections::BTreeSet::new();
+        let holds = checks::select(
+            &tx,
+            &mut candidates,
+            held || installing,
+            checks::single_lane()?,
+            |work, check| {
+                visited.insert(work.report.clone());
+                match pass
                     .priority(Some(&tx), root, &actor, work, check)
                     .and_then(|rank| {
                         if !arrival || matches!(rank, checks::Priority::Parked(_)) {
                             return Ok(rank);
                         }
-                        if super::super::authority::find(
-                            &tx,
-                            &actor,
-                            Some(&format!("task:{}", work.task)),
-                            super::super::generated::Capability::Manage,
-                        )?
-                        .is_none()
-                        {
-                            return Err("Arrival requires task management authority".into());
-                        }
+                        arrival_authority(&tx, &actor, work)?;
                         if let Some(block) = super::arrival::stage(
                             &tx,
                             root,
@@ -358,9 +371,39 @@ fn tick(
                             .push(format!("Queue report {} held. {error}", work.report));
                         checks::Priority::Parked(None)
                     }
-                },
-            )?;
+                }
+            },
+        )?;
         pass.reasons.extend(holds);
+        for (_, work) in waiting.iter().filter(|(_, work)| {
+            arrival
+                && !visited.contains(&work.report)
+                && !candidates
+                    .iter()
+                    .any(|(_, owner)| owner.report == work.report)
+        }) {
+            let next = arrival_authority(&tx, &actor, work).and_then(|()| {
+                let check = checks::snapshot(&tx, work)?;
+                if check["publishing"] == true {
+                    return Ok(None);
+                }
+                let rank = pass.priority(None, root, &actor, work, &check)?;
+                if matches!(rank, checks::Priority::Parked(_)) {
+                    return Ok(None);
+                }
+                let base = super::notice::fetched(&main).ok();
+                super::arrival::off_lane(&tx, root, &checkout, work, base)
+            });
+            match next {
+                Ok(Some(block)) => {
+                    blockers.insert(work.report.clone(), (work.clone(), block));
+                }
+                Ok(None) => (),
+                Err(error) => pass
+                    .reasons
+                    .push(format!("Queue report {} held. {error}", work.report)),
+            }
+        }
         for (work, block) in blockers.into_values() {
             let Some(check) = checked else {
                 tx.rollback()?;
@@ -383,6 +426,7 @@ fn tick(
         }
     }
     tx.commit()?;
+    checks::stop_withdrawn(&db, root, withdrawn, &mut pass)?;
     for (_, work) in candidates {
         let result = step(root, provider, key, &actor, &work, serial, &mut pass);
         if let Err(error) = result {
@@ -391,6 +435,9 @@ fn tick(
             }
             pass.reasons
                 .push(format!("Queue report {} held. {error}", work.report));
+        }
+        if serial && super::step::merging(root) {
+            break;
         }
     }
     if serial {

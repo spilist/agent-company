@@ -257,6 +257,14 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Commission is absent or already revoked".into());
             }
             db.execute("UPDATE workspace_threads SET session=NULL,generation=generation+1 WHERE route_role='main'",[])?;
+            let session: Option<String> = db.query_row(
+                "SELECT session FROM workspace_commissions WHERE id=?1",
+                [commission],
+                |row| row.get(0),
+            )?;
+            if let Some(session) = session {
+                super::authority::retire_if_ended(db, &session)?;
+            }
             Ok(json!({"commission":commission,"revoked_at":at,"reason":reason}))
         }
         _ => Err("A lifecycle operation is required".into()),

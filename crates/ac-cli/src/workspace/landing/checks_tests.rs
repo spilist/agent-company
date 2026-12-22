@@ -1,11 +1,20 @@
 use super::*;
 use serde_json::json;
 
-fn ordinary(_: &Work, check: &Value) -> Priority {
+pub(super) fn ordinary(_: &Work, check: &Value) -> Priority {
     Priority::Eligible(default_rank(check))
 }
 
-fn queue(names: &[&str]) -> Vec<(String, Work)> {
+fn select(
+    db: &Connection,
+    candidates: &mut Vec<(String, Work)>,
+    guarded: bool,
+    priority: impl FnMut(&Work, &Value) -> Priority,
+) -> Result<Vec<String>> {
+    super::select(db, candidates, guarded, true, priority)
+}
+
+pub(super) fn queue(names: &[&str]) -> Vec<(String, Work)> {
     names
         .iter()
         .map(|name| {
@@ -21,7 +30,7 @@ fn queue(names: &[&str]) -> Vec<(String, Work)> {
         .collect()
 }
 
-fn deliver(db: &Connection, names: &[&str]) -> Vec<(String, Work)> {
+pub(super) fn deliver(db: &Connection, names: &[&str]) -> Vec<(String, Work)> {
     let items = queue(names);
     for (_, work) in &items {
         db.execute("INSERT INTO journal(key) VALUES(?1)", [&work.report])
@@ -30,7 +39,7 @@ fn deliver(db: &Connection, names: &[&str]) -> Vec<(String, Work)> {
     items
 }
 
-fn open() -> (tempfile::TempDir, Connection) {
+pub(super) fn open() -> (tempfile::TempDir, Connection) {
     let dir = tempfile::tempdir().unwrap();
     let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
     db.execute_batch(
@@ -43,6 +52,42 @@ fn open() -> (tempfile::TempDir, Connection) {
     prepare_turns(&db).unwrap();
     prepare(&db).unwrap();
     (dir, db)
+}
+
+#[test]
+fn uncertain_publication_keeps_its_lane_on_preflight_failure() {
+    let (_dir, db) = open();
+    let work = deliver(&db, &["first"])[0].1.clone();
+    claim(&db, &work).unwrap();
+    yield_if_unstarted(&db, &work).unwrap();
+    assert!(snapshot(&db, &work).unwrap().is_null());
+    claim(&db, &work).unwrap();
+    bind(&db, &work, &"a".repeat(40), &"b".repeat(40)).unwrap();
+    yield_if_unstarted(&db, &work).unwrap();
+    assert_eq!(snapshot(&db, &work).unwrap()["publishing"], true);
+    db.execute(
+        "UPDATE landing_checks SET snapshot='{\"publishing\":true}' WHERE report=?1",
+        [&work.report],
+    )
+    .unwrap();
+    yield_if_unstarted(&db, &work).unwrap();
+    assert_eq!(snapshot(&db, &work).unwrap()["publishing"], true);
+}
+
+#[test]
+fn report_base_binding_survives_a_reopened_database() {
+    let (dir, db) = open();
+    let work = deliver(&db, &["first"])[0].1.clone();
+    let base = "a".repeat(40);
+    let head = "b".repeat(40);
+    claim(&db, &work).unwrap();
+    bind(&db, &work, &base, &head).unwrap();
+    drop(db);
+    let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
+    yield_lane(&db, &work).unwrap();
+    claim(&db, &work).unwrap();
+    assert!(bind(&db, &work, &base, &"c".repeat(40)).is_err());
+    bind(&db, &work, &base, &head).unwrap();
 }
 
 #[test]
@@ -303,7 +348,7 @@ fn only_a_current_answer_gets_one_recheck_before_fresh_reports() {
         let saved = snapshot(&db, &chosen).unwrap();
         assert_eq!(saved["publishing"], true);
         if chosen.report == work.report {
-            assert_eq!(saved, json!({"publishing":true}));
+            assert_eq!(saved, json!({"publishing":true,"claim_version":1}));
         }
         record(&db, &chosen, &json!({"terminal_hold":true})).unwrap();
         chosen.report
@@ -326,4 +371,126 @@ fn only_a_current_answer_gets_one_recheck_before_fresh_reports() {
     assert_eq!(turn(answered.clone(), base, "fifth"), "report");
     assert_eq!(attempts(&db, &work.report), 3);
     assert_eq!(turn(answered, base, "fifth"), "fifth-report");
+}
+
+#[test]
+fn probe_completed_review_wait_allows_another_report() {
+    let (_dir, db) = open();
+    let mut initial = deliver(&db, &["first", "second"]);
+    select(&db, &mut initial, false, ordinary).unwrap();
+    let first = initial.remove(0).1;
+    record(
+        &db,
+        &first,
+        &json!({"action":"wait","flight":true,"review_request":"complete review awaits main"}),
+    )
+    .unwrap();
+    let mut next = queue(&["first", "second"]);
+    select(&db, &mut next, false, ordinary).unwrap();
+    assert_eq!(next[0].1.report, "first-report");
+    yield_lane(&db, &first).unwrap();
+    let (mut view, mut check) = manual::tests::parked_choice(false);
+    view["comments"] = json!([]);
+    check["review_wait"] = json!(true);
+    let work = Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: "a".repeat(40),
+    };
+    db.execute("INSERT INTO journal(key) VALUES('report')", [])
+        .unwrap();
+    claim(&db, &work).unwrap();
+    bind(
+        &db,
+        &work,
+        check["base"].as_str().unwrap(),
+        check["head"].as_str().unwrap(),
+    )
+    .unwrap();
+    confirm(
+        &db,
+        &work,
+        check["base"].as_str().unwrap(),
+        check["head"].as_str().unwrap(),
+    )
+    .unwrap();
+    record(
+        &db,
+        &work,
+        &json!({"check":check,"observed_publication":{"head":check["head"],"base":check["base"]}}),
+    )
+    .unwrap();
+    let pass = Pass::default();
+    pass.main
+        .set(Ok(check["base"].as_str().unwrap().into()))
+        .unwrap();
+    for (verdict, amended, tried, wakes) in [
+        ("pass", json!(null), json!(null), true),
+        ("blocker", json!(null), json!(7), true),
+        ("pass", json!(null), json!(9), false),
+        ("unknown", json!(null), json!(7), false),
+        ("pass", json!({}), json!(7), false),
+    ] {
+        let (mut view, mut check) = (view.clone(), check.clone());
+        check["decided"] = tried;
+        view["comments"] = json!([{"thread":"task","report":"report","landing_review":true,
+            "main_at_write":true,"sequence":9,"amended":amended,
+            "body":json!({"review":{"reference":"other","observation":"reply"},"verdict":verdict}).to_string()}]);
+        let status = pass.status(&view, &work, &check).unwrap().unwrap();
+        assert_eq!(
+            (status.clear, status.needs_main),
+            (wakes, !wakes),
+            "{verdict}"
+        );
+    }
+    pass.view.set(Ok(view)).unwrap();
+    let mut items = queue(&["second"]);
+    items.push((String::new(), work));
+    select(&db, &mut items, false, |w, c| {
+        pass.priority(Some(&db), _dir.path(), "main", w, c).unwrap()
+    })
+    .unwrap();
+    assert_eq!(items[0].1.report, "second-report");
+}
+
+#[test]
+fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect() {
+    let (dir, db) = open();
+    let work = deliver(&db, &["first", "second", "third"])[0].1.clone();
+    claim(&db, &work).unwrap();
+    bind(&db, &work, &"a".repeat(40), &"b".repeat(40)).unwrap();
+    drop(db);
+    let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
+    for legacy in [false, true] {
+        if legacy {
+            db.execute(
+                "UPDATE landing_checks SET snapshot=?1",
+                [json!({"publishing":true,"ready":false}).to_string()],
+            )
+            .unwrap();
+        }
+        let before = snapshot(&db, &work).unwrap();
+        assert!(stale_unresolved(&db, &work).unwrap());
+        let mut other = queue(&["second"]);
+        let holds = select(&db, &mut other, false, ordinary).unwrap();
+        assert!(other.is_empty() && holds[0].contains("first-report"));
+        let mut other = queue(&["second", "third"]);
+        super::select(&db, &mut other, false, false, ordinary).unwrap();
+        assert_eq!(other.len(), 1);
+        yield_lane(&db, &other[0].1).unwrap();
+        for outcome in [
+            json!({"terminal_hold":true}),
+            json!({"action":"retry"}),
+            json!({"check":{"ready":false}}),
+            json!({"action":"retry","ci":"pending","observed_publication":before["binding"]}),
+            json!({"terminal_hold":true,"observed_publication":{"head":"other","base":"different"}}),
+        ] {
+            assert!(record(&db, &work, &outcome).is_err());
+            assert_eq!(snapshot(&db, &work).unwrap(), before);
+        }
+        let mut candidates = queue(&["first", "second"]);
+        select(&db, &mut candidates, false, |_, _| Priority::Parked(None)).unwrap();
+        assert_eq!(candidates[0].1.report, work.report);
+        assert_eq!(snapshot(&db, &work).unwrap(), before);
+    }
 }

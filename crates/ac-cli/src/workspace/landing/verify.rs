@@ -211,6 +211,66 @@ fn require_success(
     Ok(())
 }
 
+pub(in crate::workspace::landing) enum Stop {
+    Unlisted,
+    Cancelled,
+    Ended(Value),
+}
+
+pub(in crate::workspace::landing) fn stop(gh: &GitHub, branch: &str, sha: &str) -> Result<Stop> {
+    let path =
+        format!("actions/workflows/verify.yml/runs?event=pull_request&head_sha={sha}&per_page=100");
+    let runs = get(gh, &path)?;
+    let Some(run) = rows(&runs, "workflow_runs")?
+        .iter()
+        .find(|run| run["head_sha"] == sha && run["head_branch"] == branch)
+    else {
+        return Ok(Stop::Unlisted);
+    };
+    let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;
+    if run["status"] == "completed" {
+        return Ok(Stop::Ended(serde_json::json!({
+            "run_id":id.to_string(),"run_attempt":run["run_attempt"]
+        })));
+    }
+    gh.cancel(id)?;
+    Ok(Stop::Cancelled)
+}
+
+pub(super) fn judged(
+    gh: &GitHub,
+    git: &Path,
+    (task, report): (&str, &str),
+    (number, head): (u64, &str),
+    pr: &Value,
+    view: &Value,
+    error: &(dyn std::error::Error + 'static),
+) -> Result<Option<Value>> {
+    let facts = super::ci_facts(error);
+    let pending = facts.as_ref().is_some_and(|f| f["ci"] == "pending");
+    if pending {
+        super::super::absence::reset(git, task)?;
+    }
+    let review = match super::receipt(gh, number, head, pr) {
+        Ok(review) => review,
+        Err(error) if facts.is_some() && !pending && !super::review_pending(&*error) => {
+            return Err(error);
+        }
+        Err(_) => return Ok(None),
+    };
+    let (verdict, detail) = review.verdict(view, task, report);
+    if verdict == "blocker" {
+        return Err(super::Blocker(detail).into());
+    }
+    Ok(facts
+        .filter(|_| pending && verdict == "unknown")
+        .map(|mut facts| {
+            facts["review_request"] = serde_json::json!(detail);
+            facts["hold_reason"] = serde_json::json!(error.to_string());
+            facts
+        }))
+}
+
 pub(super) fn verify(
     gh: &GitHub,
     sha: &str,

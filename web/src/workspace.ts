@@ -20,7 +20,7 @@ export function outcomeSummary(data: Pick<Workspace, 'message_outcomes'>, id: st
   return outcomes.length ? [...new Set(outcomes.map(o => outcomeLabel(o.kind)))].join(' · ') : outcomeLabel('none');
 }
 export function outcomeText(data: Workspace, kind: string, reference: string) {
-  return kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
+  return kind === 'work' ? parentTitle(data, { kind: 'task', id: reference }) : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
 }
 export const isControllerNotice = (comment: Pick<Comment, 'actor' | 'id'>) => comment.actor === 'controller' && (comment.id.startsWith('premortem-') || comment.id.startsWith('duty-occurrence-'));
 export const attachments = (images: ImageRef[]) => images.length ? {
@@ -121,7 +121,7 @@ export interface HomeMainReceiver { session: string; receiver: string; label: st
 export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null }
 export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null }
 export interface Workspace {
-  amendment_cursors?: Record<string, string>;
+  labels?: Labels; amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
   screen_pending?: boolean;
   message_state?: { thread: string; readers: { session: string; comments: string[] }[]; uncovered: string[]; recent: string[] };
@@ -156,7 +156,9 @@ export interface Workspace {
 }
 /** The rows that a list of decisions and the menu of boards read. The full board carries them,
 and so does the first read of a phone, which carries nothing else. */
+export interface Labels { threads: { id: string; title: string; board?: string; task?: string }[]; tasks: { id: string; mission: string; title: string; open?: true }[] }
 export interface Listing {
+  labels?: Labels;
   goal_proposals?: Pick<OwedReply, 'thread' | 'comment' | 'session' | 'goal_proposal'>[];
   owed_replies?: OwedReply[];
   actor: string; overlord?: string | null;
@@ -207,11 +209,12 @@ const rowsById = <T extends Record<string, unknown>>(oldRows: T[], newRows: T[],
   }
   return merged;
 };
-const keptSummary = (before: Record<string, unknown>, row: Record<string, unknown>) => {
-  if (row.summary_preview === true && typeof before.summary === 'string' && typeof row.summary === 'string' && before.summary.startsWith(row.summary)) {
+const keptSummary = (before: Record<string, unknown>, row: Record<string, unknown>, incoming?: Record<string, unknown>) => {
+  if (incoming?.cut === true && !before.cut) return before; if (incoming && !incoming.cut) delete row.cut;
+  if (row.summary_preview === true && typeof before.summary === 'string' && typeof row.summary === 'string' && before.summary.startsWith(row.summary.replace(/…$/, ''))) {
     row = { ...row, summary: before.summary };
   }
-  if (row.body_preview === true && typeof before.body === 'string' && typeof row.body === 'string' && before.body.startsWith(row.body)) {
+  if (row.body_preview === true && typeof before.body === 'string' && typeof row.body === 'string' && before.body.startsWith(row.body.replace(/…$/, ''))) {
     row = { ...row, body: before.body };
   }
   delete row.summary_preview;
@@ -465,7 +468,7 @@ export function actorName(data: Listing, actor: string | null): string { return 
 export function parentTitle(data: Listing, target: Target): string {
   if (target.kind === 'main') return 'Main';
   if (target.kind === 'mission') return data.goals.find(g => g.mission === target.id)?.title ?? target.id;
-  if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
+  if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? data.labels?.tasks.find(t => t.id === target.id)?.title ?? target.id;
   if (target.kind === 'session') return actorName(data, target.id);
   return target.id;
 }
@@ -473,7 +476,7 @@ export function parentTitle(data: Listing, target: Target): string {
 export const placeOf = (data: Listing, thread: Thread) => data.boards.list.find(b => b.threads.includes(thread.id))?.key ?? 'other';
 /** The key of the whiteboard that draws a target: a goal's, or the one for everything else. */
 export function keyOfTarget(data: Listing, target: Target): string {
-  const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id)?.mission : undefined;
+  const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? (data.journal.tasks.find(t => t.id === target.id) ?? data.labels?.tasks.find(t => t.id === target.id))?.mission : undefined;
   return mission && data.boards.list.some(b => b.key === `mission:${mission}`) ? `mission:${mission}` : 'other';
 }
 /** Whether a goal has left the goal overview: closed with none of its work undecided (Lean `settled`). */

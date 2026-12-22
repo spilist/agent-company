@@ -1,3 +1,5 @@
+#[path = "terminal_admission_fixture.rs"]
+mod terminal_admission_fixture;
 use super::Workspace;
 use serde_json::json;
 use std::{
@@ -64,6 +66,7 @@ impl Workspace {
         let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
         server.env_clear();
         let mut fixture_bin = None;
+        terminal_admission_fixture::configure(&mut server, self.directory.path());
         server.env("AC_COMMANDER_LOGIN", super::identity::login("commander"));
         // A board reads the controller's slot record; a fixture never reads the machine's
         // own, nor the slots a peer fixture keeps under `slots`. Seat fixtures set their own.
@@ -120,6 +123,8 @@ impl Workspace {
         if let Ok(seconds) = std::fs::read_to_string(root.join("stats-refresh")) {
             server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
         }
+        let wait = std::fs::read_to_string(root.join("view-wait"));
+        server.env("AC_VIEW_WAIT_MS", wait.as_deref().unwrap_or("30000"));
         if root.join("login-fast").exists() {
             server.env("AC_LOGIN_TICK_SECONDS", "1");
         }
@@ -152,6 +157,10 @@ impl Workspace {
                 server.env_remove("AC_LANDING_REVIEW_CMD");
                 server.env("SERIAL_FIXTURE", root);
                 self.arrival_fixture(&mut server);
+                server.env_remove("AC_LANDING_LANES");
+                if !root.join("lanes").exists() {
+                    server.env("AC_LANDING_LANES", "1");
+                }
                 if root.join("queue-handoff").exists() {
                     server.env("AC_LANDING_KEY", self.credential("worker-a"));
                 }

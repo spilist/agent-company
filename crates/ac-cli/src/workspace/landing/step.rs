@@ -1,6 +1,7 @@
 //! One landing pass for one report: reserve, observe, publish, record and finalize.
 use super::repair::{
-    bump, comment, freeze, limit_body, limit_comment, retry_body, review_comment, rounds,
+    bump, comment, freeze, install_notices, limit_body, limit_comment, retry_body, review_comment,
+    rounds,
 };
 use super::{
     Result, Work, checks, serial,
@@ -14,7 +15,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-fn hold_present(root: &Path) -> bool {
+pub(super) fn merging(root: &Path) -> bool {
     let pending = match serial::checkout() {
         Ok(repo) => {
             let pending = repo.join(super::manual::PENDING);
@@ -24,7 +25,6 @@ fn hold_present(root: &Path) -> bool {
         Err(_) => true,
     };
     pending
-        || super::publication_pending(root)
         || root
             .join("landing-install.json")
             .try_exists()
@@ -107,7 +107,7 @@ pub(super) fn step(
         || lifecycle::main_session(&tx)?.as_deref() != Some(actor)
     {
         if serial {
-            checks::yield_lane(&tx, work)?;
+            checks::yield_if_unstarted(&tx, work)?;
         }
         tx.commit()?;
         return Ok(());
@@ -119,7 +119,7 @@ pub(super) fn step(
         let owner = match checks::reserve(&tx, work, &check) {
             Ok(owner) => owner,
             Err(error) => {
-                checks::yield_lane(&tx, work)?;
+                checks::yield_if_unstarted(&tx, work)?;
                 tx.commit()?;
                 return Err(error);
             }
@@ -129,12 +129,12 @@ pub(super) fn step(
             let parked = match pass.priority(None, root, actor, work, &check) {
                 Ok(rank) => matches!(rank, checks::Priority::Parked(_)),
                 Err(error) => {
-                    release_lane(root, work)?;
+                    release_unstarted(root, work)?;
                     return Err(error);
                 }
             };
             if parked {
-                release_lane(root, work)?;
+                release_unstarted(root, work)?;
                 pass.reasons.push(format!(
                     "Queue integration {} held. {}",
                     check["head"], check["reason"]
@@ -146,6 +146,7 @@ pub(super) fn step(
         observed = match serial::advance(
             root,
             actor,
+            key,
             work,
             &check,
             recorded.as_ref().map(|(run, age)| (run.as_deref(), *age)),
@@ -153,8 +154,11 @@ pub(super) fn step(
             Ok(value) => value,
             Err(error) => {
                 let tx = journal::store::begin(&mut db)?;
-                super::block::block(&tx, work, &error.to_string())?;
-                if !hold_present(root) {
+                let current = checks::snapshot(&tx, work)?;
+                if current["binding"].is_null() && current["claim_version"] == 1 {
+                    super::block::block(&tx, work, &error.to_string())?;
+                }
+                if !merging(root) {
                     super::block::release_fence(&tx, work)?;
                 }
                 tx.commit()?;
@@ -166,9 +170,8 @@ pub(super) fn step(
         }
         let tx = journal::store::begin(&mut db)?;
         // Preflight has no fence. Discard observations if the report or main changed.
-        let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND json_extract(document,'$.latest_report')=?2 AND json_extract(document,'$.state.phase')='reported')", params![work.task,work.report], |r| r.get(0))?;
-        if !live || lifecycle::main_session(&tx)?.as_deref() != Some(actor) {
-            checks::yield_lane(&tx, work)?;
+        if !checks::authorized(&tx, root, actor, key, work)? {
+            checks::yield_if_unstarted(&tx, work)?;
             tx.commit()?;
             return Ok(());
         }
@@ -211,6 +214,7 @@ pub(super) fn step(
             observed.clone(),
         )?
     };
+    install_notices(&tx, work, &result)?;
     tx.execute(
         "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
         params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
@@ -283,7 +287,7 @@ pub(super) fn step(
             retry(&tx, root, actor, work, &observed)?;
         }
         Some("wait")
-            if (!serial || !hold_present(root))
+            if (!serial || !merging(root))
                 && super::generated::release_fence(
                     result["queue"] == true,
                     result["merged"] == true,
@@ -322,10 +326,10 @@ pub(super) fn step(
     Ok(())
 }
 
-fn release_lane(root: &Path, work: &Work) -> Result<()> {
+fn release_unstarted(root: &Path, work: &Work) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
-    checks::yield_lane(&tx, work)?;
+    checks::yield_if_unstarted(&tx, work)?;
     tx.commit()?;
     Ok(())
 }

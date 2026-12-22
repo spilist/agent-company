@@ -99,8 +99,29 @@ impl Decision {
     }
 }
 
+fn latest<'a>(view: &'a Value, task: &str, report: &str) -> Option<&'a Value> {
+    // Report-bound comments are in journal order. Never search past a superseding decision.
+    view["comments"].as_array()?.iter().rev().find(|c| {
+        generated::review_slot(
+            c["thread"] == task,
+            c["report"] == report,
+            c["landing_review"] == true && c["main_at_write"] == true,
+        )
+    })
+}
+
+pub(super) fn decided(view: &Value, task: &str, report: &str) -> Option<u64> {
+    let last = latest(view, task, report).filter(|c| c["amended"].is_null())?;
+    let decision: Decision = serde_json::from_str(last["body"].as_str()?).ok()?;
+    matches!(decision.verdict.as_str(), "pass" | "blocker").then(|| last["sequence"].as_u64())?
+}
+
+pub(super) fn judged(view: &Value, task: &str, report: &str) -> bool {
+    latest(view, task, report).is_some()
+}
+
 impl Receipt {
-    fn internal(&self) -> bool {
+    pub(super) fn internal(&self) -> bool {
         self.evidence["observation"]
             .as_str()
             .is_some_and(|s| s.starts_with(super::absence::LABEL))
@@ -109,17 +130,37 @@ impl Receipt {
         self.evidence == *row
     }
 
+    pub(super) fn names_external(&self, head: &str, base: &str) -> bool {
+        let reference = self.evidence["reference"].as_str().unwrap_or_default();
+        let prefix = format!("https://github.com/{}/pull/", super::manual::REPO);
+        let reference_ok = reference
+            .strip_prefix(&prefix)
+            .and_then(|s| s.split_once("#issuecomment-"))
+            .is_some_and(|(pr, id)| {
+                pr.parse::<u64>().is_ok_and(|n| n > 0) && id.parse::<u64>().is_ok_and(|n| n > 0)
+            });
+        let prefix = format!("Reviewed head: {head}, Base: {base}, review SHA256 ");
+        let digest = |s: &str| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        };
+        reference_ok
+            && self.evidence["observation"]
+                .as_str()
+                .and_then(|s| s.strip_prefix(&prefix))
+                .and_then(|s| s.split_once(", discussion SHA256 "))
+                .is_some_and(|(review, discussion)| digest(review) && digest(discussion))
+    }
+
+    pub(super) fn undecided(&self, view: &Value, task: &str, report: &str) -> bool {
+        !latest(view, task, report)
+            .and_then(|c| serde_json::from_str::<Decision>(c["body"].as_str()?).ok())
+            .is_some_and(|decision| self.matches(&json!(&decision.review)))
+    }
+
     pub fn verdict(&self, view: &Value, task: &str, report: &str) -> (String, String) {
-        // Report-bound comments are in journal order. Never search past a superseding decision.
-        let latest = view["comments"].as_array().and_then(|rows| {
-            rows.iter().rev().find(|c| {
-                generated::review_slot(
-                    c["thread"] == task,
-                    c["report"] == report,
-                    c["landing_review"] == true && c["main_at_write"] == true,
-                )
-            })
-        });
+        let latest = latest(view, task, report);
         let choice = latest.and_then(|c| {
             let decision: Decision = serde_json::from_str(c["body"].as_str()?).ok()?;
             let same = self.matches(&json!(&decision.review));

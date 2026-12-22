@@ -1,6 +1,7 @@
 //! Whether a parked decision still waits once main may have moved past its base.
 use super::generated;
 use crate::slots::line;
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Where a parked check's integration base stands against the last fetched main.
@@ -56,6 +57,99 @@ pub(super) fn relation(repo: &Path, base: &str, main: &str) -> Base {
         Base::Moved
     } else {
         Base::Unknown
+    }
+}
+
+pub(super) fn bound(repo: &Path, binding: &Value, main: &str) -> super::Result<(String, bool)> {
+    let base = binding["base"].as_str().unwrap_or(main).to_owned();
+    match relation(repo, &base, main) {
+        Base::Current => Ok((base, false)),
+        Base::Moved => Ok((base, true)),
+        Base::Unknown => Err(format!(
+            "Main {main} does not descend from publication base {base}. Reconcile the publication"
+        )
+        .into()),
+    }
+}
+
+pub(super) fn superseded(repo: &Path, base: &str, main: &str) -> super::Result<bool> {
+    Ok(bound(repo, &json!({ "base": base }), main)?.1)
+}
+
+pub(super) fn unlisted(report: &str, base: &str) -> Value {
+    json!({"flight":true,"hold_reason":format!("Queue report {report} held. Its confirmed PR on {base} is not listed. Reconcile it")})
+}
+
+pub(super) fn yielded(
+    gh: &super::github::GitHub,
+    work: &super::Work,
+    number: u64,
+    view: &Value,
+    observed: Value,
+) -> super::Result<Value> {
+    let revision = |key: &str| observed[key].as_str().ok_or("Missing bound revision");
+    let (base, head) = (revision("base")?, revision("head")?);
+    let reason = format!(
+        "Queue report {} yielded. Main moved past {base}",
+        work.report
+    );
+    let mut facts = json!({"terminal_hold":true,"hold_reason":reason});
+    match super::external::collect(gh, number, head, base) {
+        Ok(review) => {
+            let (verdict, detail) = review.verdict(view, &work.task, &work.report);
+            if verdict == "blocker" {
+                facts = json!({"review":"blocker",
+                    "review_detail":format!("{detail}. Main has since moved past {base}")});
+            }
+        }
+        Err(error) if super::manual::review_pending(&*error) => (),
+        Err(error) => return Err(error),
+    }
+    facts["observed_publication"] = observed.clone();
+    abandoned(gh, work, (base, head), false, facts)
+}
+
+pub(super) fn blocked(
+    gh: &super::github::GitHub,
+    work: &super::Work,
+    (base, head): (&str, &str),
+    detail: String,
+) -> super::Result<Value> {
+    let facts = json!({"review":"blocker","review_detail":detail});
+    abandoned(gh, work, (base, head), false, facts)
+}
+
+pub(super) fn closed(
+    gh: &super::github::GitHub,
+    work: &super::Work,
+    (base, head): (&str, &str),
+    error: &dyn std::error::Error,
+) -> super::Result<Value> {
+    let facts = json!({"terminal_hold":true,"observed_publication":{"base":base,"head":head},
+        "hold_reason":format!("Queue report {} held. {error}", work.report)});
+    abandoned(gh, work, (base, head), true, facts)
+}
+
+pub(super) fn branch(report: &str, base: &str) -> super::Result<String> {
+    let identity = crate::storage::digest(format!("{report}:{base}").as_bytes());
+    super::github_publish::branch(&identity)
+}
+
+fn abandoned(
+    gh: &super::github::GitHub,
+    work: &super::Work,
+    (base, head): (&str, &str),
+    closed: bool,
+    mut facts: Value,
+) -> super::Result<Value> {
+    match super::manual::stop(gh, &branch(&work.report, base)?, head)? {
+        super::manual::Stop::Unlisted if !closed => Ok(json!({"flight":true,"hold_reason":format!(
+            "Queue report {} waits for the Verify run of {head} before yielding", work.report)})),
+        super::manual::Stop::Unlisted | super::manual::Stop::Cancelled => Ok(facts),
+        super::manual::Stop::Ended(run) => {
+            facts["ended"] = run;
+            Ok(facts)
+        }
     }
 }
 

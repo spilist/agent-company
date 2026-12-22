@@ -1,6 +1,6 @@
 use super::*;
 use std::{
-    io::{Read, Write},
+    io::Write,
     net::TcpListener,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -17,36 +17,14 @@ fn serve(listener: TcpListener, state: Arc<Mutex<Stand>>) {
             let Ok(mut stream) = stream else {
                 break;
             };
-            let mut bytes = Vec::new();
-            let mut chunk = [0; 4096];
-            let (head, body) = loop {
-                let Ok(n) = stream.read(&mut chunk) else {
-                    break (String::new(), 0);
-                };
-                if n == 0 {
-                    break (String::new(), 0);
-                }
-                bytes.extend_from_slice(&chunk[..n]);
-                let text = String::from_utf8_lossy(&bytes).to_ascii_lowercase();
-                if let Some(end) = text.find("\r\n\r\n") {
-                    let end = end + 4;
-                    let length = text[..end]
-                        .lines()
-                        .find_map(|line| {
-                            line.strip_prefix("content-length:")
-                                .and_then(|n| n.trim().parse::<usize>().ok())
-                        })
-                        .unwrap_or(0);
-                    if bytes.len() >= end + length {
-                        break (text[..end].to_owned(), end);
-                    }
-                }
+            let Some((head, body)) = crate::delivery::whole_request(&mut stream) else {
+                continue;
             };
             let response = if head.starts_with("post /api/push/readiness ") {
                 json!({"subscribed":true,"enabled":true,"destination_allowed":true,"ready":true})
             } else if head.starts_with("post /api/push/send ") {
                 assert!(head.contains("x-overlord:"));
-                let data: Value = serde_json::from_slice(&bytes[body..]).unwrap();
+                let data: Value = serde_json::from_slice(&body).unwrap();
                 let mut stand = state.lock().unwrap();
                 stand.sends.push(data);
                 if stand.unknown {
@@ -100,6 +78,7 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         format!("http://{}", listener.local_addr().unwrap()),
     )
     .unwrap();
+    fs::write(w.directory.path().join("view-wait"), "0").unwrap();
     serve(listener, stand.clone());
     w.start();
     for (id, engine) in [("worker-a", "codex"), ("worker-b", "claude")] {
@@ -137,12 +116,23 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         json!({"operation":"comment","thread":task,"body":"This category is muted"}),
     );
     stand.lock().unwrap().unknown = true;
+    w.show_in_view("commander", "board");
     w.apply(
         "push-question",
         "worker-a",
         question(&w, &task, "commander"),
     );
     until(|| !stand.lock().unwrap().sends.is_empty());
+    let mut opened = w
+        .http
+        .get(format!("{}/api/state", w.endpoint))
+        .header("Authorization", w.authorization("commander"))
+        .header("AC-View", "board")
+        .call()
+        .unwrap();
+    let opened: Value = opened.body_mut().read_json().unwrap();
+    let mut questions = opened["questions"].as_array().unwrap().iter();
+    assert!(questions.any(|asked| asked["id"] == "push-question"));
     let sent = stand.lock().unwrap().sends.clone();
     assert_eq!(sent.len(), 1);
     assert_eq!(

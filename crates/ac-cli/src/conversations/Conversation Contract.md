@@ -24,6 +24,7 @@ Help text takes the agents' names from the registry, and the earlier command nam
 `decode` receives one complete source record and answers the session when the record names it, the event with the provider's content and record preserved, and the record's ordinal and rollback mark.
 `lineage` answers one fact per file, its rollout identity and history base, and an adapter whose sources record no lineage answers that selection is unsupported.
 `owns` says whether a stored row is the adapter's own, and `marks` reads the origin fields of a provider row, stored or just read, without decoding an event from it.
+`unarchived_receipt_rows` lists the rows of a raw source log that the adapter does not decode as messages but that may account for a prompt receipt, and `command_surface` gives the typed form of a structured command; both answer nothing by default, see [Statements](#statements).
 Every import records its adapter's registry name in the nullable `agent` column of `snapshots`, and an import of bytes that were recorded without one fills it in.
 The first import by a binary that knows the column adds it to an existing store, and the schema version stays, because a binary refuses every version it does not know.
 An older binary therefore reads and writes such a store as before: it ignores the column, and the snapshots it records have no adapter.
@@ -111,7 +112,7 @@ Equal digests prove, as far as SHA-256 does, that the source still starts with t
 They do not prove that the container file still holds those bytes: damage inside the recorded length is found when a snapshot is read, and by `ac conversations migrate-sources STORE --check`, which reads every snapshot back.
 An import does refuse to use a container file that is shorter than its record.
 An extension of a container damaged inside its recorded length succeeds and records a snapshot that will never verify.
-Conversation reads, `show`, `history` and `statements`, are served from the database and never touch a container, so container damage surfaces only through `--check` or a source verification.
+Conversation reads, `show` and `history`, are served from the database and never touch a container, so container damage surfaces only through `--check` or a source verification. `statements` first catches up from every source log the local prompt hook recorded for the session, using the same import path and receipts; that optional import may write containers, then the read is served from the database.
 A failed read names the container file and the remedy.
 No cheaper check is used, because a file's size, inode and modification time cannot show that earlier bytes are unchanged.
 The adapter still reads and decodes the whole source and replays every event on each import; only storage is proportional to the new bytes.
@@ -176,7 +177,47 @@ Selection is a snapshot of that source, not a claim that it remains Codex's live
 ## Statements
 
 `ac conversations statements STORE SESSION` prints the messages of a session that a person sent, in archive order, each with its time, event identity and full original text.
-The origin rule extends [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and its generated functions make every decision; [statements.rs](statements.rs) only asks the registry for each row's marks and calls them.
+Before reading, [read_verified](statements/fresh.rs#read_verified) imports each distinct provider and source log recorded by the local prompt hook for SESSION, even after a same-length or shorter rewrite.
+It reads the archive, observes the hook again and verifies the source stamp, snapshot agent, consumed length and current head.
+Earlier archived statements remain readable when catch-up fails.
+
+`--status` prints a JSON object with `session`, `statements` and `freshness`.
+Plain output and the `--json` statement array keep their existing shapes.
+Freshness includes `read_through`, `captured_later`, `captures`, `sources`, `deliveries_read` and `unread`.
+When hook observations are available, [captures](statements/fresh/reconcile.rs#Captures) counts uniquely matched receipts by sender (`person`, `sent_by_ac`, `automated`) and lists `unmatched_ids` for local inspection with `ac conversations input SESSION ID`.
+These counts describe correspondence with the archive even when a partial source or another coverage gap prevents a current reading.
+Diagnostics contain no prompt text.
+
+Some receipts never become archived messages: the Claude adapter keeps neither background-task notifications, meta rows nor a prompt pulled back from the queue.
+The provider adapter owns these record shapes: `unarchived_receipt_rows` lists the rows of a source log that it does not decode as messages, skipping sidechains, with their marks, and `command_surface` gives the typed form of a structured command.
+The Claude adapter times a queued attachment by the `remove` operation that absorbed it into a running turn.
+It lists a queued prompt as withdrawn only when the very next queue operation after its enqueue is a `popAll` of exactly that content, and no later undecoded row delivers that text.
+Adapters of other providers list nothing.
+[evidence](statements/fresh/evidence.rs) attributes each delivered row with the same generated origin rule as archived rows.
+Only an `Automated` result counts. Rows with no positive mark, or with conflicting marks, are not evidence.
+[account](statements/fresh/reconcile.rs#account) pairs each receipt still unmatched after alignment with these records of its own source.
+Pairs are formed one to one in source order, by complete text, within 60 seconds of the receipt, and never with a row the archive already holds.
+A record stamped in a second before the source's first receipt cannot account for one, since capture may have started after it.
+It must also be stamped strictly after every earlier matched event, compared at the provider's full precision, and no later than the next matched event or its receipt.
+A tie or an uncertain order stays unmatched.
+`captures.unarchived` lists each pair as `{id, evidence}`, where evidence is `automated:<mark>` (an origin kind, `meta` or `system`) or `withdrawn`.
+A withdrawn receipt is also named on stderr, because the agent never received it.
+Every other receipt stays in `unmatched_ids`, as do receipts of other providers.
+
+Hook invocation and provider timestamping can occur in either order.
+For each provider and source path, [alignment](statements/fresh/reconcile.rs#align) compares receipt order with archive order in both directions.
+Both scans must identify the same event with complete text and a known sender.
+A structured command, read through the adapter's `command_surface`, must reproduce the command name and arguments, including corrections.
+Each event can account for only one receipt across sources.
+Both sides must have dates and their matched time spans must overlap, since an entirely earlier or later sequence could be a separate use of the same words.
+Only unique matches within 25 seconds contribute to those spans for the same provider and path.
+A receipt later than the last such archived event remains unmatched until the archive catches up, even if earlier pairs overlap.
+An isolated match therefore requires a common second.
+An automated or withdrawn record cannot resolve a disputed match outside those spans.
+
+`captured_later` is zero only for a stable readable hook with at least one receipt, all sources present and verified, no recorded gaps, the delivery table read and every receipt accounted for.
+Otherwise it is null, `unread` gives the reason and stderr carries a coverage warning.
+The origin rule extends [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) and its generated functions make every decision; [statements.rs](statements.rs) only asks the registry for each row's marks and calls them, while [fresh.rs](statements/fresh.rs) only catches up sources and reports freshness without deciding origin.
 A message is a person's when its provider row records a person, carries no provider mark and names no delivery.
 The provider marks are automated origin, meta, compaction summary, sidechain and headless; a marked row is automated, or unknown when it also records a person.
 A row with no person record and no mark is unknown.
@@ -192,7 +233,7 @@ The delivery table is read through one [workspace function](../workspace/deliver
 The field reads, the notification match, the SQL and the composition order remain outside the proof; a boundary test holds one real row of each shape.
 Codex events are attributed from the provenance kept at import, and rows the adapters do not receive, such as compaction summaries and command rows without a person's origin, are not read.
 A skill invoked by a slash command in Claude Code is received as a person's statement, with its text as the CLI wrote it (`<command-name>`, `<command-args>`), when the row carries its own human origin; versions that write no origin on that row leave it unread, as they do every built-in command row seen.
-The read covers what was imported; nothing imports a session automatically yet.
+The read covers the archive after the prompt-hook-recorded sources are caught up; coverage that cannot be verified is reported unknown, not as no speech.
 When no delivery table was read the command says so in one line on stderr.
 The provider's record of a person is not proof of one: text that another program types into a terminal is recorded as a person's and returned as a person's.
 In Codex sessions from before deliveries existed this includes agent briefs; five such rows were seen in one Codex log, repeated across sibling sessions.
@@ -202,7 +243,9 @@ Until the shared reader of step two, `citable` in the adapter crate and this sen
 ## Views and limits
 
 The [reader](reader.rs) presents selected events in lineage order and reads the head and its membership from one SQLite transaction.
-The history view retains all imported events in timestamp order, using ingestion order for ties, and marks each event's membership in the selected snapshot.
+The history view orders all imported events by [RFC 3339 instant](reader.rs#instant), including fractional seconds and UTC offsets, using ingestion order for ties.
+Undated events precede dated events and cannot verify a receipt.
+Each event retains its membership in the selected snapshot.
 Before any head has been selected, the default view is explicitly marked `archive` and membership is unknown.
 Importing additional archives does not silently change a selected head.
 Existing message references remain `(session, event ID)`; use the history reader to inspect a message excluded from the selected view.

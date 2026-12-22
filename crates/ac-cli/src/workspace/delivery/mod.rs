@@ -1,3 +1,4 @@
+mod fault;
 pub(super) mod generated;
 mod hook;
 mod mention;
@@ -11,10 +12,10 @@ mod unread;
 
 pub(super) use hook::mark;
 
-pub(super) enum Mark<'a> {
+pub(super) enum Mark {
     Startup,
     Refresh,
-    Dispatch(Option<&'a str>),
+    Dispatch,
 }
 pub use hook::{ask, hand, replies};
 #[cfg(test)]
@@ -24,7 +25,7 @@ pub use overlord::host;
 pub(super) use panes::facts;
 pub use panes::{Watch, chosen};
 pub(super) use store::pending_for;
-pub(super) use store::{check_report, hosts::reach::reach, main_history};
+pub(super) use store::{Backlog, check_report, hosts::reach::reach, main_history};
 pub use store::{held, project, tick};
 pub(super) use types::Pending;
 pub use types::Projection;

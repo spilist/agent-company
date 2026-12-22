@@ -327,7 +327,7 @@ fn finish(
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command
         .spawn()
-        .map_err(|error| format!("{program} could not start: {error}"))?;
+        .map_err(|error| format!("The check could not start ({}).", error.kind()))?;
     // A command that exits before reading its input still has an exit status worth reporting.
     let _ = child
         .stdin
@@ -373,7 +373,7 @@ fn finish(
         let _ = child.kill();
         let _ = child.wait();
     };
-    let late = || format!("{program} did not finish within 10 seconds");
+    let late = || "The check did not finish within 10 seconds.".to_owned();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
@@ -394,4 +394,30 @@ fn finish(
         return Err(late().into());
     };
     Ok((status, output, problem))
+}
+
+#[cfg(test)]
+#[test]
+fn a_check_that_cannot_start_or_finish_publishes_no_host_path() {
+    let token = "ghp_WatchPathSecret0123456789abcdefABCDEF";
+    let check = |command: Vec<String>| Check {
+        subject: "probe".into(),
+        command,
+        owner: None,
+        notify_main_if_unowned: false,
+    };
+    let missing = reading(&check(vec![format!("/nonexistent/{token}/check")]));
+    assert_eq!(missing["level"], "unknown");
+    assert_eq!(
+        missing["summary"],
+        "The check could not start (entity not found)."
+    );
+    let dir = tempfile::Builder::new().prefix(token).tempdir().unwrap();
+    let slow = dir.path().join("sleep");
+    std::os::unix::fs::symlink("/bin/sleep", &slow).unwrap();
+    let late = reading(&check(vec![slow.display().to_string(), "20".into()]));
+    assert_eq!(
+        late["summary"],
+        "The check did not finish within 10 seconds."
+    );
 }

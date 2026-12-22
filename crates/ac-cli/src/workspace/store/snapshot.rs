@@ -61,7 +61,10 @@ pub(in crate::workspace) fn conditional_snapshot(
 ) -> Result<(String, Option<View>)> {
     read(root, |tx| {
         let observed = Observation::read(tx, root)?;
-        let tag = format!("\"{}\"", tag(tx, root, view, revision, &observed)?);
+        let tag = format!(
+            "\"{}\"",
+            tag(tx, root, view, revision, &observed, &selection)?
+        );
         let body = if matches(&tag) {
             None
         } else {
@@ -147,18 +150,16 @@ fn project(
     let reviewers = task_view::reviewers(&grants, &commissions, &journal, &mains);
     let judged = task_view::judged_threads(&every, &interpretations, &journal, session, &reviewers);
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
-    let comment_facts = if screen.is_some() {
-        Some(task_view::comment_facts(tx, &threads)?)
-    } else {
-        None
-    };
+    let said = screen
+        .map(|_| task_view::comment_facts(tx, &threads))
+        .transpose()?;
+    let comment_facts = said.as_ref().map(|said| &said.facts);
     let mut screen_progress = None;
-    let mut comments = match screen {
-        Some(screen) => {
-            let preview = comments::preview(tx, &threads, screen)?;
+    let mut comments = match screen.zip(said.as_ref()) {
+        Some((screen, said)) => {
+            let ordinary = |t: &str, a: &str, id: &str| said.ordinary(viewer, t, a, id);
+            let preview = comments::preview(tx, &threads, screen, &ordinary)?;
             screen_progress = Some(ScreenProgress {
-                uncovered: Vec::new(),
-                recent: Vec::new(),
                 readers: match &preview.selected {
                     Some(thread) => history::readers(tx, thread)?,
                     None => Vec::new(),
@@ -167,12 +168,13 @@ fn project(
                 comment_cursor: preview.comment_cursor,
                 amendment_cursor: preview.amendment_cursor,
                 pending: preview.pending,
+                ..Default::default()
             });
             preview.comments
         }
         None => read_comments(tx, &threads)?,
     };
-    task_view::drop_controller_notices(viewer, &mut comments, comment_facts.as_ref());
+    task_view::drop_controller_notices(viewer, &mut comments, comment_facts);
     measured(Phase::Conversations);
     let wiki = match screen {
         Some(screen) => wiki::preview(tx, root, &threads, screen.selected)?,
@@ -306,7 +308,7 @@ fn project(
             comments: &comments,
             wiki: &wiki,
             pending: &delivery.pending,
-            comment_facts: comment_facts.as_ref(),
+            comment_facts,
         },
     )?;
     if kind == SnapshotKind::Full

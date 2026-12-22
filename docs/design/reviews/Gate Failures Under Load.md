@@ -42,6 +42,42 @@ Two full runs on 2026-12-18 reported these failures: the first reported the thre
 - `tools/isolated/tests.rs::ignored_descendant_errors_fail_the_run` output mixing — **cause: fixture (test launcher)**.
   `eprintln!` wrote a diagnostic in three calls while the traced test shared stderr, so an interleaved line could break exact substring assertions. `dcfc15ce` writes each line in one call. The original failure was not reproduced in 180 contended runs; the noisy-child attempt above also passed 15 runs. The repair rests on the observed write calls, and the exact substring assertions are unchanged.
 
+## Failures seen on 2026-12-20
+
+- `delivery::idle::device_read::push_settings_route_switch_with_constant_counts_changes_the_state_tag` failed in CI with 409 and "Connection reset by peer" — **cause: fixture**.
+  The product's readiness request writes its head and body in two calls. The fixture's Overlord stub answered after its first read and closed with the body unread, which resets the caller.
+  A stub that read only the head reproduced the CI message in two of three runs.
+  All three fixture stubs now share one reader, `whole_request` in the [delivery tests](../../../crates/ac-cli/src/workspace/command_test/delivery.rs), which reads to the declared body length; two stubs already had private copies of that loop.
+  It passed five of five runs with one-byte reads. With the device registry removed from the state tag the test still fails.
+- `terminal_poll_test.rs` `mixed_tail` failed in CI with "expected last, got null" — **cause: test**.
+  A read waits at most 250 ms for the queued import and the [terminal poll contract](<Recent Terminal Polls.md>) promises eventual delivery. Twelve poll, reach and outcome tests expected the new row in the first 200.
+  A 400 ms delay before every import failed all twelve.
+  The tests now poll until the wanted answer is followed by 304, with a 30-second watchdog. Every full answer on the way must carry the right pending count, so a transient false zero cannot be replaced by a later correct answer.
+  The failed-import test waits until the server reports the failed import before it restores the archive. The import queue now writes one stderr line naming only the session, because import errors can contain the log path. A failed write cannot stop the queue.
+  With the delay, all 23 pass. They still fail when a grown log is never imported again, when a pending partial tail counts zero, and when unimported complete rows count zero.
+- `frame-currency.spec.ts:719`, the machine-survey test, failed at 1280 px with "expected 4 quota windows, received 0" — **cause: test**.
+  The page clock kept running in real time, and the second reading resets 20 seconds after the survey. If more than four seconds passed before the poll, the windows had already expired.
+  A five-second real delay reproduced the failure at both widths.
+  The clock is now installed a minute early and paused at the survey time, so only `fastForward` moves it. It passed with three seconds between install and pause and five before the poll. Without the resume poll it still fails at "Reset passed".
+
+## Failures seen on 2026-12-21
+
+- `web/tests/frame-currency.spec.ts:719` at 1280px failed deterministically after the clock was paused: `connectOverlord` returned after clicking Connect but before the first `/api/state` response, and the test assigned `data.seat.machines` afterwards.
+  A fast response serialized the empty machines while the paused clock suppressed the later poll, so `.sample OK` had count 0.
+  The machine setup now runs in a pre-navigation callback; 20 repeated runs at both widths passed.
+- The shared `pauseClock` helper and the direct `page.clock.pauseAt` calls in `one-question.spec.ts` and `repositories.spec.ts` captured a target only 1 s ahead of the running page clock.
+  A 1.5 s scheduling gap between capture and `pauseAt` failed with `Cannot fast-forward to the past`.
+  The helper captures the target first, installs the clock one minute early and pauses at that target; the affected tests passed with a 2 s injected gap.
+- `web/tests/decisions.spec.ts:400` asserted exactly the phone's first state read `['first']`, while its 3 s poll could legitimately add another first-view read before the checks finished.
+  A 4 s pause before the assertion reproduced `['first', 'first']`.
+  The test now pauses its page clock before login, so the exact assertions `['first']` and the later `['board']` remain unchanged and deterministic.
+- `web/tests/phone-layout.spec.ts:745` waited four fixed 120 ms periods after advancing the paused clock, then tapped Reconnect while a poll started by the final 9000 ms jump could still be pending.
+  A 500 ms delay before each route answer failed the old test at the stale notice; the test now wraps `/api/state` fetch and JSON consumption in a page probe and waits for the product continuation to finish before each next advance, including the final 9000 ms jump.
+  The same 500 ms delay passes, and the probe records both banner and stale flashes through the isolated cancellation and its recovery; removing first-miss suppression or the successful-read reset fails at that assertion.
+- `web/tests/mobile-conversation.spec.ts:72` failed once in a full gate at 42ed4b20: after the first touch previewed `ㅎ`, the second touch began before the first tap had committed, so the next preview contained `ㅏ` and the expected `하` sequence shifted.
+  The test now waits for each tap's committed field value before the next touch, keeping every first-frame and final-value assertion; repeated normal, slow-motion and loaded runs passed.
+- `web/tests/decisions.spec.ts:400` holds the intercepted board request until the exact `['board']` read assertion has run, so a delayed request event cannot make the read list look empty.
+
 ## What each test still catches
 
 With the repairs in place and the following defects injected into the product, each test failed.

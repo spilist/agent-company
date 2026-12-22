@@ -108,6 +108,7 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
 #[path = "verify.rs"]
 mod verification;
 use verification::verify;
+pub(in crate::workspace::landing) use verification::{Stop, stop};
 
 /// A pending external review is in-flight work: the queue keeps the publication lane for it.
 pub(super) fn review_pending(error: &(dyn std::error::Error + 'static)) -> bool {
@@ -180,6 +181,7 @@ pub(super) struct Integration<'a> {
     pub base: &'a str,
     pub tree: &'a str,
     pub final_check: bool,
+    pub resumed: bool,
 }
 
 pub(super) enum Source<'a> {
@@ -226,17 +228,12 @@ pub(super) fn submit(
     // grants nothing. The successful path reads the whole discussion again.
     if integration.is_some()
         && let Err(error) = &tested
-        && let Some(mut facts) = ci_facts(&**error)
-        && facts["ci"] == "pending"
     {
-        super::absence::reset(git, task)?;
-        if let Ok(review) = receipt(gh, number, head, &pr) {
-            let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
-            if verdict == "unknown" {
-                facts["review_request"] = json!(detail);
-                facts["hold_reason"] = json!(error.to_string());
-                return Ok(facts);
-            }
+        let work = (task, field(original, "id")?);
+        if let Some(facts) =
+            verification::judged(gh, git, work, (number, head), &pr, &first, &**error)?
+        {
+            return Ok(facts);
         }
     }
     let tested = tested?.ok_or("Missing tested merge")?;
@@ -279,8 +276,34 @@ pub(super) fn submit(
         let (verdict, detail) = last.verdict(&view, task, field(current, "id")?);
         match verdict.as_str() {
             "pass" => (),
+            "blocker"
+                if integration.is_some()
+                    && (current != original || !last.matches(&first_review.evidence)) =>
+            {
+                return Err("Report or review changed during verification".into());
+            }
             "blocker" => return Err(Blocker(detail).into()),
-            _ if integration.is_some() => return Ok(json!({"review_request":detail})),
+            _ if integration.is_some() => {
+                let choice = installation(&view, task, current, &screens, requested, head)?;
+                let id = field(current, "id")?;
+                let resumed = integration.is_some_and(|i| i.resumed);
+                if generated::serial_review_wait(
+                    !last.internal(),
+                    !super::external::judged(&view, task, id)
+                        || resumed && last.undecided(&view, task, id),
+                    last.matches(&first_review.evidence),
+                    current == original && same_base && latest["head"]["sha"] == head,
+                    mergeable,
+                    (choice.clear || choice.needs_main) && !choice.open_offer,
+                ) {
+                    let decided = super::external::decided(&first, task, id);
+                    return Ok(
+                        json!({"review_wait":true,"review":last.evidence,"decided":decided,
+                        "head":head,"base":base,"screens":screens,"review_request":detail}),
+                    );
+                }
+                return Ok(json!({"review_request":detail}));
+            }
             _ => return Err(detail.into()),
         }
     }
@@ -333,7 +356,7 @@ pub(super) fn submit(
         return Err(reason.into());
     }
     if integration.is_some_and(|i| !i.final_check) {
-        return Ok(json!({"ready":true,"head":head,"base":base}));
+        return Ok(json!({"ready":true,"head":head,"base":base,"screens":screens}));
     }
     let refreshed = refreshed.ok_or("Missing final review")?.evidence;
     let mut reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed,"screens":screens});

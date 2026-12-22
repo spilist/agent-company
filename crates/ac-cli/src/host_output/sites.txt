@@ -1,0 +1,29 @@
+4	slots/git.rs	git stdout returns to callers that parse ids and paths; a failure is a HostFailure
+2	slots/trust.rs	hostname stays in the local slot trust state
+1	workspace/delivery/hook/capability.rs	stdout compared with a fixed token into a bool in a host file
+2	workspace/landing/absence.rs	macOS boot id is only digested into evidence
+2	workspace/landing/arrival.rs	clone error stays in local hold output; provider JSON parsed, failure fixed
+8	workspace/landing/bounded.rs	the runners; errors pass runner_output_tests, diagnostic tails are kept on this host through HostFailure, other stderr is discarded
+3	workspace/landing/github_provider.rs	diff goes to the reviewer; git lines compared; launch errors are runner errors
+1	workspace/landing/github_publish.rs	runner error only, kept free of child output by runner_output_tests
+7	workspace/landing/github.rs	gh JSON parsed; rerun and cancel replies discarded; errors are runner errors kept off shared text by runner_output_tests
+2	workspace/landing/handoff.rs	git stdout is only compared or tested for emptiness and stderr is discarded; the fetch error in the handoff text is a runner error
+5	workspace/landing/installer.rs	install unit output stays in its journal; status parsed to a fixed value; retry start checks only success
+1	workspace/landing/mod.rs	landing provider JSON parsed; errors are runner errors
+4	workspace/landing/serial.rs	stdout becomes 40-hex tree and head ids; errors are runner errors
+1	workspace/landing/share.rs	fetch result is a runner error only
+1	workspace/look.rs	disposable server stderr tail enters only capture errors, which stay in the private capture log or the ac look terminal
+1	workspace/look/server.rs	disposable server stdout is matched for the readiness line into a bool
+2	workspace/perf.rs	tree and parent ids compared; result is numbers
+1	workspace/promise_outcomes.rs	exit status only
+2	workspace/reply_command.rs	test-only module declared by command_test.rs
+2	workspace/report_commit.rs	rev-parse stdout only compared with the resolved commit
+2	workspace/settings.rs	tailscale JSON parsed; mismatch printed by the local check command
+2	workspace/upgrade.rs	local upgrade CLI; unit names parsed
+2	workspace/watch.rs	declared publication: a watch check prints one summary line that is its published reading
+1	workspace/worker/free_check.rs	model listing matched against pinned names; failure is a runner error
+2	workspace/worker/machines/facts.rs	pmset parsed to battery enums
+4	workspace/worker/machines/network.rs	ip and busctl JSON parsed to booleans
+1	workspace/worker/machines/peer/transport.rs	controller answer parsed JSON for the local peer CLI
+5	workspace/worker/machines/pull.rs	refs and HEAD used only for equality and ancestry
+2	workspace/worker/pi_setup.rs	version compared with a fixed string
