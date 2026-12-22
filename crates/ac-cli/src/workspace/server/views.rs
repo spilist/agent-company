@@ -16,6 +16,7 @@ const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 256 << 20;
 
 type Failure = (StatusCode, Value);
+type Build = dyn Fn(Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Wait {
@@ -65,7 +66,7 @@ impl Ready {
 
 struct Source {
     revision: Box<dyn Fn() -> Option<i64> + Send + Sync>,
-    build: Box<dyn Fn() -> Result<Ready, Failure> + Send + Sync>,
+    build: Box<Build>,
 }
 
 struct Held {
@@ -196,13 +197,27 @@ fn run(
     mut revision: Option<i64>,
 ) {
     loop {
-        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (source.build)()))
-            .unwrap_or_else(|_| {
-                Err((
+        let known = lock(inner)
+            .get(key)
+            .and_then(|slot| slot.held.as_ref())
+            .map(|held| held.answer.clone());
+        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            (source.build)(known.as_ref().map(|held| held.tag.as_str()))
+        }))
+        .unwrap_or_else(|_| {
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": "the view build panicked"}),
+            ))
+        })
+        .and_then(|ready| {
+            ready.map(Arc::new).or(known).ok_or_else(|| {
+                (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"error": "the view build panicked"}),
-                ))
-            });
+                    json!({"error": "a view built without a tag answered 304"}),
+                )
+            })
+        });
         let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (source.revision)()))
             .ok()
             .flatten();
@@ -211,11 +226,11 @@ fn run(
             return;
         };
         match built {
-            Ok(ready) => {
+            Ok(answer) => {
                 slot.held = Some(Held {
                     revision,
                     at: Instant::now(),
-                    answer: Arc::new(ready),
+                    answer,
                     covers,
                 });
                 slot.failure = None;
@@ -284,37 +299,44 @@ impl Views {
         patience: Wait,
     ) -> Result<(Arc<Ready>, bool), Failure> {
         let inner = &self.0;
-        let (ticket, mut changed, stale) =
-            {
-                let mut slots = lock(inner);
-                if !slots.contains_key(key) {
-                    trim(inner, &mut slots);
+        let (ticket, mut changed, stale) = {
+            let mut slots = lock(inner);
+            if !slots.contains_key(key) {
+                trim(inner, &mut slots);
+            }
+            let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
+            slot.used = Instant::now();
+            if let Some(held) = slot.held.as_ref().filter(|held| {
+                patience != Wait::Fresh
+                    && slot.failure.is_none()
+                    && seen.is_some()
+                    && held.revision == seen
+                    && held.at.elapsed() < FRESH
+            }) {
+                return Ok((held.answer.clone(), false));
+            }
+            let stale = slot
+                .held
+                .as_ref()
+                .filter(|held| {
+                    patience != Wait::Fresh
+                        && slot.failure.is_none()
+                        && held.at.elapsed() < inner.expiry
+                })
+                .map(|held| held.answer.clone());
+            let ticket = match &slot.flight {
+                Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
+                _ => {
+                    slot.requested += 1;
+                    slot.requested
                 }
-                let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
-                slot.used = Instant::now();
-                if let Some(held) = slot.held.as_ref().filter(|held| {
-                    seen.is_some() && held.revision == seen && held.at.elapsed() < FRESH
-                }) {
-                    return Ok((held.answer.clone(), false));
-                }
-                let stale = slot
-                    .held
-                    .as_ref()
-                    .filter(|held| patience != Wait::Fresh && held.at.elapsed() < inner.expiry)
-                    .map(|held| held.answer.clone());
-                let ticket = match &slot.flight {
-                    Some(flight) if seen.is_some() && flight.revision >= seen => flight.covers,
-                    _ => {
-                        slot.requested += 1;
-                        slot.requested
-                    }
-                };
-                if slot.flight.is_none() {
-                    start(inner, key, &source, slot, ticket);
-                }
-                slot.waiters += 1;
-                (ticket, slot.done.subscribe(), stale)
             };
+            if slot.flight.is_none() {
+                start(inner, key, &source, slot, ticket);
+            }
+            slot.waiters += 1;
+            (ticket, slot.done.subscribe(), stale)
+        };
         let _waiting = Waiting { inner, key };
         let wait = async {
             loop {
@@ -333,11 +355,11 @@ impl Views {
             }
         };
         match stale {
-            Some(held) => Ok(tokio::time::timeout(inner.wait, wait)
+            Some(held) => tokio::time::timeout(inner.wait, wait)
                 .await
-                .ok()
-                .and_then(Result::ok)
-                .map_or((held, true), |answer| (answer, false))),
+                .map_or(Ok((held, true)), |built| {
+                    built.map(|answer| (answer, false))
+                }),
             None if patience == Wait::Bounded => tokio::time::timeout(inner.cold, wait)
                 .await
                 .unwrap_or_else(|_| Err(still_building()))
@@ -364,14 +386,16 @@ fn ready(
     selection: &Selection,
     kind: &str,
     screen: &ScreenHeaders,
-) -> crate::workspace::Result<Ready> {
-    let (tag, raw) = match build(app, actor, selection, kind, None, screen)? {
+    known: Option<&str>,
+) -> crate::workspace::Result<Option<Ready>> {
+    let known = known.and_then(|tag| axum::http::HeaderValue::from_str(tag).ok());
+    let (tag, raw) = match build(app, actor, selection, kind, known.as_ref(), screen)? {
         Prepared::Json { tag, value } => (tag, serde_json::to_vec(&value)?),
-        Prepared::NotModified { .. } => {
-            return Err("a view built without a tag answered 304".into());
-        }
+        Prepared::NotModified { .. } => return Ok(None),
     };
-    Ready::new(tag, raw).map_err(|(_, body)| body.to_string().into())
+    Ready::new(tag, raw)
+        .map(Some)
+        .map_err(|(_, body)| body.to_string().into())
 }
 
 pub(super) async fn read(
@@ -390,8 +414,8 @@ pub(super) async fn read(
         let revision = app.clone();
         Arc::new(Source {
             revision: Box::new(move || revision.revision()),
-            build: Box::new(move || {
-                ready(&app, &actor, &selection, kind, &screen)
+            build: Box::new(move |known| {
+                ready(&app, &actor, &selection, kind, &screen, known)
                     .map_err(|e| super::failure(e.as_ref()))
             }),
         })

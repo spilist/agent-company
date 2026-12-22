@@ -1202,6 +1202,7 @@ pub enum Command {
         thread: String,
         comment: String,
         body: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         expected_digest: Option<String>,
     },
     Repository {

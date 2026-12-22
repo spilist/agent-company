@@ -1350,7 +1350,7 @@ test('a phone reads the whole grounds of a decision already answered, the first 
   try {
     const { alpha } = await twoGoals(f, browser);
     const grounds = `**Why Friday**\n\n${'The installer is checked again. '.repeat(26)}\n\nLast line of the grounds.`;
-    const asked = (await f.apply('fixture-codex', { operation: 'question', thread: alpha.task, basis: (await f.thread(alpha.task)).basis, body: 'Install on Friday?', options: ['Friday'], respondent: 'commander', affects: [], supersedes: (await f.state()).questions[0].id, grounds, images: [] })).key as string;
+    const asked = (await f.apply('fixture-codex', { operation: 'question', thread: alpha.task, basis: (await f.thread(alpha.task)).basis, body: 'Install on Friday?', options: ['Friday'], respondent: 'commander', affects: [], supersedes: (await f.state()).questions[0]!.id, grounds, images: [] })).key as string;
     const basis = (await f.state()).questions.find((q: { id: string }) => q.id === asked).response_basis;
     await f.apply('commander', { operation: 'answer', thread: alpha.task, question: asked, basis, body: 'Friday' });
     const page = await context.newPage();
@@ -1359,9 +1359,102 @@ test('a phone reads the whole grounds of a decision already answered, the first 
     await f.openAuthenticated(page, `/agent-company/ac/mission:${alpha.mission}/${alpha.task}`);
     const card = pane(page).locator(`[data-decision-target="${asked}"]`);
     await expect(card).toContainText('this question is closed');
+    await expect(card.getByRole('button', { name: 'Read grounds large' })).toBeVisible();
     await card.getByRole('button', { name: 'Read grounds large' }).tap();
     await expect(card.locator('.grounds-html strong')).toHaveText('Why Friday');
     await expect(card.locator('.grounds-html').getByText('Last line of the grounds.')).toBeVisible();
     expect(whole).toBe(0);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a phone opens a goal or main conversation with the reports, titles and subjects the full board shows', async ({ browser }) => {
+  test.setTimeout(120000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    const main = (await f.state()).comments[0].thread as string;
+    const take = await f.apply('fixture-codex', { operation: 'take', task: alpha.task, expected: (await f.thread(alpha.task)).basis.task!.expected });
+    const report = (await f.apply('fixture-codex', { operation: 'report', task: alpha.task, expected: (await f.thread(alpha.task)).basis.task!.expected, sortie: take.result.key, summary: `First line. ${'Checked the installer. '.repeat(20)}End of the report.`, evidence: [{ reference: 'fixture', observation: 'Observed the caller.' }] })).result.key as string;
+    const goalThread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'mission', id: alpha.mission }, body: 'How is the goal?', session: 'fixture-codex' })).result.thread as string;
+    const about = (await f.apply('fixture-codex', { operation: 'question', thread: beta.task, basis: (await f.thread(beta.task)).basis, body: 'Is the other one enough?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null, about: { kind: 'thread', id: alpha.task } })).key as string;
+    const read = async (page: Page) => {
+      const shown: Record<string, string> = {};
+      for (const thread of [goalThread, main]) {
+        const state = await f.state(), board = state.boards.list.find((b: { threads: string[] }) => b.threads.includes(thread))?.key ?? 'other';
+        await page.goto(`${f.origin}/agent-company/${board === 'other' ? 'other' : `ac/${board}`}/${thread}`);
+        const card = pane(page).locator(`[data-reference-scope="${report}"]`);
+        await expect(card, thread).toContainText('End of the report.');
+        await expect(card).toContainText('Observed the caller.');
+        shown[thread] = (await pane(page).locator('.reports .work-head').allInnerTexts()).join('|');
+      }
+      await page.goto(`${f.origin}/agent-company/ac/mission:${beta.mission}/${beta.task}`);
+      const subject = pane(page).locator(`[data-decision-target="${about}"]`).getByRole('link', { name: /Conversation ·/ });
+      await expect(subject).toContainText('Observe Alpha');
+      shown.about = await subject.getAttribute('href') ?? '';
+      return shown;
+    };
+    const phone = await context.newPage();
+    let whole = 0;
+    phone.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board' && !h['ac-scope']) whole++; });
+    await f.openAuthenticated(phone);
+    const narrow = await read(phone);
+    expect(whole).toBe(0);
+    const desk = await browser.newPage();
+    await f.openAuthenticated(desk);
+    expect(await read(desk)).toEqual(narrow);
+    await desk.close();
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a document opened from one board is read from the full board and stays readable after the next update', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    const scopes: (string | undefined)[] = [];
+    page.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board') scopes.push(h['ac-scope']); });
+    await f.openAuthenticated(page, `/agent-company/ac/mission:${alpha.mission}/${alpha.task}`);
+    await expect(pane(page)).toContainText('Which day for Alpha?');
+    expect(scopes.every(Boolean)).toBe(true);
+    await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Compare ${f.origin}/agent-company/?read=thread&id=${beta.task} first.` });
+    const link = pane(page).locator(`a[href*="${beta.task}"]`);
+    await expect(link).toBeVisible();
+    await link.tap();
+    const reader = page.locator('main.reader-stage');
+    await expect(reader).toContainText('Which day for Beta?');
+    expect(scopes).toContain(undefined);
+    await f.apply('fixture-codex', { operation: 'comment', thread: beta.task, body: 'Another update.' });
+    await expect(reader).toContainText('Another update.');
+    await expect(reader).not.toContainText('not found');
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a message sent while its conversation closes never returns as unsent text', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage(), address = `/agent-company/ac/mission:${alpha.mission}/${alpha.task}`;
+    await f.openAuthenticated(page, address);
+    await expect(pane(page)).toContainText('Which day for Alpha?');
+    let release = () => {}; const gate = new Promise<void>(done => { release = done; });
+    let posted = 0;
+    await page.route('**/api/commands', async route => { posted++; await gate; await route.continue(); });
+    const editor = pane(page).getByRole('textbox').last();
+    await editor.fill('Send this once.');
+    await pane(page).getByRole('button', { name: 'Send', exact: true }).last().tap();
+    await expect.poll(() => posted).toBe(1);
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    release();
+    await expect.poll(async () => (await f.state()).comments.filter((c: { body: string }) => c.body === 'Send this once.').length).toBe(1);
+    await f.apply('commander', { operation: 'comment', thread: alpha.task, body: 'Said later on the desktop.' });
+    for (const n of [1, 2, 3, 4]) await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Later ${n} ${'x'.repeat(30000)}` });
+    const slow = await holdScope(page, `mission:${alpha.mission}`);
+    slow.release();
+    await page.goto(`${f.origin}${address}`);
+    await expect(pane(page)).toContainText('Said later on the desktop.');
+    await expect(pane(page).getByRole('textbox').last()).toHaveValue('');
+    expect(await page.evaluate(() => Object.values(localStorage).filter(v => v.includes('Send this once.')).length)).toBe(0);
   } finally { await context.close(); await f.close(); }
 });

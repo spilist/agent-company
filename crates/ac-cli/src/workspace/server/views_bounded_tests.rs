@@ -35,7 +35,7 @@ fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read
         assert_eq!(slow.started.load(Ordering::SeqCst), 1);
         let failing = Arc::new(Source {
             revision: Box::new(|| Some(1)),
-            build: Box::new(|| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
+            build: Box::new(|_| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
         });
         let (status, body) = views
             .read("failing", Some(1), failing, Wait::Bounded)

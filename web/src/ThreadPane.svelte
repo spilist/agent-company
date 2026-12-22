@@ -14,6 +14,7 @@
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
   import LinkedText from './LinkedText.svelte';
+  import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
   import { productOfThread } from './products.ts';
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
@@ -130,6 +131,7 @@
             <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
               <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
               <p class="prose"><LinkedText text={card.summary} links={references} {data} {root} repo={taskRepo} /></p>
+              {#if card.cut && one.id !== thread.id}{@const whole = conversation(data, root, one.id)}{#if whole}<p class="muted">Shortened here. <a href={whole.href} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); open(one.id); }}>Read the whole report ↗</a></p>{/if}{/if}
               {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
               {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{@render referenceLink(evidence.reference, taskRepo)}</p>{/each}

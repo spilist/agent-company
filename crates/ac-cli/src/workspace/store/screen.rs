@@ -115,40 +115,57 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
     Ok(value)
 }
 
-fn trim(value: &mut Value, selected: Option<&str>) {
-    let mut related: std::collections::BTreeSet<String> =
-        selected.map(str::to_owned).into_iter().collect();
-    if let Some(selected) = selected {
-        for thread in value["threads"].as_array().into_iter().flatten() {
-            if thread["id"] == selected
-                && thread["target"]["kind"] == "task"
-                && let Some(task) = thread["target"]["id"].as_str()
-            {
-                related.insert(task.to_owned());
-            }
+const WHOLE_LINKED_REPORTS: usize = 128 * 1024;
+
+pub(super) fn linked_tasks(
+    value: &Value,
+    selected: Option<&str>,
+) -> std::collections::BTreeSet<String> {
+    let rows = |key: &str| value[key].as_array().into_iter().flatten();
+    let Some(thread) = rows("threads").find(|row| selected.is_some_and(|id| row["id"] == id))
+    else {
+        return Default::default();
+    };
+    let target = &thread["target"];
+    let mut linked: std::collections::BTreeSet<String> = rows("interpretations")
+        .filter(|row| row["thread"] == thread["id"] || row["object"] == target["id"])
+        .filter_map(|row| row["object"].as_str().map(str::to_owned))
+        .collect();
+    linked.extend(
+        value["journal"]["tasks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|task| target["kind"] == "mission" && task["mission"] == target["id"])
+            .filter_map(|task| task["id"].as_str().map(str::to_owned)),
+    );
+    linked
+}
+
+fn short(row: &Value, keys: &[&str]) -> Value {
+    let mut short: serde_json::Map<String, Value> = keys
+        .iter()
+        .filter_map(|key| Some(((*key).to_owned(), row.get(*key)?.clone())))
+        .collect();
+    if let Some(summary) = row["summary"].as_str() {
+        let mut text: String = summary.chars().take(200).collect();
+        if text.len() < summary.len() {
+            text.push('…');
+            short.insert("summary_preview".into(), Value::Bool(true));
         }
-        for row in value["interpretations"].as_array().into_iter().flatten() {
-            if row["thread"] == selected
-                && let Some(object) = row["object"].as_str()
-            {
-                related.insert(object.to_owned());
-            }
-            if row["object"] == selected
-                && let Some(thread) = row["thread"].as_str()
-            {
-                related.insert(thread.to_owned());
-            }
-        }
-        for frame in value["frames"].as_array().into_iter().flatten() {
-            if frame["thread"] == selected {
-                for link in frame["links"].as_array().into_iter().flatten() {
-                    if let Some(id) = link["id"].as_str() {
-                        related.insert(id.to_owned());
-                    }
-                }
-            }
-        }
+        short.insert("summary".into(), Value::String(text));
     }
+    Value::Object(short)
+}
+
+fn trim(value: &mut Value, selected: Option<&str>) {
+    let linked = linked_tasks(value, selected);
+    let target = value["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| selected.is_some_and(|id| row["id"] == id) && row["target"]["kind"] == "task")
+        .map(|row| row["target"]["id"].clone());
     if let Some(comments) = value["comments"].as_array_mut() {
         for comment in comments {
             let chosen = selected.is_some_and(|selected| comment["thread"] == selected);
@@ -281,82 +298,101 @@ fn trim(value: &mut Value, selected: Option<&str>) {
     }
     if let Some(replies) = value["owed_replies"].as_array_mut() {
         for reply in replies {
-            if let Some(body) = reply.get("body").and_then(Value::as_str)
+            if let Some(body) = reply["body"].as_str()
                 && body.chars().count() > 512
             {
-                let short: String = body.chars().take(512).collect();
-                if let Some(row) = reply.as_object_mut() {
-                    row.insert("body".into(), Value::String(short));
-                    row.insert("body_preview".into(), Value::Bool(true));
-                }
+                let mut short: String = body.chars().take(512).collect();
+                short.push('…');
+                reply["body"] = Value::String(short);
+                reply["body_preview"] = Value::Bool(true);
             }
         }
     }
-    if let Some(tasks) = value["journal"]["tasks"].as_array_mut() {
-        for task in tasks {
-            let id = task["id"].as_str().unwrap_or_default().to_owned();
-            let mission = task["mission"].as_str().unwrap_or_default().to_owned();
-            if selected.is_some_and(|selected| selected == id || selected == mission)
-                || related.contains(&id)
-            {
-                continue;
-            }
-            if let Some(row) = task.as_object_mut() {
-                row.remove("reference");
-                row.remove("sorties");
-                if let Some(revisions) = row.get_mut("revisions").and_then(Value::as_array_mut)
-                    && let Some(last) = revisions.last().cloned()
-                {
-                    let mut short = serde_json::Map::new();
-                    for key in ["revision", "mission_revision", "title"] {
-                        if let Some(value) = last.get(key) {
-                            short.insert(key.into(), value.clone());
-                        }
-                    }
-                    *revisions = vec![Value::Object(short)];
-                }
-                if let Some(reports) = row.get_mut("reports").and_then(Value::as_array_mut)
-                    && let Some(last) = reports.last().cloned()
-                {
-                    let mut short = serde_json::Map::new();
-                    for key in ["id", "outcome", "actor", "recorded_at", "commit"] {
-                        if let Some(value) = last.get(key) {
-                            short.insert(key.into(), value.clone());
-                        }
-                    }
-                    if let Some(summary) = last.get("summary").and_then(Value::as_str) {
-                        let truncated = summary.chars().count() > 200;
-                        let text: String = summary.chars().take(200).collect();
-                        short.insert("summary".into(), Value::String(text));
-                        if truncated {
-                            short.insert("summary_preview".into(), Value::Bool(true));
-                        }
-                    }
-                    *reports = vec![Value::Object(short)];
-                }
-                if let Some(assessments) = row.get_mut("assessments").and_then(Value::as_array_mut)
-                    && let Some(last) = assessments.last().cloned()
-                {
-                    let mut short = serde_json::Map::new();
-                    for key in ["id", "report", "verdict", "consumer", "recorded_at"] {
-                        if let Some(value) = last.get(key) {
-                            short.insert(key.into(), value.clone());
-                        }
-                    }
-                    if let Some(summary) = last.get("summary").and_then(Value::as_str) {
-                        let truncated = summary.chars().count() > 200;
-                        let text: String = summary.chars().take(200).collect();
-                        short.insert("summary".into(), Value::String(text));
-                        if truncated {
-                            short.insert("summary_preview".into(), Value::Bool(true));
-                        }
-                    }
-                    *assessments = vec![Value::Object(short)];
-                }
-            }
-        }
-    }
+    trim_tasks(value, selected, target.as_ref(), &linked);
     narrow_to_open_work(value, selected);
+}
+
+fn trim_tasks(
+    value: &mut Value,
+    selected: Option<&str>,
+    target: Option<&Value>,
+    linked: &std::collections::BTreeSet<String>,
+) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let own = |id: &Value| Some(id) == target || id.as_str().is_some_and(|id| selected == Some(id));
+    let within = |id: &Value| id.as_str().is_some_and(|id| linked.contains(id));
+    let mut newest: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    let mut cards: Vec<(String, String, usize)> = Vec::new();
+    for task in value["journal"]["tasks"].as_array().into_iter().flatten() {
+        for report in task["reports"].as_array().into_iter().flatten() {
+            let (at, id) = (text(&report["recorded_at"]), text(&report["id"]));
+            newest
+                .entry(text(&task["mission"]))
+                .or_default()
+                .push((at.clone(), id.clone()));
+            if within(&task["id"]) && !own(&task["id"]) {
+                cards.push((at, id, report.to_string().len()));
+            }
+        }
+    }
+    let recent: BTreeSet<String> = newest
+        .into_values()
+        .flat_map(|mut rows| {
+            rows.sort_by(|a, b| b.cmp(a));
+            rows.into_iter().take(5).map(|row| row.1)
+        })
+        .collect();
+    cards.sort_by(|a, b| b.cmp(a));
+    let mut left = WHOLE_LINKED_REPORTS;
+    let whole: BTreeSet<String> = cards
+        .into_iter()
+        .map_while(|(_, id, size)| {
+            left = left.checked_sub(size)?;
+            Some(id)
+        })
+        .collect();
+    for task in value["journal"]["tasks"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+    {
+        if own(&task["id"]) {
+            continue;
+        }
+        let linked = within(&task["id"]);
+        let Some(row) = task.as_object_mut() else {
+            continue;
+        };
+        row.remove("reference");
+        row.remove("sorties");
+        if let Some(revisions) = row.get_mut("revisions").and_then(Value::as_array_mut)
+            && let Some(last) = revisions.last()
+        {
+            *revisions = vec![short(last, &["revision", "mission_revision", "title"])];
+        }
+        if let Some(reports) = row.get_mut("reports").and_then(Value::as_array_mut) {
+            let last = reports.last().map(|report| text(&report["id"]));
+            reports.retain_mut(|report| {
+                let id = text(&report["id"]);
+                if whole.contains(&id) {
+                    return true;
+                }
+                *report = short(report, &["id", "outcome", "actor", "recorded_at", "commit"]);
+                report["cut"] = Value::Bool(true);
+                linked || recent.contains(&id) || last.as_ref() == Some(&id)
+            });
+        }
+        if let Some(assessments) = row.get_mut("assessments").and_then(Value::as_array_mut)
+            && let Some(last) = assessments.last().cloned()
+        {
+            let keys = ["id", "report", "verdict", "consumer", "recorded_at"];
+            *assessments = vec![if linked { last } else { short(&last, &keys) }];
+        }
+    }
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
 }
 
 pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
@@ -438,13 +474,50 @@ mod tests {
             value["wiki"]["publications"][1]["decisions"][0]["answer_body_preview"],
             true
         );
+        let shut = &value["journal"]["tasks"][1]["reports"];
+        assert_eq!(shut[1]["cut"], true);
+        assert!(shut[1].get("evidence").is_none());
+    }
+
+    #[test]
+    fn a_goal_conversation_holds_every_report_the_newest_whole_within_a_bound() {
+        let report = |id: String, at: usize| json!({"id": id, "recorded_at": format!("{at:04}"), "outcome": "delivered", "summary": "s".repeat(20_000), "evidence": [{"reference": "r", "observation": "o"}]});
+        let task = |n: usize, mission: &str| json!({"id": format!("w{n}"), "mission": mission, "reports": [report(format!("w{n}-old"), n), report(format!("w{n}-new"), 100 + n)], "assessments": [{"id": "a", "summary": "z".repeat(800), "evidence": []}]});
+        let tasks: Vec<_> = (0..12)
+            .map(|n| task(n, if n < 8 { "goal" } else { "rest" }))
+            .collect();
+        let read = |selected| {
+            let mut value = json!({
+                "threads": [{"id": "goal-thread", "target": {"kind": "mission", "id": "goal"}}],
+                "journal": {"tasks": tasks},
+            });
+            trim(&mut value, selected);
+            value["journal"]["tasks"].clone()
+        };
+        let rows = |tasks: &serde_json::Value, goal: bool| -> Vec<(String, bool)> {
+            tasks.as_array().unwrap()[if goal { 0..8 } else { 8..12 }]
+                .iter()
+                .flat_map(|task| task["reports"].as_array().unwrap().clone())
+                .map(|row| (row["id"].as_str().unwrap().to_owned(), row["cut"] == true))
+                .collect()
+        };
+        let open = read(Some("goal-thread"));
+        let held = rows(&open, true);
+        assert_eq!(held.len(), 16);
+        let whole: Vec<_> = held.iter().filter(|row| !row.1).map(|row| &row.0).collect();
         assert_eq!(
-            value["journal"]["tasks"][1]["reports"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
+            whole,
+            ["w2-new", "w3-new", "w4-new", "w5-new", "w6-new", "w7-new"]
         );
+        assert_eq!(
+            open[0]["assessments"][0]["summary"].as_str().unwrap().len(),
+            800
+        );
+        assert!(open.to_string().len() < 200_000);
+        let shut = read(None);
+        assert!(rows(&shut, true).iter().all(|row| row.1));
+        assert_eq!(rows(&shut, true).len(), 8);
+        assert_eq!(rows(&shut, false).len(), 5);
     }
 
     #[test]

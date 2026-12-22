@@ -103,6 +103,7 @@ pub(super) fn build(
         });
     }
     if known.is_some()
+        && scope.is_none()
         && matches!(kind, "full" | "board")
         && actor.0 == "commander"
         && selection.task.is_none()

@@ -32,13 +32,13 @@ fn gated_sized(store: &Arc<AtomicI64>, gate: bool, size: usize) -> Gated {
     let (revision, builder, count) = (store.clone(), store.clone(), started.clone());
     let source = Arc::new(Source {
         revision: Box::new(move || Some(revision.load(Ordering::SeqCst))),
-        build: Box::new(move || {
+        build: Box::new(move |_| {
             let state = builder.load(Ordering::SeqCst);
             count.fetch_add(1, Ordering::SeqCst);
             if gate {
                 wait.lock().unwrap().recv().unwrap();
             }
-            Ok(answer(state, size))
+            Ok(Some(answer(state, size)))
         }),
     });
     Gated {
@@ -258,7 +258,7 @@ fn a_slow_build_serves_the_held_answer_and_a_failed_cold_build_is_reported() {
 
         let failing = Arc::new(Source {
             revision: Box::new(|| Some(1)),
-            build: Box::new(|| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
+            build: Box::new(|_| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
         });
         let error = views
             .read("cold", Some(1), failing, Wait::Held)
@@ -429,3 +429,62 @@ fn a_cancelled_reader_releases_its_slot() {
 
 #[path = "views_bounded_tests.rs"]
 mod bounded;
+
+fn plain(
+    build: impl Fn(Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync + 'static,
+) -> Arc<Source> {
+    Arc::new(Source {
+        revision: Box::new(|| Some(1)),
+        build: Box::new(build),
+    })
+}
+
+#[test]
+fn a_finished_failure_reaches_its_reader_instead_of_the_held_answer() {
+    let views = views(Duration::from_secs(20), Duration::from_secs(600));
+    runtime().block_on(async {
+        let good = plain(|_| Ok(Some(answer(1, 0))));
+        let bad = plain(|_| {
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": "broken"}),
+            ))
+        });
+        assert!(
+            views
+                .read("k", Some(1), good.clone(), Wait::Held)
+                .await
+                .is_ok()
+        );
+        for _ in 0..2 {
+            let failed = views.read("k", Some(2), bad.clone(), Wait::Held).await;
+            assert_eq!(failed.unwrap_err().1["error"], "broken");
+        }
+        let again = views.read("k", Some(1), bad, Wait::Held).await;
+        assert_eq!(again.unwrap_err().1["error"], "broken");
+        assert!(!views.read("k", Some(2), good, Wait::Held).await.unwrap().1);
+    });
+}
+
+#[test]
+fn an_unchanged_view_is_kept_by_its_tag_and_not_built_again() {
+    let views = views(Duration::from_secs(20), Duration::from_secs(600));
+    let whole = Arc::new(AtomicUsize::new(0));
+    let count = whole.clone();
+    let source = plain(move |known| {
+        if known == Some("\"7\"") {
+            return Ok(None);
+        }
+        count.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(answer(7, 0)))
+    });
+    runtime().block_on(async {
+        for seen in 1..5 {
+            let read = views
+                .read("k", Some(seen), source.clone(), Wait::Held)
+                .await;
+            assert_eq!(state(&read.unwrap()), 7);
+        }
+    });
+    assert_eq!(whole.load(Ordering::SeqCst), 1);
+}
