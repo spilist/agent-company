@@ -44,7 +44,6 @@ pub fn verify() -> Result {
     phase("Isolation setup", || isolation(true))?;
     main_receiver::cases()?;
     phase("Hook tests", || hook::test(true))?;
-    // Separate Cargo workspaces. Only the ignored seat tests below need both builds.
     together(rust, || phase("Native daemon", || overlord::prepare(true)))?;
     phase("Native worker observers", || overlord::observers(true))
 }

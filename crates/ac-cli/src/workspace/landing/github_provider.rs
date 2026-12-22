@@ -412,24 +412,6 @@ fn pull_revisions(remote: &Value) -> Result<(&str, &str)> {
     Ok((head, base))
 }
 
-fn already_failing(failed: &[String], main: &[String]) -> bool {
-    let suite = |job: &str| job.split(" (").next().unwrap_or_default().to_owned();
-    !failed.is_empty()
-        && failed
-            .iter()
-            .all(|job| main.iter().any(|red| suite(red) == suite(job)))
-}
-
-#[test]
-fn a_failure_that_moved_to_another_part_is_already_failing_on_main() {
-    let jobs = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-    let main = jobs(&["rust (1)", "verify"]);
-    assert!(already_failing(&jobs(&["rust (2)", "verify"]), &main));
-    assert!(already_failing(&jobs(&["rust"]), &main));
-    assert!(!already_failing(&jobs(&["web"]), &main));
-    assert!(!already_failing(&[], &main));
-}
-
 fn evaluate(config: &Config, request: &Value) -> Result<Value> {
     let gh = GitHub {
         repository: &config.repo,
@@ -509,8 +491,8 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 .as_deref()
                 .map(|id| gh.jobs(id))
                 .unwrap_or_default();
-            let already =
-                ci.as_deref() == Some("failure") && already_failing(&failed_jobs, &main_jobs);
+            let already = ci.as_deref() == Some("failure")
+                && super::github::already_failing(&failed_jobs, &main_jobs);
             let installed = config.installed(&work)?;
             let tested_merge = merged.unwrap_or(head);
             let conflict = remote["mergeable"] == false
