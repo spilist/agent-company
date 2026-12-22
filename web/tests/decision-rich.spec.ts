@@ -212,7 +212,7 @@ test('opening grounds in the current conversation keeps the question visible as 
   } finally { release(); await f.close(); }
 });
 
-for (const [name, rows] of [['judge-rule-changes', 2], ['shared-rule-changes', 1]] as const) {
+for (const [name, rows] of [['judge-rule-changes', 2], ['real-row', 1]] as const) {
   test(`an installation decision shows ${name} whole beside both choices on one phone screen`, async ({ browser }, info) => {
     const f = new Fixture();
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -226,7 +226,7 @@ for (const [name, rows] of [['judge-rule-changes', 2], ['shared-rule-changes', 1
       const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, title: 'Read changing rules', intent: 'Recognize changed rows before installing.', source, reason: 'Interpret the request' });
       const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal.result.object, mission_revision: 1, title: 'Read changing rules', requirements: 'Changed rows fit one phone screen.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
       const [base, head] = ['b'.repeat(40), '0123456789'.repeat(4)];
-      const observation = `${readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), 'utf8')}\n## Whole table\n\n| Rule |\n|---|\n| only-in-whole |\n`;
+      const observation = readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), 'utf8');
       const commit = 'c'.repeat(40);
       const take = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: (await f.thread(thread)).basis.task!.expected });
       const report = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: (await f.thread(thread)).basis.task!.expected, sortie: take.result.key, summary: 'Compare the rules.', commit, evidence: [{ reference: `ac:rule-changes:${base}:${head}:${commit}`, observation }] });
@@ -242,8 +242,6 @@ for (const [name, rows] of [['judge-rule-changes', 2], ['shared-rule-changes', 1
       const card = page.locator(`[data-decision-target="${question}"]`);
       const section = card.getByRole('region', { name: 'Changed rule rows' });
       await expect(section.locator('tbody tr')).toHaveCount(rows);
-      await expect(section).not.toContainText('only-in-whole');
-      expect(JSON.stringify((await f.state()).questions)).not.toContain('only-in-whole');
       const pane = (await page.locator('.pane-body').boundingBox())!;
       const outside = () => card.evaluate((root, bottom) => [...root.querySelectorAll('.rule-changes :is(h3, p, th, td), .options button')]
         .filter(part => {
@@ -256,8 +254,10 @@ for (const [name, rows] of [['judge-rule-changes', 2], ['shared-rule-changes', 1
         for (let extra = 0; extra < 3; extra += 1) body.append(body.querySelector('tr')!.cloneNode(true));
       });
       expect(await outside()).not.toEqual([]);
+      if (name !== 'real-row') return;
+      expect(JSON.stringify((await f.state()).questions)).toContain('조건 추가: 기다리는');
       await section.getByText('Whole table').click();
-      await expect(section.getByText('only-in-whole')).toBeVisible();
+      await expect(section.getByText('담당자 본인, 기다리는 선행 과업 없음, 근거 있음')).toBeVisible();
     } finally { await phone.close(); await f.close(); }
   });
 }

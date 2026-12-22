@@ -1,5 +1,7 @@
+use super::super::rule_decision::width;
 use super::table::RESULT_WIDTH;
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 pub(super) const ACTION_RULE: &str = "journal::action_rule";
 
@@ -166,4 +168,63 @@ pub(super) fn rule_label(rule: &str) -> String {
         _ => return format!("{rule}(코드 이름)"),
     }
     .into()
+}
+
+pub(super) fn added_or_removed(name: &str, was: String, now: String) -> (String, String) {
+    let items = |text: &str| -> Option<BTreeSet<String>> {
+        let listed = text.strip_prefix("조건: ")?.split(", ");
+        Some(listed.map(str::to_owned).collect())
+    };
+    let (true, Some(old), Some(new)) = (name == ACTION_RULE, items(&was), items(&now)) else {
+        return (was, now);
+    };
+    let only = |from: &BTreeSet<String>, other| {
+        let found: Vec<&str> = from.difference(other).map(String::as_str).collect();
+        found.join(", ")
+    };
+    let (removed, added) = (only(&old, &new), only(&new, &old));
+    let cell = |label: &str, items: &str| match items {
+        "" => "—".into(),
+        _ => format!("{label}: {items}"),
+    };
+    (cell("조건 삭제", &removed), cell("조건 추가", &added))
+}
+
+pub(super) fn changed_items(was: &str, now: &str) -> String {
+    let old: Vec<&str> = was.split(", ").collect();
+    let items: Vec<&str> = now.split(", ").collect();
+    let kept = items.iter().any(|item| old.contains(item));
+    let marked = items.iter().map(|item| {
+        if kept && !old.contains(item) {
+            format!("**{}**", escaped(item))
+        } else {
+            escaped(item)
+        }
+    });
+    marked.collect::<Vec<_>>().join(", ")
+}
+
+pub(super) fn escaped(text: &str) -> String {
+    let mut cell = String::new();
+    for char in text.chars() {
+        if "\\|`*_[]~<&".contains(char) {
+            cell.push('\\');
+        }
+        cell.push(if char.is_control() { ' ' } else { char });
+    }
+    cell
+}
+
+pub(super) fn excerpt(text: &str, start: usize, limit: usize) -> String {
+    let mut shown = String::from(if start > 0 { "…" } else { "" });
+    let mut used = width(&shown);
+    for char in text.chars().skip(start) {
+        used += width(char.encode_utf8(&mut [0; 4]));
+        if used > limit {
+            shown.push('…');
+            break;
+        }
+        shown.push(char);
+    }
+    shown
 }

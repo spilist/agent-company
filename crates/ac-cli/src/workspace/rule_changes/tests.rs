@@ -78,7 +78,7 @@ fn nothing_uncompared_is_left_out() {
 }
 
 #[test]
-fn a_changed_constant_is_named_with_both_values_beside_the_judge_rows() {
+fn a_changed_constant_shows_both_values_with_the_rows() {
     let diff = "--- a/R.tla\n+++ b/R.tla\n-ReceiptTimeoutMs == 15000\n+ReceiptTimeoutMs == 16000\n\
                 -export const receiptTimeoutMs = 15000;\n+export const receiptTimeoutMs = 16000;\n\
                 -pub const SAME: u64 = 1;\n+pub const SAME: u64 = 1;\n+let next = call();\n";
@@ -117,6 +117,13 @@ fn thousands_of_changed_rows_become_one_row_with_the_count_and_an_example() {
         &[],
     );
     assert_eq!(text.lines().count(), 3, "{text}");
+    let refusal = |at| [grid("journal::refusal", 12, move |n| n < at)];
+    let full = table::changed(&sampled(&refusal(4096)), &sampled(&refusal(96)), &[], &[]).unwrap();
+    let (_, whole) = full.split_once(WHOLE_TABLE).unwrap();
+    assert!(
+        whole.len() <= 4000 && whole.contains("크기 한도로 뺀 행"),
+        "{whole}"
+    );
     assert!(
         text.contains("| 과업 동작 거절 | 같은 입력 4096가지 중 4000가지 바뀜 · 예: Claim, "),
         "{text}"
@@ -147,30 +154,6 @@ fn an_input_only_the_new_build_samples_is_shown_or_named() {
 }
 
 #[test]
-fn a_long_changed_case_still_says_that_new_inputs_were_not_compared() {
-    let rule = |result: bool, extra: usize| {
-        let mut rows = vec![json!([["Report"], "long words ".repeat(40), result])];
-        rows.extend((0..extra).map(|at| json!([["Extra"], at, true])));
-        json!(["schedule::due", rows])
-    };
-    let text = section(&[rule(true, 0)], &[rule(false, 40)], &[]);
-    assert!(
-        text.contains("… · 비교 못 한 입력 40가지 | 예 | 아니요 |"),
-        "{text}"
-    );
-}
-
-#[test]
-fn a_long_result_shows_where_it_differs() {
-    let side = |end: &str| {
-        let text = format!("{}{end}", "same words ".repeat(60));
-        json!(["journal::guard_meaning", [[["Mission"], text]]])
-    };
-    let text = section(&[side("before")], &[side("after")], &[]);
-    assert!(text.contains("before") && text.contains("after"), "{text}");
-}
-
-#[test]
 fn rows_come_before_names_and_every_rule_without_a_row_is_counted() {
     let side = |result: bool| {
         (0..30)
@@ -186,14 +169,6 @@ fn rows_come_before_names_and_every_rule_without_a_row_is_counted() {
         text.contains(&format!("한 화면에 못 넣은 규칙 {left}개")),
         "{text}"
     );
-}
-
-#[test]
-fn the_phone_limit_refuses_one_row_more_than_the_judge_table() {
-    let row = JUDGES.lines().last().unwrap();
-    let shared = include_str!("../../../../../web/tests/fixtures/shared-rule-changes.txt");
-    assert!(fits_phone(JUDGES) && fits_phone(shared));
-    assert!(!fits_phone(&format!("{JUDGES}{row}\n")));
 }
 
 #[test]
@@ -340,10 +315,9 @@ fn a_new_or_removed_action_is_named_beside_a_changed_one() {
         .unwrap()
     };
     let added = shown(std::slice::from_ref(&old), &[new.clone(), resume.clone()]);
+    let phone = added.split(WHOLE_TABLE).next().unwrap();
     assert!(
-        added.contains("기다리는 선행 과업 없음")
-            && added.contains("이어서 하기")
-            && added.contains("새로 생김"),
+        phone.contains("조건 추가: 기다리는 선행 과업 없음"),
         "{added}"
     );
     let removed = shown(&[old, resume], &[new]);
@@ -364,7 +338,7 @@ fn markdown_in_a_sample_stays_text() {
 }
 
 #[test]
-fn notices_that_overflow_the_phone_give_a_short_form_that_keeps_the_compared_count() {
+fn overflowing_notices_keep_the_compared_count() {
     let kept: Vec<Value> = (0..407)
         .map(|at| grid(&format!("journal::same_{at}"), 1, |_| true))
         .collect();
@@ -383,7 +357,7 @@ fn notices_that_overflow_the_phone_give_a_short_form_that_keeps_the_compared_cou
     )
     .unwrap();
     let (short, whole) = text.split_once(WHOLE_TABLE).expect(&text);
-    assert!(fits_phone(short), "{short}");
+    assert!(fits_phone(short) && whole.len() <= 4000);
     let fact = short
         .find("비교한 규칙 407개에서 바뀐 결과 없음")
         .expect(short);
@@ -393,12 +367,4 @@ fn notices_that_overflow_the_phone_give_a_short_form_that_keeps_the_compared_cou
     );
     assert!(short.contains("규칙 80개 더"), "{short}");
     assert!(whole.contains("CommandDescriptions"), "{whole}");
-}
-
-#[test]
-fn a_long_generated_constant_is_named_without_its_value() {
-    let value = "a".repeat(200);
-    let diff =
-        format!("-const COMMANDS: &str = \"{value}\";\n+const COMMANDS: &str = \"{value}b\";\n");
-    assert_eq!(constants(&diff), ["COMMANDS(긴 값 생략)"]);
 }

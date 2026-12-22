@@ -10,7 +10,7 @@ type Rows = BTreeMap<String, Vec<Value>>;
 pub(super) const RESULT_WIDTH: usize = 270;
 const CASE_WIDTH: usize = 460;
 const DETAIL_ROWS: usize = 12;
-const WHOLE_ROWS: usize = 200;
+const WHOLE_BYTES: usize = 4000;
 const LISTED_WIDTH: usize = 480;
 const UNCOMPARED_WIDTH: usize = 210;
 const LISTS_ITSELF: [&str; 3] = [
@@ -32,6 +32,16 @@ struct Change {
     detail: Vec<String>,
     all: Vec<String>,
     summary: Option<String>,
+    unseen: bool,
+}
+
+impl Change {
+    fn names_only(&self) -> bool {
+        matches!(
+            self.name.as_str(),
+            "journal::action_word" | "journal::guard_meaning"
+        )
+    }
 }
 
 struct Section<'a> {
@@ -76,12 +86,15 @@ pub(super) fn changed(
             (old, _) => section.unsampled[usize::from(old.is_some())].push(name),
         }
     }
-    section.changes.sort_by_key(|change| change.kind);
+    section
+        .changes
+        .sort_by_key(|change| (change.names_only(), change.kind));
     let phone = [section.fit(true), section.fit(false)]
         .into_iter()
         .filter(|(_, text)| fits_phone(text))
         .reduce(|best, next| if next.0 > best.0 { next } else { best })
         .map_or_else(|| section.compact(), |(_, text)| text);
+    let phone = section.with_first_condition(phone);
     let whole = section.whole();
     Ok(if phone == whole {
         phone
@@ -115,14 +128,16 @@ impl Section<'_> {
         let mut shown: Vec<&[String]> = vec![&[]; self.changes.len()];
         let opened: [fn(&Change) -> &[String]; 2] =
             [|change| change.summary.as_slice(), |change| &change.detail];
+        let mut left_out = false;
         for rows in opened {
             for (at, change) in self.changes.iter().enumerate() {
-                if rows(change).is_empty() {
+                if rows(change).is_empty() || left_out && change.names_only() {
                     continue;
                 }
                 let kept = std::mem::replace(&mut shown[at], rows(change));
                 if !fits_phone(&self.written(&shown, names, false)) {
                     shown[at] = kept;
+                    left_out |= kept.is_empty() && !change.names_only();
                 }
             }
         }
@@ -139,16 +154,34 @@ impl Section<'_> {
         let unsampled: usize = self.unsampled.iter().map(Vec::len).sum();
         let total = self.changes.len() + unsampled;
         let (mut rows, mut shown) = (String::new(), 0);
+        let mut left_out = false;
         for change in &self.changes {
+            if left_out && change.names_only() {
+                continue;
+            }
             let Some(row) = change.summary.as_ref().or(change.detail.first()) else {
                 continue;
             };
             let next = format!("{rows}{row}");
             if fits_phone(&self.brief(&next, total - shown - 1)) {
                 (rows, shown) = (next, shown + 1);
+            } else {
+                left_out |= !change.names_only();
             }
         }
         self.brief(&rows, total - shown)
+    }
+
+    fn with_first_condition(&self, phone: String) -> String {
+        let first = self.changes.first();
+        let Some(first) = first.filter(|c| !c.names_only() && c.kind == Kind::ResultsChanged)
+        else {
+            return phone;
+        };
+        let label = format!("| {} |", escaped(&rule_label(&first.name)));
+        let compact = self.compact();
+        let better = !phone.contains(&label) && compact.contains(&label);
+        if better { compact } else { phone }
     }
 
     fn brief(&self, rows: &str, more: usize) -> String {
@@ -165,20 +198,34 @@ impl Section<'_> {
     }
 
     fn whole(&self) -> String {
-        let mut left = WHOLE_ROWS;
+        let none: Vec<&[String]> = vec![&[]; self.changes.len()];
+        let long = self.written(&none, true, true).len() > WHOLE_BYTES / 2;
+        let mut left = WHOLE_BYTES.saturating_sub(self.written(&none, true, !long).len() + 200);
+        let mut cut = Vec::new();
         let shown: Vec<&[String]> = self
             .changes
             .iter()
             .map(|change| {
-                let taken = change.all.len().min(left);
-                left -= taken;
-                &change.all[..taken]
+                let rows = change.all.as_slice();
+                let taken = rows
+                    .iter()
+                    .take_while(|row| {
+                        let fits = row.len() <= left;
+                        left -= if fits { row.len() } else { left };
+                        fits
+                    })
+                    .count();
+                if taken < rows.len() {
+                    let label = escaped(&rule_label(&change.name));
+                    cut.push(format!("{label} {}행", rows.len() - taken));
+                }
+                &rows[..taken]
             })
             .collect();
-        let mut text = self.written(&shown, true, true);
-        let total: usize = self.changes.iter().map(|change| change.all.len()).sum();
-        if total > WHOLE_ROWS {
-            text.push_str(&format!("\n※ 외 {}행은 줄임\n", total - WHOLE_ROWS));
+        let mut text = self.written(&shown, true, !long);
+        if !cut.is_empty() {
+            let cut = some_of(&cut);
+            text.push_str(&format!("\n※ 크기 한도로 뺀 행: {cut}\n"));
         }
         text
     }
@@ -215,7 +262,15 @@ impl Section<'_> {
         if !rows.is_empty() {
             parts.push(format!("{TABLE_HEADER}{}", rows.trim_end()));
         }
+        let unsaid: Vec<String> = self
+            .changes
+            .iter()
+            .zip(shown)
+            .filter(|(c, rows)| c.unseen && !rows.is_empty() && rows.first() != c.summary.as_ref())
+            .map(|(change, _)| rule_label(&change.name))
+            .collect();
         let lines = [
+            line("새 입력은 비교 못 한 규칙", &unsaid),
             line(
                 "결과가 바뀌었지만 한 화면에 못 넣은 규칙",
                 &hidden(Kind::ResultsChanged),
@@ -272,6 +327,7 @@ fn rows(text: &str) -> Result<Rows> {
 
 fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
     let mut detail = Vec::new();
+    let mut listed = Vec::new();
     let mut first = None;
     let mut named = Vec::new();
     let limit = result_width(name);
@@ -296,20 +352,22 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
             }
             (was, now) => {
                 inputs += 1;
-                let missing = match (LISTS_ITSELF.contains(&name), was) {
-                    (false, _) => "표본 없음",
-                    (true, None) => "새로 생김",
-                    (true, Some(_)) => "없어짐",
-                };
-                if missing != "표본 없음" {
-                    named.push(format!("{missing}: {case}"));
+                if !LISTS_ITSELF.contains(&name) {
+                    continue;
                 }
+                let missing = if was.is_none() {
+                    "새로 생김"
+                } else {
+                    "없어짐"
+                };
+                named.push(format!("{missing}: {case}"));
                 let shown = |result: Option<&Value>| {
                     result.map_or(missing.into(), |result| {
                         excerpt(&result_label(name, result), 0, limit)
                     })
                 };
-                (shown(was), shown(now))
+                listed.push((case, shown(was), shown(now)));
+                continue;
             }
         };
         detail.push((case, was, now));
@@ -317,13 +375,16 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
     if results + inputs == 0 {
         return None;
     }
+    let unseen = inputs > listed.len();
+    detail.append(&mut listed);
     let all = marked(name, &detail);
-    let detail = if results + inputs > DETAIL_ROWS {
+    let detail = if detail.len() > DETAIL_ROWS || unseen && results == 1 {
         Vec::new()
     } else {
         all.clone()
     };
     let summary = first.map(|(case, was, now)| {
+        let (was, now) = added_or_removed(name, was, now);
         let named = named.join(", ");
         let inputs = if inputs == 0 {
             String::new()
@@ -350,21 +411,8 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
         detail,
         all,
         summary,
+        unseen,
     })
-}
-
-fn changed_items(was: &str, now: &str) -> String {
-    let old: Vec<&str> = was.split(", ").collect();
-    let items: Vec<&str> = now.split(", ").collect();
-    let kept = items.iter().any(|item| old.contains(item));
-    let marked = items.iter().map(|item| {
-        if kept && !old.contains(item) {
-            format!("**{}**", escaped(item))
-        } else {
-            escaped(item)
-        }
-    });
-    marked.collect::<Vec<_>>().join(", ")
 }
 
 fn marked(name: &str, rows: &[(String, String, String)]) -> Vec<String> {
@@ -401,17 +449,6 @@ fn row(name: &str, case: &str, was: &str, now: &str) -> String {
     format!("| {label} | {case} | {was} | {now} |\n")
 }
 
-fn escaped(text: &str) -> String {
-    let mut cell = String::new();
-    for char in text.chars() {
-        if "\\|`*_[]~<&".contains(char) {
-            cell.push('\\');
-        }
-        cell.push(if char.is_control() { ' ' } else { char });
-    }
-    cell
-}
-
 fn differing(name: &str, was: &Value, now: &Value) -> (String, String) {
     let mut labels = match (was.as_array(), now.as_array()) {
         (Some(old), Some(new)) if name == ACTION_RULE && old.len() == new.len() => {
@@ -442,18 +479,4 @@ fn differing(name: &str, was: &Value, now: &Value) -> (String, String) {
         excerpt(&labels.0, start, limit),
         excerpt(&labels.1, start, limit),
     )
-}
-
-fn excerpt(text: &str, start: usize, limit: usize) -> String {
-    let mut shown = String::from(if start > 0 { "…" } else { "" });
-    let mut used = width(&shown);
-    for char in text.chars().skip(start) {
-        used += width(char.encode_utf8(&mut [0; 4]));
-        if used > limit {
-            shown.push('…');
-            break;
-        }
-        shown.push(char);
-    }
-    shown
 }
