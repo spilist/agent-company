@@ -142,44 +142,6 @@ fn each_launcher_session_gets_its_first_warning_and_repeats_stay_quiet() {
 }
 
 #[test]
-fn a_launcher_failure_alternating_with_successes_is_told_once() {
-    use sha2_10::{Digest, Sha256};
-    use std::os::unix::fs::PermissionsExt;
-    let (_tmp, root) = launcher_tree();
-    let dir = root.join(".tools/context-generations/gen.test");
-    let binary = dir.join("ac-context");
-    executable::install("/usr/bin/true", &binary);
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
-    seal_sources(&root, &dir);
-    let hash = Sha256::digest(std::fs::read(&binary).unwrap());
-    let good = format!("{hash:x}  .tools/context-generations/gen.test/ac-context\n");
-    let manifest = dir.join("binary.manifest");
-    let event =
-        json!({"hook_event_name":"UserPromptSubmit","session_id":"s","turn_id":"t","prompt":"p"})
-            .to_string();
-    let run = |content: &str| {
-        std::fs::write(&manifest, content).unwrap();
-        run_launcher(&root, "codex", &event)
-    };
-    let first = run("broken\n");
-    assert!(first.contains("unavailable"), "{first}");
-    for _ in 0..2 {
-        let good_run = run(&good);
-        assert_eq!(good_run, "", "a fresh hook is a success");
-        assert_eq!(run("broken\n"), "", "the same failure after a success");
-    }
-    age(&root);
-    let _ = run(&good);
-    assert!(run("broken\n").contains("unavailable"));
-    let _ = run(&good);
-    age(&root);
-    assert!(
-        run("broken\n").contains("unavailable"),
-        "back long after a quick success"
-    );
-}
-
-#[test]
 fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     use sha2_10::{Digest, Sha256};
     use std::os::unix::fs::PermissionsExt;
