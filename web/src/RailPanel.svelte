@@ -10,7 +10,7 @@
     data: First | Workspace; root: string; token: string;
     open: (thread: string) => void; active: RailPanelName | undefined; whole?: () => void;
   } = $props();
-  const full = $derived(isFirst(data) ? undefined : data);
+  const full = $derived(isFirst(data) || data.scope ? undefined : data);
   let quotas = $state<ReturnType<typeof limits>>();
   let usage = $state(false);
   let quotaError = $state('');

@@ -226,6 +226,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                     proposal.critique.as_ref().map(|c| u64::from(c.required)),
                     review_ready,
                 ),
+                reviews_digest: super::reviews::digest(&reviews)?,
                 reviews,
                 decisions: decisions_made[decisions.clone()].to_vec(),
                 raised,

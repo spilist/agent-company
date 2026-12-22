@@ -205,6 +205,7 @@ The **Decisions** heading counts the cards in the current view.
 Open **History** beside **Decisions** to read past answers, withdrawals and replacements in this view, newest first by the time each decision closed.
 For a choice recognized from a comment, the decision closes when the choice is recorded.
 A later question explicitly replacing an answered question leaves the original decision time intact.
+While search, **History** or **Links** stays open, each update also completes one conversation that changed since the full board was read, without reading that board again. Search always covers what is loaded and says while newer messages are still being read. The reader completes the conversation it shows first.
 History uses the questions and answer comments on the full board. On a phone’s first visit, tapping **History** loads that board and opens the list even when no decision is waiting.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
 **Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
@@ -595,7 +596,7 @@ To change the token, give every serving host the same new token file and update 
 
 ## Recovery
 
-A disconnected page shows its last observed state. A short network disconnection keeps a quiet stale time and retries; only a failure that persists (three failed observations after the single Safari miss, nine seconds), an uncertain saved input, or a login need shows the alert notice. Opening the page refreshes on reconnect or return from suspension.
+A disconnected page shows its last observed state. A short network disconnection keeps a quiet stale time and retries; only a failure that persists (three failed observations after the single Safari miss, nine seconds), an uncertain saved input, or a login need shows the alert notice. Opening the page refreshes on reconnect or return from suspension. After the first full board load, its periodic poll asks for the narrow screen refresh and merges only the rows that changed, so a board change on a 1 MB/s link does not wait behind a board-sized response or raise the reconnect notice. The open conversation receives full new messages and corrections in bounded contiguous cursor order; while more remain it says the rest is loading, a closed preview is labelled and never editable as full, and Save stays unavailable when the message is still loading or its digest changed.
 An unconfirmed write remains in the browser's saved submissions until its receipt is known; retry sends the same payload and key, and the draft it sent leaves the written list when the workspace recorded it.
 A rejected stale command requires rereading current state and issuing a new intended operation.
 A successful replay returns its original receipt, so the subsequent shared snapshot determines the current status.
