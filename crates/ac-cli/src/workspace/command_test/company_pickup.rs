@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "cron_orphan.rs"]
+mod cron_orphan;
+
 #[test]
 fn company_member_can_claim_main_role_ready_work_without_stealing_explicit_routes() {
     let w = Workspace::new();

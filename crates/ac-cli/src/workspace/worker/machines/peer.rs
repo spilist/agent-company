@@ -1,7 +1,7 @@
 //! One tick on a peer: follow the worker this machine started, or reserve one ready task from
 //! the controller and start a CLI for it. Every act that needs workspace authority goes to the
 //! controller through COMMAND; the peer keeps only the started worker's own key.
-use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
+use super::{Result, network, overlord, retire, rotation, rules, seat};
 use crate::{
     slots,
     workspace::{
@@ -406,7 +406,7 @@ fn start(
     if let Some(hold) = network::hold(store) {
         return Ok(hold);
     }
-    let (survey, _) = survey(base)?;
+    let (survey, _) = super::survey_with(base, false)?;
     let request = json!({"op":"discover","survey":survey,"free_slots":free});
     let mut reply = ask(command, &request)?;
     if reply["act"] == "offers" {

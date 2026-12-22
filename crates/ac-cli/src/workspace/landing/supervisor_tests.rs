@@ -30,6 +30,7 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     db.execute_batch(
         "INSERT INTO workspace_report_gates VALUES('r1','fail','cargo xtask verify failed under load','2026-12-19');
          INSERT INTO workspace_report_gates VALUES('r2','fail','cargo xtask verify failed under load','2026-12-19');
+         INSERT INTO workspace_report_gates VALUES('unrun','not_run','Verification skipped','2026-12-19');
          INSERT INTO workspace_report_gates VALUES('r3','fail','cargo xtask verify failed under load','2026-12-19');",
     )
     .unwrap();
@@ -39,6 +40,8 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     let retry = |report: &str, commit: &str, item: &Value| {
         request_gate_retry(&db, root, "main", "ws-open-task", report, commit, item).unwrap()
     };
+    assert!(!retry("unrun", &first, &item));
+    assert!(!retry("missing", &first, &item));
     assert!(retry("r1", &first, &item));
     assert!(
         !retry("r1", &first, &item),
