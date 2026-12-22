@@ -6,7 +6,7 @@ use super::super::{
     types::{Capability, QuestionView, Target, Thread},
 };
 use crate::journal::{
-    Journal,
+    GoalOutcome, Journal, outcomes,
     types::{Mission, MissionRevision, Task},
 };
 use rusqlite::{Connection, OptionalExtension};
@@ -93,7 +93,7 @@ pub(super) fn uncovered_conditions<'a, C>(
     ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
     let mut found = Vec::new();
     for goal in ordered {
-        if !goal.closed
+        if !(goal.awaiting_outcome || goal.outcome == Some(GoalOutcome::Legacy))
             || goal.work.iter().any(|work| work.undecided)
             || goal_question(&goal.mission, threads, questions)
         {
@@ -148,13 +148,16 @@ pub fn open_once(db: &Connection, mission: &str, requirements: &str) -> Result<(
     if coverage(&tasks).contains(&normalize(condition)) {
         return Err("The goal condition is already covered by a task".into());
     }
-    if !board_generated::goal_closed(
-        &tasks
-            .iter()
-            .map(|task| task.state.phase)
-            .collect::<Vec<_>>(),
-    ) {
+    let phases: Vec<_> = tasks.iter().map(|task| task.state.phase).collect();
+    if phases.is_empty() || !board_generated::work_finished(&phases) {
         return Err("The goal has unfinished work".into());
+    }
+    let outcomes = outcomes::query(db, Some(mission))?;
+    let key = outcomes::work_key(tasks.iter().copied());
+    if outcomes::applied(&outcomes, mission, &key)
+        .is_some_and(|row| row.outcome != GoalOutcome::Legacy)
+    {
+        return Err("The goal already has a recorded outcome".into());
     }
     Ok(())
 }

@@ -341,12 +341,30 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     // while the count of open goals drops and the closed goal names no turn.
     const last = await ask(own);
     await f.apply('commander', { operation: 'assess', task: own, expected: (await f.thread(own)).basis.task!.expected, report: ownReport, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
+    expect((await f.state()).goals.find(g => g.mission === small)!.closed).toBe(false);
+    expect((await f.state()).goals.find(g => g.mission === small)!.awaiting_outcome).toBe(true);
+    for (const p of pages) {
+      await p.goto(`${f.origin}/agent-company/`);
+      await f.whole(p);
+      const pending = p.locator('main').getByRole('region', { name: 'Goals', exact: true }).locator(`[data-goal="${small}"]`);
+      await expect(pending.locator('[data-awaiting-outcome]')).toHaveText('Awaiting goal outcome');
+      await expect(pending.locator('[data-closed]')).toHaveCount(0);
+    }
+    const smallGoal = (await f.state()).goals.find(g => g.mission === small)!;
+    await f.apply('commander', { operation: 'conclude_goal', mission: small, mission_revision: 1, work_key: smallGoal.work_key!, outcome: 'achieved', reason: 'The board is readable again.', evidence: [{ reference: 'browser fixture', observation: 'Checked the accepted result.' }] });
     expect((await f.state()).goals.find(g => g.mission === small)!.closed).toBe(true);
+    expect((await f.state()).goals.find(g => g.mission === small)!.awaiting_outcome).toBeUndefined();
+    for (const p of pages) {
+      await p.goto(`${f.origin}/agent-company/`);
+      await f.whole(p);
+      const closedGoal = p.locator('main').getByRole('region', { name: 'Goals', exact: true }).locator(`[data-goal="${small}"]`);
+      await expect(closedGoal.locator('[data-closed]')).toHaveText('Achieved');
+    }
     await page.goto(`${f.origin}/agent-company/`);
     await f.whole(page);
-    await expect(goals.locator('.head .count')).toHaveText('1 open · 1 closed awaiting a decision');
+    await expect(goals.locator('.head .count')).toHaveText('1 open · 1 closed with open questions');
     const done = goals.locator(`[data-goal="${small}"]`);
-    await expect(done.locator('[data-closed]')).toHaveText('Closed · awaiting a decision');
+    await expect(done.locator('[data-closed]')).toHaveText('Achieved');
     await expect(big.locator('[data-closed]')).toHaveCount(0);
     await expect(done.locator('[data-last]')).toContainText(/^1 of 1 accepted · last accepted \d+m ago by You — Readable board on a phone ↗$/);
     await expect(done.locator('[data-turn]')).toHaveCount(0);
@@ -1644,4 +1662,25 @@ for (const known of [true, false]) test(`an edit names the text it replaces ${kn
     await expect(pane(page).locator('article.message', { hasText: 'My better words' })).toBeVisible();
     await expect(pane(page).getByRole('textbox', { name: 'Edit message' })).toHaveCount(0);
   } finally { await f.close(); }
+});
+
+test('a goal read alone on a phone shows that its outcome is awaited, then the outcome', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser), task = alpha.task;
+    const expected = async () => (await f.thread(task)).basis.task!.expected;
+    await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'target', key: `task:${task}` }, capabilities: ['assess'], source: (await f.state()).comments[0]!.source, reason: 'Judge.' });
+    const sortie = (await f.apply('fixture-codex', { operation: 'take', task, expected: await expected() })).result.key;
+    const report = (await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie, summary: 'Done.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] })).result.key;
+    await f.apply('fixture-claude', { operation: 'assess', task, expected: await expected(), report, verdict: 'accept', summary: 'Good.', evidence: [{ reference: 'fixture', observation: 'Counterexample: it does not work.\nRuled out by observing that it works.' }] });
+    const page = await context.newPage(), whole: string[] = [];
+    page.on('request', request => { const h = request.headers(); if (request.url().endsWith('/api/state') && h['ac-view'] === 'board' && !h['ac-scope']) whole.push(request.url()); });
+    await f.openAuthenticated(page, goalPath(alpha.mission));
+    await expect(page.locator('[data-awaiting-outcome]')).toHaveText('Awaiting goal outcome');
+    const goal = (await f.state()).goals.find(g => g.mission === alpha.mission)!;
+    await f.apply('commander', { operation: 'conclude_goal', mission: alpha.mission, mission_revision: 1, work_key: goal.work_key!, outcome: 'achieved', reason: 'It works.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] });
+    await expect(page.locator('[data-goal-outcome]')).toHaveText('Achieved', { timeout: 15000 });
+    expect(whole).toEqual([]);
+  } finally { await context.close(); await f.close(); }
 });

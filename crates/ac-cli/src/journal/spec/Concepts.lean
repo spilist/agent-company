@@ -88,11 +88,11 @@ def continuationCondition : String :=
   String.intercalate " or " allowed
 
 def missionClosure : String :=
-  let status := fun work => if AcBoard.goalClosed work then "closed" else "open"
-  "With no tasks the mission is " ++ status [] ++ ". With work it closes when every task is in one of these phases: " ++
+  let status := fun outcome work => if AcBoard.goalClosed outcome work then "closed" else "open"
+  "Finished work alone leaves the mission " ++ status none [.accepted, .cancelled] ++ ". It is " ++ status (some .achieved) [.accepted, .cancelled] ++
+    " while a recorded outcome applies and every task is in one of these phases: " ++
     String.intercalate ", " (AcBoard.finishedPhases.map fun p => p.name.toLower) ++
-    ". One cancelled task alone leaves it " ++ status [.cancelled] ++
-    ". Cancellation drops work without establishing success."
+    ". A mission without tasks is " ++ status (some .stopped) [] ++ " once it is recorded as stopped."
 
 def areaExample : String :=
   let lookup := fun claims => (AcBoard.areaOf (some "launch") claims).getD "unplaced"
@@ -113,12 +113,12 @@ def concepts : List Concept := [
     purpose := "Give one consumer outcome a finish even when tasks in several repositories contribute."
     needs := []
     state := [⟨"revision", "The current statement of the goal."⟩,
-      ⟨"work", "The tasks belonging to this mission and their phases."⟩]
+      ⟨"work", "The tasks belonging to this mission and their phases."⟩, ⟨"outcome", "A manager's record that the reviewed work achieved the goal or that it was stopped."⟩]
     actions := [⟨"group", "Keep contributions to the same outcome under one goal."⟩,
-      ⟨"check", "Recompute closure from all current task phases."⟩]
+      ⟨"conclude", "Record achieved or stopped with evidence against the exact finished work."⟩, ⟨"check", "Recompute closure from the recorded outcome and all current task phases."⟩]
     principle := missionClosure ++ " The [roadmap](Roadmap.md) asks us to count the outcome once across repositories. This is a planning rule."
     evidence := [.lean ``AcBoard.goalClosed, .lean ``AcBoard.finishedPhases,
-      .lean ``AcBoard.a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work,
+      .lean ``AcBoard.a_goal_closes_exactly_when_an_outcome_is_recorded_and_met_and_dropped_account_for_all_its_work,
       .code "crates/ac-cli/src/workspace/board/mod.rs"] },
   { id := "area", name := "Area", alias := "area, goal placement", vocabulary := none,
     purpose := "Keep responsibility for a product concern visible across successive missions."

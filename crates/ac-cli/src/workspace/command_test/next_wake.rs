@@ -300,9 +300,43 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     assert!(
         after["next"]["reason"]
             .as_str()
-            .is_some_and(|r| r.starts_with("achieved:")),
+            .is_some_and(|r| r == format!("awaiting_outcome:{mission}")),
         "{}",
         after["next"]
+    );
+    let goal = after["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == mission.as_str())
+        .unwrap();
+    w.apply(
+        "conclude",
+        "commander",
+        json!({"operation":"conclude_goal","mission":mission,"mission_revision":1,
+            "work_key":goal["work_key"],"outcome":"achieved","reason":"Both conditions hold.",
+            "evidence":[{"reference":"fixture","observation":"Read both results."}]}),
+    );
+    assert!(
+        w.show()["next"]["reason"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("achieved:")),
+        "{}",
+        w.show()["next"]
+    );
+    let concluded = w
+        .command(
+            &format!("next-{}", "c".repeat(48)),
+            "cron-host",
+            json!({"operation":"work","thread":thread,"basis":basis_of(&w),"mission":mission,
+            "mission_revision":1,"title":"Another result","requirements":"1. Another result",
+            "consumer":"commander","session":null,"repository":null}),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&concluded.stderr).contains("recorded outcome"),
+        "a wake planned before the conclusion must not reopen the goal: {concluded:?}"
     );
     w.apply(
         "revise-away",
