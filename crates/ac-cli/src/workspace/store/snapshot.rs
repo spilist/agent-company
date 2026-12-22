@@ -61,14 +61,9 @@ pub(in crate::workspace) fn conditional_snapshot(
 ) -> Result<(String, Option<View>)> {
     read(root, |tx| {
         let observed = Observation::read(tx, root)?;
-        let terminal = selection.kind == SnapshotKind::Full
-            && selection
-                .screen
-                .as_ref()
-                .is_none_or(|screen| screen.include_relays);
         let tag = format!(
             "\"{}\"",
-            tag(tx, root, view, revision, &observed, terminal)?
+            tag(tx, root, view, revision, &observed, &selection)?
         );
         let body = if matches(&tag) {
             None
@@ -165,8 +160,6 @@ fn project(
         Some(screen) => {
             let preview = comments::preview(tx, &threads, screen)?;
             screen_progress = Some(ScreenProgress {
-                uncovered: Vec::new(),
-                recent: Vec::new(),
                 readers: match &preview.selected {
                     Some(thread) => history::readers(tx, thread)?,
                     None => Vec::new(),
@@ -175,6 +168,7 @@ fn project(
                 comment_cursor: preview.comment_cursor,
                 amendment_cursor: preview.amendment_cursor,
                 pending: preview.pending,
+                ..Default::default()
             });
             preview.comments
         }

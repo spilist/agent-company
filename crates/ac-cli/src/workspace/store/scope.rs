@@ -2,7 +2,7 @@ use serde_json::Value;
 
 pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected: Option<&str>) {
     use std::collections::BTreeSet;
-    let linked = super::screen::linked_tasks(value, selected);
+    let linked = super::linked::linked_tasks(value, selected);
     let named = labels(value);
     let board = value["boards"]["list"]
         .as_array()

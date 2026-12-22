@@ -2,7 +2,6 @@ import { screenHeaders, type First, type Listing, type Workspace } from './works
 
 export type Intent = { kind: 'scope'; key: string; thread?: string } | { kind: 'whole' } | null;
 
-/** The name row of a conversation this board's read left out: its title and the board that holds it. */
 export function labelOf(source: Pick<Listing, 'labels' | 'boards'>, id: string) {
   const thread = source.labels?.threads.find(t => t.id === id);
   if (thread) return { title: thread.title || id, board: thread.board ?? 'other' };
@@ -10,9 +9,7 @@ export function labelOf(source: Pick<Listing, 'labels' | 'boards'>, id: string) 
   return task && { title: task.title, board: source.boards.list.some(b => b.key === key) ? key : 'other' };
 }
 export const boardKeyOf = (source: First | Workspace, id: string) => source.boards.list.find(b => b.threads.includes(id))?.key ?? ('labels' in source ? labelOf(source, id)?.board : undefined) ?? '';
-/** Whether a view that reaches past one board has to read the full board first. */
 export const lacking = (data: Workspace) => !!data.scope || !!data.partial || data.wiki.publications.some(p => p.head && p.state === 'published' && p.observation === 'matching' && p.html == null);
-/** Drops the browser's copy of a message the workspace has taken, so no editor offers it as unsent again. */
 export function forgetHeld(id: string) {
   for (const key of Object.keys(localStorage)) {
     if (!key.startsWith('ac.compose.')) continue;
@@ -21,7 +18,7 @@ export function forgetHeld(id: string) {
       if (draft.keeping?.id !== id) continue;
       delete draft.keeping;
       if (draft.body || draft.images?.length) localStorage.setItem(key, JSON.stringify(draft)); else localStorage.removeItem(key);
-    } catch { /* @recovery An unreadable draft stays for its own editor to report. */ }
+    } catch { continue; }
   }
 }
 const isBoard = (part: string) => part === 'other' || part.includes(':');

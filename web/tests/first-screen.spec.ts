@@ -1351,7 +1351,7 @@ test('a phone reads the whole grounds of a decision already answered, the first 
     const { alpha } = await twoGoals(f, browser);
     const grounds = `**Why Friday**\n\n${'The installer is checked again. '.repeat(26)}\n\nLast line of the grounds.`;
     const asked = (await f.apply('fixture-codex', { operation: 'question', thread: alpha.task, basis: (await f.thread(alpha.task)).basis, body: 'Install on Friday?', options: ['Friday'], respondent: 'commander', affects: [], supersedes: (await f.state()).questions[0]!.id, grounds, images: [] })).key as string;
-    const basis = (await f.state()).questions.find((q: { id: string }) => q.id === asked).response_basis;
+    const basis = (await f.state()).questions.find((q: { id: string }) => q.id === asked)!.response_basis;
     await f.apply('commander', { operation: 'answer', thread: alpha.task, question: asked, basis, body: 'Friday' });
     const page = await context.newPage();
     let whole = 0;

@@ -6,6 +6,7 @@ use std::{fs, path::Path};
 
 mod comments;
 mod history;
+mod linked;
 mod replay;
 mod scope;
 mod screen;

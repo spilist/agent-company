@@ -233,6 +233,7 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
         "commander",
         json!({"operation":"discuss","target":{"kind":"task","id":"ws-request-task"},"body":"What changed?","follow_up":"proposal"}),
     );
+    let _held = w.hold_revision();
     let (_, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
     let (_, screen) = read_headers(
         &w,
@@ -397,6 +398,7 @@ fn the_screen_only_replays_new_edits_of_the_open_thread() {
             response.headers()["etag"].to_str().unwrap().to_owned(),
         )
     };
+    let _held = w.hold_revision();
     let (code, tag) = cached("3", "nothing");
     assert_eq!(code, 200);
     assert_eq!(cached("3", &tag).0, 304);
