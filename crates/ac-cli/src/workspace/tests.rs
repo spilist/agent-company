@@ -127,7 +127,13 @@ fn a_lookup_that_could_not_be_made_is_not_a_completed_negative() {
     assert!(proxy(Ok(String::new()), at(50000), at(4817), 0).0);
     let bound = |ip: &str, kind: ErrorKind| source(&[ip.into()], |_| Err(Error::from(kind)));
     assert_eq!(bound("100.64.0.1", ErrorKind::Other), Source::Untold);
-    assert_eq!(bound("100.64.0.1", ErrorKind::AddrNotAvailable), Source::Elsewhere);
-    assert_eq!(bound("192.0.2.1", ErrorKind::AddrNotAvailable), Source::Unknown);
+    assert_eq!(
+        bound("100.64.0.1", ErrorKind::AddrNotAvailable),
+        Source::Elsewhere
+    );
+    assert_eq!(
+        bound("192.0.2.1", ErrorKind::AddrNotAvailable),
+        Source::Unknown
+    );
     assert_eq!(bound("192.0.2.1", ErrorKind::Other), Source::Unknown);
 }
