@@ -99,6 +99,44 @@ fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, serde::Serialize)]
+pub struct Reader {
+    session: String,
+    comments: Vec<String>,
+}
+
+pub(super) fn readers(tx: &Connection, thread: &str) -> Result<Vec<Reader>> {
+    let mut statement = tx.prepare(
+        "SELECT a.session,c.id,a.amendment,
+                coalesce((SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id),0)
+         FROM workspace_comments c JOIN workspace_acknowledgements a ON a.comment=c.id
+         WHERE c.thread=?1 ORDER BY a.session,c.sequence",
+    )?;
+    let mut rows = statement.query([thread])?;
+    let mut readers: Vec<Reader> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let held = u64::try_from(row.get::<_, i64>(2)?).ok();
+        let latest = u64::try_from(row.get::<_, i64>(3)?)?;
+        if workspace::delivery::generated::outstanding(held, latest) {
+            continue;
+        }
+        let session: String = row.get(0)?;
+        if readers
+            .last()
+            .is_none_or(|reader| reader.session != session)
+        {
+            readers.push(Reader {
+                session,
+                comments: Vec::new(),
+            });
+        }
+        if let Some(reader) = readers.last_mut() {
+            reader.comments.push(row.get(1)?);
+        }
+    }
+    Ok(readers)
+}
+
 /// Both the viewer and the scheduled check need amendments and report gates from this transaction.
 pub(in crate::workspace) fn journal(
     tx: &Connection,

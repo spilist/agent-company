@@ -5,8 +5,8 @@ profile: design
 The workspace's whole snapshot grows with every comment, wiki publication and journal entry, and on 2026-12-19 it passed the client's read bound for the second time in six days.
 Worker resume, worker start, `worker pass` and `ac workspace show` read it, so each stopped with "Workspace response exceeds the 64 MiB limit for this read", and waiting work did not resume until the bound was raised by hand.
 The commander asked for the cause to be fixed with the [design meta-patterns](<../Design Meta-Patterns.md>), not for another number.
-Consumers need the services that keep work moving to read only the state their transitions use, a board that shows a growing snapshot or a repeatedly failing loop before work stops silently, and a way to read on when the whole snapshot is over its bound.
-The proof obligation is that each narrowed read gives its callers the same answers as the whole snapshot on every field they read, and that a dropped field, a stuck row or a silent stop each has a test that fails.
+Consumers need the services that keep work moving to read only the state their transitions use, and a way to read on when the whole snapshot is over its bound.
+The proof obligation is that each narrowed read gives its callers the same answers as the whole snapshot on every field they read, and that a dropped field has a test that fails.
 
 ## Existing practice
 
@@ -14,8 +14,7 @@ The service already has three narrow reads.
 `state?task=` narrows by task, `state?seat=true` and `store/seat_view.rs` build the seat selection from SQL without comments, wiki or history, and the landing queue reads `landing/evidence.rs::decision_view` in process.
 The board's `look`, `board`, `first` and `stats` views cut what a page draws, but each first builds the whole typed snapshot on the server.
 `worker/machines/peer.rs` already finds its worker-limit notices by SQL.
-`upgrade::pending` already shows a condition from a file beside the journal.
-This design reuses all of them: one new SQL-built view in the shape of `seat_view`, the SQL notice read, and the file-backed condition.
+This design reuses both: one new SQL-built view in the shape of `seat_view`, and the SQL notice read.
 It adds no protocol: the view is a query on the existing route and the omit option is a query too.
 `seat_view` itself cannot serve supervision.
 It slims each task to the actor of its reports and each thread to its expected basis for the pickup, and it carries no grants, sessions' standing conditions or `own_report_sequence`, while supervision compares whole task rows, a thread's whole `basis` and grants by name.
@@ -30,7 +29,7 @@ Its pretty size was 74.7 MB at 06:21 and 81.3 MB at 10:25, about 1.6 MB an hour,
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| Proposal: a SQL-built `workers` view for supervision, the board rows for growth and failing loops, `show --omit` | Supervisors stop depending on the record count and the server builds nothing for them. Human readers keep the same whole snapshot, bounded, with a way out. | `command_test/worker_view.rs` compares every field with the snapshot and shows the view survives a damaged comment that stops the snapshot. |
+| Proposal: a SQL-built `workers` view for supervision and `show --omit` | Supervisors stop depending on the record count and the server builds nothing for them. Human readers keep the same whole snapshot, bounded, with a way out. | `command_test/worker_view.rs` compares every field with the snapshot and shows the view survives a damaged comment that stops the snapshot. |
 | Alternative 1: send supervisors the existing `look` view plus grants | One change of header, no new projection. Cuts the client's read from 69 MB to about 11 MB. | The server still builds the whole snapshot for each read, so its memory and time do not shrink, and `look` lacks `own_report_sequence` and the missions that `reclaim` and `source` read. |
 | Alternative 2: retire or window settled history in the snapshot | Bounds the growth itself. | It changes what `show` means, hides or deletes records nobody asked to lose, touches the web, and its rule was not this change's to set; not built. |
 
@@ -70,24 +69,6 @@ Each pattern answers one cause of the stop, in the shape of the [design note tem
 - **Experiment.** `a_reader_over_the_bound_can_leave_sections_out_and_the_answer_names_them` runs it over HTTP and through the CLI. The MCP tests run the bridge against a real server.
 - **Exit.** `omit` is the one part that adds a capability; it can be deleted when a windowed whole read exists.
 
-### 1. Tolerance and error budgets
-
-- **Result.** The bound is a budget whose half-way point is visible on the board before reads fail.
-- **Baseline.** The bound had no early signal; the service log showed the failure after it began and the board showed nothing.
-- **Change.** When a whole `state` response (the full snapshot, with no task, session or `omit`, and not a `304`) is already encoded, the service records that exact byte length. At half the bound it shows `snapshot budget` with the size, the largest encoded sections, the growth per day from samples at least half a day apart, and the days left. Samples are kept at most once per 30 minutes with the interval's largest whole-response size, so rapid reads cannot evict the growth baseline. When no whole read has supplied a fresh exact reading for 30 minutes, the periodic loop instead sums stored record bytes in one bounded SQL read transaction and shows a row beginning `Estimated from stored records`, with stored-byte section estimates and no pace or days left. A fresh exact reading is never overridden; after its 30-minute validity the estimate may replace or clear it. An estimate failure shows `The snapshot could not be estimated: ...` rather than a smaller number. The condition goes when the size falls back.
-- **Guarantee.** The exact length is the encoded body bytes counted while sending, not a second serialization pass; section sizes are counted on the same value only at or over half. The board row is written before sample persistence, and sample or estimate failures never fail the reader. Samples are written atomically. The estimate uses `OCTET_LENGTH` over: comments — `workspace_comments` bodies and sources, latest `workspace_amendments` bodies and sources, `workspace_acknowledgements`; wiki — `workspace_proposals`, `workspace_publications`, `workspace_reviews`, `workspace_dispositions`, `workspace_wiki_dismissals`; journal — `tasks`, `missions`, `journal`, `workspace_report_gates`, `workspace_retros`; other stored view records — sessions, threads, grants, commissions, frames, questions, interpretations, deliveries, readings, promises, message outcomes, partitions, drafts, repositories, schedules and terminal openings. It allocates no view and omits derived projections, rendered wiki HTML and file-backed publication content. A fixture asserts the estimate is at least half the encoded snapshot size and at most three times it, and the row labels it as an estimate. Restart clears `health.json` while the sample log persists. `AC_BUDGET_LIMIT` and `AC_BUDGET_FIRST_SECONDS` remain test overrides.
-- **Experiment.** `budget::tests` cover exact half-bound, odd-bound and fallback clearing, the 12-hour growth baseline and once-per-interval sample throttle, fresh exact suppression and stale estimate replacement, a damaged record row, a missing table, exact recording without a store, a broken sample log that still keeps the row, and the stored-record calibration; `the_monitor_never_builds_a_snapshot` fixes the absence of a snapshot call in the monitor. Service tests check `the_exact_sample_is_the_raw_whole_response_length`, `a_damaged_comment_still_allows_the_bounded_estimate_without_an_exact_read`, `a_snapshot_over_half_its_bound_is_shown_on_the_board_with_its_size_and_sections`, and `a_missing_estimate_table_is_reported_as_an_estimate_error`.
-- **Exit.** The estimate is a labelled proxy; when the 14-day retention window lands, the SQL estimate must apply the same window or it will overstate. If a cheaper exact size becomes available, the estimate query can be deleted.
-
-### 5. Separation, concurrency and recovery
-
-- **Result.** A loop that keeps failing is shown on the board and removed at its first success, even when the store is the failing part. `every` runs every loop of the service, among them the resume tick, worker start, landing and delivery.
-- **Baseline.** `every` logged the first message of a failure to stderr and nothing else; the board stayed green while waiting work stopped.
-- **Change.** After 30 seconds of consecutive failure `every` shows `service loop: WORK` with the error text and the time it began. The first success removes it. The rows live in `health.json` and never in the journal.
-- **Guarantee.** One lock owns the set and every write carries every row, so a loop recovering cannot remove another loop's row. A loop's row that changes text is rewritten at most once a minute, the budget row is written at once, and an unchanged row is not rewritten. The file is cleared at start, so no row outlives its process.
-- **Experiment.** `clock::tests` run `every` with a pass that fails and then succeeds and read the board. `health::tests` run the 30-second boundary, two failing loops with one recovering, any error text, a changing row, a restart with a row present and an unwritable root. `a_condition_the_controller_keeps_reaches_the_board_and_a_restart_clears_it` runs the real service.
-- **Exit.** A reading in the journal would give a duty occurrence an owner; the file shows no occurrence, as the upgrade marker does, and a person reads it on the board. Revisit if main should be woken for it.
-
 ## Full-snapshot callers
 
 Every client call that reads the route `state`, and what each does now.
@@ -118,26 +99,16 @@ Each state the change must never reach, and the check that rules it out.
 |---|---|
 | A supervisor acts on a field the narrow view dropped, reordered or changed | The differential test: three viewers, every field, arrays in order, exact key set |
 | The narrow view reads a comment, wiki body or history row | `the_worker_read_does_not_read_comments_wiki_or_history` damages a comment and the view still answers |
-| Two board rows of the controller erase each other | One lock owns the set and every write carries every row; `one_loop_recovering_leaves_the_other_and_the_budget_row_standing` |
-| A row outlives the process that could remove it | The service clears the file at start; `a_condition_the_controller_keeps_reaches_the_board_and_a_restart_clears_it` |
-| A failing loop adds a record or a revision for each failed pass | The rows are in a file, never in the journal; a changing loop row is rewritten at most once a minute (`a_row_that_changes_text_every_pass_is_rewritten_at_most_once_a_minute`) |
-| An error text the board refuses hides the failure | `any_error_text_is_one_short_line`; a write that fails is logged once and never changes the loop's own error |
-| A failure of the store hides the report of the failure | The rows do not use the store; `an_unwritable_root_never_fails_the_caller` |
 | A partial read is taken for the whole | `omit` lists what it left out as `omitted`; `journal`, `actor` and `schema` cannot be omitted |
-| The warning waits for the bound, waits for a full read, or fails silently | `the_warning_appears_at_half_the_bound_and_goes_when_the_size_falls_back` at exactly half, for an odd bound, and for an estimate that cannot be read; `a_snapshot_over_half_its_bound_is_shown_on_the_board_with_its_size_and_sections` through the real service without a full read; `a_missing_estimate_table_is_reported_as_an_estimate_error` shows the distinct error |
-| The budget monitor adds a full snapshot build just to measure | `budget::tests::the_monitor_never_builds_a_snapshot` fixes the absence of a snapshot call and `exact_recording_never_reads_the_store` records a response without a store; `a_damaged_comment_still_allows_the_bounded_estimate_without_an_exact_read` runs the estimate where the full snapshot fails |
 | A board refresh rebuilds the full snapshot, sends board-sized bytes, or reconnects on a slow link after a change | `the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot` (complete board vs refresh bytes, growth bound and damaged-comment difference); `tests/workspace.spec.ts` updates a board over a simulated 1 MB/s link with no reconnect banner and records every refresh |
 | The selected conversation keeps old wording when the author corrects a message outside the recent window, skips messages after a closed preview advanced its cursor, returns a 513-character selected row, or treats a preview as full | `the_screen_only_replays_new_edits_of_the_open_thread` checks independent amendment and comment cursors, session scope and conditional reads; `a_closed_preview_is_marked_and_never_advances_a_cursor`, `the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections` and `an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skips` chain only server-returned cursors across three polls over the exact 30/40/40,000/40,000/50/60 fixture; `tests/comment-ux.spec.ts` checks the mounted conversation, reopening after a newer preview edit, replies that arrive while closed, a 40,000-character edit saving 40,001, and that a closed preview is not editable as full; the merge unit check covers revision order and every preview transition. |
-| The estimate masquerades as exact or overrides a fresh exact reading | `an_estimate_never_overrides_a_fresh_exact_reading`; the estimate row starts `Estimated from stored records` and carries no pace or days left; `the_exact_sample_is_the_raw_whole_response_length` compares the recorded sample with the identity response body |
 | A narrow thread read goes through the whole snapshot | `a_task_thread_is_read_narrowed_to_the_task_and_not_through_the_whole_snapshot` damages another conversation's comments and the bridge still answers |
 | `omit` is ignored beside another selection or collides with the whole read's tag | The omit test: refused beside `workers`, `seat` and `task`, its own tag |
 
 ## Known limits
 
 - The `look`, `first`, the initial `board` read and whole reads still build the whole typed snapshot on the server, so server memory for them has not shrunk; supervisors and the board's later narrow refreshes no longer cause that build. The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md>) owns how a narrow refresh delivers new messages, corrections and previews. A request body is capped at 256 KiB, so one comment with its amendment is at most about 512 KiB, half a second at 1 MB/s and inside the browser's 10 s abort.
-- The periodic budget estimate sums stored record lengths without building a view; it omits derived projections (threads, boards, goals, links, history), rendered wiki HTML and file-backed publication content, and counts stored sources and amendments approximately. It is labelled as an estimate, never overrides a fresh exact reading, and uses one transaction and the same schema gate as the snapshot.
 - The manual `land` command still reads the whole snapshot, for the reason in the table; the relief receiver asks for it without comments and wiki.
-- A pass that hangs instead of failing never reports, because the board row follows failures; the loop's own timeouts are what bound a hang.
 - A server that predates `workers` answers with the whole snapshot; a client notes that once and continues.
 - The `workers` view still grows with the tasks' own records and with each thread's coverage read; slimming task rows to what the callers read is a follow-up that changes row shapes, so it needs its own differential check.
 
@@ -147,16 +118,15 @@ Each state the change must never reach, and the check that rules it out.
 |---|---|---|---|
 | The `workers` view equals the snapshot's rows for every field supervision reads | Handwritten | It compares a SQL projection with a Rust projection over a real store; no model of either exists | `the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_does` fails if a field is dropped, reordered or changed; `the_worker_read_does_not_read_comments_wiki_or_history` fails if the view reads a comment |
 | `omit` removes only named top-level sections and says so | Handwritten | HTTP query parsing and CLI arguments are outside any model | `a_reader_over_the_bound_can_leave_sections_out_and_the_answer_names_them` |
-| A loop shows after 30 s of failure, once, and clears at its first success | Handwritten | It joins a wall clock, one process-wide lock and a file | `health::tests::a_loop_that_keeps_failing_is_shown_once_and_removed_at_its_first_success`, `one_loop_recovering_leaves_the_other_and_the_budget_row_standing`, `a_new_process_clears_what_the_last_one_left_and_an_unwritable_root_never_fails_the_caller` |
-| The budget row appears at exactly half the bound, clears on fallback, and never builds a snapshot to measure | Handwritten | It joins HTTP encoding, a process clock, files and a SQL read transaction | `budget::tests::the_warning_appears_at_half_the_bound_and_goes_when_the_size_falls_back`, `exact_recording_never_reads_the_store`, `the_stored_record_estimate_is_a_bounded_fraction_of_the_encoded_snapshot`, `the_monitor_never_builds_a_snapshot`; service raw-body and damaged-store tests |
 | A board poll after the first load shares bytes proportional to the board's records | Handwritten | It compares a narrow HTTP refresh with the complete board on the same store and a simulated slow link across the browser boundary | `the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot`; `tests/workspace.spec.ts` |
+| A receipt, or a new interpretation or adoption, leaves an older held message saying what was true before | Handwritten | It joins SQL rows to rows the browser already holds | `a_receipt_for_an_older_message_reaches_an_open_conversation_without_its_body`; `an_open_conversation_keeps_what_was_read_of_every_message_it_holds`; `tests/input-status.spec.ts` |
 | A selected conversation cursor skips an undelivered row, a correction is lost, or a preview is edited as full | Handwritten | It compares accumulated browser/HTTP rows, byte-for-byte, over three polls against the store, with a real browser edit over 40,000 characters | `the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections`; `an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skips`; `a_closed_preview_is_marked_and_never_advances_a_cursor`; `tests/comment-ux.spec.ts`; `tests/workspace.spec.ts` merge checks |
 
 The [large proposal delivery review](<reviews/Large Proposal Delivery.md>) records the missing-body failure and its browser boundary check.
 
 ## Recommendation
 
-Adopt the `workers` view, the two board rows and `show --omit`. Main chose a 14-day retention window on 2026-12-19; this change does not build it.
+Adopt the `workers` view and `show --omit`. Board rows for a growing snapshot and a failing service loop are a separate follow-up. Main chose a 14-day retention window on 2026-12-19; this change does not build it.
 The original requests are the task's requirements and the commander's 09:12 words as quoted by main, "메타패턴 핵심원칙 이용해 잘 고치자".
 Raising the bound to 256 MiB, installed as `6f42a154`, stays as the finite ceiling.
 

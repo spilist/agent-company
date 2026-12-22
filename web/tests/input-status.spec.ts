@@ -408,3 +408,32 @@ test('a phone rereads a stale first view at once, so an answered decision does n
     await expect(touch.getByText('No decision is waiting for you.')).toBeVisible();
   } finally { await phone.close(); await f.close(); }
 });
+
+test('a receipt recorded after two long messages shows on the older one, open or closed', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page, 'The first request.');
+    await f.enroll();
+    await f.apply('commander', { operation: 'comment', thread, body: 'Read this one.' });
+    for (const n of [1, 2]) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Long ${n} ${'x'.repeat(40000)}` });
+    const row = (body: string) => page.getByRole('article').filter({ hasText: body }).filter({ has: page.getByLabel('Message options') }).last();
+    const receipt = (body: string) => row(body).locator('.source .muted').first();
+    const acknowledge = async (body: string) => {
+      const message = (await f.state()).comments.find(c => c.body === body)!;
+      await f.apply('fixture-codex', { operation: 'acknowledge', thread, comment: message.id, digest: message.source.snapshot });
+    };
+    await wake(page);
+    await expect(row('Long 2')).toBeVisible();
+    await expect(receipt('Read this one.')).toContainText('No recipient recorded yet');
+    await acknowledge('Read this one.');
+    await wake(page);
+    await expect(receipt('Read this one.')).toContainText('Recorded for');
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await acknowledge('The first request.');
+    await wake(page);
+    await page.locator(`article[data-thread="${thread}"] .note-content`).click();
+    await expect(receipt('Read this one.')).toContainText('Recorded for');
+    await expect(receipt('The first request.')).toContainText('Recorded for');
+  } finally { await f.close(); }
+});

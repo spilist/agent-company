@@ -8,6 +8,9 @@ pub struct ScreenProgress {
     pub comment_cursor: Option<i64>,
     pub amendment_cursor: Option<u64>,
     pub pending: bool,
+    pub readers: Vec<super::history::Reader>,
+    pub uncovered: Vec<String>,
+    pub recent: Vec<String>,
 }
 
 pub(in crate::workspace) fn comment_cursors(
@@ -62,6 +65,12 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             .as_ref()
             .filter(|row| row.selected.as_deref() == Some(thread))
     {
+        value["message_state"] = json!({
+            "thread": thread,
+            "readers": progress.readers,
+            "uncovered": progress.uncovered,
+            "recent": progress.recent,
+        });
         if let Some(cursor) = progress.comment_cursor {
             value["comment_cursors"] = serde_json::json!({thread: cursor.to_string()});
         }

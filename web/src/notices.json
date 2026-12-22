@@ -53,6 +53,12 @@
     "where": "routes/+page.svelte: compact fixed progress while an already-drawn view refreshes for a matching notification",
     "disappears": "Cause: the in-place refresh finishes or fails, or the page is replaced"
   },
+  "workspace-tap-loading": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: compact fixed progress while a tap or Back waits for the board it opens",
+    "disappears": "Cause: the board arrives, a later tap replaces it, or the connection notice takes over"
+  },
   "workspace-not-found": {
     "role": "status",
     "lifetime": { "kind": "cause" },

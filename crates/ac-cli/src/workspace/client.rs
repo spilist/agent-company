@@ -17,7 +17,7 @@ impl std::error::Error for Refused {}
 /// Every response is read whole, so each has a finite bound after decoding.
 /// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
-pub const STATE_LIMIT: u64 = 256 << 20;
+const STATE_LIMIT: u64 = 256 << 20;
 
 fn gzip_snapshot(
     source: impl std::io::Read,

@@ -124,6 +124,7 @@ export interface Workspace {
   amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
   screen_pending?: boolean;
+  message_state?: { thread: string; readers: { session: string; comments: string[] }[]; uncovered: string[]; recent: string[] };
   partial?: boolean;
   scope?: string;
   home?: Home;
@@ -266,6 +267,12 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   if (Array.isArray(update.comments)) {
     merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  }
+  delete merged.message_state;
+  if (next.message_state) {
+    const { thread, readers, ...marks } = next.message_state, by = new Map<string, string[]>(), uncovered = new Set(marks.uncovered), recent = new Set(marks.recent);
+    for (const { session, comments } of readers) for (const id of comments) by.set(id, [...by.get(id) ?? [], session]);
+    merged.comments = (merged.comments as Workspace['comments']).map(row => row.thread === thread ? { ...row, acknowledged_by: by.get(row.id) ?? [], mark: uncovered.has(row.id) ? 'uncovered' : recent.has(row.id) ? 'recent' : 'covered' } : row);
   }
   if (Array.isArray(update.owed_replies)) {
     const oldOwed = new Map(((current.owed_replies ?? []) as unknown as Record<string, unknown>[]).map(row => [JSON.stringify(row.comment), row]));
