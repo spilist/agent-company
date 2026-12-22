@@ -138,7 +138,7 @@ fn newer_slow_first_read_supersedes_queued_legacy_recovery_live_and_replayed() {
         let mut row: Row = serde_json::from_value(json!({
             "rev":"same","id":"recovery","ms":500.0,"first_ms":500.0,"at":now_secs(),
             "state":{"active":null,"pending":[{"id":"recovery","rev":"same","at":now_secs(),
-             "ms":500.0,"recovered":true,"baseline":{"id":"stored","origin":"valid",
+             "ms":500.0,"recovered":true,"paired":true,"baseline":{"id":"stored","origin":"valid",
              "rev":"legacy","ms":550.0,"at":now_secs()}}]}
         }))
         .unwrap();

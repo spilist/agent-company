@@ -337,8 +337,6 @@ pub fn execute(
             ..
         } => notice::observation(db, request, assigned.as_deref(), at),
         Command::Wait {
-            worker_limit: None,
-            worker_idle: None,
             task,
             expected,
             sortie,
@@ -347,6 +345,7 @@ pub fn execute(
             uncertain,
             commit,
             after,
+            ..
         } => run(
             "",
             JournalCommand::Wait {

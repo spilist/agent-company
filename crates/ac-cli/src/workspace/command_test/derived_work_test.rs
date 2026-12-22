@@ -263,6 +263,29 @@ fn flagged(w: &Workspace, thread: &str) -> bool {
 }
 
 #[test]
+fn an_answered_request_leaves_the_threads_to_check_until_a_newer_message() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let thread = w.apply("request","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"Which release runs?"}))["result"]["thread"].as_str().unwrap().to_owned();
+    let say = |key: &str, actor: &str, body: &str| {
+        w.apply(
+            key,
+            actor,
+            json!({"operation":"comment","thread":thread,"body":body}),
+        );
+    };
+    say("aside", "worker-b", "I can look it up.");
+    assert!(flagged(&w, &thread), "only another session spoke");
+    say("answer", "worker-a", "The newest one.");
+    assert!(!flagged(&w, &thread), "main answered");
+    say("again", "commander", "And on the other machine?");
+    assert!(flagged(&w, &thread), "newer message");
+    w.apply("handled","worker-a",json!({"operation":"message_outcome","thread":thread,"source":"again","kind":"answered","reference":"answer"}));
+    assert!(!flagged(&w, &thread), "recorded outcome");
+}
+
+#[test]
 fn an_edited_request_with_no_new_comment_returns_to_the_threads_to_check() {
     let w = Workspace::new();
     let main = start(&w);

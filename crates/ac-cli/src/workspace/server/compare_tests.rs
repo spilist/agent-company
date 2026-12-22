@@ -3,6 +3,8 @@ use crate::workspace::{store, threads};
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, path::Path, time::SystemTime};
 
+mod omissions;
+
 const TASK: &str = "ws-open-task";
 const REPORTED: &str = "ws-other-task";
 
@@ -307,7 +309,7 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         "worker",
         json!({"operation":"take","task":REPORTED,"expected":expected(REPORTED)}),
     );
-    let seen = json!({"session":"worker","receiver":"question","label":"","detail":"","observed_at":"2026-12-22T00:00:00.000Z"});
+    let seen = json!({"session":"worker","receiver":"question","label":"","detail":"","observed_at":"2099-01-01T00:00:00.000Z"});
     db.execute(
         "INSERT INTO workspace_receivers(session,document) VALUES ('worker',?1)",
         [seen.to_string()],

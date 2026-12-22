@@ -74,10 +74,11 @@ fn running_stop(
                 .as_ref()
                 .is_none_or(|due| *due <= journal.observed_at)
     });
+    let started = crate::workspace::delivery::started(db)?;
     let receiver = delivery
         .receivers
         .iter()
-        .find(|r| observed_now && &r.session == owner);
+        .find(|r| observed_now && &r.session == owner && r.observed_at.as_str() >= started);
     let stop = receiver.and_then(told);
     if stop.is_some() {
         return Ok(stop);
@@ -139,10 +140,19 @@ pub fn requests(
     (goals, journal, interpretations): (&[Goal], &Journal, &[serde_json::Value]),
     questions: &[super::QuestionView],
 ) -> super::Result<Vec<String>> {
+    use rusqlite::OptionalExtension;
+    crate::workspace::delivery::main_history::ensure_binds(db)?;
     let mut said = db.prepare(
-        "SELECT max(max(c.recorded_at,coalesce((SELECT max(a.recorded_at)
-         FROM workspace_amendments a WHERE a.comment=c.id),'')))
-         FROM workspace_comments c WHERE c.thread=?1 AND c.actor='commander'",
+        "WITH said AS (SELECT c.id,max(c.recorded_at,coalesce((SELECT max(a.recorded_at)
+             FROM workspace_amendments a WHERE a.comment=c.id),'')) AS at
+             FROM workspace_comments c WHERE c.thread=?1 AND c.actor='commander'
+             ORDER BY at DESC LIMIT 1)
+         SELECT at FROM said
+         WHERE NOT EXISTS(SELECT 1 FROM delivery_posts p
+             WHERE p.thread=?1 AND p.recorded_at>said.at AND p.main_author)
+         AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o
+             JOIN workspace_requests r ON r.key=o.id
+             WHERE o.source=said.id AND json_extract(r.receipt,'$.recorded_at')>said.at)",
     )?;
     let works = goals.iter().flat_map(|goal| &goal.work);
     let by_task = works.map(|work| (&work.task, work)).collect();
@@ -155,7 +165,7 @@ pub fn requests(
         if matches!(thread.target, Target::Task { .. }) || questions.iter().any(asked) {
             continue;
         }
-        let latest: Option<String> = said.query_row([id], |r| r.get(0))?;
+        let latest: Option<String> = said.query_row([id], |r| r.get(0)).optional()?;
         let unworked = latest.is_some_and(|at| {
             made.of(id, &by_task)
                 .iter()

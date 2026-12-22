@@ -155,6 +155,40 @@ fn a_question_in_the_terminal_shows_only_while_overlord_reads_that_worker() {
 }
 
 #[test]
+fn a_reading_from_before_a_restart_shows_only_after_the_pane_is_read_again() {
+    let (mut w, _stand) = on_overlord(vec![own_pane(json!({"pending_questions":1}))]);
+    taken(&w);
+    message(&w);
+    let shown = |w: &Workspace| {
+        until("the open question", || {
+            let row = row(w);
+            (row["reason"] == "its terminal has a question open").then_some(())
+        });
+    };
+    shown(&w);
+    w.stop();
+    let address = w.directory.path().join("overlord");
+    let answering = std::fs::read_to_string(&address).unwrap();
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    std::fs::write(&address, format!("http://127.0.0.1:{port}")).unwrap();
+    w.start();
+    let view = w.show();
+    let receivers = view["delivery"]["receivers"].to_string();
+    assert!(receivers.contains("question"), "{receivers}");
+    assert!(view["delivery"]["pending"][0]["count"].as_u64() > Some(0));
+    let blocked = view["home"]["blocked"].to_string();
+    assert!(
+        !blocked.contains(TASK),
+        "no pass has read it yet: {blocked}"
+    );
+    w.stop();
+    std::fs::write(&address, answering).unwrap();
+    w.start();
+    shown(&w);
+}
+
+#[test]
 fn an_unanswered_overlord_leaves_a_running_task_unknown_not_blocked() {
     let mut w = Workspace::new();
     w.stop();

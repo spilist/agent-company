@@ -145,6 +145,7 @@ fn a_board_read_with_any_other_parameter_is_built_in_its_turn_like_the_plain_one
 fn a_refresh_is_answered_from_the_kept_view_and_only_a_reader_of_gzip_gets_gzip() {
     let w = Workspace::new();
     start(&w);
+    let _held = w.hold_revision();
     let refresh = [("ac-view", "board"), ("ac-refresh", "1")];
     let gzip = [refresh[0], refresh[1], ("accept-encoding", "gzip")];
     let mut packed = with_headers(&w, "commander", "state", &gzip);
