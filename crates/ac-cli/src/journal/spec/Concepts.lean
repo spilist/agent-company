@@ -74,10 +74,10 @@ def taskState : List Part :=
 def taskActions : List Part := actions.map fun a => ⟨a.name, actionSays a⟩
 
 def continuationCondition : String :=
-  let cases := [(false, false, "no cron slot is live or unknown"),
-                (true, false, "some slot is live and none is unknown"),
-                (false, true, "some slot is unknown and none is live"),
-                (true, true, "both live and unknown slots exist")]
+  let cases := [(false, false, "no live or unknown cron slot may be on the task"),
+                (true, false, "a live slot may be on it and no unknown one"),
+                (false, true, "an unknown slot may be on it and no live one"),
+                (true, true, "both a live and an unknown slot may be on it")]
   let allowed := cases.filterMap fun (live, unknown, label) =>
     if AcWorker.cronQuiet live unknown then some label else none
   String.intercalate " or " allowed
@@ -135,7 +135,7 @@ def concepts : List Concept := [
       ⟨"release", "Attempt safe slot cleanup and return eligible conversation routes."⟩]
     principle := "After checking slots, a wake can resume owned stopped work only when " ++
       continuationCondition ++ ". Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI."
-    evidence := [.lean ``AcWorker.cronQuiet, .code "crates/ac-cli/src/workspace/worker/cron.rs",
+    evidence := [.lean ``AcWorker.cronQuiet, .lean ``AcWorker.cronCovers, .code "crates/ac-cli/src/workspace/worker/cron.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_recovery.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_work.rs",
       .design "docs/design/Cron Wake.md"] },
