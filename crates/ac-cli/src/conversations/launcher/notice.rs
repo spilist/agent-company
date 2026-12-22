@@ -29,6 +29,14 @@ fn fault_path(
         .join(place)
 }
 
+/// Where the hook says what it showed. Without one the hook records by itself.
+pub(super) fn receipt() -> Option<tempfile::NamedTempFile> {
+    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
+    let dir = PathBuf::from(runtime).join("agent-company/receipts");
+    fs::create_dir_all(&dir).ok()?;
+    tempfile::NamedTempFile::new_in(dir).ok()
+}
+
 pub(super) fn first_notice(
     provider: &str,
     session: Option<&str>,

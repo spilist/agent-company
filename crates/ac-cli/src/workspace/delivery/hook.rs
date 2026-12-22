@@ -391,10 +391,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn Fn
                     ));
                 }
                 if let Some(file) = hint
-                    && generated::reply_hint(
-                        !owed.is_empty(),
-                        remember(file, &identity()?).unwrap_or(false),
-                    )
+                    && generated::reply_hint(!owed.is_empty(), faults.hint(file, &identity()?))
                 {
                     let hint = if owed
                         .iter()

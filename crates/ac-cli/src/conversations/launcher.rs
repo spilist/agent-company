@@ -1,4 +1,5 @@
 use super::{Result, generated::launch_hook};
+use crate::workspace::{HOOK_RECEIPT, replay_hook_receipt};
 use sha2_10::{Digest, Sha256};
 use std::{
     env,
@@ -12,7 +13,7 @@ use std::{
 mod notice;
 mod stamp;
 pub(crate) use notice::retire_session_state;
-use notice::{STALE_NOTICE, first_notice};
+use notice::{STALE_NOTICE, first_notice, receipt};
 use stamp::{source_fresh, source_stamp};
 
 const CURRENT: &str = ".tools/context-current";
@@ -211,6 +212,11 @@ fn run(
     if !fresh && stale_news(false) {
         cmd.env("AC_CONTEXT_SOURCE_STALE", "1");
     }
+    let receipt = receipt();
+    match &receipt {
+        Some(file) => cmd.env(HOOK_RECEIPT, file.path()),
+        None => cmd.env_remove(HOOK_RECEIPT),
+    };
     if event.is_some() {
         cmd.stdin(Stdio::piped());
     }
@@ -225,6 +231,11 @@ fn run(
     let output = child.wait_with_output()?;
     if output.status.success() {
         deliver(&output.stdout)?;
+        if let Some(file) = receipt
+            && let Ok(text) = fs::read_to_string(file.path())
+        {
+            replay_hook_receipt(&text);
+        }
         if !fresh {
             stale_news(true);
         }
@@ -280,15 +291,21 @@ pub(super) fn launch(provider: &str, pending: bool) {
             format!("{}\n", serde_json::json!({"systemMessage":reason}))
         };
         if deliver(text.as_bytes()).is_ok() {
-            first_notice(provider, session, "failure", &reason, true, true);
+            first_notice(provider, session, "failure", &reason, due, true);
         }
     };
-    let stale_news = |record| {
+    let stale_due = std::cell::Cell::new(false);
+    let stale_news = |record: bool| {
         stale_asked.set(true);
         let shown = hook
             .as_ref()
             .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment));
-        first_notice(provider, session, "stale", STALE_NOTICE, shown, record)
+        let tell = shown && (!record || stale_due.get());
+        let fresh = first_notice(provider, session, "stale", STALE_NOTICE, tell, record);
+        if !record {
+            stale_due.set(fresh);
+        }
+        fresh
     };
     if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
         warning(
