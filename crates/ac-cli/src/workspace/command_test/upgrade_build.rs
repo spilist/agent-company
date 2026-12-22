@@ -99,7 +99,6 @@ fn a_descendant_holding_the_output_pipe_does_not_hold_the_upgrade() {
     let w = Workspace::new();
     let mut install = fixture(w.directory.path());
     let marker = w.directory.path().join("linger");
-    fs::write(&marker, "").unwrap();
     let id = "d".repeat(32);
     install.env("LINGER", &marker).env("INVOCATION_ID", &id);
     for outcome in ["context-hook-build", "success"] {
@@ -115,7 +114,12 @@ fn a_descendant_holding_the_output_pipe_does_not_hold_the_upgrade() {
         fs::read_to_string(summary).unwrap(),
         "cargo xtask context-hook-build\t1\tother\n"
     );
-    fs::remove_file(marker).unwrap();
+    for pid in fs::read_to_string(marker).unwrap().lines() {
+        assert!(
+            Command::new("kill").arg(pid).status().unwrap().success(),
+            "the child did not outlive its command"
+        );
+    }
 }
 
 #[test]

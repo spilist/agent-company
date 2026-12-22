@@ -69,14 +69,12 @@ pub(super) fn build(program: &str, args: &[&str]) {
             if *target == "context-hook-build"
                 && let Some(marker) = env::var_os("LINGER")
             {
-                std::process::Command::new("/bin/sh")
-                    .args([
-                        "-c",
-                        "i=0; while [ -e \"$0\" ] && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done",
-                    ])
-                    .arg(marker)
+                let mut child = std::process::Command::new("sleep")
+                    .arg("60")
                     .spawn()
                     .unwrap();
+                writeln!(append(Path::new(&marker)), "{}", child.id()).unwrap();
+                std::thread::spawn(move || child.wait());
             }
             fail_after_output(target);
         }
