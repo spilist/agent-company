@@ -414,7 +414,7 @@ fn work_takeable_again_waits_for_the_live_turn_that_had_it() {
     let (root, events) = (dir.path(), dir.path().join("events"));
     let path = events.display();
     let named = "(echo -w; echo -t0) > $AC_CRON_TASKS";
-    let lives = format!("until [ -e {path}.go ]; do sleep 0.1; done");
+    let lives = format!("until [ -e {path}.go -o $(wc -l < {path}) -gt 1 ]; do sleep 0.1; done");
     member(root, &format!("{named}\necho >> {path}\n{lives}\n"));
     let asked = Arc::new(AtomicUsize::new(0));
     let phase = asked.clone();
