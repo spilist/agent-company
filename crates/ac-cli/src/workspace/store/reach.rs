@@ -175,7 +175,9 @@ impl Reach<'_> {
     }
 
     /// Conversations that may need the viewer, are drawn on this board, or are named by a row
-    /// that links to them.
+    /// that links to them. Another board's conversation stays (`scope_value`) for a question still
+    /// open or outdated (`questions`), an interpretation raised to the commander (`frames`), a
+    /// report to judge (`moving`) or a goal proposed to main (`named`).
     pub(super) fn threads(
         &self,
         db: &Connection,

@@ -230,6 +230,28 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}),
     );
     apply(
+        "plan",
+        "first",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"What comes next","session":null}),
+    );
+    // A goal a session proposes to main keeps its conversation on every other board.
+    let proposal = json!({"key":"goal","title":"Shorter waits","intent":"Wait less"});
+    let digest = crate::storage::digest(
+        &serde_json::to_vec(&json!(["ws-plan-thread", "propose_goal", "goal"])).unwrap(),
+    );
+    apply(
+        &format!("mcp-{digest}"),
+        "worker",
+        json!({"operation":"comment","thread":"ws-plan-thread","body":format!("Session goal proposal\n{proposal}")}),
+    );
+    check("propose");
+    let board = answer(&app(root), "commander", Read::Board(&scope, None), false);
+    assert!(
+        json!(board["threads"])
+            .to_string()
+            .contains("ws-plan-thread")
+    );
+    apply(
         "note",
         "commander",
         json!({"operation":"comment","thread":TASK,"body":"Use the short form"}),

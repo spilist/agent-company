@@ -315,7 +315,8 @@ fn project(
         )?;
     }
     measured(Phase::Board);
-    let owed = match first {
+    // A board keeps the conversation of every goal proposal, wherever it is.
+    let owed = match first || reach.is_some() {
         true => goal_proposals(tx, session)?,
         false => Vec::new(),
     };
