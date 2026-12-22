@@ -1,3 +1,6 @@
+#[path = "../../testing/executable.rs"]
+pub mod executable;
+
 use super::{Workspace, success};
 use serde_json::{Value, json};
 use std::{path::PathBuf, process::Command, time::Duration};
