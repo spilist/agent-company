@@ -155,6 +155,7 @@ pub(super) fn trim(value: &mut Value, selected: Option<&str>) {
                 && row.get("html").is_some_and(Value::is_null)
             {
                 row.remove("html");
+                row.remove("decisions");
             }
         }
     }

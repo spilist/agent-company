@@ -173,7 +173,7 @@
       {#if full}<h1>{page.title}</h1>{#if wikiKey && token}<CopyMarkdown source={wikiCopy} />{/if}{:else}<h3><a data-sveltekit-reload data-reader href={wikiAddress(root, page.id)}>{page.title} ↗</a></h3>{/if}
       {#if page.observation === 'matching' && page.html != null}
         {@render markdown()}
-        {#if page.decisions.length}
+        {#if page.decisions?.length}
           <section aria-label="Decisions Made">
             <h2>Decisions Made</h2>
             {#each page.decisions as decision (decision.question)}

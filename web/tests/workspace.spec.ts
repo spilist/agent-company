@@ -672,7 +672,7 @@ test('screen previews keep held full question, proposal content and decisions', 
   expect(merged.wiki.proposals[0]!.content).toBe(longBody);
   expect(merged.wiki.proposals[0]!.html).toBe(`<p>${longBody}</p>`);
   expect(merged.wiki.proposals[0]!.decisions[0]!.answer_body).toBe(longAnswer);
-  expect(merged.wiki.publications[0]!.decisions[0]!.answer_body).toBe(longAnswer);
+  expect(merged.wiki.publications[0]!.decisions![0]!.answer_body).toBe(longAnswer);
 });
 
 

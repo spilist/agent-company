@@ -15,7 +15,15 @@ fn subprocess_helper() {
         let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, claim["token"].as_str().unwrap(), &owner, None, &[]).unwrap();
+        starting(
+            tree,
+            claim["token"].as_str().unwrap(),
+            &owner,
+            None,
+            &[],
+            Path::new("/dev/null"),
+        )
+        .unwrap();
         let child = Command::new("sleep")
             .arg("3")
             .current_dir("/")
@@ -51,7 +59,15 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting_with(tree, token, &owner, (None, &[]), &Fixed).unwrap();
+        starting_with(
+            tree,
+            token,
+            &owner,
+            (None, &[]),
+            Path::new("/dev/null"),
+            &Fixed,
+        )
+        .unwrap();
         let mut child = Command::new("sleep")
             .arg("60")
             .current_dir("/")
@@ -134,7 +150,7 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, token, &owner, None, &[]).unwrap();
+        starting(tree, token, &owner, None, &[], Path::new("/dev/null")).unwrap();
         spawned(tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("left-by-the-turn"), "edit").unwrap();
         let Disposition::Kept(reason) = settle(token).unwrap() else {
@@ -170,7 +186,15 @@ fn subprocess_helper() {
         let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, claim["token"].as_str().unwrap(), &owner, None, &[]).unwrap();
+        starting(
+            tree,
+            claim["token"].as_str().unwrap(),
+            &owner,
+            None,
+            &[],
+            Path::new("/dev/null"),
+        )
+        .unwrap();
         spawned(tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("uncommitted"), "keep me").unwrap();
         let held = recover().unwrap().held;
@@ -187,7 +211,15 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
         if mode == "starting" {
-            starting(tree, claim["token"].as_str().unwrap(), &owner, None, &[]).unwrap();
+            starting(
+                tree,
+                claim["token"].as_str().unwrap(),
+                &owner,
+                None,
+                &[],
+                Path::new("/dev/null"),
+            )
+            .unwrap();
         }
         assert_eq!(recover().unwrap().released.len(), 1);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());

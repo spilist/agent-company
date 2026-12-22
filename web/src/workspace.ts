@@ -2,7 +2,7 @@ import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
-import { mergeQuestion, mergeWikiRow } from './screenMerge.ts';
+import { mergeDecisions, mergeQuestion, mergeWikiRow } from './screenMerge.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
@@ -97,6 +97,11 @@ export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
   facts?: { observed_at: number; fresh: boolean; mobility: 'portable' | 'fixed' | 'unknown'; power: 'ac' | 'battery' | null; charging: boolean | null; intent: 'absent' | 'applied' | 'ignored'; server: boolean | null } | null;
   agents: { name: string; label: string; profile: 'recognized' | 'login_required' | 'missing' | 'unverified' | 'go_login' | 'unresolved' | 'auth' | 'own' | 'keyless' | 'unchosen' | null; route?: { profile: string; provider: string; readable: boolean; listed: boolean } | null; availability: string; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];
+  members?: MachineMember[];
+}
+export interface MachineMember {
+  slot: number; agent: string | null; name: string | null; task: string | null; sortie: string | null;
+  class: 'running' | 'unknown' | 'candidate' | 'recovered'; kinds: ('log' | 'cpu' | 'head' | 'turn')[]; advanced_at: number; sampled_at: number;
 }
 export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }
@@ -289,13 +294,9 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   if (update.wiki && typeof update.wiki === 'object') {
     const before = current.wiki, after = update.wiki as Workspace['wiki'];
     merged.wiki = {
-      ...before, ...after,
+      ...before, ...after, decisions_made: mergeDecisions(before.decisions_made, after.decisions_made),
       proposals: rowsById(before.proposals as unknown as Record<string, unknown>[], after.proposals as unknown as Record<string, unknown>[], 'id', mergeWikiRow),
-      publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id', mergeWikiRow).map(row => ({
-        ...row,
-        raised: Array.isArray(row.raised) ? row.raised : [],
-        decisions: Array.isArray(row.decisions) ? row.decisions : [],
-      })),
+      publications: rowsById(before.publications as unknown as Record<string, unknown>[], after.publications as unknown as Record<string, unknown>[], 'id', mergeWikiRow),
     };
   }
   if (Array.isArray(update.questions)) merged.questions = rowsById(current.questions as unknown as Record<string, unknown>[], update.questions as unknown as Record<string, unknown>[], 'id', mergeQuestion);
@@ -434,7 +435,7 @@ export interface DecisionMade { thread: string; question: string; question_body:
 export interface Raised { thread: string; kind: string; reference: string }
 export interface OwedWiki { thread: string; task: string | null; owner: string; label: string; needs_new_proposal: boolean }
 export interface Proposal { content_omitted?: boolean; html_omitted?: boolean; id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; progress: boolean; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews: RecordedReview[]; html: string; decisions: DecisionMade[]; raised: Raised[] }
-export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null; decisions: DecisionMade[]; raised: Raised[] }
+export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null; decisions?: DecisionMade[]; raised: Raised[] }
 
 /** A landing review record, marked by the workspace as one, is a record and not something said in the conversation. */
 export const isLandingRecord = (comment: Pick<Comment, 'landing_review'>) => comment.landing_review != null;
