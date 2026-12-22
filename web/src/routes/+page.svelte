@@ -60,7 +60,7 @@
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true); $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false), menu = $state(false);
-  let unanswered = $state(false), pending = $state<SavedSubmission | null>(null), written = $state<Draft[]>([]), draftEpoch = 0, reason = ''; const holds = new Set<() => Promise<boolean>>(), settling = new Set<Promise<boolean>>();
+  let unanswered = $state(0), entering = $state(false), pending = $state<SavedSubmission | null>(null), written = $state<Draft[]>([]), draftEpoch = 0, reason = ''; const holds = new Set<() => Promise<boolean>>(), settling = new Set<Promise<boolean>>();
   function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false); const root = resolve('/');
   const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => !!terminals.current, () => view, () => shown?.actor);
@@ -176,7 +176,7 @@
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
         if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = false; pending = null; written = []; failures = {}; }
-        firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
+        firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = entering = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       if (wanted?.kind === 'scope' && intent !== wanted) return;
@@ -196,7 +196,7 @@
       }
       if (!data) release.restore(snapshot.actor, v => view = v);
       const pendingLanding = landing;
-      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(held, answer, screen, active); snapshot.partial = partial(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = false; connectionError = ''; if (scoped) scope = scoping; else { scope = ''; first = null; firstTag = ''; } if (intent === wanted) intent = null;
+      restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(held, answer, screen, active); snapshot.partial = partial(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) scope = scoping; else { scope = ''; first = null; firstTag = ''; } if (intent === wanted) intent = null;
       if (pendingLanding) { landing = null; arrive(pendingLanding); }
       targetLoading = false; if (screen && snapshot.screen_pending) refreshAfterCommit = true;
       const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
@@ -216,8 +216,8 @@
   }
   const identify = identityReader(endpoint, () => connection, async answer => {
     if (token) return;
-    unanswered = answer === 'unanswered';
-    if (unanswered && !needsLogin && connectionKind === 'read') connectionError = 'The workspace has not answered yet.';
+    unanswered = answer === 'unanswered' ? unanswered + 1 : 0;
+    if (unanswered && !needsLogin && !entering && connectionKind === 'read') connectionError = 'The workspace has not answered yet.';
     if (typeof answer === 'object') { token = answer.credential; await connect(); } else if (answer === 'refused') { needsLogin = true; targetLoading = false; }
   });
   function reconnect(kind: RefreshKind = 'confirm') { if (token) void refresh(kind); else if (!needsLogin) void identify(); }
@@ -358,8 +358,8 @@
     if (!lost) history.replaceState(history.state, '', decision ? `${address}?decision=${encodeURIComponent(decision)}` : thread && query.has('conversation') ? address + '?conversation' : address);
     if (decision && !thread) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
   }
-  const opening = $derived(!shown && !needsLogin && !(readingPage && token));
-  const timings = trackBrowserTimings(() => shown?.actor, () => needsLogin);
+  const keying = $derived(needsLogin || (entering && !token)); const opening = $derived(!shown && !keying && !(readingPage && token));
+  const timings = trackBrowserTimings(() => shown?.actor, () => keying);
   onMount(() => {
     token = sessionStorage.getItem(workspaceAccessKey) ?? '';
     if (!readingPage) { landing = here(); if (landing.length) targetLoading = true; const key = landing.length && narrow() ? scopeOfPath(landing) : ''; if (key) intent = { kind: 'scope', key, thread: threadOfPath(landing) || undefined }; if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
@@ -414,7 +414,7 @@
   {:else if !connected && connectionAlert && (shown || (readingPage && token && !needsLogin))}
     <Notice id="workspace-disconnected" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{shown ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>
-      {#if token || !needsLogin}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}
+      {#if token || !needsLogin}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}{@render keyOffer()}
       {#if error}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}
     </Notice>
   {:else if error || (connectionAlert && connectionError)}
@@ -424,9 +424,10 @@
     </Notice>
   {/if}
 {/snippet}
+{#snippet keyOffer()}{#if unanswered >= 5 && !token && !keying}<button type="button" onclick={() => entering = true}>Enter an access key</button>{/if}{/snippet}
 {#snippet targetSkeleton()}
   <main class="stage target-stage"><Notice id="workspace-target-loading" tag="div" class="target-skeleton">
-      <span class="target-skeleton-label">{unanswered || disconnectedSince > 0 ? 'Connecting to the workspace… retrying.' : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>
+      <span class="target-skeleton-label">{unanswered || disconnectedSince > 0 ? 'Connecting to the workspace… retrying.' : targetLoading ? 'Updating the conversation…' : 'Opening workspace…'}</span>{@render keyOffer()}
       <span class="sk-line sk-title" aria-hidden="true"></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
       <span class="sk-card" aria-hidden="true"><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span></span>
@@ -443,19 +444,19 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell" class:withPanel={!!inlinePanel}>
-  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !needsLogin && !showCompany && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !needsLogin && !showCompany && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !needsLogin}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
-  {#if needsLogin}
-    <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
+  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !keying && !showCompany && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !keying && !showCompany && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !keying}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
+  {#if keying}
+    <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">{needsLogin ? 'Enter your access key to open the shared workspace.' : 'The workspace has not answered yet. It still opens by itself once it recognizes you.'}</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={visitThere} {upload} {loadImage} {loadEvidence} answer={() => { openThere(question.thread, question.id); if (queued) queued.from = question.id; }} />{/snippet}
-  {#if opening || (targetLoading && !readingPage)}{@render targetSkeleton()}{/if}
+  {#if opening || (targetLoading && !readingPage && !keying)}{@render targetSkeleton()}{/if}
   {#if readingPage}
-    {#if token && !needsLogin}
+    {#if token && !keying}
       {#key token}<main class="stage reader-stage"><Reader route={readerNav} origin={readerNav.embedded ? (readerNav.source ?? (filesRepo ? 'Files' : view === 'links' ? 'Links' : 'Back')) : undefined} {root} {data} {token} boardFailed={!!connectionError} {download} {loadImage} disabled={blocked} /></main>{/key}
     {/if}
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
-    <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
+    <div hidden={keying || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
     {#key sideKey}<Sidebar whole={() => { if (!data?.partial || scope) need(); else if (intent?.kind !== 'whole') { intent = { kind: 'whole' }; supersede(); } }} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} {send} disabled={blocked} visit={visitThere} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
@@ -492,7 +493,7 @@
     </div>
     {/key}
   {/if}
-  {#if !needsLogin && !panelCovered && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
-  {#if (!shown || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
-  {#if targetRefreshing && shown && !needsLogin && !targetLoading}<Notice id="workspace-target-updating" tag="div" class="notice target-updating">Updating the conversation…</Notice>{/if}
+  {#if !keying && !panelCovered && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
+  {#if (!shown || keying) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
+  {#if targetRefreshing && shown && !keying && !targetLoading}<Notice id="workspace-target-updating" tag="div" class="notice target-updating">Updating the conversation…</Notice>{/if}
 </div>

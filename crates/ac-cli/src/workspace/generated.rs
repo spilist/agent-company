@@ -528,8 +528,8 @@ pub fn replays(question: bool, request: &[String], command: &[String]) -> bool {
     (question && request.is_empty()) && command.iter().all(|field| ((*field == *(&"basis".to_owned())) || (*field == *(&"supersedes".to_owned()))))
 }
 
-/// Where the proxy says a forwarded request began: on this machine, on another, without one
-/// readable address, or at an address this machine could not be asked about.
+/// Where the proxy says a forwarded request began: on this machine, on another, or without one
+/// readable address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Unknown,
@@ -549,8 +549,7 @@ pub enum Identity {
 
 /// The identity route gives the commander credential only to the workspace's own page, forwarded by
 /// the proxy from another machine under exactly the configured login. The proxy names the machine
-/// owner for every connection that starts on its own machine, whichever local account opened it. A
-/// lookup the login depends on that could not be made is told apart from a finding of nobody.
+/// owner for every connection that starts on its own machine, whichever local account opened it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn identity(looked: bool, proxied: bool, login: &Option<String>, sent: &[String], source: Source, origin: bool, site: bool) -> Identity {

@@ -347,8 +347,8 @@ theorem a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_e
 theorem a_reading_is_fresh_exactly_within_its_validity (age valid : Nat) :
     fresh age valid = true ↔ age ≤ valid := by simp [fresh]
 
-/-- Where the proxy says a forwarded request began: on this machine, on another, without one
-readable address, or at an address this machine could not be asked about. -/
+/-- Where the proxy says a forwarded request began: on this machine, on another, or without one
+readable address. -/
 inductive Source where
   | unknown | here | elsewhere | untold
   deriving Repr, DecidableEq
@@ -360,8 +360,7 @@ inductive Identity where
 
 /-- The identity route gives the commander credential only to the workspace's own page, forwarded by
 the proxy from another machine under exactly the configured login. The proxy names the machine
-owner for every connection that starts on its own machine, whichever local account opened it. A
-lookup the login depends on that could not be made is told apart from a finding of nobody. -/
+owner for every connection that starts on its own machine, whichever local account opened it. -/
 def identity (looked proxied : Bool) (login : Option String) (sent : List String) (source : Source)
     (origin site : Bool) : Identity :=
   match login with

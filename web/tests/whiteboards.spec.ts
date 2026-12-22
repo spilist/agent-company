@@ -320,7 +320,7 @@ test.describe('access key form', () => {
       const asked = await answers(page, '**/api/identity', [offered, badGateway, offered]);
       await page.goto(`${f.origin}/agent-company/`);
       await expect(board(page)).toBeVisible();
-      await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }), { times: 1 });
+      await rejectOnce(page);
       await page.clock.runFor(3000);
       const notice = page.locator('[data-notice="workspace-disconnected"], [data-notice="workspace-error"]');
       await expect.poll(() => asked.count).toBe(2);
@@ -377,7 +377,7 @@ test.describe('access key form', () => {
       const asked = await answers(page, '**/api/identity', [offered, async route => { await held.promise; await offered(route); }]);
       await page.goto(`${f.origin}/agent-company/`);
       await expect(board(page)).toBeVisible();
-      await page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }), { times: 1 });
+      await rejectOnce(page);
       await page.clock.runFor(3000);
       await expect.poll(() => asked.count).toBe(2);
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -458,4 +458,42 @@ test.describe('access key form', () => {
       } finally { await f.closeRouted(page); }
     });
   }
+
+  const offer = (page: Page) => page.getByRole('button', { name: 'Enter an access key', exact: true });
+  const connect = async (page: Page, value: string) => { await key(page).fill(value); await page.getByRole('button', { name: 'Connect', exact: true }).click(); };
+  const rejectOnce = (page: Page) => page.route('**/api/state', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }), { times: 1 });
+  const tick = (page: Page, seen: () => Promise<boolean>) => expect.poll(async () => { await page.clock.runFor(3000); return seen(); }).toBe(true);
+
+  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
+    test(`${size.width}px: an identity that keeps failing offers to enter a key and still signs in once it answers`, async ({ page }, info) => {
+      const f = new Fixture();
+      try {
+        await f.start(); await page.clock.install(); await page.setViewportSize(size);
+        const form = await watchFormEverDrawn(page);
+        let recovered = false;
+        const asked = await answers(page, '**/api/identity', [route => recovered ? route.fulfill({ json: { credential: f.token } }) : badGateway(route)]);
+        await page.goto(`${f.origin}/agent-company/`);
+        await expect(connecting(page)).toBeVisible(); await expect(offer(page)).toHaveCount(0);
+        await tick(page, () => offer(page).isVisible());
+        expect(asked.count).toBeGreaterThanOrEqual(5); expect(await form()).toBeNull();
+        expect((await offer(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        await page.screenshot({ path: info.outputPath(`offer-${size.width}.png`) });
+        await offer(page).click();
+        await connect(page, '0'.repeat(64));
+        await expect(page.getByText('The access key was not accepted.')).toBeVisible(); await expect(key(page)).toBeVisible();
+        await page.screenshot({ path: info.outputPath(`offered-form-${size.width}.png`) });
+        recovered = true; await tick(page, () => board(page).isVisible());
+        await expect(key(page)).toHaveCount(0);
+      } finally { await f.closeRouted(page); }
+    });
+  }
+
+  test('a rejected key over a shown board offers the key form while the identity keeps failing', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start(); await page.clock.install(); await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), badGateway]);
+      await page.goto(`${f.origin}/agent-company/`); await expect(board(page)).toBeVisible(); await rejectOnce(page); await tick(page, () => offer(page).isVisible()); await offer(page).click();
+      await connect(page, f.token); await expect(board(page)).toBeVisible(); await expect(key(page)).toHaveCount(0);
+    } finally { await f.closeRouted(page); }
+  });
 });

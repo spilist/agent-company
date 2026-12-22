@@ -490,6 +490,7 @@ The service reads it for the areas and the documents the **Links** page lists, a
 Set `AC_COMMANDER_LOGIN` in the same file to the commander's Tailscale login, exactly as `tailscale status --json` reports it and in the same letter case, to open the page from that account without entering an access key; restart the service afterwards.
 The page asks the server on load, after a rejected stored key and when a file view reconnects, and shows the access key form for any other identity, a tagged device, a direct loopback visit or a browser on the machine that runs the service.
 The form appears only when the server clearly refuses (401, 403 or 404) or after Disconnect; while the service is slow, restarting or unreachable, the page says it is connecting and asks again by itself.
+After five identity asks in a row get no answer, the page also offers **Enter an access key**; it keeps asking, so it still opens without a key once the server recognizes the commander.
 The [identity reader](src/identity.ts#identityReader) keeps one ask at a time until the board read it leads to ends, so a credential that read rejects is asked again on the next wake, and it drops an answer that a Disconnect has overtaken.
 A change that got no confirmed receipt says so on the screen being used, Settings included, with Retry; Settings saves are disabled while nothing can be sent.
 Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.

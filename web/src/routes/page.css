@@ -49,7 +49,7 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 .shell .target-stage { padding: var(--g5) var(--g5) 0; }
 .shell .target-skeleton { display: grid; gap: var(--g4); width: 100%; max-width: var(--width-skeleton); margin: 0 auto; padding: var(--g5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); color: var(--fg-muted); font-size: var(--fs-ui); transition: opacity .18s ease; }
 @starting-style { .shell .target-skeleton { opacity: 0; } }
-.shell .target-skeleton-label { color: var(--fg-muted); }
+.shell .target-skeleton-label { color: var(--fg-muted); }.shell .target-skeleton button { min-height: var(--tap); justify-self: start; padding: 0 var(--g4); border: 1px solid var(--fg-muted); border-radius: var(--r-l); color: var(--fg); }
 .shell .target-skeleton .sk-card { display: grid; gap: var(--g2); padding: var(--g4); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-l); }
 .shell .target-skeleton .sk-line { display: block; height: 12px; border-radius: 6px; background: var(--surface-hi); animation: target-skeleton-pulse 1.4s ease-in-out infinite; }
 .shell .target-skeleton .sk-title { height: 20px; width: var(--width-skeleton-title); }
