@@ -38,6 +38,8 @@ structure Concept where
   /-- The id in `docs/Company Vocabulary.yaml`, when that catalogue has one. -/
   vocabulary : Option String
   purpose : String
+  /-- Ids of the concepts it directly cannot do without here, each with a person's one-line reason. -/
+  needs : List Part
   state : List Part
   actions : List Part
   principle : String
@@ -61,7 +63,7 @@ def phaseSays : Phase → String
 
 def actionSays : Action → String
   | .claim => "A worker takes a ready task; the sortie generation advances."
-  | .report => "The owner delivers evidence for each condition."
+  | .report => "The owner delivers evidence, asked for each condition."
   | .wait => "The owner records what blocks it and what permits resuming."
   | .accept => "The consumer accepts, naming a ruled-out counterexample."
   | .reject => "The consumer returns the task to ready and clears the sortie."
@@ -107,8 +109,9 @@ def deliveryExamples : String :=
     label ++ " → " ++ result)
 
 def concepts : List Concept := [
-  { id := "mission", name := "Mission", alias := "goal, mission", vocabulary := none,
+  { id := "mission", name := "Mission", alias := "goal, mission", vocabulary := some "goal",
     purpose := "Give one consumer outcome a finish even when tasks in several repositories contribute."
+    needs := []
     state := [⟨"revision", "The current statement of the goal."⟩,
       ⟨"work", "The tasks belonging to this mission and their phases."⟩]
     actions := [⟨"group", "Keep contributions to the same outcome under one goal."⟩,
@@ -119,6 +122,7 @@ def concepts : List Concept := [
       .code "crates/ac-cli/src/workspace/board/mod.rs"] },
   { id := "area", name := "Area", alias := "area, goal placement", vocabulary := none,
     purpose := "Keep responsibility for a product concern visible across successive missions."
+    needs := [⟨"mission", "An area is read through the goals placed in it; with no goals it sorts nothing."⟩]
     state := [⟨"standard", "What good means for this concern and what evidence shows its current quality."⟩,
       ⟨"placements", "The goals assigned to the area."⟩]
     actions := [⟨"place", "Use the first matching question in the [area catalogue](Areas.yaml) to choose one area for a goal."⟩,
@@ -128,16 +132,18 @@ def concepts : List Concept := [
       .lean ``AcBoard.no_area_is_found_where_no_goal_names_one, .design "docs/design/Areas.md"] },
   { id := "task", name := "Task", alias := "work, sortie, claim", vocabulary := some "work",
     purpose := "Let one worker at a time advance a bounded contribution to a mission until a consumer accepts it."
+    needs := [⟨"mission", "Every task here is a contribution to a recorded goal, and its changes name that goal’s revision."⟩]
     state := taskState
     actions := taskActions
-    principle := "A worker claims a ready task and reports evidence for each condition; the consumer accepts it, or rejects it and the task is ready for another claim."
+    principle := "A worker claims a ready task and reports evidence; the consumer accepts it, or rejects it and the task is ready for another claim."
     evidence := [.lean ``AcJournal.Action.rule, .lean ``AcJournal.step, .lean ``AcJournal.tokensMatch,
       .code "crates/ac-cli/src/journal/spec/Contract.lean"] },
   { id := "report", name := "Report", alias := "report", vocabulary := some "report",
     purpose := "Let the consumer judge a sortie from evidence instead of from the worker's claim."
+    needs := [⟨"task", "A report is the evidence for one sortie of a task."⟩]
     state := [⟨"sortie", "The generation that produced it."⟩,
       ⟨"commit", "The full commit of repository work, absent for workspace work."⟩,
-      ⟨"evidence", "One reference and observation per condition, none blank."⟩,
+      ⟨"evidence", "At least one reference and observation, none blank. Workers are asked to cover each condition; the journal does not count them."⟩,
       ⟨"gate", "Whether the full check passed, failed or did not run."⟩]
     actions := [⟨"report", "Deliver or replace the report; a reported task accepts another report."⟩]
     principle := "A report without evidence is refused, and the verdict can name only the latest report of the current sortie."
@@ -145,6 +151,7 @@ def concepts : List Concept := [
       .lean ``AcJournal.Action.report] },
   { id := "verdict", name := "Verdict", alias := "assessment, acceptance", vocabulary := some "acceptance",
     purpose := "Establish completion only through the judgment of the holder of the [judging seat](<Landing.md>), as the [Workspace Contract](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) defines it."
+    needs := [⟨"report", "A verdict judges a delivered report; with none there is nothing to accept or reject."⟩]
     state := [⟨"consumer", "The consumer named on the task revision, who judges unless the judging seat rule says otherwise."⟩,
       ⟨"counterexample", "A wrong result that could still pass, and what ruled it out."⟩,
       ⟨"verdict", "Accepted, or rejected with a summary of what stays unmet."⟩]
@@ -155,11 +162,13 @@ def concepts : List Concept := [
       .lean ``AcJournal.counterexamplesCovered, .lean ``AcJournal.each_counterexample_is_addressed] },
   { id := "landing", name := "Landing", alias := "queue, merge, install", vocabulary := none,
     purpose := "Publish a verified commit to main so that what is merged is what was tested, and install only what the decisions allow."
+    needs := [⟨"report", "It publishes the commit that a report names."⟩,
+      ⟨"conversation", "A change that needs a choice is installed only after the choice is recorded in a conversation."⟩]
     state := [⟨"reported head", "The commit a report names."⟩,
       ⟨"tested merge", "The merge of that head and the base that CI ran on."⟩,
       ⟨"CI result", "Success, failure or still running."⟩,
       ⟨"install decision", "Commander and main choices, and any hold or unsettled question."⟩]
-    actions := [⟨"queue", "A worker pushes its handoff ref and reports; the queue owns publication."⟩,
+    actions := [⟨"queue", "With the automatic queue on, a worker pushes its handoff ref and reports, and the queue owns publication. With it off, the worker publishes its own pull request."⟩,
       ⟨"merge", "The merged commit counts only when it is the tested one and CI succeeded."⟩,
       ⟨"install", "Install waits for the decisions the change needs."⟩]
     principle := "A report names its head; CI tests the merge of that head and the base; the merge counts only when it is the tested merge; installation waits for any required decision."
@@ -168,22 +177,25 @@ def concepts : List Concept := [
       .design "docs/Landing.md"] },
   { id := "wake", name := "Cron wake", alias := "wake, cron, seat", vocabulary := none,
     purpose := "Advance the team without a controller assigning work: a timer checks for work."
-    state := [⟨"wake lock", "Serializes wakes on one machine."⟩,
+    needs := [⟨"task", "A wake looks for tasks that can move."⟩,
+      ⟨"session", "The CLI it starts works as the machine’s registered standing session."⟩]
+    state := [⟨"wake lock", "Serializes slot checks, task choice and launch on one machine. Started turns can overlap."⟩,
       ⟨"slot", "A claimed work copy. Even after process exit, dirty or unreachable work can keep it held."⟩,
       ⟨"task choice", "Eligible stopped work owned by the session takes priority over ready work."⟩,
-      ⟨"CLI rotation", "Which installed CLI runs next."⟩]
+      ⟨"CLI rotation", "Which installed CLI without a recorded usage limit runs next."⟩]
     actions := [⟨"reconcile", "Check abandoned slots and record why any stay held."⟩,
-      ⟨"select", "Look for eligible work."⟩,
+      ⟨"select", "Look for eligible work. When live turns already cover all of it, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
       ⟨"run", "Run the next CLI non-interactively in one slot."⟩,
       ⟨"release", "Attempt safe slot cleanup and return eligible conversation routes."⟩]
     principle := "After checking slots, a wake can resume owned stopped work only when " ++
-      continuationCondition ++ ". Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI."
+      continuationCondition ++ ". Otherwise it considers only ready work. With no eligible work and no condition it may open, it starts nothing. A wake can start at most one CLI."
     evidence := [.lean ``AcWorker.cronQuiet, .lean ``AcWorker.cronCovers, .code "crates/ac-cli/src/workspace/worker/cron.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_recovery.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_work.rs",
       .design "docs/design/Cron Wake.md"] },
   { id := "session", name := "Session", alias := "registered session", vocabulary := some "session",
     purpose := "Give one CLI context an identity for receiving messages and acting on delegated work."
+    needs := [⟨"conversation", "The identity is for receiving messages, which conversations hold."⟩]
     state := [⟨"identity", "The registered provider session and its host."⟩,
       ⟨"receiver", "Evidence of which running context can receive input."⟩]
     actions := [⟨"register", "Record the session identity."⟩,
@@ -193,6 +205,7 @@ def concepts : List Concept := [
     evidence := [.lean ``AcWorkspace.Action.register, .design "docs/Operating Coverage.md"] },
   { id := "relief", name := "Relief", alias := "main, commission, binding generation", vocabulary := some "main",
     purpose := "Replace the operations officer while preserving the main role, unit memory and scope of each order."
+    needs := [⟨"session", "The main role passes from one registered session to another."⟩]
     state := [⟨"commission", "The delegated scope, capabilities and enrolled sessions."⟩,
       ⟨"binding", "The current holder and generation."⟩,
       ⟨"memory", "The stable main conversation retains orders, pending messages and exact receipts."⟩]
@@ -204,6 +217,7 @@ def concepts : List Concept := [
       .design "docs/design/Relief.md"] },
   { id := "memory", name := "Correction across channels", alias := "record_statement, relay, amendment", vocabulary := none,
     purpose := "Let someone ask in Grok Bot, correct the request on the web board and find the result in Grok Bot after a change of officer."
+    needs := [⟨"session", "What is due depends on the text a session already holds. Relief extends this to a successor, but it works with one fixed main."⟩]
     state := [⟨"source", "AC keeps the original words and their provenance. A dedicated relay identifies the conversation, event and opaque revision. A session quote remains unverified and grants no authority."⟩,
       ⟨"request", "The intended shared view keeps the latest interpretation, expected effect and remaining difference beside the original and links the result to evidence."⟩,
       ⟨"receiver", "For local amendment 1, what the receiver holds determines what is due. " ++ deliveryExamples ++ "."⟩]
@@ -220,6 +234,7 @@ def concepts : List Concept := [
       .code "crates/ac-cli/src/workspace/delivery/unread.rs", .design "docs/Roadmap.md"] },
   { id := "replay", name := "Request replay", alias := "workspace_requests, replay", vocabulary := none,
     purpose := "Recover a lost AC reply without applying the same workspace command twice."
+    needs := [⟨"conversation", "A receipt needs a command to protect. Receipts cover every workspace command; the relayed message described here is one, so this is the loosest need."⟩]
     state := [⟨"key", "The relay key binds the thread and tool to the source conversation, event and revision."⟩,
       ⟨"receipt", "AC stores the encoded request and its result under the request key."⟩]
     actions := [⟨"retry", "Reuse the key and identical request to recover the stored receipt. A new source revision has a different key."⟩,
@@ -229,7 +244,8 @@ def concepts : List Concept := [
       .code "crates/ac-cli/src/workspace/store/replay.rs"] },
   { id := "conversation", name := "Conversation", alias := "thread, comment, inbox", vocabulary := some "thread",
     purpose := "Keep the original messages on a stable target so a summary never replaces or hides what was said."
-    state := [⟨"target", "A task, mission, session or main role."⟩,
+    needs := []
+    state := [⟨"target", "A task, mission, session, document or main role."⟩,
       ⟨"messages", "Authored, ordered, with each amendment's digest."⟩,
       ⟨"route", "The session that currently holds the thread."⟩,
       ⟨"acknowledgement", "A reader's record of the exact version it read."⟩]
@@ -284,7 +300,7 @@ def syncs : List Sync := [
     "A command naming an older revision or generation is refused.",
     .lean ``AcJournal.tokensMatch⟩,
   ⟨"report-names-head", "report.report", "landing.merge",
-    "The report pins the source commit; the queue merges a verified integration commit built from that commit and the current base, and checks its head and tested tree.",
+    "The report pins the source commit; the automatic queue, when on, merges a verified integration commit built from that commit and the current base, and checks its head and tested tree.",
     .lean ``AcLanding.headMatches⟩,
   ⟨"install-asks", "landing.install", "conversation.comment",
     "A change that needs a choice is not clear to install until the commander or main has chosen on the conversation.",
@@ -344,6 +360,24 @@ def resolves (ref : String) : Bool :=
   | _ => false
 
 #guard syncs.all fun s => resolves s.source && resolves s.target
+/-- Everything reached from `ids` by needs, in at most `steps` steps. -/
+def within : Nat → List String → List String
+  | 0, ids => ids
+  | n + 1, ids => within n (ids ++ (concepts.filter (ids.contains ·.id)).flatMap (·.needs.map (·.name))).eraseDups
+
+/-- All a concept needs, directly or through another concept; it includes the concept itself only on a cycle. -/
+def Concept.reach (c : Concept) : List String := within concepts.length (c.needs.map (·.name))
+
+def reachOf (id : String) : List String := ((concepts.find? (·.id == id)).map (·.reach)).getD []
+-- Ids are unique, and needs name declared concepts, form no cycle and repeat nothing already implied.
+#guard (concepts.map (·.id)).eraseDups.length == concepts.length
+#guard concepts.all fun c => c.needs.all fun n => !n.says.isEmpty && concepts.any (·.id == n.name)
+#guard concepts.all fun c => !c.reach.contains c.id
+#guard concepts.all fun c => c.needs.all fun n => !c.needs.any fun m => (reachOf m.name).contains n.name
+
+/-- The smallest set that carries work to a judged end: Verdict, chosen by hand, and all it needs. -/
+def smallest : List Concept := concepts.filter fun c => c.id == "verdict" || (reachOf "verdict").contains c.id
+
 #guard concepts.all fun c => !c.state.isEmpty && !c.actions.isEmpty && !c.purpose.isEmpty && !c.principle.isEmpty
 
 def node (ref : String) : String := (ref.splitOn ".").headD ref
@@ -356,6 +390,35 @@ def mermaid : String :=
     "    " ++ node s.source ++ " -->|\"" ++ s.id ++ "\"| " ++ node s.target ++ "\n") ++
   "    classDef named fill:#d8f0dc,stroke:#2f7d3f\n" ++
   "    classDef prose fill:#eeeeee,stroke:#777777\n"
+
+def named (ids : List String) : String :=
+  let found := (concepts.filter (ids.contains ·.id)).map (·.name)
+  if found.isEmpty then "none" else String.intercalate ", " found
+
+/-- An arrow points at what is needed. Line breaks and node order keep it readable on a phone. -/
+def needsMermaid : String :=
+  "flowchart TD\n" ++
+  String.join (concepts.reverse.map fun c =>
+    let label := "[\"" ++ c.name.replace " " "<br/>" ++ "\"]"
+    "    " ++ c.id ++ (if c.needs.isEmpty then "(" ++ label ++ ")" else label) ++ "\n") ++
+  String.join (concepts.flatMap fun c => c.needs.map fun n => "    " ++ c.id ++ " --> " ++ n.name ++ "\n") ++
+  "    classDef smallest fill:#d8e6f7,stroke:#2f5d8d,stroke-width:3px\n" ++
+  "    class " ++ String.intercalate "," (smallest.map (·.id)) ++ " smallest\n"
+
+def needsText : String :=
+  "An arrow points from a concept to one it cannot do without in this product, after the dependency diagram in Daniel Jackson’s *The Essence of Software*.\n" ++
+  "Rounded concepts need no other: " ++ named ((concepts.filter (·.needs.isEmpty)).map (·.id)) ++ ". That does not make them enough alone; a mission closes only once it has work.\n" ++
+  "Thick blue concepts are the smallest set that carries work to a judged end: " ++ named (smallest.map (·.id)) ++ ".\n\n" ++
+  "```mermaid\n" ++ needsMermaid ++ "```\n\n" ++
+  "The synchronization map below answers a different question: what follows or is constrained when an action happens.\n" ++
+  "Two concepts can move together without a need: a retry after a lost reply synchronizes Correction across channels with Request replay, yet neither needs the other.\n" ++
+  "A need can also have no synchronization, as Session needs Conversation.\n\n" ++
+  "People judged the needs, their reasons and the choice of Verdict as the end of the smallest set. Lean checks only that the names exist, no need is circular and none repeats an implied one.\n\n" ++
+  "| Concept | Needs | Through those | Why |\n|---|---|---|---|\n" ++
+  String.join (concepts.map fun c =>
+    let direct := c.needs.map (·.name)
+    "| " ++ c.name ++ " | " ++ named direct ++ " | " ++ named (c.reach.filter (!direct.contains ·)) ++ " | " ++
+      (if direct.isEmpty then "It needs no other concept." else String.intercalate " " (c.needs.map (·.says))) ++ " |\n") ++ "\n"
 
 /-- Rules open to this many phases or more are listed under the diagram instead of drawn. -/
 def broad : Nat := 4
@@ -399,14 +462,16 @@ def syncText (s : Sync) : String :=
   "| " ++ s.id ++ " | " ++ s.source ++ " | " ++ s.target ++ " | " ++ s.why ++ " | " ++ s.evidence.text ++ " | " ++ s.evidence.status ++ " |\n"
 
 def mapSource : String :=
-  "The concept map shows what the company's core concepts are, what each one owns and how they depend on each other.\n" ++
+  "The concept map shows what the company's core concepts are, what each one owns, which ones it needs and how they act on each other.\n" ++
   "It is generated from [Concepts.lean](../crates/ac-cli/src/journal/spec/Concepts.lean), so edit that file and run `cargo xtask generate`; a hand edit fails the generated-file check.\n" ++
-  "Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
-  "An arrow is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
+  "In the synchronization map, green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
+  "An arrow there is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
   "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
-  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, and the list of cited names.\n" ++
-  "Written by hand: the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.\n" ++
-  "Not covered yet: the product apps, and vocabulary entries for mission, area, landing and cron wake.\n\n" ++
+  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.\n" ++
+  "Written by hand: the needs and their reasons, the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.\n" ++
+  "Not covered yet: the product apps, and vocabulary entries for " ++
+    named ((concepts.filter (·.vocabulary.isNone)).map (·.id)) ++ ".\n\n" ++
+  "## Dependencies\n\n" ++ needsText ++
   "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++
   "## Task phases\n\nThe transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.\n\n```mermaid\n" ++ phaseMermaid ++ "```\n\n" ++
   "Rules open from many phases are not drawn:\n\n" ++ broadText ++ "\n" ++

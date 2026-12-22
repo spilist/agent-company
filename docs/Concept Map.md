@@ -1,12 +1,69 @@
-The concept map shows what the company's core concepts are, what each one owns and how they depend on each other.
+The concept map shows what the company's core concepts are, what each one owns, which ones it needs and how they act on each other.
 It is generated from [Concepts.lean](../crates/ac-cli/src/journal/spec/Concepts.lean), so edit that file and run `cargo xtask generate`; a hand edit fails the generated-file check.
-Green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.
-An arrow is a synchronization: when its source action happens, its target is constrained or follows.
+In the synchronization map, green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.
+An arrow there is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, and the list of cited names.
-Written by hand: the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.
-Not covered yet: the product apps, and vocabulary entries for mission, area, landing and cron wake.
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.
+Written by hand: the needs and their reasons, the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.
+Not covered yet: the product apps, and vocabulary entries for Area, Landing, Cron wake, Correction across channels, Request replay.
+
+## Dependencies
+
+An arrow points from a concept to one it cannot do without in this product, after the dependency diagram in Daniel Jackson’s *The Essence of Software*.
+Rounded concepts need no other: Mission, Conversation. That does not make them enough alone; a mission closes only once it has work.
+Thick blue concepts are the smallest set that carries work to a judged end: Mission, Task, Report, Verdict.
+
+```mermaid
+flowchart TD
+    conversation(["Conversation"])
+    replay["Request<br/>replay"]
+    memory["Correction<br/>across<br/>channels"]
+    relief["Relief"]
+    session["Session"]
+    wake["Cron<br/>wake"]
+    landing["Landing"]
+    verdict["Verdict"]
+    report["Report"]
+    task["Task"]
+    area["Area"]
+    mission(["Mission"])
+    area --> mission
+    task --> mission
+    report --> task
+    verdict --> report
+    landing --> report
+    landing --> conversation
+    wake --> task
+    wake --> session
+    session --> conversation
+    relief --> session
+    memory --> session
+    replay --> conversation
+    classDef smallest fill:#d8e6f7,stroke:#2f5d8d,stroke-width:3px
+    class mission,task,report,verdict smallest
+```
+
+The synchronization map below answers a different question: what follows or is constrained when an action happens.
+Two concepts can move together without a need: a retry after a lost reply synchronizes Correction across channels with Request replay, yet neither needs the other.
+A need can also have no synchronization, as Session needs Conversation.
+
+People judged the needs, their reasons and the choice of Verdict as the end of the smallest set. Lean checks only that the names exist, no need is circular and none repeats an implied one.
+
+| Concept | Needs | Through those | Why |
+|---|---|---|---|
+| Mission | none | none | It needs no other concept. |
+| Area | Mission | none | An area is read through the goals placed in it; with no goals it sorts nothing. |
+| Task | Mission | none | Every task here is a contribution to a recorded goal, and its changes name that goal’s revision. |
+| Report | Task | Mission | A report is the evidence for one sortie of a task. |
+| Verdict | Report | Mission, Task | A verdict judges a delivered report; with none there is nothing to accept or reject. |
+| Landing | Report, Conversation | Mission, Task | It publishes the commit that a report names. A change that needs a choice is installed only after the choice is recorded in a conversation. |
+| Cron wake | Task, Session | Mission, Conversation | A wake looks for tasks that can move. The CLI it starts works as the machine’s registered standing session. |
+| Session | Conversation | none | The identity is for receiving messages, which conversations hold. |
+| Relief | Session | Conversation | The main role passes from one registered session to another. |
+| Correction across channels | Session | Conversation | What is due depends on the text a session already holds. Relief extends this to a successor, but it works with one fixed main. |
+| Request replay | Conversation | none | A receipt needs a command to protect. Receipts cover every workspace command; the relayed message described here is one, so this is the loosest need. |
+| Conversation | none | none | It needs no other concept. |
 
 ## Map
 
@@ -93,7 +150,7 @@ Rules open from many phases are not drawn:
 | accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | reject-reopens | verdict.reject | task.claim | Rejecting returns the task to ready and clears the sortie, so the next claim starts a new generation. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | revision-voids-report | task.revise | verdict.accept | A command naming an older revision or generation is refused. | Lean `AcJournal.tokensMatch` | Lean name resolves |
-| report-names-head | report.report | landing.merge | The report pins the source commit; the queue merges a verified integration commit built from that commit and the current base, and checks its head and tested tree. | Lean `AcLanding.headMatches` | Lean name resolves |
+| report-names-head | report.report | landing.merge | The report pins the source commit; the automatic queue, when on, merges a verified integration commit built from that commit and the current base, and checks its head and tested tree. | Lean `AcLanding.headMatches` | Lean name resolves |
 | install-asks | landing.install | conversation.comment | A change that needs a choice is not clear to install until the commander or main has chosen on the conversation. | Lean `AcLanding.installClear` | Lean name resolves |
 | wake-claims | wake.run | task.claim | For new work the woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
@@ -112,7 +169,7 @@ Rules open from many phases are not drawn:
 
 Purpose: Give one consumer outcome a finish even when tasks in several repositories contribute.
 Code names: goal, mission.
-Vocabulary entry: none yet.
+Vocabulary entry: `goal` in the [company vocabulary](<Company Vocabulary.yaml>).
 Status: cites Lean names that resolve.
 
 ### State
@@ -186,7 +243,7 @@ Status: cites Lean names that resolve.
 ### Actions
 
 - Claim: A worker takes a ready task; the sortie generation advances.
-- Report: The owner delivers evidence for each condition.
+- Report: The owner delivers evidence, asked for each condition.
 - Wait: The owner records what blocks it and what permits resuming.
 - Accept: The consumer accepts, naming a ruled-out counterexample.
 - Reject: The consumer returns the task to ready and clears the sortie.
@@ -195,7 +252,7 @@ Status: cites Lean names that resolve.
 
 ### Operational principle
 
-A worker claims a ready task and reports evidence for each condition; the consumer accepts it, or rejects it and the task is ready for another claim.
+A worker claims a ready task and reports evidence; the consumer accepts it, or rejects it and the task is ready for another claim.
 
 ### Evidence
 
@@ -215,7 +272,7 @@ Status: cites Lean names that resolve.
 
 - sortie: The generation that produced it.
 - commit: The full commit of repository work, absent for workspace work.
-- evidence: One reference and observation per condition, none blank.
+- evidence: At least one reference and observation, none blank. Workers are asked to cover each condition; the journal does not count them.
 - gate: Whether the full check passed, failed or did not run.
 
 ### Actions
@@ -277,7 +334,7 @@ Status: cites Lean names that resolve.
 
 ### Actions
 
-- queue: A worker pushes its handoff ref and reports; the queue owns publication.
+- queue: With the automatic queue on, a worker pushes its handoff ref and reports, and the queue owns publication. With it off, the worker publishes its own pull request.
 - merge: The merged commit counts only when it is the tested one and CI succeeded.
 - install: Install waits for the decisions the change needs.
 
@@ -302,21 +359,21 @@ Status: cites Lean names that resolve.
 
 ### State
 
-- wake lock: Serializes wakes on one machine.
+- wake lock: Serializes slot checks, task choice and launch on one machine. Started turns can overlap.
 - slot: A claimed work copy. Even after process exit, dirty or unreachable work can keep it held.
 - task choice: Eligible stopped work owned by the session takes priority over ready work.
-- CLI rotation: Which installed CLI runs next.
+- CLI rotation: Which installed CLI without a recorded usage limit runs next.
 
 ### Actions
 
 - reconcile: Check abandoned slots and record why any stay held.
-- select: Look for eligible work.
+- select: Look for eligible work. When live turns already cover all of it, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
 - run: Run the next CLI non-interactively in one slot.
 - release: Attempt safe slot cleanup and return eligible conversation routes.
 
 ### Operational principle
 
-After checking slots, a wake can resume owned stopped work only when no live or unknown cron slot may be on the task. Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI.
+After checking slots, a wake can resume owned stopped work only when no live or unknown cron slot may be on the task. Otherwise it considers only ready work. With no eligible work and no condition it may open, it starts nothing. A wake can start at most one CLI.
 
 ### Evidence
 
@@ -455,7 +512,7 @@ Status: cites Lean names that resolve.
 
 ### State
 
-- target: A task, mission, session or main role.
+- target: A task, mission, session, document or main role.
 - messages: Authored, ordered, with each amendment's digest.
 - route: The session that currently holds the thread.
 - acknowledgement: A reader's record of the exact version it read.
