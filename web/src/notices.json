@@ -185,6 +185,12 @@
     "where": "QuestionCard.svelte: question premise changed",
     "disappears": "Cause: a new question replaces it or the card state changes"
   },
+  "question-early-press": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "QuestionCard.svelte: a choice pressed in the half second after it moved",
+    "disappears": "Cause: a later press counts, or 2.5 seconds pass"
+  },
   "question-saved-answer": {
     "role": "status",
     "lifetime": { "kind": "cause" },

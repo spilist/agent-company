@@ -875,8 +875,10 @@ test.describe('answering where the grounds are open', () => {
       const drawn = new Promise<HTMLButtonElement>(resolve => new MutationObserver((_, observer) => { const found = card.querySelector<HTMLButtonElement>('[aria-label="Choices"] button'); if (found) { observer.disconnect(); resolve(found); } }).observe(card, { childList: true, subtree: true }));
       [...card.querySelectorAll('a')].find(a => a.textContent?.includes('Read grounds'))!.click();
       const button = await drawn; button.click(); return button.disabled;
-    }, question)).toBe(true);
+    }, question)).toBe(false);
+    await expect(card(page, question).getByRole('status')).toHaveText('The page just moved. Choose again.');
     expect(sent).toEqual([]);
+    await expect(card(page, question).getByRole('status')).toHaveCount(0);
     await expect(card(page, question)).toContainText('밀린 일 세 건이 바로 시작됩니다.');
     await expect(choice(page, question, '내일 켠다')).toBeEnabled();
     for (const box of await Promise.all(['오늘 밤 켠다', '내일 켠다'].map(name => choice(page, question, name).boundingBox()))) expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -886,7 +888,7 @@ test.describe('answering where the grounds are open', () => {
       await page.evaluate(() => window.dispatchEvent(new Event('online'))); await page.waitForTimeout(1000);
       await route.fulfill({ response });
     }, { times: 1 });
-    await choice(page, question, '내일 켠다').tap();
+    await (await stood(choice(page, question, '내일 켠다'))).tap();
     const receipt = page.getByRole('status').filter({ hasText: 'Answer recorded: “내일 켠다”' });
     await expect(receipt).toBeInViewport({ ratio: 1 });
     await expect(card(page, question)).toHaveCount(0);
@@ -924,7 +926,7 @@ test.describe('answering where the grounds are open', () => {
       expect(Math.sign(before - await stage.evaluate(el => el.scrollTop))).toBe(Math.sign(distance));
     }
     expect(sent).toEqual([]);
-    await choice(page, question, '오늘 밤 켠다').tap();
+    await (await stood(choice(page, question, '오늘 밤 켠다'))).tap();
     await page.getByRole('button', { name: 'Open it ↗', exact: true }).tap();
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await expect(pane).toContainText('Response recorded');
@@ -935,6 +937,35 @@ test.describe('answering where the grounds are open', () => {
   const middle = async (button: Locator) => { const box = (await button.boundingBox())!; return [box.x + 30, box.y + box.height / 2] as const; };
   const under = (page: Page, at: readonly [number, number]) => page.evaluate(([x, y]) => { const button = document.elementFromPoint(x, y)?.closest('button'); return button?.closest('[data-decision], [data-decision-target]') ? button.textContent : null; }, at);
   const answersOf = (page: Page) => { const sent: string[] = []; page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.postDataJSON().command.question); }); return sent; };
+
+  test('the choices stay ready and keep the focus while another conversation goes on, and an assistive press counts', async ({ page, workspace: f }) => {
+    const { thread, question } = await asked(f), sent = answersOf(page);
+    const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: '오래된 기록을 정리해 주세요.', session: 'fixture-codex' })).result.thread as string;
+    await f.openAuthenticated(page, `/agent-company/other/${thread}`);
+    const first = await stood(page.locator(`[data-decision-target="${question}"]`).getByRole('button', { name: '오늘 밤 켠다', exact: true }));
+    await first.focus();
+    await first.evaluate((button: HTMLButtonElement) => new MutationObserver(() => { if (button.disabled) document.body.dataset.off = 'yes'; }).observe(button, { attributes: true }));
+    const reads = recordState(page);
+    for (let n = 0; n < 3; n++) {
+      const seen = reads.length;
+      await f.apply('fixture-codex', { operation: 'comment', thread: other, body: `다른 대화의 새 소식 ${n}` });
+      await expect.poll(() => reads.slice(seen).some(read => read.status === 200), { timeout: 15000 }).toBe(true);
+    }
+    await expect(page.locator('body')).not.toHaveAttribute('data-off');
+    await expect(first).toBeFocused();
+    await first.dispatchEvent('click', { detail: 1 });
+    await expect.poll(() => sent).toEqual([question]);
+  });
+
+  test('Enter answers with the choice that holds the focus', async ({ page, workspace: f }) => {
+    const { question } = await asked(f), sent = answersOf(page);
+    await f.openAuthenticated(page);
+    await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
+    await choice(page, question, '내일 켠다').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => sent).toEqual([question]);
+    expect((await f.state()).comments.at(-1)!.body).toBe('내일 켠다');
+  });
 
   test('nothing covers the choices of long grounds at any place of the page', async ({ page, workspace: f }) => {
     const { question } = await asked(f, long);
@@ -955,8 +986,7 @@ test.describe('answering where the grounds are open', () => {
     await f.openAuthenticated(page);
     for (const id of [first, next]) await card(page, id).getByRole('link', { name: 'Read grounds' }).tap();
     await page.getByRole('main').evaluate(el => { el.scrollTop = 0; });
-    await expect(choice(page, first, '오늘 밤 켠다')).toBeEnabled();
-    const at = await middle(choice(page, first, '오늘 밤 켠다'));
+    const at = await middle(await stood(choice(page, first, '오늘 밤 켠다')));
     const landed = page.evaluate(async ([[x, y], id]) => {
       while (document.querySelector(`[data-decision="${id}"]`) || !document.elementFromPoint(x, y)?.closest('[aria-label="Choices"] button')) await new Promise(requestAnimationFrame);
       return document.elementFromPoint(x, y)!.textContent;
@@ -965,10 +995,10 @@ test.describe('answering where the grounds are open', () => {
     else await f.apply('commander', { operation: 'answer', thread, question: first, basis: (await f.state()).questions.find(q => q.id === first)!.response_basis, body: '내일 켠다' });
     expect(await landed).toBe('모두 지운다');
     await page.touchscreen.tap(...at);
-    await expect(choice(page, next, '모두 지운다')).toBeEnabled();
+    await expect(card(page, next).getByRole('status')).toHaveText('The page just moved. Choose again.');
     expect(sent).toEqual(how === 'answered here' ? [first] : []);
     expect((await f.state()).questions.find(q => q.id === next)!.answer ?? null).toBeNull();
-    await page.touchscreen.tap(...await middle(choice(page, next, '모두 지운다')));
+    await page.touchscreen.tap(...await middle(await stood(choice(page, next, '모두 지운다'))));
     await expect.poll(() => sent.at(-1)).toBe(next);
   });
 
@@ -988,10 +1018,10 @@ test.describe('answering where the grounds are open', () => {
     const next = await ask('저장된 기록을 모두 지울까요?', question);
     expect(await landed).toBe(next);
     await page.touchscreen.tap(...at);
-    await expect(target(next)).toBeEnabled();
+    await expect(page.locator(`[data-decision-target="${next}"]`).getByRole('status')).toHaveText('The page just moved. Choose again.');
     expect(sent).toEqual([]);
     expect((await f.state()).questions.find(q => q.id === next)!.answer ?? null).toBeNull();
-    await target(next).tap();
+    await (await stood(target(next))).tap();
     await expect.poll(() => sent).toEqual([next]);
   });
 
@@ -1005,7 +1035,7 @@ test.describe('answering where the grounds are open', () => {
     await page.route('**/api/state', async route => { await held; await route.fallback(); });
     const next = await ask('두 번째 기기를 다음 주에 쓸까요?', question);
     const refused = page.waitForResponse(r => r.url().endsWith('/api/commands') && r.status() === 409);
-    await choice(page, question, '오늘 밤 켠다').tap();
+    await (await stood(choice(page, question, '오늘 밤 켠다'))).tap();
     await refused; release();
     await expect(card(page, next)).toBeVisible();
     await expect(card(page, question)).toHaveCount(0);
@@ -1041,7 +1071,7 @@ test.describe('answering where the grounds are open', () => {
     await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
     await expect(choice(page, question, '오늘 밤 켠다')).toBeEnabled();
     await page.evaluate(id => localStorage.setItem(`ac.answer.${id}`, '전력부터 확인하고'), question);
-    await choice(page, question, '오늘 밤 켠다').tap();
+    await (await stood(choice(page, question, '오늘 밤 켠다'))).tap();
     await expect(card(page, question)).toContainText('Your saved answer is waiting in the conversation.');
     expect(sent).toEqual([]);
   });
