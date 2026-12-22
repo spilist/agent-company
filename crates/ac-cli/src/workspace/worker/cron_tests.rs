@@ -53,12 +53,14 @@ fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
 
 #[test]
 fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
-    let tasks = ["ready-one".to_owned()];
+    let tasks = ["ready-one (goal, ac)".to_owned()];
+    let not_now = ["ws-state-build-1 (automatic_incident)".to_owned()];
     let stopped = ["a", "b"].map(|id| Stopped {
         task: id.to_owned(),
         sortie: format!("s-{id}"),
         handoff: format!("h-{id}"),
         fresh: false,
+        unread: vec![],
     });
     let turn = |stopped| {
         prompt(&Turn {
@@ -68,6 +70,7 @@ fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
             scratch: "/scratch",
             stopped,
             tasks: &tasks,
+            not_now: &not_now,
         })
     };
     let handed = turn(stopped.first());
@@ -76,27 +79,18 @@ fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
     let none = turn(None);
     assert!(none.contains("Take only a ready task."));
     assert!(!none.contains("continue one that stopped"));
+    assert!(none.contains("acknowledge each incoming current digest before"));
     for said in [handed, none] {
         assert!(said.contains("Leave every other running or waiting task alone"));
-        assert!(said.contains("ready-one"));
+        assert!(said.contains("ready-one (goal, ac)"));
+        assert!(said.contains("do not take: ws-state-build-1 (automatic_incident)"));
+        assert!(said.contains("/bin/ac workspace select http://endpoint /key"));
     }
     let next = |last| next_stopped(&stopped, last).map(|s| s.task.as_str());
     assert_eq!(next(""), Some("a"));
     assert_eq!(next("a"), Some("b"));
     assert_eq!(next("b"), Some("a"));
     assert_eq!(next_stopped(&[], "a"), None);
-}
-
-#[test]
-fn only_ready_tasks_wake_a_member() {
-    let board = json!({"journal": {"tasks": [
-        {"id": "a", "state": {"phase": "reported"}},
-        {"id": "b", "state": {"phase": "ready"}},
-        {"id": "c", "state": {"phase": "running"}},
-        {"id": "d", "state": {"phase": "ready"}},
-    ]}});
-    assert_eq!(ready(&board), ["b", "d"]);
-    assert!(ready(&json!({"journal": {"tasks": []}})).is_empty());
 }
 
 #[test]

@@ -52,7 +52,13 @@ pub(in crate::workspace) fn reviewers(
         }
         let who = mains.judge(task);
         if mains.may_judge(&who, task)
-            && crate::workspace::authority::may_assess(grants, commissions, &who, &task.id)
+            && crate::workspace::authority::may(
+                grants,
+                commissions,
+                &who,
+                &task.id,
+                crate::workspace::types::Capability::Assess,
+            )
         {
             reviewers.insert(task.id.clone(), who);
         }

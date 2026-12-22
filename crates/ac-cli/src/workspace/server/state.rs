@@ -11,6 +11,7 @@ pub(super) struct Selection {
     seat: Option<bool>,
     workers: Option<bool>,
     omit: Option<String>,
+    select: Option<bool>,
     task: Option<String>,
     status: Option<String>,
 }
@@ -159,6 +160,9 @@ pub(super) fn build(
     let Some(mut shown) = shown else {
         return Ok((tag, None));
     };
+    if kind == "board" {
+        shown.selection.clear();
+    }
     if board {
         for pending in &mut shown.delivery.pending {
             pending.messages.clear();
@@ -220,6 +224,7 @@ pub(super) fn build(
             "idle_offer": &shown.idle_offer,
             "next": &shown.next,
             "uncovered": &shown.uncovered,
+            "selection": &shown.selection,
             "seat": &shown.seat,
             "main_brief": {
                 "main_session": &shown.main_brief.main_session,
@@ -334,6 +339,11 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    if selection.select == Some(true) {
+        return blocking(move || store::selection_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    }
     if let Some(omit) = &selection.omit {
         let whole = selection.seat != Some(true)
             && selection.workers != Some(true)

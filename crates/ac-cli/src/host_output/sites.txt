@@ -21,7 +21,7 @@ workspace/landing/handoff.rs	git:195cf106	git stdout is only compared or tested 
 workspace/landing/installer.rs	job:fbeceedd launch_reviewed:e49e4d50 status:8d8ad4d3 supervise:dba52ee4	install unit output stays in its journal; status parsed to a fixed value; retry start checks only success
 workspace/landing/mod.rs	invoke:8f2b299e	landing provider JSON parsed; errors are runner errors
 workspace/landing/screens/capture.rs	command:e17aff73	build output is discarded and git ids compared; a failure is a HostFailure, checked by the queue screen tests
-workspace/landing/serial.rs	fetch_ref:1cf64ce0 integrate:5c03cdab	stdout becomes 40-hex tree and head ids; errors are runner errors
+workspace/landing/serial.rs	fetch_ref:1cf64ce0 integrate:efb37097	stdout becomes 40-hex tree and head ids; errors are runner errors
 workspace/landing/share.rs	fetch_worker_refs:de5a3147	fetch result is a runner error only
 workspace/look.rs	serve_and_capture_evidence:210fa668	browser output is kept through HostFailure; server stderr enters only capture errors, which landing keeps through HostFailure and ac look prints in its terminal
 workspace/look/server.rs	wait_listening:fdc2beae	disposable server stdout is matched for the readiness line into a bool
@@ -29,6 +29,7 @@ workspace/perf.rs	timings:f7f9a02e	tree and parent ids compared; result is numbe
 workspace/promise_outcomes.rs	commit_on_main:ec0aea8a	exit status only
 workspace/reply_command.rs	ask:f5754d8a conflict:506e6c98	test-only module declared by command_test.rs
 workspace/report_commit.rs	rev_parse:0073891a	rev-parse stdout only compared with the resolved commit
+workspace/rule_changes.rs	output:61bef075	local rule-evidence command; git paths and samples are parsed, errors print in its own terminal and the server never runs it
 workspace/settings.rs	tailscale_fact:c12a12db	tailscale JSON parsed; mismatch printed by the local check command
 workspace/upgrade.rs	run:972d2c8b systemctl:aead589c	local upgrade CLI; unit names parsed
 workspace/watch.rs	finish:7ae0f645	declared publication: a watch check prints one summary line that is its published reading

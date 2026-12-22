@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { Fixture } from './workspace-fixture.ts';
 
 test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone', async ({ browser }, info) => {
@@ -208,3 +211,48 @@ test('opening grounds in the current conversation keeps the question visible as 
     await expect(question.locator('.grounds')).toHaveCount(0);
   } finally { release(); await f.close(); }
 });
+
+for (const [name, rows] of [['judge-rule-changes', 2], ['shared-rule-changes', 1]] as const) {
+  test(`an installation decision shows ${name} whole beside both choices on one phone screen`, async ({ browser }, info) => {
+    const f = new Fixture();
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await phone.newPage();
+    try {
+      await f.start();
+      await f.connect(page);
+      const first = await f.say(page, 'Show which rules an installation changes.');
+      await f.enroll(); await f.frame(first);
+      const source = (await f.state()).comments[0].source;
+      const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, title: 'Read changing rules', intent: 'Recognize changed rows before installing.', source, reason: 'Interpret the request' });
+      const thread = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal.result.object, mission_revision: 1, title: 'Read changing rules', requirements: 'Changed rows fit one phone screen.', consumer: 'commander', session: 'fixture-codex' })).result.object as string;
+      const [base, head] = ['b'.repeat(40), '0123456789'.repeat(4)];
+      const observation = readFileSync(new URL(`./fixtures/${name}.txt`, import.meta.url), 'utf8');
+      const take = await f.apply('fixture-codex', { operation: 'take', task: thread, expected: (await f.thread(thread)).basis.task!.expected });
+      const report = await f.apply('fixture-codex', { operation: 'report', task: thread, expected: (await f.thread(thread)).basis.task!.expected, sortie: take.result.key, summary: 'Compare the rules.', evidence: [{ reference: `ac:rule-changes:${base}:${head}`, observation }] });
+      const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+      try {
+        db.exec('CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL); CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL)');
+        db.prepare("INSERT INTO landing_progress(task,report,status) VALUES(?,?,'active')").run(thread, report.result.key);
+        db.prepare('INSERT INTO landing_checks VALUES(?,?)').run(report.result.key, JSON.stringify({ head, base, ready: false }));
+      } finally { db.close(); }
+      const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Install this change?', options: [`Install ${head}`, 'Hold'], respondent: 'commander', affects: [], supersedes: null });
+      const question = (asked as { key: string }).key;
+      await page.goto(`${f.origin}/agent-company/ac/mission:${goal.result.object}/${thread}?decision=${question}`);
+      const card = page.locator(`[data-decision-target="${question}"]`);
+      const section = card.getByRole('region', { name: 'Changed rule rows' });
+      await expect(section.locator('tbody tr')).toHaveCount(rows);
+      const pane = (await page.locator('.pane-body').boundingBox())!;
+      const outside = () => card.evaluate((root, bottom) => [...root.querySelectorAll('.rule-changes :is(h3, p, th, td), .options button')]
+        .filter(part => {
+          const box = part.getBoundingClientRect();
+          return box.height === 0 || box.left < 0 || box.right > innerWidth || box.bottom > bottom || part.scrollWidth > part.clientWidth + 1;
+        }).map(part => part.textContent), pane.y + pane.height);
+      await page.screenshot({ path: info.outputPath(`${name}-390x844.png`) });
+      expect(await outside()).toEqual([]);
+      await section.locator('tbody').evaluate(body => {
+        for (let extra = 0; extra < 3; extra += 1) body.append(body.querySelector('tr')!.cloneNode(true));
+      });
+      expect(await outside()).not.toEqual([]);
+    } finally { await phone.close(); await f.close(); }
+  });
+}

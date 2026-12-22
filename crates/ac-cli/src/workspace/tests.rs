@@ -105,7 +105,7 @@ fn a_check_summary_loses_characters_that_hide_or_reorder_text() {
 #[test]
 fn a_tasks_numbered_requirements_are_its_conditions_and_a_task_without_any_is_one_condition_titled_as_it_is()
  {
-    use super::board::conditions_of;
+    use super::board::row::conditions_of;
     assert_eq!(
         conditions_of(
             "Title",

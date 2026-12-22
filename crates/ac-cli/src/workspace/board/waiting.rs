@@ -66,7 +66,10 @@ pub fn waiting(
             }
             let session = match wait_role(goal.closed, task.undecided, task.phase) {
                 WaitRole::Judge => reviewers.get(&task.task).cloned(),
-                WaitRole::Session => thread.and_then(|t| t.session.clone()),
+                WaitRole::Session => task
+                    .resumer
+                    .clone()
+                    .unwrap_or_else(|| thread.and_then(|t| t.session.clone())),
                 WaitRole::OmitRow => continue,
             };
             covered.insert(&task.task);
@@ -132,7 +135,7 @@ impl super::GoalWork {
 
     /// A recorded hold on ready work comes before an earlier start, as the pool lists it.
     pub(in crate::workspace) fn step(&self) -> Option<&str> {
-        if self.held && self.phase == Phase::Ready {
+        if (self.held && self.phase == Phase::Ready) || self.resumes_by.is_some() {
             return Some(&self.standing);
         }
         if !self.undecided
@@ -307,6 +310,7 @@ pub fn pulse(
             .and_then(timestamp)
             .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
     };
+    super::resumer::resolve(goals, (asked, threads), reviewers, live);
     for goal in goals {
         let mut turns: Vec<PulseTurn> = Vec::new();
         let mut last: Option<PulseResult> = None;
@@ -384,6 +388,10 @@ pub fn pulse(
             work.why = (next == generated::Next::Resume)
                 .then(|| record.and_then(|task| task.reports.last()?.resume_when.clone()))
                 .flatten();
+            let prose = record.is_some_and(|task| super::resumer::prose(task, &records));
+            if work.resumes_by.is_some() && !prose {
+                work.why = Some(work.standing.clone());
+            }
             if turn == Turn::None {
                 continue;
             }
@@ -396,6 +404,7 @@ pub fn pulse(
             .filter(|w| {
                 !unavailable || generated::former_main(mains.held(w), live.as_ref() == Some(w))
             });
+            let who = work.resumer.clone().unwrap_or(who);
             turns.push(PulseTurn {
                 task: work.task.clone(),
                 title: work.title.clone(),
@@ -414,8 +423,9 @@ pub fn pulse(
                             .into(),
                     )
                 } else {
-                    work.step().map(str::to_owned)
+                    work.step().filter(|_| !prose).map(str::to_owned)
                 },
+                pickup: work.resumes_by == Some(crate::journal::prerequisites::By::Member),
                 why: work.why.clone(),
                 since: work.since.clone(),
                 dated_by,

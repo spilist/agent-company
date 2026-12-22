@@ -1,5 +1,5 @@
 use super::{Boards, Goal, ThreadView, generated};
-use crate::journal::generated::Phase;
+use crate::journal::{generated::Phase, prerequisites::By};
 use crate::workspace::{
     brief::Brief,
     delivery::generated::Receiver,
@@ -200,6 +200,7 @@ pub fn home(
                 queued += 1;
             } else {
                 match work.phase {
+                    Phase::Waiting if work.resumes_by == Some(By::Member) => ready += 1,
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
                     Phase::Ready => ready += 1,
@@ -211,6 +212,7 @@ pub fn home(
                     || work.standing.starts_with("Gate not run ·")
                     || work.standing.starts_with("Queue blocked ·"));
             if work.undecided
+                || work.resumes_by == Some(By::Member)
                 || !(work.held || work.queued || work.phase == Phase::Waiting || gate_failed)
             {
                 continue;
@@ -233,9 +235,11 @@ pub fn home(
             // publication or held report awaits its judge, and a waiting task its conversation's
             // worker. Held ready work has no named holder and reads as waiting for a worker.
             let fallback = match state {
-                "waiting" => task_session
-                    .get(work.task.as_str())
-                    .map(|s| (*s).to_owned()),
+                "waiting" => work.resumer.clone().unwrap_or_else(|| {
+                    task_session
+                        .get(work.task.as_str())
+                        .map(|s| (*s).to_owned())
+                }),
                 "queued" => Some(work.judge.clone()),
                 "on_hold" if work.phase == Phase::Reported => Some(work.judge.clone()),
                 "verify_failed" | "queue_blocked" => Some(work.judge.clone()),
@@ -261,7 +265,7 @@ pub fn home(
                     .and_then(|t| t.thread.clone())
                     .or_else(|| task_thread.get(work.task.as_str()).map(|s| (*s).to_owned())),
                 state,
-                reason: if gate_failed {
+                reason: if gate_failed || work.resumes_by.is_some() {
                     work.standing.clone()
                 } else {
                     String::new()

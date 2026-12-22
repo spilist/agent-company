@@ -104,6 +104,8 @@ fn closed_goal() -> Goal {
             since: None,
             why: None,
             start: None,
+            resumes_by: None,
+            resumer: None,
         }],
         pulse: Default::default(),
     }

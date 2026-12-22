@@ -4,8 +4,8 @@ In the synchronization map, green concepts cite Lean definitions whose names the
 An arrow there is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.
-Written by hand: the needs and their reasons, the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake conditions with its route and resume phases from Worker/Observation.lean, the receipt examples from Delivery.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.
+Written by hand: the needs and their reasons, how the wake observes processes, locks and routes, the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.
 Not covered yet: the product apps, and vocabulary entries for Area, Landing, Cron wake, Correction across channels, Request replay.
 
 ## Dependencies
@@ -124,6 +124,7 @@ stateDiagram-v2
     reported --> waiting : wait
     reported --> accepted : accept
     reported --> ready : reject
+    waiting --> running : resume
 ```
 
 Rules open from many phases are not drawn:
@@ -140,7 +141,7 @@ Rules open from many phases are not drawn:
 | goal-placement | mission.group | area.lookup | A task inherits its goal’s recorded area. Missing placement stays visible. | Lean `AcBoard.areaOf` | Lean name resolves |
 | lasting-area | mission.check | area.place | Closing a mission leaves its area available for future goals. | Design [docs/design/Areas.md](<../docs/design/Areas.md>) | cited, unchecked |
 | binding-fences | relief.bind | session.act | Only a current binding can exercise the commission within its delegated scope. | Lean `AcWorkspace.commissioned` | Lean name resolves |
-| main-route-follows | relief.bind | conversation.assign | Binding reroutes every conversation that follows main to the new holder and advances its route generation. Existing sorties keep their owners. | File `crates/ac-cli/src/workspace/lifecycle.rs` | cited, unchecked |
+| main-route-follows | relief.bind | conversation.assign | Binding reroutes every conversation that follows main to the new holder and advances its route generation. Existing sorties keep their owners. | Code [crates/ac-cli/src/workspace/lifecycle.rs](<../crates/ac-cli/src/workspace/lifecycle.rs>) | cited, unchecked |
 | reply-survives | conversation.comment | relief.inherit | On a main route a valid reply still counts after relief because the author held main when writing it. | Lean `AcDelivery.responder_exactly` | Lean name resolves |
 | receipts-survive | conversation.acknowledge | relief.inherit | On main duty an exact receipt keeps that version in history without presenting it again as incoming. | Lean `AcDelivery.incoming_exactly` | Lean name resolves |
 | report-names-latest | report.report | verdict.accept | A verdict must name the latest delivered report of the current sortie. | Lean `AcJournal.Guard.report` | Lean name resolves |
@@ -149,18 +150,18 @@ Rules open from many phases are not drawn:
 | revision-voids-report | task.revise | verdict.accept | A command naming an older revision or generation is refused. | Lean `AcJournal.tokensMatch` | Lean name resolves |
 | report-names-head | report.report | landing.merge | The report pins the source commit; the automatic queue, when on, merges a verified integration commit built from that commit and the current base, and checks its head and tested tree. | Lean `AcLanding.headMatches` | Lean name resolves |
 | install-asks | landing.install | conversation.comment | A change that needs a choice is not clear to install until the commander or main has chosen on the conversation. | Lean `AcLanding.installClear` | Lean name resolves |
-| wake-claims | wake.run | task.claim | For new work the woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
+| wake-claims | wake.run | task.claim | For new work the woken CLI takes a task through the journal, which allows a claim only from ready and a resume only from a wait whose prerequisites are accepted, so a second take of the same work is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
-| wake-returns-route | wake.release | conversation.return | After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
-| message-wakes | conversation.comment | wake.select | A new or amended unread message lets a waiting task be considered when the wake permits continuation. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
-| relay-enters-thread | memory.relay | conversation.comment | A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations. | File `crates/ac-cli/src/workspace/owed_messages.rs` | cited, unchecked |
+| wake-returns-route | wake.release | conversation.return | Before choosing work and after a turn, the wake tries to return each task conversation the session still holds whose task is ready, reported, accepted, cancelled. | Lean `AcWorker.cronReturn` | Lean name resolves |
+| message-wakes | conversation.comment | wake.select | An unread message from the commander or main, written or amended after the take, lets the wake continue the session’s own task in these phases: running, waiting. A message already offered in one resumed turn wakes a waiting task no more. Open prerequisites that a wait names still hold it. Without such a message the phases are: running. | Lean `AcWorker.cronResume` | Lean name resolves |
+| relay-enters-thread | memory.relay | conversation.comment | A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations. | Code [crates/ac-cli/src/workspace/owed_messages.rs](<../crates/ac-cli/src/workspace/owed_messages.rs>) | cited, unchecked |
 | web-follow-up | memory.correct | conversation.comment | A different author posts a new message because only the author can amend the original. | Lean `AcWorkspace.only_its_author_amends_a_message` | Lean name resolves |
 | missing-return-link | memory.correct | memory.return | AC still needs to connect the web follow-up to the original relay so Grok Bot can retrieve the corrected result. | Intended, not verified | intended, unverified |
 | amendment-reaches-receiver | conversation.amend | memory.deliver | A receiver holding older text is due a correction. A receiver holding nothing is due the latest text as its first delivery. | Lean `AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text` | Lean name resolves |
-| retry-after-loss | memory.relay | replay.retry | After a lost reply, identical input under the same key returns the receipt without another post. | File `crates/ac-cli/src/workspace/store/replay.rs` | cited, unchecked |
+| retry-after-loss | memory.relay | replay.retry | After a lost reply, identical input under the same key returns the receipt without another post. | Code [crates/ac-cli/src/workspace/store/replay.rs](<../crates/ac-cli/src/workspace/store/replay.rs>) | cited, unchecked |
 | correction-changes-result | memory.correct | report.report | Even if main was busy, the member should check the corrected request and report the remaining difference. | Intended, not verified | intended, unverified |
 | one-effect | replay.retry | memory.return | The web board and Grok Bot should point to one request and one authorized effect with the original evidence. | Intended, not verified | intended, unverified |
-| ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states. | File `.agents/skills/member/SKILL.md` | cited, unchecked |
+| ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until its member acknowledges the selected messages written or amended after its take by main or commander. OpenCode must acknowledge every selected message, including earlier ones by main or commander or peer. | Lean `AcDelivery.needsReadReceipt` | Lean name resolves |
 
 ## Mission
 
@@ -246,6 +247,7 @@ Status: cites Lean names that resolve.
 - Reject: The consumer returns the task to ready and clears the sortie.
 - Cancel: The task is withdrawn and the sortie cleared.
 - Revise: The requirements change; the revision advances and the task is ready again.
+- Resume: A worker takes a waiting task once all recorded prerequisites are accepted with the requirements, consumer and mission revision they had when named. The sortie generation advances.
 
 ### Operational principle
 
@@ -356,26 +358,30 @@ Status: cites Lean names that resolve.
 
 ### State
 
-- wake lock: Serializes slot checks, task choice and launch on one machine. Started turns can overlap.
+- wake lock: Serializes slot checks, task choice, launch and settlement on one machine. Started turns can overlap.
 - slot: A claimed work copy. Even after process exit, dirty or unreachable work can keep it held.
-- task choice: Eligible stopped work owned by the session takes priority over ready work.
+- task choice: Eligible stopped work owned by the session takes priority. Ready tasks and released waits follow, in the order the board also uses.
 - CLI rotation: Which installed CLI without a recorded usage limit runs next.
 
 ### Actions
 
 - reconcile: Check abandoned slots and record why any stay held.
-- select: Look for eligible work. With none left that a live turn does not cover, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
+- select: Look for eligible work. With none left that a live turn does not cover, and no ready work withheld except an installation incident, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
 - run: Run the next CLI non-interactively in one slot.
 - release: Attempt safe slot cleanup and return eligible conversation routes.
 
 ### Operational principle
 
-After checking slots, a wake can resume owned stopped work only when no live or unknown cron slot may be on the task. Otherwise it considers only ready work. With no eligible work and no condition it may open, it starts nothing. A wake can start at most one CLI.
+A wake can continue owned stopped work only when it finds neither a live slot nor an unknown slot that may be on the task. It may launch when such work exists or takeable tasks outnumber pending launches, and starts at most one CLI. After launch it keeps the lock while it finds neither a registered process group nor a passed deadline. It tries to release a slot when it finds neither a busy process group nor a busy work tree; a failed observation keeps the slot held.
 
 ### Evidence
 
 - Lean `AcWorker.cronQuiet`
 - Lean `AcWorker.cronCovers`
+- Lean `AcWorker.cronAdmit`
+- Lean `AcWorker.cronHold`
+- Lean `AcWorker.cronRelease`
+- Lean `AcBoard.selectionRank`
 - Code [crates/ac-cli/src/workspace/worker/cron.rs](<../crates/ac-cli/src/workspace/worker/cron.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_recovery.rs](<../crates/ac-cli/src/workspace/worker/cron_recovery.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_work.rs](<../crates/ac-cli/src/workspace/worker/cron_work.rs>)

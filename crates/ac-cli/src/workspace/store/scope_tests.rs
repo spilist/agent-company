@@ -44,7 +44,7 @@ fn board(threads: usize, history: usize, elsewhere: usize) -> Value {
             {"id": "q-other", "thread": "o1", "state": "superseded"},
             {"id": "q-old", "thread": "o1", "state": "superseded", "supersedes": "q-older"},
             {"id": "q-open", "thread": "o0", "state": "yours", "basis": "b", "supersedes": "q-old"},
-            {"id": "q-done", "thread": "t1", "state": "answered", "basis": "b", "response_basis": "r"},
+            {"id": "q-done", "thread": "t1", "state": "answered", "basis": "b", "response_basis": "r", "rule_changes": "| t |", "rule_changes_html": "<table>"},
         ],
         "wiki": {"proposals": proposals, "owed": [], "decisions_made": [], "report_reviews": []},
         "frames": [], "interpretations": [],
@@ -99,7 +99,9 @@ fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
     assert!(ids(&value, "/threads").contains(&"o2".to_owned()));
     assert_eq!(ids(&value, "/owed_replies"), ["own", "goal"]);
     assert_eq!(value["owed_replies_elsewhere"], 1);
-    assert!(value["questions"][3].get("basis").is_none());
+    for key in ["basis", "rule_changes", "rule_changes_html"] {
+        assert!(value["questions"][3].get(key).is_none(), "{key}");
+    }
     assert_eq!(value["questions"][2]["basis"], "b");
     let work = &value["goals"][0]["work"];
     assert_eq!(

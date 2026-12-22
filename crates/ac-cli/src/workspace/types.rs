@@ -179,6 +179,8 @@ pub struct Question {
     pub recorded_at: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rule_changes: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -227,6 +229,8 @@ pub struct QuestionView {
     pub body_html: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds_html: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rule_changes_html: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub evidence_present: bool,
 }
@@ -457,6 +461,7 @@ pub struct View {
     pub home: super::board::Home,
     /// Idle workers offered independent work, held work with grounds, and idle time.
     pub idle_offer: super::idle_offer::IdleOffer,
+    pub selection: Vec<serde_json::Value>,
     /// The daily retro schedule and the latest retro on the board.
     pub retro: Retro,
     pub seat: SeatStatus,

@@ -316,16 +316,14 @@ fn busy(
     group: Option<i32>,
 ) -> Result<(bool, bool)> {
     let same_boot = boot == observe.boot()?;
-    if let Some(group) = group
-        && same_boot
-        && observe.group_live(group)?
-    {
-        return Ok((true, false));
-    }
-    let gone = !same_boot || group.is_some();
+    let group_busy = match group {
+        Some(group) if same_boot => observe.group_live(group)?,
+        _ => false,
+    };
+    let tree_busy = !group_busy && observe.tree_busy(tree, if same_boot { start } else { 0 })?;
     Ok((
-        observe.tree_busy(tree, if same_boot { start } else { 0 })?,
-        gone,
+        !super::generated::cron_release(group_busy, tree_busy),
+        !group_busy && (!same_boot || group.is_some()),
     ))
 }
 

@@ -4,7 +4,7 @@ use super::super::{
     perf::Perf,
     types::{QuestionView, Target, Thread},
 };
-use crate::journal::{Journal, generated::Phase, types::Task};
+use crate::journal::{Journal, generated::Phase, prerequisites::By, types::Task};
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -111,9 +111,9 @@ fn condition_label(work: &GoalWork) -> String {
         .unwrap_or_else(|| work.title.clone())
 }
 
-fn blocked(action: &'static str, mission: &Goal, work: &GoalWork, reason: String) -> NextWork {
+fn blocked(mission: &Goal, work: &GoalWork, reason: String) -> NextWork {
     NextWork {
-        action,
+        action: "stop",
         mission: Some(mission.mission.clone()),
         task: Some(work.task.clone()),
         title: Some(work.title.clone()),
@@ -126,10 +126,24 @@ fn blocked(action: &'static str, mission: &Goal, work: &GoalWork, reason: String
     }
 }
 
+fn route(
+    action: &'static str,
+    goal: &Goal,
+    work: &GoalWork,
+    actor: Option<String>,
+    reason: &str,
+) -> NextWork {
+    NextWork {
+        action,
+        actor,
+        ..blocked(goal, work, reason.to_owned())
+    }
+}
+
 pub fn project<C>(
     db: &Connection,
     journal: &Journal,
-    goals: &[Goal],
+    (goals, selection): (&[Goal], &[serde_json::Value]),
     (threads, questions): (&[Thread<C>], &[QuestionView]),
     perf: &Perf,
     reviewers: &std::collections::HashMap<String, String>,
@@ -142,6 +156,23 @@ pub fn project<C>(
             .iter()
             .find(|t| matches!(&t.target, Target::Task { id: task } if task == id && t.id == id))
     };
+    let actor_of = |goal: &Goal, work: &GoalWork| {
+        if let Some(resumer) = &work.resumer {
+            return resumer.clone();
+        }
+        board_generated::turn_who(
+            super::super::perf::automatic(&work.task),
+            board_generated::pulse_turn(goal.closed, work.undecided, work.phase),
+            &work.judge,
+            thread_of(&work.task).map_or(&None, |t| &t.session),
+        )
+    };
+    let selected = super::selection::first(selection).and_then(|task| {
+        goals
+            .iter()
+            .flat_map(|goal| goal.work.iter().map(move |work| (goal, work)))
+            .find(|(_, work)| work.task == task)
+    });
     let mut ordered: Vec<&Goal> = goals.iter().collect();
     ordered.sort_by(|a, b| a.mission.cmp(&b.mission));
     let mut blocked_candidate: Option<NextWork> = None;
@@ -184,7 +215,7 @@ pub fn project<C>(
                         )
                     },
                 );
-                blocked_candidate.get_or_insert(blocked("stop", goal, work, reason));
+                blocked_candidate.get_or_insert(blocked(goal, work, reason));
                 continue;
             }
             let Some(task) = task_by_id(&work.task) else {
@@ -192,14 +223,12 @@ pub fn project<C>(
             };
             if work.phase == Phase::Running && cost_limited(db, task) {
                 blocked_candidate.get_or_insert(blocked(
-                    "stop",
                     goal,
                     work,
                     format!("cost_limit:{}", work.task),
                 ));
                 continue;
             }
-            let thread = thread_of(&work.task);
             let turn = board_generated::pulse_turn(goal.closed, work.undecided, work.phase);
             let next = board_generated::turn_next(
                 work.held || work.start.is_some(),
@@ -207,89 +236,86 @@ pub fn project<C>(
                 turn,
                 work.phase,
             );
-            let no_session = None;
-            let session = thread.map(|t| &t.session).unwrap_or(&no_session);
-            let who = board_generated::turn_who(
-                super::super::perf::automatic(&work.task),
-                turn,
-                &work.judge,
-                session,
-            );
-            let make = |action: &'static str,
-                        actor: Option<String>,
-                        why: Option<String>,
-                        reason: String| {
-                NextWork {
-                    action,
-                    mission: Some(goal.mission.clone()),
-                    task: Some(work.task.clone()),
-                    title: Some(work.title.clone()),
-                    condition: Some(condition_label(work)),
-                    phase: Some(work.phase),
-                    actor,
-                    why,
-                    revision: None,
-                    reason,
-                }
+            let who = actor_of(goal, work);
+            let owner = || {
+                who.clone()
+                    .or_else(|| thread_of(&work.task).and_then(|t| t.session.clone()))
+            };
+            let next = if super::selection::offers(selection, &work.task) {
+                board_generated::Next::Take
+            } else {
+                next
             };
             match next {
                 board_generated::Next::Take => {
-                    return Ok(Some(make(
-                        "take",
-                        who,
-                        None,
-                        "ready for a member with work authority to take".into(),
-                    )));
+                    let ready = "ready for a member with work authority to take";
+                    if let Some((goal, work)) = selected {
+                        let actor = actor_of(goal, work);
+                        return Ok(Some(route("take", goal, work, actor, ready)));
+                    }
+                    let (reserved, codes) = super::selection::withheld(selection, &work.task);
+                    if reserved && who.is_some() {
+                        return Ok(Some(route("take", goal, work, who, ready)));
+                    }
+                    blocked_candidate.get_or_insert(blocked(
+                        goal,
+                        work,
+                        format!("not_takeable:{}:{codes}", work.task),
+                    ));
                 }
                 board_generated::Next::Assess => {
                     if let Some(judge) = reviewers.get(&work.task) {
-                        return Ok(Some(make(
+                        return Ok(Some(route(
                             "assess",
+                            goal,
+                            work,
                             Some(judge.clone()),
-                            None,
-                            "report waits for its independent consumer assessment".into(),
+                            "report waits for its independent consumer assessment",
                         )));
                     }
                     blocked_candidate.get_or_insert(blocked(
-                        "stop",
                         goal,
                         work,
                         format!("assess_unavailable:{}@{}", work.judge, work.task),
                     ));
                 }
+                board_generated::Next::Resume if matches!(work.resumes_by, Some(By::Task(_))) => {
+                    blocked_candidate.get_or_insert(blocked(
+                        goal,
+                        work,
+                        format!("waits:{}:{}", work.task, work.standing),
+                    ));
+                }
                 board_generated::Next::Resume => {
-                    let owner = who
-                        .clone()
-                        .or_else(|| thread.and_then(|t| t.session.clone()));
-                    if let Some(owner) = owner {
-                        return Ok(Some(make(
-                            "resume",
-                            Some(owner),
-                            work.why.clone(),
-                            "waiting work resumes on its recorded condition".into(),
-                        )));
+                    if let Some(owner) = owner() {
+                        return Ok(Some(NextWork {
+                            why: work.why.clone(),
+                            ..route(
+                                "resume",
+                                goal,
+                                work,
+                                Some(owner),
+                                "waiting work resumes on its recorded condition",
+                            )
+                        }));
                     }
                     blocked_candidate.get_or_insert(blocked(
-                        "stop",
                         goal,
                         work,
                         format!("unassigned_resume:{}", work.task),
                     ));
                 }
                 board_generated::Next::Work => {
-                    let owner = who
-                        .clone()
-                        .or_else(|| thread.and_then(|t| t.session.clone()));
-                    if let Some(owner) = owner {
-                        return Ok(Some(make(
+                    if let Some(owner) = owner() {
+                        return Ok(Some(route(
                             "work",
+                            goal,
+                            work,
                             Some(owner),
-                            None,
-                            "running work is owned by its current session".into(),
+                            "running work is owned by its current session",
                         )));
                     }
                     blocked_candidate.get_or_insert(blocked(
-                        "stop",
                         goal,
                         work,
                         format!("unassigned_work:{}", work.task),
@@ -298,7 +324,6 @@ pub fn project<C>(
                 board_generated::Next::Hold => {
                     let detail = work.step().unwrap_or(&work.standing);
                     blocked_candidate.get_or_insert(blocked(
-                        "stop",
                         goal,
                         work,
                         format!("hold:{}:{}", work.task, detail),
@@ -307,7 +332,6 @@ pub fn project<C>(
                 board_generated::Next::Queue => {
                     let detail = work.step().unwrap_or(&work.standing);
                     blocked_candidate.get_or_insert(blocked(
-                        "stop",
                         goal,
                         work,
                         format!("queue:{}:{}", work.task, detail),

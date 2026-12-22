@@ -96,7 +96,7 @@ pub fn task_call(endpoint: &str, credential: &Path, task: &str) -> Result<Value>
     Ok(view)
 }
 
-fn bounded_state_call(
+pub(super) fn bounded_state_call(
     endpoint: &str,
     credential: &Path,
     route: &str,

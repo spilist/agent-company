@@ -177,6 +177,7 @@ pub fn execute(
             let grounds_text = grounds.clone().unwrap_or_default();
             let image_ids = images.clone().unwrap_or_default();
             let evidence_text = evidence_html.clone().unwrap_or_default();
+            let rule_changes = super::rule_decision::shown(db, thread, options)?;
             if grounds_text.len() > 65536 {
                 return Err("Question grounds must contain at most 65536 bytes".into());
             }
@@ -199,6 +200,7 @@ pub fn execute(
                     && stored.affects == *affects
                     && stored.about == about
                     && stored.grounds == grounds_text
+                    && stored.rule_changes == rule_changes
                     && stored.images == image_ids
                     && stored.evidence_html == evidence_text
                     && stored.tailscale == *tailscale;
@@ -244,6 +246,7 @@ pub fn execute(
             );
             q.about = about.clone();
             q.grounds = grounds_text;
+            q.rule_changes = rule_changes;
             q.images = image_ids;
             q.evidence_html = evidence_text;
             q.tailscale = tailscale.clone();
