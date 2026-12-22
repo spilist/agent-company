@@ -287,6 +287,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
     {
         return Err("Another landing owns the hold".into());
     }
+    super::screens::validate_reserved(&repo.join(".git"), &hold["screens"])?;
     let checked = manual::check_merged(gh, &pending)?;
     let sha = checked["merged"].as_str().ok_or("No confirmed merge")?;
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
@@ -469,7 +470,7 @@ pub(super) fn advance(
                 let receipt = &facts["receipt"];
                 return Ok(
                     json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":receipt.to_string(),
-                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",receipt["reference"],receipt["observation"],hold["screens"]["outcome"]),
+                    "review_detail":format!("Installed {sha}. {} {}. {}",receipt["reference"],receipt["observation"],super::screens::summary(&hold["screens"])),
                     "install_notices":facts["install_notices"]}),
                 );
             }

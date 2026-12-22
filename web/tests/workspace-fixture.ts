@@ -73,8 +73,9 @@ export function recordState(page: Page) {
 
 // Install before navigation. Only the test clock advances across the timeout boundary.
 export async function pauseClock(page: Page) {
-  await page.clock.install();
-  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  const target = Date.now();
+  await page.clock.install({ time: target - 60000 });
+  await page.clock.pauseAt(target);
 }
 
 // Advance the board's own interval, including its visibility check.
