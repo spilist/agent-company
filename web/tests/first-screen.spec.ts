@@ -1343,3 +1343,25 @@ test('Boards tapped after Links, Recent or Settings is the tap that counts', asy
     }
   } finally { await context.close(); await f.close(); }
 });
+
+test('a phone reads the whole grounds of a decision already answered, the first time its conversation opens', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const grounds = `**Why Friday**\n\n${'The installer is checked again. '.repeat(26)}\n\nLast line of the grounds.`;
+    const asked = (await f.apply('fixture-codex', { operation: 'question', thread: alpha.task, basis: (await f.thread(alpha.task)).basis, body: 'Install on Friday?', options: ['Friday'], respondent: 'commander', affects: [], supersedes: (await f.state()).questions[0].id, grounds, images: [] })).key as string;
+    const basis = (await f.state()).questions.find((q: { id: string }) => q.id === asked).response_basis;
+    await f.apply('commander', { operation: 'answer', thread: alpha.task, question: asked, basis, body: 'Friday' });
+    const page = await context.newPage();
+    let whole = 0;
+    page.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board' && !h['ac-scope']) whole++; });
+    await f.openAuthenticated(page, `/agent-company/ac/mission:${alpha.mission}/${alpha.task}`);
+    const card = pane(page).locator(`[data-decision-target="${asked}"]`);
+    await expect(card).toContainText('this question is closed');
+    await card.getByRole('button', { name: 'Read grounds large' }).tap();
+    await expect(card.locator('.grounds-html strong')).toHaveText('Why Friday');
+    await expect(card.locator('.grounds-html').getByText('Last line of the grounds.')).toBeVisible();
+    expect(whole).toBe(0);
+  } finally { await context.close(); await f.close(); }
+});

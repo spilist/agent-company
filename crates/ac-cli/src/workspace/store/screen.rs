@@ -111,9 +111,22 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             );
         }
     }
+    trim(&mut value, selected);
+    Ok(value)
+}
+
+fn trim(value: &mut Value, selected: Option<&str>) {
     let mut related: std::collections::BTreeSet<String> =
         selected.map(str::to_owned).into_iter().collect();
     if let Some(selected) = selected {
+        for thread in value["threads"].as_array().into_iter().flatten() {
+            if thread["id"] == selected
+                && thread["target"]["kind"] == "task"
+                && let Some(task) = thread["target"]["id"].as_str()
+            {
+                related.insert(task.to_owned());
+            }
+        }
         for row in value["interpretations"].as_array().into_iter().flatten() {
             if row["thread"] == selected
                 && let Some(object) = row["object"].as_str()
@@ -182,7 +195,11 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             {
                 continue;
             }
+            let open = row.get("thread").and_then(Value::as_str) == selected;
             for key in ["body", "grounds"] {
+                if key == "grounds" && open {
+                    continue;
+                }
                 if let Some(text) = row.get(key).and_then(Value::as_str)
                     && text.chars().count() > 512
                 {
@@ -196,7 +213,8 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
                 ("body_html", "body_preview"),
                 ("grounds_html", "grounds_preview"),
             ] {
-                if row.get(key).and_then(Value::as_str).is_some()
+                if !(key == "grounds_html" && open)
+                    && row.get(key).and_then(Value::as_str).is_some()
                     && (row.get(marker) == Some(&Value::Bool(true))
                         || row
                             .get(key)
@@ -233,8 +251,10 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
         for section in ["proposals", "publications"] {
             if let Some(rows) = wiki.get_mut(section).and_then(Value::as_array_mut) {
                 for row in rows {
-                    if let Some(decision_rows) =
-                        row.get_mut("decisions").and_then(Value::as_array_mut)
+                    let open = section == "publications" && row["thread"].as_str() == selected;
+                    if !open
+                        && let Some(decision_rows) =
+                            row.get_mut("decisions").and_then(Value::as_array_mut)
                     {
                         for decision in decision_rows {
                             cap(decision);
@@ -336,8 +356,7 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             }
         }
     }
-    narrow_to_open_work(&mut value, selected);
-    Ok(value)
+    narrow_to_open_work(value, selected);
 }
 
 pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
@@ -389,8 +408,44 @@ pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
-    use super::narrow_to_open_work;
+    use super::{narrow_to_open_work, trim};
     use serde_json::json;
+
+    #[test]
+    fn an_open_conversation_keeps_its_decisions_grounds_and_its_task_whole() {
+        let long = "g".repeat(800);
+        let question = |id: &str, thread: &str| json!({"id": id, "thread": thread, "state": "answered", "body": "Which day?", "grounds": long, "grounds_html": format!("<p>{long}</p>")});
+        let page = |thread: &str| json!({"thread": thread, "decisions": [{"question_body": long, "answer_body": long}]});
+        let task = |id: &str| json!({"id": id, "mission": "m", "sorties": [], "reports": [{"id": "r1", "summary": long, "evidence": []}, {"id": "r2", "summary": long, "evidence": []}]});
+        let mut value = json!({
+            "threads": [{"id": "open", "target": {"kind": "task", "id": "work"}}, {"id": "shut", "target": {"kind": "task", "id": "rest"}}],
+            "questions": [question("q1", "open"), question("q2", "shut")],
+            "wiki": {"publications": [page("open"), page("shut")]},
+            "journal": {"tasks": [task("work"), task("rest")]},
+        });
+        let whole = value.clone();
+        trim(&mut value, Some("open"));
+        for part in [
+            "/questions/0",
+            "/wiki/publications/0/decisions",
+            "/journal/tasks/0",
+        ] {
+            assert_eq!(value.pointer(part), whole.pointer(part), "{part}");
+        }
+        assert_eq!(value["questions"][1]["grounds_preview"], true);
+        assert!(value["questions"][1].get("grounds_html").is_none());
+        assert_eq!(
+            value["wiki"]["publications"][1]["decisions"][0]["answer_body_preview"],
+            true
+        );
+        assert_eq!(
+            value["journal"]["tasks"][1]["reports"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
 
     #[test]
     fn a_done_conversation_keeps_its_name_last_words_and_commander_line_only() {
