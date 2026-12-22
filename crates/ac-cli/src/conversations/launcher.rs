@@ -158,6 +158,7 @@ fn run(
     event: Option<&str>,
     warning: impl Fn(&str),
     stale_news: impl Fn(bool) -> bool,
+    succeeded: impl Fn(&str),
 ) -> Result<()> {
     let cwd = env::current_dir()?;
     let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
@@ -189,6 +190,9 @@ fn run(
     let binary = env::current_dir()?.join(&dir).join("ac-context");
     let valid = verified(&dir)?;
     let fresh = valid && source_fresh(&dir, &checkout, &stamp);
+    if fresh {
+        succeeded("stale");
+    }
     let compatible = valid
         && !fresh
         && Command::new(&binary)
@@ -230,6 +234,7 @@ fn run(
     }
     let output = child.wait_with_output()?;
     if output.status.success() {
+        succeeded("failure");
         deliver(&output.stdout)?;
         if let Some(file) = receipt
             && let Ok(text) = fs::read_to_string(file.path())
@@ -284,10 +289,7 @@ pub(super) fn launch(provider: &str, pending: bool) {
         },
     );
     let place = (provider, checkout.as_path());
-    let warned = std::cell::Cell::new(false);
-    let stale_asked = std::cell::Cell::new(false);
     let warning = |message: &str| {
-        warned.set(true);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
         let Some(since) = check(place, session, "failure", &reason, true) else {
             return;
@@ -311,23 +313,19 @@ pub(super) fn launch(provider: &str, pending: bool) {
             }
             return false;
         }
-        stale_asked.set(true);
         let shown = hook
             .as_ref()
             .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment));
         stale_due.set(check(place, session, "stale", STALE_NOTICE, shown));
         stale_due.get().is_some()
     };
-    if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
+    let succeeded = |kind: &str| {
+        check(place, session, kind, "", false);
+    };
+    if input.is_err() || run(provider, pending, event, warning, stale_news, succeeded).is_err() {
         warning(
             "Agent Company context hook is unavailable or its executable failed verification; this input may not be captured.",
         )
-    }
-    if !warned.get() {
-        check(place, session, "failure", "", false);
-    }
-    if !stale_asked.get() && !warned.get() {
-        check(place, session, "stale", "", false);
     }
 }
 

@@ -231,3 +231,67 @@ fn a_receipt_left_for_more_than_a_day_is_removed() {
     read(&root, &runtime, "PostToolBatch", json!({}));
     assert!(!receipts.join("left").exists());
 }
+
+fn seal_sources(root: &Path) {
+    std::fs::create_dir(root.join("crates")).unwrap();
+    let mut manifest = String::new();
+    for file in [
+        ".claude/settings.json",
+        ".codex/hooks.json",
+        "vendor/overlord/src/file_state/input_box/row.rs",
+        "tools/xtask/main.rs",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+    ] {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "").unwrap();
+        manifest.push_str(&format!("{:x}  {file}\n", Sha256::digest(b"")));
+    }
+    let sealed = root.join(".tools/context-generations/gen.test/source.manifest");
+    std::fs::write(sealed, manifest).unwrap();
+}
+
+fn age_notices(runtime: &Path) {
+    let memory = runtime.join("agent-company/context-fault");
+    for session in std::fs::read_dir(memory).unwrap() {
+        for file in std::fs::read_dir(session.unwrap().path()).unwrap() {
+            let path = file.unwrap().path();
+            let aged: String = std::fs::read_to_string(&path)
+                .unwrap()
+                .lines()
+                .map(|line| {
+                    let mut words = line.splitn(4, ' ');
+                    let [channel, kind, seen, detail] = [(); 4].map(|()| words.next().unwrap());
+                    let quiet = seen.trim_end_matches('+');
+                    let mark = &seen[quiet.len()..];
+                    let seen = quiet.parse::<u64>().unwrap() - 600;
+                    format!("{channel} {kind} {seen}{mark} {detail}\n")
+                })
+                .collect();
+            std::fs::write(path, aged).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_held_fresh_delivery_records_nothing_after_a_later_stale_notice() {
+    let (w, _stand, _thread) = begun("claude", vec![]);
+    let (root, runtime) = (checkout(&w), refusing(&w));
+    seal_sources(&root);
+    let (to, mut reader) = blocked();
+    let mut fresh = launch(&root, &runtime, "PostToolBatch", json!({}), to);
+    until_answered(&runtime);
+    std::fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
+    let transcript = root.join("transcript");
+    let prompt = json!({"turn_id":"t","prompt":"p","transcript_path":transcript});
+    let stale = || read(&root, &runtime, "UserPromptSubmit", prompt.clone());
+    let first = stale();
+    assert!(first.contains("last verified"), "{first}");
+    reader.read_to_end(&mut Vec::new()).unwrap();
+    assert!(fresh.wait().unwrap().success());
+    age_notices(&runtime);
+    let next = stale();
+    assert!(!next.contains("last verified"), "{next}");
+}
