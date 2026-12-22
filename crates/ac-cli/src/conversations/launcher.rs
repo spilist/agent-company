@@ -259,7 +259,6 @@ pub(super) fn launch(provider: &str, pending: bool) {
     let stale_asked = std::cell::Cell::new(false);
     let warning = |message: &str| {
         warned.set(true);
-        first_notice(provider, session, "stale", "", false);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
         if !first_notice(provider, session, "failure", &reason, true) {
             return;
@@ -274,9 +273,10 @@ pub(super) fn launch(provider: &str, pending: bool) {
     };
     let stale_news = || {
         stale_asked.set(true);
-        hook.as_ref()
-            .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment))
-            && first_notice(provider, session, "stale", STALE_NOTICE, true)
+        let shown = hook
+            .as_ref()
+            .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment));
+        first_notice(provider, session, "stale", STALE_NOTICE, shown)
     };
     if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
         warning(
@@ -286,7 +286,7 @@ pub(super) fn launch(provider: &str, pending: bool) {
     if !warned.get() {
         first_notice(provider, session, "failure", "", false);
     }
-    if !stale_asked.get() {
+    if !stale_asked.get() && !warned.get() {
         first_notice(provider, session, "stale", "", false);
     }
 }

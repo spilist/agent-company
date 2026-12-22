@@ -1,6 +1,7 @@
 mod fault;
 pub(super) mod generated;
 mod hook;
+pub(crate) mod memory;
 mod mention;
 mod nudge;
 pub(super) mod overlord;
