@@ -24,7 +24,7 @@ impl Fake {
         let (seen, store, count) = (state.clone(), state.clone(), builds.clone());
         let source = Arc::new(Source {
             revision: Box::new(move || Some(seen.load(SeqCst).abs())),
-            build: Box::new(move |known| {
+            build: Box::new(move |_, known| {
                 let state = store.load(SeqCst);
                 let tag = format!("\"{state}\"");
                 if known == Some(&tag) {
@@ -278,7 +278,7 @@ fn an_older_build_that_ends_last_does_not_replace_the_newer() {
         let started = begun.clone();
         let source = Arc::new(Source {
             revision: Box::new(|| None),
-            build: Box::new(move |_| {
+            build: Box::new(move |_, _| {
                 let state = store.load(SeqCst);
                 if state == 1 {
                     started.store(1, SeqCst);

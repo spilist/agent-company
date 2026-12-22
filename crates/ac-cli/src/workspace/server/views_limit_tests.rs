@@ -35,7 +35,7 @@ fn different_views_share_one_small_limit_of_builds_and_a_waiting_build_is_joined
         let ask = |n: usize| fake.ask(&format!("cold {n}"), None, Wait::Held);
         let mut readers: Vec<_> = (0..most + 4).map(ask).collect();
         until(|| lock(&fake.views.0).len() == most + 4).await;
-        let queued = |slot: &&Slot| slot.flights[0].queued;
+        let queued = |slot: &&Slot| slot.flights[0].queued.is_some();
         let waiting = {
             let slots = lock(&fake.views.0);
             let mut rows = slots.iter().filter(|(_, slot)| queued(slot));
@@ -60,30 +60,46 @@ fn different_views_share_one_small_limit_of_builds_and_a_waiting_build_is_joined
 }
 
 #[test]
-fn builds_that_hang_in_every_turn_do_not_stop_another_view() {
+fn eight_hung_builds_are_the_most_and_kept_boards_still_answer() {
     run_test(async {
-        let fake = Fake::new(limits(LONG, Duration::from_secs(4)), true, 0);
-        let hung: Vec<_> = (0..MAX_BUILDS)
-            .map(|n| fake.ask(&format!("hung {n}"), None, Wait::Held))
+        let mut views = limits(Duration::ZERO, Duration::from_secs(4));
+        let inner = Arc::get_mut(&mut views.0).unwrap();
+        (inner.drawn, inner.grace) = (Duration::from_millis(300), Duration::ZERO);
+        let fake = Fake::new(views, true, 0);
+        for key in ["first", "board"] {
+            fake.free();
+            fake.read(key).await.unwrap();
+        }
+        fake.state.store(2, SeqCst);
+        let mut hung: HashMap<String, _> = (0..12)
+            .map(|n| {
+                (
+                    format!("hung {n}"),
+                    fake.ask(&format!("hung {n}"), None, Wait::Held),
+                )
+            })
             .collect();
-        until(|| fake.views.0.builds.available_permits() == 0).await;
-        let other = Fake::quick();
-        let views = fake.views.clone();
-        let source = other.source.clone();
-        let reader = Reader {
-            actor: "reader",
-            known: None,
-            after: None,
-            patience: Wait::Held,
-            ahead: true,
-        };
-        assert!(views.read("other", reader, source).await.is_ok());
-        for _ in &hung {
+        fake.built(2 + 2 * MAX_BUILDS).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(fake.builds.load(SeqCst), 2 + 2 * MAX_BUILDS);
+        assert_eq!(fake.read("first").await, Ok((1, true)));
+        let polled = fake.ask("board", Some("\"1\""), Wait::Held).await;
+        assert_eq!(polled.unwrap(), Ok((1, true)));
+        let waiting: Vec<String> = lock(&fake.views.0)
+            .iter()
+            .filter(|(key, slot)| key.starts_with("hung") && slot.flights[0].queued.is_some())
+            .map(|(key, _)| key.clone())
+            .collect();
+        assert_eq!(waiting.len(), 12 - 2 * MAX_BUILDS);
+        hung.remove(&waiting[0]).unwrap().abort();
+        until(|| !lock(&fake.views.0).contains_key(&waiting[0])).await;
+        for _ in 0..hung.len() {
             fake.free();
         }
-        for reader in hung {
-            reader.await.unwrap().unwrap();
+        for reader in hung.into_values() {
+            assert_eq!(reader.await.unwrap(), Ok((2, false)));
         }
+        assert_eq!(fake.builds.load(SeqCst), 2 + 11);
     });
 }
 

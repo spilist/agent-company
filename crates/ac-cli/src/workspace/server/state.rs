@@ -68,7 +68,11 @@ pub(super) fn build(
     kind: &str,
     known: Option<&str>,
     screen: &ScreenHeaders,
+    turn: Option<&views::Turn>,
 ) -> crate::workspace::Result<(String, Option<Value>)> {
+    if matches!(kind, "first" | "board") && turn.is_none() {
+        return Err("a board is built only in its turn".into());
+    }
     let board = kind != "full";
     let omit = selection.omit.clone();
     let ScreenHeaders {
@@ -405,9 +409,15 @@ pub(super) async fn snapshot(
         return Ok(response);
     }
     let known = known.map(str::to_owned);
-    let (tag, view) =
-        blocking_value(move || build(&app, &actor, &selection, kind, known.as_deref(), &screen))
-            .await?;
+    let turn = match kind {
+        "first" | "board" => Some(app.views.turn().await),
+        _ => None,
+    };
+    let (tag, view) = blocking_value(move || {
+        let (known, turn) = (known.as_deref(), turn.as_ref());
+        build(&app, &actor, &selection, kind, known, &screen, turn)
+    })
+    .await?;
     let tag = [("etag", tag), ("vary", VARY.into())];
     Ok(match view {
         Some(view) => (tag, Json(view)).into_response(),

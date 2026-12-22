@@ -10,8 +10,8 @@ use std::{
 
 mod keep;
 mod respond;
-use keep::start;
-pub(super) use keep::{follow, keep_open};
+use keep::{FOLLOWED, start};
+pub(super) use keep::{Turn, follow, keep_open};
 use respond::still_building;
 pub(super) use respond::{building, respond};
 
@@ -65,7 +65,7 @@ impl Ready {
     }
 }
 
-type Build = dyn Fn(Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
+type Build = dyn Fn(&Turn, Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
 
 struct Source {
     revision: Box<dyn Fn() -> Option<i64> + Send + Sync>,
@@ -82,7 +82,7 @@ struct Held {
 }
 
 struct Flight {
-    queued: bool,
+    queued: Option<tokio::task::AbortHandle>,
     covers: u64,
     began: Instant,
     revision: Option<i64>,
@@ -90,7 +90,7 @@ struct Flight {
 
 impl Flight {
     fn hung(&self, expiry: Duration) -> bool {
-        !self.queued && self.began.elapsed() >= expiry / 20
+        self.queued.is_none() && self.began.elapsed() >= expiry / 20
     }
 }
 
@@ -153,6 +153,8 @@ impl Slot {
 
 struct Inner {
     builds: Arc<tokio::sync::Semaphore>,
+    late: Arc<tokio::sync::Semaphore>,
+    grace: Duration,
     slots: Mutex<HashMap<String, Slot>>,
     writes: Mutex<HashMap<String, Instant>>,
     wake: tokio::sync::Notify,
@@ -181,6 +183,7 @@ fn lock(inner: &Inner) -> std::sync::MutexGuard<'_, HashMap<String, Slot>> {
 
 fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
     slots.retain(|_, slot| {
+        slot.give_back(inner.grace);
         let kept = slot.held.as_ref();
         !slot.idle() || kept.is_some_and(|held| held.at.elapsed() < inner.expiry)
     });
@@ -201,7 +204,14 @@ fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
     }
 }
 
-fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: Instant) {
+fn run(
+    inner: &Inner,
+    key: &str,
+    source: &Source,
+    turn: &Turn,
+    mut covers: u64,
+    mut began: Instant,
+) {
     loop {
         let known = lock(inner)
             .get(key)
@@ -211,7 +221,7 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
             .as_ref()
             .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
         let guarded = std::panic::AssertUnwindSafe(|| {
-            (source.build)(fresh.map(|(held, _)| held.tag.as_str()))
+            (source.build)(turn, fresh.map(|(held, _)| held.tag.as_str()))
         });
         let built = std::panic::catch_unwind(guarded)
             .unwrap_or_else(|_| Err(broken("the view build panicked")));
@@ -254,7 +264,7 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
         if more {
             (covers, began) = (slot.requested, next);
             slot.flights.push(Flight {
-                queued: false,
+                queued: None,
                 covers,
                 began,
                 revision,
@@ -296,6 +306,8 @@ impl Views {
     fn with_limits(wait: Duration, expiry: Duration, entries: usize, bytes: usize) -> Self {
         Self(Arc::new(Inner {
             builds: Arc::new(tokio::sync::Semaphore::new(MAX_BUILDS)),
+            late: Arc::new(tokio::sync::Semaphore::new(MAX_BUILDS)),
+            grace: FOLLOWED,
             slots: Mutex::default(),
             writes: Mutex::default(),
             wake: Default::default(),
@@ -352,7 +364,7 @@ impl Views {
             let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
             let floor = floor.max(slot.opened.max(shown).filter(|_| !drawn));
             let covering = slot.flights.iter().find(|flight| {
-                flight.queued
+                flight.queued.is_some()
                     || patience != Wait::Fresh
                         && seen.is_some()
                         && flight.revision >= seen
@@ -434,7 +446,7 @@ pub(super) async fn read(
     };
     let source = Arc::new(Source {
         revision: Box::new(move || revision.revision()),
-        build: Box::new(move |known| {
+        build: Box::new(move |turn, known| {
             build(
                 &builder,
                 &viewer,
@@ -442,6 +454,7 @@ pub(super) async fn read(
                 kind,
                 known,
                 &screen,
+                Some(turn),
             )
             .and_then(|(tag, view)| view.map(|view| Ready::new(tag, &view)).transpose())
             .map_err(|e| super::failure(e.as_ref()))
