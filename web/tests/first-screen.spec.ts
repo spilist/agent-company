@@ -1459,3 +1459,46 @@ test('a message whose conversation closed while it was being saved is sent once 
     expect(await page.evaluate(() => Object.values(localStorage).filter(v => v.includes('Send this once.')).length)).toBe(0);
   } finally { await context.close(); await f.close(); }
 });
+
+const paragraphs = (name: string) => `${name} begins. ${'More of the same message. '.repeat(40)}${name} ends.`;
+
+test('an open reader, decision or search is filled in when longer messages arrive, without another full board read', async ({ browser }) => {
+  test.setTimeout(120000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    let whole = 0;
+    page.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board' && !h['ac-refresh']) whole++; });
+    await f.openAuthenticated(page, `/agent-company/?read=thread&id=${alpha.task}`);
+    const reader = page.locator('main.reader-stage');
+    await expect(reader).toContainText('Which day for Alpha?');
+    const before = whole;
+    const link = `${f.origin}/agent-company/?read=thread&id=${beta.task}`;
+    for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) for (const [thread, id] of [['Alpha', alpha.task], ['Beta', beta.task]]) await f.apply('fixture-codex', { operation: 'comment', thread: id, body: paragraphs(`${thread} ${name}`) });
+    await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Compare ${link} first.` });
+    for (const name of ['One', 'Three', 'Five']) await expect(reader).toContainText(`Alpha ${name} ends.`);
+    await reader.locator(`a[href*="${beta.task}"]`).last().tap();
+    for (const name of ['One', 'Three', 'Five']) await expect(reader).toContainText(`Beta ${name} ends.`);
+    expect(whole).toBe(before);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('search finds what arrived after it opened', async ({ browser }) => {
+  test.setTimeout(120000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page);
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    const find = page.getByLabel('Find a conversation');
+    await find.fill('needle ends');
+    await expect(page.getByRole('region', { name: 'Matching conversations' }).locator('a')).toHaveCount(0);
+    for (const task of [alpha.task, beta.task]) {
+      await f.apply('fixture-codex', { operation: 'comment', thread: task, body: paragraphs('needle') });
+      for (const n of [1, 2, 3]) await f.apply('fixture-codex', { operation: 'comment', thread: task, body: `Later ${n}` });
+    }
+    await expect(page.getByRole('region', { name: 'Matching conversations' }).locator('a')).toHaveCount(2, { timeout: 20000 });
+  } finally { await context.close(); await f.close(); }
+});

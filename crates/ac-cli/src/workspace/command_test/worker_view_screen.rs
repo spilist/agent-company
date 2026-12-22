@@ -3,6 +3,8 @@ use super::*;
 mod cursor;
 #[path = "worker_view_scoped.rs"]
 mod scoped;
+#[path = "worker_view_titles.rs"]
+mod titles;
 
 fn read_headers(w: &Workspace, actor: &str, route: &str, extra: &[(&str, &str)]) -> (u16, Vec<u8>) {
     let mut response = with_headers(w, actor, route, extra);

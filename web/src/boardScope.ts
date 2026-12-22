@@ -41,4 +41,10 @@ export function heldBy(before: Held, answer: Workspace, screen: boolean, selecte
   if (!screen) return of(answer.threads);
   return answer.screen_pending ? before : { ...before, ...of(answer.threads.filter(t => t.id === selected)) };
 }
+export function nextThread(data: Workspace, held: Held, selected: string, spanning: boolean, search: URLSearchParams): string {
+  const id = search.get('id') ?? '', wiki = search.get('wiki');
+  const reading = wiki ? data.wiki.publications.find(p => p.id === wiki)?.thread : search.get('read') === 'thread' ? id : search.get('read') === 'decision' ? data.questions.find(q => q.id === id)?.thread : undefined;
+  const lacks = (one: string) => data.threads.some(t => t.id === one && held[t.id] !== t.coverage.digest), shown = reading || selected;
+  return spanning && !(shown && lacks(shown)) ? data.threads.find(t => lacks(t.id))?.id ?? shown : shown;
+}
 export const partial = (held: Held, data: Workspace) => data.threads.some(t => held[t.id] !== t.coverage.digest);

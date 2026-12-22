@@ -286,7 +286,7 @@ pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>) {
             let thread = comment["thread"].as_str().unwrap_or_default();
             if !finished.contains(thread) {
                 kept.insert(index);
-            } else if comment["actor"] != "controller" {
+            } else if comment["landing_review"].is_null() {
                 if !last.contains_key(thread) {
                     kept.insert(index);
                 }

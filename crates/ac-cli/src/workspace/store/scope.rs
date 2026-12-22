@@ -237,7 +237,7 @@ fn finished_detail(value: &mut Value, selected: Option<&str>) {
         for (index, comment) in comments.iter().enumerate() {
             let thread = comment["thread"].as_str().unwrap_or_default();
             if folded.contains(thread) {
-                if comment["actor"] != "controller" {
+                if comment["landing_review"].is_null() {
                     last.insert(thread.to_owned(), index);
                 }
                 if comment["actor"] == "commander" {
