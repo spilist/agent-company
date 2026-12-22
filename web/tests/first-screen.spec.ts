@@ -742,7 +742,7 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
     comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] },
     wip: { max_open_goals: 5, open_goals: 5, full: true }, retro: { time_kst: '09:00', period_hours: 24, latest: null },
     journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] },
-    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: ['red main · merges frozen'] }, installed: { rev: 'a'.repeat(40), confirmed: true } },
+    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: ['red main · merges frozen', `mutation report · ${'one check says much more than a phone line can hold '.repeat(4)}`] }, installed: { rev: 'a'.repeat(40), confirmed: true } },
   };
   await page.route('**/api/state', route => route.request().headers()['ac-view'] === 'first' ? route.fulfill({ json: { view: 'first', written: 0, ...state } }) : route.fulfill({ json: state }));
   await page.route('**/api/identity', route => route.fulfill({ status: 404 }));
@@ -761,6 +761,10 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await expect(main.locator('[data-stall="wip"]')).toContainText('Goal limit reached (5 of 5).');
   await expect(main.locator('[data-stall="conditions"]')).toContainText('2 checks need attention · 1 checks unknown');
   await expect(main.locator('[data-stall="conditions"]')).toContainText('red main · merges frozen');
+  const checks = main.locator('[data-stall="conditions"] .check');
+  await expect(checks).toHaveCount(2);
+  for (const check of await checks.all()) expect((await check.boundingBox())!.height).toBeLessThan(30);
+  expect(await checks.nth(1).evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow)).toBe('ellipsis');
   await expect(main.locator('[data-stall="conditions"] a')).toHaveAttribute('href', /area%3Aac%3Acompany|area:ac:company/);
   await expect(main.locator('[data-build-details]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });
