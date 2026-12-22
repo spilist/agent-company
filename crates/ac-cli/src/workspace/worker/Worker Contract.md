@@ -570,7 +570,8 @@ Processes count as work when together they gained at least 100 ticks over the la
 A first sample only sets the baseline, dated by the latest of the claim's start, the log and the last turn (never the HEAD commit time, which a fresh slot inherits from its base), so the class stays unknown until a second sample compares.
 A sample missing any expected evidence (an unreadable process entry, the HEAD or the turn log) is unknown.
 The CPU of an ended child is read from whoever waited for it, so a silent shell running one short test after another keeps working even when no test is alive at a sample.
-[processes.rs](progress/processes.rs) first takes off what it had already counted while that child was alive, so its end alone is no progress; an ended child nobody has waited for yet still counts as itself but keeps nothing alive.
+[processes.rs](progress/processes.rs) first takes off what it had already counted while that child was alive, so its end alone is no progress, and looks for that once more at the next complete sample because the parent may have been read before the child ended.
+An ended child nobody has waited for yet still counts as itself but keeps nothing alive.
 A process first seen among the member's own counts its CPU so far only when it started after the newest process of the previous complete listing, so one that already existed and only then entered the slot tree brings none of its past.
 A turn is progress only when it is newer than every turn the record has seen, or, with none seen, than the last sample; a delayed reading of an earlier turn neither advances the record nor replaces the newest turn it holds.
 A new claim never reads another claim's record, and an observer that knows the sortie (the pass, the peer tick, a cron turn's binding) starts a fresh record when the sortie changes.

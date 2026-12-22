@@ -183,17 +183,12 @@ pub(in crate::workspace::worker) fn parse_stat(pid: i32, stat: &str) -> Option<P
         cwd: None,
     })
 }
-
-/// CPU ticks of one process: its own, and those of ended children it waited for, which
-/// include their waited-for children in turn.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(in crate::workspace::worker) struct Usage {
     pub parent: i32,
     pub own: u64,
     pub waited: u64,
-    /// The agent itself, whose own ticks are no work.
     pub agent: bool,
-    /// Ended but not yet waited for or, in a record, missing from the last listing.
     pub ended: bool,
 }
 
@@ -207,18 +202,10 @@ impl Usage {
 pub(in crate::workspace::worker) fn used(cpu: &BTreeMap<Id, Usage>) -> u64 {
     cpu.values().filter(|u| !u.agent).map(Usage::work).sum()
 }
-
-/// The ticks gained since the record `before`, and the record to keep.
-///
-/// A process that ended reappears whole in the waited ticks of whoever waited for it, so what
-/// the record already holds of it is taken off its nearest surviving ancestor first. What no
-/// ancestor has shown yet stays for one more complete listing, since the parent may have been
-/// read before the child ended. `since` is the newest process start of a complete previous
-/// listing; without it a process not in the record is only a baseline.
 pub(in crate::workspace::worker) fn gained(
     before: BTreeMap<Id, Usage>,
     now: &Evidence,
-    since: Option<u64>,
+    newest_before: Option<u64>,
 ) -> (u64, BTreeMap<Id, Usage>) {
     let mut waited: BTreeMap<Id, u64> = now
         .cpu
@@ -266,7 +253,7 @@ pub(in crate::workspace::worker) fn gained(
         .map(|(id, u)| match before.get(id) {
             Some(_) if u.agent => waited[id],
             Some(was) => waited[id].saturating_add(u.own.saturating_sub(was.own)),
-            None if since.is_some_and(|newest| id.1 > newest) => u.work(),
+            None if newest_before.is_some_and(|newest| id.1 > newest) => u.work(),
             None => 0,
         })
         .sum();
