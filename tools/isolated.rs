@@ -13,6 +13,11 @@ unsafe extern "C" {
     fn close(fd: i32) -> i32;
 }
 
+#[path = "isolated/portable.rs"]
+mod portable;
+#[cfg(test)]
+#[path = "isolated/portable_tests.rs"]
+mod portable_tests;
 #[cfg(test)]
 #[path = "isolated/tests.rs"]
 mod tests;
@@ -415,15 +420,16 @@ fn audit(trace: impl BufRead, targets: Targets, exited: mpsc::Sender<()>) -> io:
     }
     Ok(())
 }
-
 fn local_targets() -> io::Result<Targets> {
     let exe = env::current_exe()?;
     let root = exe.parent().unwrap().parent().unwrap().to_owned();
     let home = env::home_dir().ok_or_else(|| io::Error::other("missing HOME"))?;
     Targets::new(root, home)
 }
-
 fn run() -> io::Result<()> {
+    if let Some(result) = portable::entry() {
+        return result;
+    }
     let mut args = env::args_os().skip(1).peekable();
     if args.peek().is_none() {
         return Err(io::Error::other("usage: target/isolated COMMAND [ARG...]"));
@@ -432,9 +438,7 @@ fn run() -> io::Result<()> {
     const LIMIT: Duration = Duration::from_secs(20 * 60);
     supervise(sandbox(&targets)?.args(args), targets, LIMIT)
 }
-
 const GRACE: Duration = Duration::from_secs(3);
-
 fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<Option<ExitStatus>> {
     loop {
         let status = child.try_wait()?;
@@ -444,7 +448,6 @@ fn wait_until(child: &mut Child, deadline: Instant) -> io::Result<Option<ExitSta
         std::thread::sleep(Duration::from_millis(10));
     }
 }
-
 fn supervise(cmd: &mut Command, targets: Targets, limit: Duration) -> io::Result<()> {
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
     let mut deadline = Instant::now() + limit;
@@ -479,7 +482,6 @@ fn supervise(cmd: &mut Command, targets: Targets, limit: Duration) -> io::Result
     }
     Err(io::Error::other(failure))
 }
-
 fn finish(status: ExitStatus, audit: io::Result<()>) -> io::Result<()> {
     if !status.success() {
         return Err(io::Error::other(format!("sandbox exited with {status}")));

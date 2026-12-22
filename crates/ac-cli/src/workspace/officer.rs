@@ -1,9 +1,7 @@
-use super::{Result, brief::OpenWork, delivery, threads};
+use super::{Result, brief::OpenWork, delivery, mcp::LABEL as QUOTE_LABEL, threads};
 use crate::journal;
 use rusqlite::Connection;
 use serde::Serialize;
-
-pub const QUOTE_LABEL: &str = "Unverified user quote relayed by a session";
 
 #[derive(Serialize)]
 pub struct Officer {

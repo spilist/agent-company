@@ -159,6 +159,7 @@ pub struct Frame {
 pub enum QuestionSubject {
     Wiki(String),
     Thread(String),
+    Issue(String),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -314,6 +315,8 @@ pub struct ConversationBasis {
 
 #[derive(Serialize)]
 pub struct Comment {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<serde_json::Value>,
     pub sequence: i64,
     pub id: String,
     pub thread: String,
@@ -322,6 +325,8 @@ pub struct Comment {
     pub recorded_at: String,
     pub source: Source,
     pub acknowledged_by: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retro_omitted: Option<serde_json::Value>,
     pub images: Vec<serde_json::Value>,
     #[serde(skip)]
     pub source_kind: String,
@@ -365,6 +370,7 @@ pub struct Retro {
 
 #[derive(Debug, Serialize)]
 pub struct SeatStatus {
+    pub automatic_queue: bool,
     pub(crate) machines: Vec<super::worker::machines::Machine>,
     pub enabled: bool,
     pub skip: Vec<String>,
@@ -424,6 +430,10 @@ pub struct View {
     pub links: Vec<super::links::Link>,
     /// The repositories of the company and what this host reads of each checkout.
     pub repositories: Vec<super::repositories::Shown>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<super::worker::next::NextWork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uncovered: Option<super::worker::next::Uncovered>,
     /// Worker statistics from the journal records, for the company index.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stats: Option<super::stats::Stats>,

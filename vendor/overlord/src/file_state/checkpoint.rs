@@ -35,6 +35,7 @@ pub(super) struct Checkpoint {
     pub(super) activity: Option<String>,
     pub(super) state: Option<(String, u64)>,
     pub(super) task: Option<Task>,
+    pub(super) last_stop_error: Option<bool>,
     #[serde(default)]
     pub(super) turn_ended: Option<u64>,
     pub(super) turn_id: Option<String>,
@@ -127,6 +128,7 @@ impl Log {
             activity: self.activity.clone(),
             state: self.state.as_ref().map(|s| (s.kind.into(), s.since)),
             task: self.task.clone(),
+            last_stop_error: Some(self.last_stop_error),
             turn_ended: self.turn_ended,
             turn_id: self.turn_id.clone(),
             questions: serde_json::to_value(&self.questions).ok()?,
@@ -157,7 +159,12 @@ impl Log {
             activity: c.activity,
             state,
             task: c.task,
-            last_stop_error: false,
+            // Legacy Pi snapshots cannot distinguish failed turns. Let the tracker reread them.
+            last_stop_error: if agent == Some(Agent::Pi) {
+                c.last_stop_error?
+            } else {
+                c.last_stop_error.unwrap_or_default()
+            },
             turn_ended: c.turn_ended,
             turn_id: c.turn_id,
             questions: serde_json::from_value(c.questions).ok()?,

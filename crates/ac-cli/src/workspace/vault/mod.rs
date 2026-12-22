@@ -1,5 +1,7 @@
 //! Local operator CLI and the worker start's key reader. No workspace route ever receives a value or a key.
+mod hidden;
 mod sealed;
+mod set;
 use super::Result;
 use serde_json::json;
 use std::{
@@ -59,6 +61,7 @@ pub fn optional_setting(
         .ok_or_else(|| format!("Vault setting {name} must be a single-line value").into())
 }
 const HELP: &str = "usage: ac vault import|verify|list|rotate|delete SLUG DESTINATION
+       ac vault set SLUG DESTINATION NAME [NAME ...]
        ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR
        ac vault project SLUG DESTINATION REQUEST_KEY --from-show < SHOW.json
        ac vault deliver SLUG DESTINATION -- PROGRAM [ARG ...]
@@ -67,8 +70,15 @@ import reads a complete UTF-8 .env from redirected stdin (1 MiB, 128 unique
 NAME=value assignments, optional export and quoted values). No expansion.
 Each of up to 256 scopes gets a fresh key on replacement. Use a completed
 source file or a transport that detects truncation before forwarding input.
+set asks for each NAME with echo off. Wait for each prompt and enter one
+line without control characters. Editing keys are unsupported. Ctrl-C
+cancels without Enter. Other names keep their values. Without a terminal,
+give one line per NAME on stdin. Empty input, EOF or cancellation leaves
+the vault unchanged. Use import for worker profiles.
 verify reads stdin and returns 0 for identical bytes or 1 for a mismatch.
-list, import and rotate report only names and whether values are nonempty.
+list, import and rotate report names and nonempty flags. For ac worker-*
+the flags mean readable as a worker value here. Check profile admission
+with worker list on each machine.
 project prints a release_target request for workspace apply. Save it for
 identical retries. Use HOST EXECUTOR for a new target. For updates supply
 workspace show on stdin. Previously declared names absent from the vault
@@ -83,7 +93,8 @@ values as arguments. Errors exit 2.
 Destinations of ac that begin with worker- hold the provider key of a
 worker CLI profile, named worker- and that CLI. A worker start on this
 machine reads the one variable its profile names, from a single line holding
-a bare value of plain characters or a plainly quoted one without a backslash. project refuses
+a plain bare value or plain quotes without a backslash. A space followed
+by # starts a comment after a bare value. project refuses
 these destinations. They are not release targets.
 
 Key files live under ~/.config/agent-company/vault and ciphertext under
@@ -99,10 +110,12 @@ pub fn run(args: &[String]) -> Result<bool> {
         return Err(HELP.into());
     };
     validate_target(slug, destination)?;
+    let worker = slug == WORKER_KEY_SLUG && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX);
     let bytes = match (op.as_str(), rest) {
+        ("set", names @ [_, ..]) => return set::run(slug, destination, names),
         ("import", []) => {
             let input = input()?;
-            names(&input)?;
+            settings(&input)?;
             sealed::Vault::open(slug, destination, true)?.replace(Some(&input))?
         }
         ("verify", []) => {
@@ -110,10 +123,7 @@ pub fn run(args: &[String]) -> Result<bool> {
             let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
             return Ok(crate::storage::digest(&candidate) == crate::storage::digest(&bytes));
         }
-        ("project", _)
-            if slug == WORKER_KEY_SLUG
-                && destination.starts_with(WORKER_KEY_DESTINATION_PREFIX) =>
-        {
+        ("project", _) if worker => {
             return Err(
                 "Destinations of ac that begin with worker- hold worker CLI provider keys and are not release targets"
                     .into(),
@@ -153,7 +163,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     writeln!(
         io::stdout().lock(),
         "{}",
-        json!({"slug":slug,"destination":destination,"settings":names(&bytes)?})
+        json!({"slug":slug,"destination":destination,"settings":names(&bytes, worker)?})
     )?;
     Ok(true)
 }
@@ -164,7 +174,7 @@ fn project(slug: &str, destination: &str, key: &str, args: &[String]) -> Result<
         return Err("Workspace request keys must be at most 96 bytes".into());
     }
     let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
-    let mut settings = names(&bytes)?
+    let mut settings = names(&bytes, false)?
         .into_iter()
         .map(|(n, v)| (n.to_owned(), v))
         .collect();
@@ -257,8 +267,17 @@ pub(crate) fn import_for_test(
     document: &[u8],
 ) -> Result<Vec<u8>> {
     validate_target(slug, destination)?;
-    names(document)?;
+    settings(document)?;
     sealed::Vault::open_for_test(home, slug, destination)?.replace(Some(document))
+}
+
+fn bare_value(raw: &str) -> &str {
+    if raw.starts_with('#') {
+        return "";
+    }
+    raw.split_once(" #")
+        .map_or(raw, |(value, _)| value)
+        .trim_end()
 }
 
 fn decode(bytes: &[u8], target: &str) -> Result<Option<String>> {
@@ -320,14 +339,7 @@ fn decode(bytes: &[u8], target: &str) -> Result<Option<String>> {
                 part = next;
             }
         } else {
-            let bare = raw.trim_end();
-            if bare.starts_with('#') {
-                String::new()
-            } else {
-                bare.split_once(" #")
-                    .map_or(bare, |(value, _)| value.trim_end())
-                    .to_owned()
-            }
+            bare_value(raw).to_owned()
         };
         if name == target {
             return Ok(Some(value));
@@ -348,10 +360,19 @@ fn input() -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn names(input: &[u8]) -> Result<BTreeMap<&str, bool>> {
+fn names(input: &[u8], worker: bool) -> Result<BTreeMap<&str, bool>> {
     Ok(settings(input)?
         .into_iter()
-        .map(|(name, setting)| (name, setting.ready))
+        .map(|(name, setting)| {
+            (
+                name,
+                if worker {
+                    setting.one_line.is_some()
+                } else {
+                    setting.ready
+                },
+            )
+        })
         .collect())
 }
 
@@ -412,8 +433,8 @@ fn settings(input: &[u8]) -> Result<BTreeMap<&str, Setting<'_>>> {
                 part = lines.next().ok_or("Unterminated quoted value")?;
             }
         } else {
-            let bare = value.trim_end();
-            let ready = !bare.starts_with('#') && !bare.is_empty();
+            let bare = bare_value(value);
+            let ready = !bare.is_empty();
             let plain = |c: char| !c.is_whitespace() && !"'\"`\\$".contains(c);
             if ready && bare.chars().all(plain) {
                 one_line = Some(bare);
@@ -430,55 +451,5 @@ fn settings(input: &[u8]) -> Result<BTreeMap<&str, Setting<'_>>> {
     Ok(settings)
 }
 
-#[test]
-fn a_worker_key_is_read_only_from_one_plain_line() {
-    let document = b"export BARE=sk-1 \nSINGLE='a b'\nDOUBLE=\"c d\" # note\nCOMMENTED=v # c\nHALF=sk-\"x\"\nREFERENCE=$OTHER\nTICK=`x`\nESCAPED=\"a\\\"b\"\nMULTI='first\nINSIDE=never'\nEMPTY=\n";
-    let read = settings(document).unwrap();
-    let one_line = |name: &str| read[name].one_line;
-    assert_eq!(one_line("BARE"), Some("sk-1"));
-    assert_eq!(one_line("SINGLE"), Some("a b"));
-    assert_eq!(one_line("DOUBLE"), Some("c d"));
-    for unread in ["COMMENTED", "HALF", "REFERENCE", "TICK", "ESCAPED", "MULTI"] {
-        assert!(read[unread].ready, "{unread} is set");
-        assert_eq!(one_line(unread), None, "{unread}");
-    }
-    assert!(!read["EMPTY"].ready && one_line("EMPTY").is_none());
-    assert!(!read.contains_key("INSIDE"));
-    assert!(names(document).unwrap()["MULTI"]);
-}
-
-#[test]
-fn secret_values_include_multiline_quoted_and_escaped_forms() {
-    let document = b"TOKEN='first\nsecond'\nDOUBLE=\"a\\\"b\"\nTICK=`c d`\nPLAIN=bare # note\n";
-    assert_eq!(
-        decode(document, "TOKEN").unwrap().as_deref(),
-        Some("first\nsecond")
-    );
-    assert_eq!(decode(document, "DOUBLE").unwrap().as_deref(), Some("a\"b"));
-    assert_eq!(decode(document, "TICK").unwrap().as_deref(), Some("c d"));
-    assert_eq!(decode(document, "PLAIN").unwrap().as_deref(), Some("bare"));
-    assert_eq!(decode(document, "MISSING").unwrap(), None);
-}
-
-#[test]
-fn secret_value_rejects_invalid_targets_and_names() {
-    let home = std::env::temp_dir();
-    assert_eq!(
-        secret_value_at(&home, "../ac", "decisions", "OPENAI_API_KEY")
-            .unwrap_err()
-            .to_string(),
-        "Invalid repository slug or deployment destination"
-    );
-    assert_eq!(
-        secret_value_at(&home, "ac", "../decisions", "OPENAI_API_KEY")
-            .unwrap_err()
-            .to_string(),
-        "Invalid repository slug or deployment destination"
-    );
-    assert_eq!(
-        secret_value_at(&home, "ac", "decisions", "bad name")
-            .unwrap_err()
-            .to_string(),
-        "Invalid .env name"
-    );
-}
+#[cfg(test)]
+mod tests;

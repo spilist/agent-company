@@ -16,9 +16,9 @@ mod drafts;
 pub(crate) mod duty;
 mod evidence;
 mod generated;
-
 mod idle_offer;
 mod images;
+mod issue_watch;
 mod landing;
 mod lifecycle;
 mod links;
@@ -37,7 +37,9 @@ mod push;
 mod readings;
 mod reply_config;
 mod report_commit;
+mod report_handoff;
 mod repository_rules;
+mod work_index;
 pub(crate) use repository_rules::return_rules;
 mod repositories;
 mod retro;
@@ -63,7 +65,6 @@ mod wiki;
 mod wip;
 mod work_sources;
 pub mod worker;
-
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare(
@@ -106,14 +107,15 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
-       ac workspace mcp-check ADDRESS TOKEN_FILE THREAD
+       ac workspace mcp-check TARGET TOKEN_FILE THREAD [read|write [SESSION]]
        ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write
        ac workspace reply [--request] THREAD TEXT
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
-       ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
+       ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID | --about issue:https://github.com/OWNER/REPO/issues/NUMBER] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
+       ac workspace waits ENDPOINT CREDENTIAL_FILE
        ac workspace task ENDPOINT CREDENTIAL_FILE TASK
        ac workspace look ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
@@ -128,6 +130,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace source-inventory STORE [grants|commissions:ROWID]
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
+       ac workspace work-index PAGE (HOLDER | ENGINE PROVIDER_SESSION) < SNAPSHOT
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
        ac workspace reach ENDPOINT CREDENTIAL_FILE [HOST]
 
@@ -139,7 +142,7 @@ reply --to answers one peer request by its comment and latest digest from owed_r
 reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
---about links the decision to a published wiki revision or a conversation.
+--about links the decision to a published wiki revision, a conversation or a linked ordinary GitHub issue; an issue question records that issue and the controller watches its new or edited comments while the question is current.
 --grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; a new question replaces the conversation's open question. Main reviews .main_brief.possible_answers in show or inbox and can record a clear choice with recognize_answer (thread, question, current thread basis, comment, digest, choice, list later commander comment IDs in reviewed, include rationale for interpretation or follow-ups). To close a question without an answer, use apply with withdraw_question (thread, question, reason).
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
 upload-image stores one PNG, JPEG, GIF or WebP (up to 8 MiB) and prints JSON with its SHA-256 id. Pass it in images on a separate comment. Upload alone leaves the conversation and open question unchanged.
@@ -169,6 +172,7 @@ Its observations do not establish human origin, current authority or a complete 
 source-digest validates a preserved event and computes the attestation content digest.
 source-observation retrieves a retained attestation for the authenticated commander.
 
+waits reads the current waiting and uncertain reports in one show snapshot, independently of notice delivery.
 inbox filters the shared snapshot to a registered session's assignments.
 WAIT_SECONDS (0..60) waits for ready work or unacknowledged input from another actor.
 Reading or acknowledging an inbox does not wake a provider or incorporate a message.
@@ -269,7 +273,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ),
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
-            let request = serde_json::to_value(request)?;
+            let request = worker::noted(serde_json::to_value(request)?)?;
             print(&client::acting_call(
                 endpoint,
                 Path::new(credential),
@@ -278,14 +282,14 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             )?)?;
         }
-        ["mcp-check", address, token, thread] => {
-            if let Err(fault) = mcp::http::check::run(address, Path::new(token), thread) {
-                println!("{}", fault.message());
-                std::process::exit(fault.code());
+        ["mcp-check", target, token, thread, tail @ ..] => {
+            match mcp::http::check::run_args(target, token, thread, tail) {
+                Ok(message) => println!("{message}"),
+                Err(fault) => {
+                    println!("{}", fault.message());
+                    std::process::exit(fault.code());
+                }
             }
-            println!(
-                "Local MCP initialize, tools/list and status confirmed on installed executable. Remote client unverified."
-            );
         }
         ["mcp", endpoint, credential, thread] => mcp::run(endpoint, Path::new(credential), thread)?,
         [
@@ -362,12 +366,12 @@ pub fn run(args: &[String]) -> Result<()> {
                 format!("{error}; retry the same thread and text with AC_REPLY_KEY={key}")
             })?;
         }
-        ["show", endpoint, credential] => print(&client::call(
-            endpoint,
-            Path::new(credential),
-            "state",
-            None,
-        )?)?,
+        ["work-index", page, who @ ..] => work_index::run(page.parse()?, who)?,
+        ["show", e, k] => print(&client::call(e, Path::new(k), "state", None)?)?,
+        ["waits", endpoint, credential] => {
+            let view = client::call(endpoint, Path::new(credential), "state", None)?;
+            print(&brief::waits(&view)?)?;
+        }
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => {
             let view = client::board_call(endpoint, Path::new(credential))?;

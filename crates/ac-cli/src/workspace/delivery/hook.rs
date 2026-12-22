@@ -1,4 +1,9 @@
-use super::{Mark, generated, store as attempts, types::Channel};
+use super::{
+    Mark,
+    fault::{Faults, remember, reply_file, stop_limit, with_notice},
+    generated, store as attempts,
+    types::Channel,
+};
 use crate::workspace::reply_config::{self, folder};
 use crate::{
     journal::store::validate_key,
@@ -8,19 +13,12 @@ use crate::{
 use ac_agents::{Agent, Hook, Moment};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::{Read, Seek, Write},
-    path::Path,
-    sync::Mutex,
-    time::Duration,
-};
+use std::{collections::BTreeMap, fs, path::Path, sync::Mutex, time::Duration};
 
 mod capability;
 use capability::escape_available;
 
-static MARK_LOCK: Mutex<()> = Mutex::new(());
+static HELD_ROUTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn sync(
     folder: &Path,
@@ -54,7 +52,7 @@ pub(in crate::workspace) fn mark(
     endpoint: &str,
     scope: Mark<'_>,
 ) -> Result<(BTreeMap<String, bool>, bool)> {
-    let _guard = MARK_LOCK.lock().map_err(|_| "Hook marker lock failed")?;
+    let mut told = HELD_ROUTES.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
     for row in attempts::marker_rows(db, &scope)? {
         let held = waiting.entry(row.session).or_default();
@@ -95,7 +93,11 @@ pub(in crate::workspace) fn mark(
         matches!(scope, Mark::Startup),
     );
     if main.is_some() {
-        routes?;
+        let held = routes?;
+        if *told != held {
+            eprintln!("Held reply routes: [{}]", held.join("; "));
+            *told = held;
+        }
     }
     let marked =
         folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
@@ -146,6 +148,55 @@ pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> 
     Ok(json!({"owed":entries}))
 }
 
+const OVERDUE_REPLY_FORM: &str = "While a commander message is overdue, only one plain `ac workspace reply|resolve|ask|show ...` command runs. Quote the text in single quotes, which keep every character including ; ( ) $ \" and newlines (write a single quote as '\\''), or in double quotes without an unescaped $ or backtick. Do not add a second command, pipe, redirection or substitution, for example: ac workspace reply THREAD 'Done; checked (twice).'";
+
+fn literal_words_of_one_simple_command(command: &str) -> Option<Vec<String>> {
+    if command.contains('\0') {
+        return None;
+    }
+    let (mut words, mut word, mut chars) = (Vec::new(), None::<String>, command.chars());
+    while let Some(c) = chars.next() {
+        match c {
+            ' ' | '\t' => words.extend(word.take()),
+            '\'' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match chars.next()? {
+                        '\'' => break,
+                        c => word.push(c),
+                    }
+                }
+            }
+            '"' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '$' | '`' => return None,
+                        '\\' => match chars.next()? {
+                            '\n' => return None,
+                            c @ ('$' | '`' | '"' | '\\') => word.push(c),
+                            c => word.extend(['\\', c]),
+                        },
+                        c => word.push(c),
+                    }
+                }
+            }
+            '\\' => match chars.next()? {
+                '\n' | '\r' => return None,
+                c => word.get_or_insert_default().push(c),
+            },
+            '=' if word.is_none() => return None,
+            c if !c.is_ascii() || c.is_ascii_alphanumeric() || "-_./:@+,=".contains(c) => {
+                word.get_or_insert_default().push(c);
+            }
+            _ => return None,
+        }
+    }
+    words.extend(word);
+    Some(words)
+}
+
 fn safe_command(event: &Value) -> bool {
     if event["tool_name"].as_str() != Some("Bash") {
         return false;
@@ -153,71 +204,17 @@ fn safe_command(event: &Value) -> bool {
     let Some(command) = event["tool_input"]["command"].as_str() else {
         return false;
     };
-    if command.contains([
-        ';', '|', '&', '`', '$', '>', '<', '\n', '\r', '\\', '(', ')',
-    ]) {
-        return false;
-    }
-    let mut words = command.split_whitespace();
-    matches!(
-        (words.next(), words.next(), words.next()),
-        (
-            Some("ac"),
-            Some("workspace"),
-            Some("reply" | "ask" | "resolve" | "show")
+    literal_words_of_one_simple_command(command).is_some_and(|words| {
+        let mut words = words.iter().map(String::as_str);
+        matches!(
+            (words.next(), words.next(), words.next()),
+            (
+                Some("ac"),
+                Some("workspace"),
+                Some("reply" | "ask" | "resolve" | "show")
+            )
         )
-    )
-}
-
-fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
-    let dir = folder(directory)?;
-    storage::create_directory(&dir).ok()?;
-    fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(dir.join(session))
-        .ok()
-}
-
-fn remember(mut file: fs::File, identity: &str) -> std::io::Result<bool> {
-    let mut previous = String::new();
-    file.read_to_string(&mut previous)?;
-    if previous == identity {
-        return Ok(false);
-    }
-    file.rewind()?;
-    file.write_all(identity.as_bytes())?;
-    file.set_len(identity.len() as u64)?;
-    Ok(true)
-}
-
-fn stop_limit(session: &str, identity: &str) -> bool {
-    let Some(mut file) = reply_file("reply-stop", session) else {
-        return false;
-    };
-    if file.lock().is_err() {
-        return false;
-    }
-    let mut old = String::new();
-    if file.read_to_string(&mut old).is_err() {
-        return false;
-    }
-    let (last, count) = old.trim().split_once(' ').unwrap_or(("", "0"));
-    let count = if last == identity {
-        count.parse::<u32>().unwrap_or(0)
-    } else {
-        0
-    };
-    let next = count.saturating_add(1).min(4);
-    if file.set_len(0).is_err()
-        || file.rewind().is_err()
-        || writeln!(file, "{identity} {next}").is_err()
-    {
-        return false;
-    }
-    count < 3
+    })
 }
 
 pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
@@ -225,14 +222,23 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
         return String::new();
     }
+    let heard_at_stop = hook.moment == Moment::Stop && event["stop_hook_active"] != true;
+    let silent_stop = hook.moment == Moment::Stop && !heard_at_stop;
     let marker_path = || folder("pending").map(|dir| dir.join(&hook.session));
+    let faults = Faults::observe(&hook.session, heard_at_stop);
     let run = || {
         let marker = fs::read_to_string(marker_path()?).ok()?;
         let mut marker_lines = marker.lines();
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
         let is_main = marker_lines.next() == Some("main");
-        if is_main && !generated::debt_gate(true, escape_available()) {
+        faults.settle("marker", &[]);
+        if is_main && generated::debt_gate(true, escape_available()) {
+            faults.settle("path", &[]);
+        } else if is_main {
+            if silent_stop || faults.settle("path", &[String::new()]).is_empty() {
+                return Some(String::new());
+            }
             return Some(warning(
                 "Workspace reply gate disabled: the ac on PATH cannot perform reply and resolve. Upgrade it before relying on the hook.",
             ));
@@ -269,20 +275,31 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
         });
         // Suppress only repeated notices. Every call still checks for replies.
-        let changed = is_main
-            && error
-                .filter(|f| f.try_lock().is_ok())
-                .and_then(|f| remember(f, response.as_ref().err().map_or("", String::as_str)).ok())
-                .unwrap_or(true);
+        if is_main && let Some(file) = error.filter(|f| f.try_lock().is_ok()) {
+            let _ = remember(file, response.as_ref().err().map_or("", String::as_str));
+        }
         let response = match response {
-            Ok(r) => r,
-            Err(reason) if is_main && (changed || hook.moment == Moment::Stop) => {
-                return Some(warning(&format!("Reply check skipped. {reason}")));
+            Ok(r) => {
+                faults.settle("outage", &[]);
+                r
+            }
+            Err(reason) if is_main => {
+                if silent_stop {
+                    return Some(String::new());
+                }
+                let told = !faults
+                    .settle("outage", std::slice::from_ref(&reason))
+                    .is_empty();
+                return Some(if told {
+                    warning(&format!("Reply check skipped. {reason}"))
+                } else {
+                    String::new()
+                });
             }
             Err(_) => return Some(String::new()),
         };
         let owed = response["owed"].as_array()?;
-        let routes_work = owed.iter().all(|item| {
+        let routed = |item: &&Value| {
             let Some(thread) = item["thread"].as_str() else {
                 return false;
             };
@@ -293,14 +310,24 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                         .zip(fs::canonicalize(credential).ok())
                         .is_some_and(|(a, b)| a == b)
             })
+        };
+        let (owed, held): (Vec<&Value>, Vec<&Value>) = owed.iter().partition(routed);
+        let mut held: Vec<String> = held
+            .iter()
+            .map(|item| item["thread"].as_str().unwrap_or("?").to_owned())
+            .collect();
+        held.sort();
+        held.dedup();
+        let fresh = faults.settle_held(&held, !silent_stop);
+        let notice = (!fresh.is_empty()).then(|| {
+            format!(
+                "Workspace reply gate disabled for {}: a reply route is missing, ambiguous, or points elsewhere. Those messages are held, not answered from here; other replies are unaffected.",
+                held.join(", ")
+            )
         });
-        if !routes_work {
-            return Some(warning(
-                "Workspace reply gate disabled: a reply route is missing, ambiguous, or points elsewhere.",
-            ));
-        }
-        let lines = || {
-            owed
+        let gate = || -> Option<String> {
+            let lines = || {
+                owed
             .iter()
             .map(|item| {
                 if let Some(actor) = item["actor"].as_str().filter(|actor| *actor != "commander") {
@@ -323,76 +350,89 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             })
             .collect::<Vec<_>>()
             .join("\n")
-        };
-        let identity = || {
-            let identities: Vec<_> = owed
-                .iter()
-                .map(|item| (&item["thread"], &item["comment"], &item["digest"]))
-                .collect();
-            Some(storage::digest(&serde_json::to_vec(&identities).ok()?))
-        };
-        if hook.moment == Moment::Stop {
-            let identity = identity()?;
-            if owed.is_empty() {
-                let _ = stop_limit(&hook.session, &identity);
-            } else if !stop_limit(&hook.session, &identity) {
-                return Some(agent.render(
-                    hook.moment,
-                    Some("Workspace replies remain on the dashboard; Stop limit reached."),
-                    None,
-                ));
-            } else {
-                return Some(format!(
-                    "{}\n",
-                    json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}", lines())})
-                ));
-            }
-        }
-        if hook.moment == Moment::PreTool {
-            if owed.iter().any(|item| {
-                item["old"] == true && item["actor"].as_str().is_none_or(|a| a == "commander")
-            }) {
-                if safe_command(event) {
-                    return Some(String::new());
-                }
-                return Some(format!(
-                    "{}\n",
-                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}", lines())}})
-                ));
-            }
-            if let Some(file) = hint
-                && generated::reply_hint(
-                    !owed.is_empty(),
-                    remember(file, &identity()?).unwrap_or(false),
-                )
-            {
-                let hint = if owed
+            };
+            let identity = || {
+                let identities: Vec<_> = owed
                     .iter()
-                    .any(|item| item["actor"].as_str().is_some_and(|a| a != "commander"))
-                {
-                    "Read owed_replies in ac workspace show ENDPOINT KEY as main. For peer requests use ac workspace reply --to THREAD COMMENT DIGEST TEXT. Answer commander messages separately with ac workspace reply THREAD TEXT."
+                    .map(|item| (&item["thread"], &item["comment"], &item["digest"]))
+                    .collect();
+                Some(storage::digest(&serde_json::to_vec(&identities).ok()?))
+            };
+            if hook.moment == Moment::Stop {
+                let identity = identity()?;
+                if owed.is_empty() {
+                    let _ = stop_limit(&hook.session, &identity);
+                } else if !stop_limit(&hook.session, &identity) {
+                    return Some(agent.render(
+                        hook.moment,
+                        Some("Workspace replies remain on the dashboard; Stop limit reached."),
+                        None,
+                    ));
                 } else {
-                    "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT."
-                };
-                return Some(agent.render(hook.moment, None, Some(hint)));
+                    return Some(format!(
+                        "{}\n",
+                        json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}\n{OVERDUE_REPLY_FORM}", lines())})
+                    ));
+                }
             }
-            return Some(String::new());
-        }
-        if !generated::hooked(true, agent.limit().is_some()) {
-            return Some(String::new());
-        }
-        let answer = match query("hook-claims", json!({"session":hook.session})) {
-            Ok(r) => r,
-            Err(reason) => {
-                return Some(warning(&format!("Workspace input check failed. {reason}")));
+            if hook.moment == Moment::PreTool {
+                if owed.iter().any(|item| {
+                    item["old"] == true && item["actor"].as_str().is_none_or(|a| a == "commander")
+                }) {
+                    if safe_command(event) {
+                        return Some(String::new());
+                    }
+                    return Some(format!(
+                        "{}\n",
+                        json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}\n{OVERDUE_REPLY_FORM}", lines())}})
+                    ));
+                }
+                if let Some(file) = hint
+                    && generated::reply_hint(
+                        !owed.is_empty(),
+                        remember(file, &identity()?).unwrap_or(false),
+                    )
+                {
+                    let hint = if owed
+                        .iter()
+                        .any(|item| item["actor"].as_str().is_some_and(|a| a != "commander"))
+                    {
+                        "Read owed_replies in ac workspace show ENDPOINT KEY as main. For peer requests use ac workspace reply --to THREAD COMMENT DIGEST TEXT. Answer commander messages separately with ac workspace reply THREAD TEXT."
+                    } else {
+                        "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT."
+                    };
+                    return Some(agent.render(hook.moment, None, Some(hint)));
+                }
+                return Some(String::new());
             }
+            if !generated::hooked(true, agent.limit().is_some()) {
+                return Some(String::new());
+            }
+            let answer = match query("hook-claims", json!({"session":hook.session})) {
+                Ok(r) => r,
+                Err(reason) => {
+                    return Some(warning(&format!("Workspace input check failed. {reason}")));
+                }
+            };
+            Some(answer["text"].as_str().map_or_else(String::new, |text| {
+                agent.render(hook.moment, None, Some(text))
+            }))
         };
-        Some(answer["text"].as_str().map_or_else(String::new, |text| {
-            agent.render(hook.moment, None, Some(text))
-        }))
+        let output = gate()?;
+        Some(match notice {
+            None => output,
+            Some(text) if output.is_empty() => warning(&text),
+            Some(text) => with_notice(&output, &text),
+        })
     };
     run().unwrap_or_else(|| {
+        if silent_stop {
+            return String::new();
+        }
         if marker_path().is_some_and(|path| path.exists()) {
+            if faults.settle("marker", &[String::new()]).is_empty() {
+                return String::new();
+            }
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");
         }
         String::new()
@@ -400,32 +440,4 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
 }
 
 #[cfg(test)]
-mod reply_hook_tests {
-    use super::*;
-
-    #[test]
-    fn only_plain_workspace_reply_resolution_or_show_can_bypass_overdue_gate() {
-        for command in [
-            "ac workspace reply t 'hello'",
-            "ac workspace ask t 'decide?'",
-            "ac workspace resolve t why",
-            "ac workspace show",
-        ] {
-            assert!(safe_command(
-                &json!({"tool_name":"Bash","tool_input":{"command":command}})
-            ));
-        }
-        for command in [
-            "ac workspace reply t x; rm -rf x",
-            "ac workspace show $(whoami)",
-            "ac workspace show\nls",
-            "ac workspace apply x",
-            "echo ac workspace show",
-        ] {
-            assert!(!safe_command(
-                &json!({"tool_name":"Bash","tool_input":{"command":command}})
-            ));
-        }
-        assert!(!safe_command(&json!({"tool_name":"Read", "tool_input":{}})));
-    }
-}
+mod tests;

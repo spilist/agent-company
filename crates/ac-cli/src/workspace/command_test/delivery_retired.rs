@@ -78,7 +78,7 @@ fn reconnect_keeps_fresh_input_beside_retired_notices() {
     }
     w.apply("reopen","commander",json!({"operation":"revise","task":thread,"expected":w.basis(),"title":"Reopened","requirements":"Check again.","consumer":"commander","reason":"New work"}));
     assert_eq!(
-        w.show()["delivery"]["pending"],
+        super::without_messages(w.show()["delivery"]["pending"].clone()),
         json!([{"session":"worker-c","thread":thread,"count":2}])
     );
 }
@@ -132,7 +132,7 @@ fn check_assessment_order(in_office: bool) {
     until("the typed batch counted", || (pending() == json!([])).then_some(()));
     // An amendment is a correction, so the retired notice is selected again.
     w.apply("amend-judged","worker-b",json!({"operation":"amend","thread":thread,"comment":"main-judged","body":"Corrected attempt."}));
-    assert_eq!(pending(), json!([{"session":"worker-e","thread":thread,"count":1}]));
+    assert_eq!(super::without_messages(pending()), json!([{"session":"worker-e","thread":thread,"count":1}]));
 }
 
 fn main_consumes(w: &Workspace, thread: &str) {

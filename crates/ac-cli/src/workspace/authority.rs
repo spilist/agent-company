@@ -2,6 +2,18 @@ use super::{Result, generated, types::*};
 use crate::journal;
 use rusqlite::{Connection, params};
 
+pub(crate) fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
+    let Some(capability) = generated::action_capability(request.command.action()) else {
+        return Ok((request.actor == "commander").then_some(Authority::Commander));
+    };
+    find(
+        db,
+        &request.actor,
+        super::operations::support::target_key(db, request)?.as_deref(),
+        capability,
+    )
+}
+
 pub fn grants(db: &Connection) -> Result<Vec<GrantView>> {
     db.prepare("SELECT document,revoked_at,revocation_reason FROM workspace_grants ORDER BY id")?
         .query_map([], |row| {
@@ -169,6 +181,22 @@ pub fn valid(
     }
 }
 
+pub(super) fn retire_if_ended(db: &Connection, session: &str) -> Result<()> {
+    let grant = grants(db)?
+        .iter()
+        .any(|g| g.revoked_at.is_none() && g.grant.session == session);
+    let commission = super::lifecycle::all(db)?
+        .iter()
+        .any(|c| c.revoked_at.is_none() && c.session.as_deref() == Some(session));
+    if grant || commission {
+        return Ok(());
+    }
+    if let Ok(record) = super::store::load_session(db, session) {
+        super::reply_config::retire_session(&record.provider_session);
+    }
+    Ok(())
+}
+
 pub fn execute(
     db: &Connection,
     root: &std::path::Path,
@@ -221,6 +249,12 @@ pub fn execute(
             if changed != 1 {
                 return Err("Grant is absent or already revoked".into());
             }
+            let session: String = db.query_row(
+                "SELECT session FROM workspace_grants WHERE id=?1",
+                [grant],
+                |row| row.get(0),
+            )?;
+            retire_if_ended(db, &session)?;
             Ok(serde_json::json!({"grant":grant,"revoked_at":at,"reason":reason}))
         }
         _ => Err("A grant operation is required".into()),

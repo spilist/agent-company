@@ -3,6 +3,9 @@ use super::*;
 #[path = "report_gate_test.rs"]
 mod report_gate_test;
 
+#[path = "report_handoff_test.rs"]
+mod report_handoff_test;
+
 #[test]
 fn report_records_full_commit_identity_and_rejects_abbreviations() {
     let w = Workspace::new();
@@ -448,3 +451,6 @@ fn cancel_and_assign_alone_deliver_no_verdict() {
             .all(|c| c["id"].as_str().is_none_or(|s| !s.contains("-verdict")))
     );
 }
+
+#[path = "queue_pass.rs"]
+mod queue_pass;

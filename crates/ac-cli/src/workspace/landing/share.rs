@@ -1,5 +1,15 @@
 use super::{Result, bounded_for, oid};
+use crate::slots::line;
 use std::{path::Path, process::Command, time::Duration};
+
+pub(super) fn clean(repo: &Path) -> Result<()> {
+    if line(repo, &["branch", "--show-current"])? != "main"
+        || !line(repo, &["status", "--porcelain"])?.is_empty()
+    {
+        return Err("Queue needs clean primary main".into());
+    }
+    Ok(())
+}
 
 pub(crate) fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
     let mut command = Command::new("git");
@@ -9,6 +19,7 @@ pub(crate) fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
         .args([
             "fetch",
             "--no-tags",
+            "--prune",
             "origin",
             "+refs/heads/worker/*:refs/remotes/origin/worker/*",
         ]);
@@ -44,7 +55,7 @@ pub(crate) fn ensure_commit(repo: &Path, commit: &str) -> Result<()> {
         )
         .into()),
         Ok(_) => Err(format!(
-            "Commit {commit} is unavailable here; the reporting worker did not push its worker/NAME handoff ref"
+            "Commit {commit} is unavailable here; the reporting worker did not push its worker handoff branch"
         )
         .into()),
     }

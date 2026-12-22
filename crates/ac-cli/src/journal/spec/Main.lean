@@ -13,6 +13,7 @@ import Rotation
 import Compose
 import Repository
 import Promise
+import Concepts
 import Lean
 open AcJournal Lean
 
@@ -35,7 +36,9 @@ def outputs : List (String × String) := [
   ("web/src/compose.generated.ts", AcCompose.tsSource),
   ("crates/ac-cli/src/journal/spec/generated/ReceiptRules.tla", AcCompose.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
-  ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource)]
+  ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource),
+  ("docs/Concept Map.md", AcConcepts.mapSource),
+  ("crates/ac-cli/src/company/concepts_generated.rs", AcConcepts.conceptsRust)]
 
 def artifacts : List (String × String) :=
   let path := "crates/ac-cli/src/journal/generated.rs"

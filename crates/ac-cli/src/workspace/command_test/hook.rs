@@ -313,9 +313,8 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
         format!("{}\n/missing\nmain\n", w.endpoint),
     )
     .unwrap();
-    let failed = |event, fields| -> Value {
-        serde_json::from_str(&said(hook_for(&w, event, fields, &broken, "codex"))).unwrap()
-    };
+    let spoken = |event, fields| said(hook_for(&w, event, fields, &broken, "codex"));
+    let failed = |event, fields| -> Value { serde_json::from_str(&spoken(event, fields)).unwrap() };
     let tool = failed("PreToolUse", json!({"tool_name":"Read"}));
     let context = &tool["hookSpecificOutput"]["additionalContext"];
     assert!(
@@ -327,8 +326,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     let stop = failed("Stop", json!({"stop_hook_active":false}));
     assert_eq!(stop["decision"], "block");
     assert_eq!(stop["reason"], *context);
-    let again = failed("Stop", json!({"stop_hook_active":true}));
-    assert_eq!(again, json!({"systemMessage":stop["systemMessage"]}));
+    assert_eq!(spoken("Stop", json!({"stop_hook_active":true})), "");
     say(&w, "commander", &thread, "another");
     let file = std::fs::File::open(runtime.join("agent-company/reply-hint").join(OWN)).unwrap();
     file.lock().unwrap();
@@ -367,6 +365,10 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     assert_eq!(blocked["decision"], "block");
     let message = blocked["reason"].as_str().unwrap();
     assert!(message.contains(&thread));
+    assert!(
+        message.contains(reply_shell::FORM),
+        "Stop states the passing form"
+    );
     let owed = &w.show()["owed_replies"][0];
     assert!(message.contains(owed["comment"].as_str().unwrap()));
     assert!(message.contains(owed["digest"].as_str().unwrap()));
@@ -424,7 +426,11 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     std::fs::write(&missing, "invalid").unwrap();
     check_warning(read(), "HTTP 401");
     std::fs::copy(&marker, pending.join(OWN)).unwrap();
-    check_warning(read(), "reply route");
+    assert_eq!(
+        said(read()),
+        "",
+        "a held route stays remembered across outage recovery"
+    );
     std::fs::write(pending.join(OWN), alternate).unwrap();
     check_warning(read(), "HTTP 401");
     let denied: Value = serde_json::from_str(&said(hook(
@@ -434,29 +440,15 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     )))
     .unwrap();
     assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    reply_shell::chained_reply_is_denied_with_the_form(&w, &thread);
     for _ in 0..2 {
         let response: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
         assert_eq!(response["decision"], "block");
     }
     warned(&w, "Stop", json!({}), "Stop limit reached");
     warned(&w, "Stop", json!({}), "Stop limit reached");
-    quiet(
-        &w,
-        "PreToolUse",
-        json!({"tool_name":"Bash","tool_input":{"command":"ac workspace reply t hello"}}),
-        "a reply command",
-    );
-    let send = || {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "reply", &thread, "answered"])
-            .env("XDG_RUNTIME_DIR", w.directory.path().join("run"))
-            .env_remove("AC_WORKSPACE_ENDPOINT")
-            .env_remove("AC_SESSION_CREDENTIAL")
-            .env("AC_REPLY_KEY", "reply-retry-fixture")
-            .output()
-            .unwrap()
-    };
-    let output = send();
+    let shells = reply_shell::installed_sh_bash_and_zsh_if_present();
+    let output = reply_shell::incident_reply_passes_the_gate_and_runs(&w, &thread, &shells[0]);
     assert!(
         output.status.success(),
         "{}",
@@ -469,16 +461,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
             .join(&thread)
             .exists()
     );
-    let replay = send();
-    assert!(
-        replay.status.success(),
-        "{}",
-        String::from_utf8_lossy(&replay.stderr)
-    );
-    assert_eq!(
-        output.stdout, replay.stdout,
-        "retry recovered the same committed receipt"
-    );
+    reply_shell::arrives_as_quoted_and_replays_alike_in_every_shell(&w, &thread, &shells, &output);
     quiet(
         &w,
         "PreToolUse",
@@ -494,5 +477,13 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     );
 }
 
+#[path = "hook_fault.rs"]
+mod hook_fault;
+#[path = "hook_publication.rs"]
+mod hook_publication;
+#[path = "hook_route_recovery.rs"]
+mod hook_route_recovery;
 #[path = "peer_request.rs"]
 mod peer_request;
+#[path = "reply_shell.rs"]
+mod reply_shell;

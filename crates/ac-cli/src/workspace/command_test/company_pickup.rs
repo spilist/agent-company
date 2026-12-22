@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "cron_orphan.rs"]
+mod cron_orphan;
+
 #[test]
 fn company_member_can_claim_main_role_ready_work_without_stealing_explicit_routes() {
     let w = Workspace::new();
@@ -84,6 +87,7 @@ fn company_member_can_claim_main_role_ready_work_without_stealing_explicit_route
     w.reject("stale-give-back", "worker-b", give_back("worker-b"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn cron_prompts_for_an_owned_sortie_and_retains_the_turn_log() {
     use std::{os::unix::fs::PermissionsExt, path::Path, process::Command};
@@ -221,6 +225,7 @@ fn cron_prompts_for_an_owned_sortie_and_retains_the_turn_log() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route() {
     use std::process::Command;

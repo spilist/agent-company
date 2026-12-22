@@ -51,6 +51,10 @@ fn rerun_targets_failed_jobs_on_the_same_run() {
     gh.rerun("123").unwrap();
     let recorded = fs::read_to_string(&args).unwrap();
     assert!(recorded.contains("rerun") && recorded.contains("--failed"));
+    assert!(
+        recorded.contains("--repo") && recorded.contains("o/r"),
+        "{recorded}"
+    );
     assert!(gh.rerun("nope").is_err());
 }
 
