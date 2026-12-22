@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fmt,
     io::Write,
@@ -7,7 +7,7 @@ use std::{
 
 const KEPT_LOGS: usize = 200;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
     Missing,
@@ -45,7 +45,7 @@ impl Kind {
         }
     }
 
-    fn phrase(self) -> &'static str {
+    pub(crate) fn phrase(self) -> &'static str {
         match self {
             Self::Missing => ", a file or directory was missing",
             Self::Denied => ", permission was denied",
@@ -199,5 +199,7 @@ pub(crate) fn kept_text(message: &str) -> String {
     std::fs::read_to_string(directory().join(name)).unwrap()
 }
 
+#[cfg(test)]
+pub(crate) mod audit_tests;
 #[cfg(test)]
 mod tests;

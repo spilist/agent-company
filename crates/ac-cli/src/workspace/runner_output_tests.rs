@@ -1,32 +1,10 @@
 use super::super::landing::{
     bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
 };
-use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::{collections::BTreeSet, process::Command, time::Duration};
 
 const TOKEN: &str = "ghp_RunnerOutputSecret0123456789abcdefAB";
-const REACHED_THROUGH_FOR_AND_NESTED: &str = "bounded_mode";
-
-fn defined_runners() -> BTreeSet<String> {
-    let source = include_str!("landing/bounded.rs");
-    let mut offset = 0;
-    let mut words = Vec::new();
-    for token in tokenize(source, FrontmatterAllowed::No) {
-        let text = &source[offset..offset + token.len as usize];
-        offset += token.len as usize;
-        if !matches!(
-            token.kind,
-            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
-        ) {
-            words.push(text);
-        }
-    }
-    words
-        .windows(6)
-        .filter(|w| w[..5] == ["pub", "(", "crate", ")", "fn"])
-        .map(|w| w[5].to_owned())
-        .collect()
-}
+const REACHED_OTHERWISE: [&str; 3] = ["bounded_mode", "key_text", "BoundedTail"];
 
 struct Children {
     dir: tempfile::TempDir,
@@ -70,8 +48,9 @@ fn runners() -> [(&'static str, Runner); 5] {
     let short: Runner = |command, input, _| bounded(command, input);
     let nested_limit: Runner =
         |command, input, duration| bounded_nested_limit(command, input, duration, 65_536);
-    let diagnostic: Runner =
-        |command, input, duration| bounded_diagnostic_for(command, input, duration, None);
+    let diagnostic: Runner = |command, input, duration| {
+        bounded_diagnostic_for("screen build", command, input, duration, None)
+    };
     [
         ("bounded", short),
         ("bounded_diagnostic_for", diagnostic),
@@ -84,9 +63,9 @@ fn runners() -> [(&'static str, Runner); 5] {
 #[test]
 fn every_landing_runner_has_a_raw_output_case() {
     let mut covered: BTreeSet<String> = runners().iter().map(|r| r.0.to_owned()).collect();
-    covered.insert(REACHED_THROUGH_FOR_AND_NESTED.to_owned());
+    covered.extend(REACHED_OTHERWISE.map(str::to_owned));
     assert_eq!(
-        defined_runners(),
+        crate::host_output::audit_tests::raw_producers(),
         covered,
         "Give each runner in landing/bounded.rs a case below; its errors must keep child output \
          on the host through host_output::HostFailure"

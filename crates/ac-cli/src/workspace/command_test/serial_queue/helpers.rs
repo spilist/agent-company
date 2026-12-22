@@ -417,16 +417,18 @@ pub(super) fn pending(root: &Path, head: &str) -> usize {
 }
 
 pub(super) fn diagnostic(repo: &std::path::Path, reason: &str) -> String {
-    let (_, id) = reason.split_once("local log ").expect(reason);
-    assert!(id.starts_with("capture-") && !id.contains('/'));
-    let path = repo.join(".git/ac-screen-logs").join(id);
     use std::os::unix::fs::PermissionsExt;
-    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
-    let log = fs::read_to_string(path).unwrap();
-    let Some((_, name)) = log.split_once("raw output stays on this host as ") else {
-        return log;
-    };
-    let name = name.split_inclusive(".log").next().unwrap();
-    let state = repo.parent().unwrap().join("state");
-    fs::read_to_string(state.join("agent-company/host-output").join(name)).unwrap() + &log
+    let logs = repo
+        .parent()
+        .unwrap()
+        .join("state/agent-company/host-output");
+    let (mut text, mut from) = (reason.to_owned(), 0);
+    while let Some((_, rest)) = text[from..].split_once("raw output stays on this host as ") {
+        let path = logs.join(rest.split_inclusive(".log").next().unwrap());
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+        from = text.len();
+        text += &fs::read_to_string(path).unwrap();
+    }
+    assert!(from > 0, "{reason}");
+    text.split_off(reason.len())
 }
