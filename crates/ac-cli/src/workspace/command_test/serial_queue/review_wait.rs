@@ -51,6 +51,24 @@ fn deliver(
     commit
 }
 
+/// Arrival reviews run concurrently, and the first saved pass may take a free lane.
+/// Wait for this one before letting the lane go to it.
+fn arrival_passed(w: &Workspace, name: &str, base: &str) {
+    let report = format!("ws-{name}-report");
+    wait(w.directory.path(), "arrival review off the lane", || {
+        fs::read_dir(&w.store).unwrap().any(|entry| {
+            let path = entry.unwrap().path();
+            path.extension().is_some_and(|kind| kind == "json")
+                && fs::read(path)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                    .is_some_and(|row| {
+                        row["report"] == report && row["base"] == base && row["verdict"] == "pass"
+                    })
+        })
+    });
+}
+
 fn reviewed_off_lane(w: &mut Workspace) {
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -75,13 +93,7 @@ fn reviewed_off_lane(w: &mut Workspace) {
             ))
         });
     }
-    wait(&root, "clean arrival review off the lane", || {
-        fs::read_dir(&w.store).unwrap().any(|entry| {
-            let path = entry.unwrap().path();
-            fs::read_to_string(path)
-                .is_ok_and(|text| text.contains("ws-clean-report") && text.contains("\"pass\""))
-        })
-    });
+    arrival_passed(w, "clean", &run(&repo, &["rev-parse", "main"]));
     assert_eq!(fs::read(root.join("created")).unwrap(), posts);
 }
 
@@ -202,9 +214,7 @@ fn scans(root: &std::path::Path, db: &rusqlite::Connection) {
 }
 
 fn exercise(mode: &str) {
-    let names = ["manual", "first", "third"];
-    let count = if mode == "fresh" { 2 } else { 3 };
-    let (mut w, reports) = setup_with(&names[..count], false, "");
+    let (mut w, reports) = setup_with(&["manual", "first"], false, "");
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let git = |args: &[&str]| run(&repo, args);
@@ -223,21 +233,20 @@ fn exercise(mode: &str) {
     };
     let sent = root.join("sent");
     let hold = repo.join(".git/ac-landing-pending");
-    let published = |i: usize, on: &str, report: usize, number: usize| {
+    let published = |i: usize, on: &str, commit: &str, number: usize| {
         wait(&root, "published", || posts().len() > i);
         assert_eq!(posts().len(), i + 1);
         let branch = posts()[i]["head"].as_str().unwrap().to_string();
         let head = git(&["rev-parse", &format!("origin/{branch}")]);
         assert_eq!(
             git(&["show", "-s", "--format=%P", &head]),
-            format!("{on} {}", reports[report])
+            format!("{on} {commit}")
         );
         let owner = json!({"full_name":"spilist/agent-company"});
         json!({"number":number,"node_id":format!("pr-{i}"),"state":"open","mergeable":true,"draft":false,
             "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":on,"repo":owner},
             "changed_files":1,"user":{"login":"worker"}})
     };
-    let publication = |i: usize| published(i, &base, i, 7 + i);
     let expose = |pr: &Value, file: &str, changed: bool| {
         let head = pr["head"]["sha"].as_str().unwrap();
         let base = pr["base"]["sha"].as_str().unwrap();
@@ -277,12 +286,20 @@ fn exercise(mode: &str) {
         verified();
     };
     helpers::green(save, &base);
-    let first = publication(0);
+    let first = published(0, &base, &reports[0], 7);
     let head = first["head"]["sha"].as_str().unwrap();
     w.stop();
     expose(&first, "first", false);
     w.start();
     wait(&root, "first CI", || helpers::pending(&root, head) > 0);
+    // The second report arrives once the first holds the lane, so only the lane keeps it back.
+    let queued = if mode == "fresh" {
+        String::new()
+    } else {
+        let commit = deliver(&mut w, &repo, "third", "main", &["third"]);
+        arrival_passed(&w, "third", &base);
+        commit
+    };
     assert_eq!(posts().len(), 1);
     if mode == "moved" {
         wait(&root, "confirmed publication", || {
@@ -316,12 +333,13 @@ fn exercise(mode: &str) {
         wait(&root, "another PR's run keeps the lane", || {
             fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&waiting))
         });
+        arrival_passed(&w, "third", &moved);
         assert_eq!(posts().len(), 1);
         assert!(!root.join("cancelled").exists());
         w.stop();
         verify(&first);
         w.start();
-        let next = published(1, &moved, 1, 8);
+        let next = published(1, &moved, &queued, 8);
         assert!(!sent.exists() && !hold.exists());
         let other = next["head"]["sha"].as_str().unwrap();
         w.stop();
@@ -342,7 +360,7 @@ fn exercise(mode: &str) {
             )
         });
         assert!(!root.join("cancelled").exists());
-        let again = published(2, &moved, 0, 7);
+        let again = published(2, &moved, &reports[0], 7);
         let rebuilt = again["head"]["sha"].as_str().unwrap();
         assert!(exists(&format!(
             "SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND base='{moved}' AND head='{rebuilt}'"
@@ -369,7 +387,7 @@ fn exercise(mode: &str) {
         );
         w.stop();
         w.start();
-        publication(1);
+        published(1, &base, &queued, 8);
         assert!(root.join("cancelled").exists());
         assert!(!sent.exists() && !hold.exists());
         return;
@@ -396,7 +414,7 @@ fn exercise(mode: &str) {
         );
         return;
     }
-    let third = publication(1);
+    let third = published(1, &base, &queued, 8);
     assert!(parked());
     assert!(!sent.exists() && !hold.exists());
     w.stop();
