@@ -355,10 +355,9 @@ impl Views {
                 .and_then(|slot| slot.held.as_ref());
             let mut names = ["at", "decision"]
                 .iter()
-                .filter_map(|name| named.get(*name));
-            held.is_some_and(|held| {
-                names.any(|name| !name.is_empty() && !held.answer.names.contains(name))
-            })
+                .filter_map(|name| named.get(*name))
+                .filter(|name| !name.is_empty());
+            names.any(|name| held.is_none_or(|held| !held.answer.names.contains(name)))
         });
         if lacking {
             self.announce("commander");

@@ -72,7 +72,7 @@ impl Fake {
         let (key, known) = (key.to_owned(), known.map(str::to_owned));
         tokio::spawn(async move {
             let reader = Reader {
-                actor: "reader",
+                actor: key.strip_prefix("board ").unwrap_or("reader"),
                 known: known.as_deref(),
                 after: (key == "board").then_some("first"),
                 patience,
@@ -373,6 +373,23 @@ fn a_board_that_lacks_what_the_first_view_names_is_not_shown() {
         assert!(!board.is_finished(), "the tapped conversation is missing");
         fake.free();
         assert_eq!(board.await.unwrap(), Ok((2, false)));
+    });
+}
+
+#[test]
+fn an_address_opened_during_the_first_build_waits_for_one_that_can_name_it() {
+    run_test(async {
+        let fake = Fake::held(Duration::ZERO);
+        let warm = fake.ask("board commander", None, Wait::Fresh);
+        fake.built(1).await;
+        fake.state.store(2, SeqCst);
+        fake.views.opened(&"/ac/main/thread-2".parse().unwrap());
+        let page = fake.ask("board commander", None, Wait::Held);
+        fake.built(2).await;
+        fake.free();
+        fake.free();
+        assert_eq!(page.await.unwrap().unwrap().0, 2);
+        warm.await.unwrap().unwrap();
     });
 }
 

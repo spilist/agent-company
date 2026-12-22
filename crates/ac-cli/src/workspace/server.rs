@@ -259,8 +259,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
         .with_state(state);
-    let files = ServeDir::new(assets).fallback(get(move |uri: axum::http::Uri, headers| {
-        page(opened.clone(), uri, index.clone(), headers)
+    let files = ServeDir::new(assets).fallback(get(move |uri: axum::http::Uri, fields| {
+        headers::page(opened.clone(), uri, index.clone(), fields)
     }));
     let app = Router::new()
         .nest("/agent-company/api", api)
@@ -315,23 +315,6 @@ async fn authenticate(
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
     !headers.contains_key("origin")
         || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
-}
-
-async fn page(
-    app: Arc<App>,
-    uri: axum::http::Uri,
-    index: Vec<u8>,
-    headers: axum::http::HeaderMap,
-) -> Response {
-    let accept = headers
-        .get("accept")
-        .and_then(|accept| accept.to_str().ok());
-    if accept.is_some_and(|accept| accept.contains("text/html")) {
-        app.views.opened(&uri);
-        axum::response::Html(index).into_response()
-    } else {
-        StatusCode::NOT_FOUND.into_response()
-    }
 }
 
 async fn command(
