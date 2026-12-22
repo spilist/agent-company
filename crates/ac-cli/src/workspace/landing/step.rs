@@ -15,7 +15,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-fn hold_present(root: &Path) -> bool {
+pub(super) fn merging(root: &Path) -> bool {
     let pending = match serial::checkout() {
         Ok(repo) => {
             let pending = repo.join(super::manual::PENDING);
@@ -25,7 +25,6 @@ fn hold_present(root: &Path) -> bool {
         Err(_) => true,
     };
     pending
-        || super::publication_pending(root)
         || root
             .join("landing-install.json")
             .try_exists()
@@ -159,7 +158,7 @@ pub(super) fn step(
                 if current["binding"].is_null() && current["claim_version"] == 1 {
                     super::block::block(&tx, work, &error.to_string())?;
                 }
-                if !hold_present(root) {
+                if !merging(root) {
                     super::block::release_fence(&tx, work)?;
                 }
                 tx.commit()?;
@@ -288,7 +287,7 @@ pub(super) fn step(
             retry(&tx, root, actor, work, &observed)?;
         }
         Some("wait")
-            if (!serial || !hold_present(root))
+            if (!serial || !merging(root))
                 && super::generated::release_fence(
                     result["queue"] == true,
                     result["merged"] == true,
