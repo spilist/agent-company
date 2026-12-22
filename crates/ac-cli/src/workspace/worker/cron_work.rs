@@ -2,39 +2,52 @@ use super::{Result, client};
 use serde_json::{Value, json};
 use std::path::Path;
 
+/// Conversations handed back before a member claims a slot: each is one command, and a session can
+/// hold hundreds. The turn's end hands back the rest.
+pub(super) const BEFORE_CLAIM: usize = 5;
+
+/// Finished work this session still holds. Ready work comes first, because nobody else is started
+/// for it while it names this session.
 pub(super) fn returnable(board: &Value) -> Vec<(String, u64)> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();
     };
     let tasks = board["journal"]["tasks"].as_array();
-    board["threads"]
+    let mut held: Vec<(bool, String, u64)> = board["threads"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|thread| thread["session"] == actor && thread["target"]["kind"] == "task")
-        .filter(|thread| {
-            tasks.is_some_and(|tasks| {
-                tasks.iter().any(|task| {
-                    task["id"] == thread["target"]["id"]
-                        && task["state"]["phase"] != "running"
-                        && task["state"]["phase"] != "waiting"
-                })
-            })
-        })
         .filter_map(|thread| {
+            let task = tasks?
+                .iter()
+                .find(|task| task["id"] == thread["target"]["id"])?;
+            let phase = &task["state"]["phase"];
+            if phase == "running" || phase == "waiting" {
+                return None;
+            }
             Some((
+                phase != "ready",
                 thread["id"].as_str()?.to_owned(),
                 thread["generation"].as_u64()?,
             ))
         })
+        .collect();
+    held.sort_by_key(|(later, ..)| *later);
+    held.into_iter()
+        .map(|(_, thread, generation)| (thread, generation))
         .collect()
 }
 
-pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(usize, Vec<String>)> {
+pub(super) fn give_back(
+    endpoint: &str,
+    key: &Path,
+    board: &Value,
+    threads: &[(String, u64)],
+) -> Result<(usize, Vec<String>)> {
     let actor = board["actor"].as_str().ok_or("Board has no actor")?;
-    let threads = returnable(board);
     let mut refused = Vec::new();
-    for (thread, generation) in &threads {
+    for (thread, generation) in threads {
         let command = json!({"operation":"return_thread","thread":thread,"generation":generation,"session":actor});
         let digest = crate::storage::digest(thread.as_bytes());
         let request = json!({"key":format!("{actor}-return-{}-{generation}", &digest[..16]),"acting":null,"command":command});
@@ -163,7 +176,7 @@ mod tests {
             {"id":"t5","generation":8,"session":"other","target":{"kind":"task","id":"done"}},
             {"id":"t6","generation":9,"session":"cron","target":{"kind":"session","id":"cron"}}
         ]});
-        assert_eq!(returnable(&b), [("t2".into(), 5), ("t4".into(), 7)]);
+        assert_eq!(returnable(&b), [("t4".into(), 7), ("t2".into(), 5)]);
     }
 
     #[test]
