@@ -22,6 +22,8 @@ mod prior;
 mod selection;
 pub(in crate::workspace) use backlog::Backlog;
 pub(super) use pending::Waiting;
+use pending::due;
+pub use pending::stopped_refreshed;
 pub(in crate::workspace) use pending::{Within, pending_for};
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
@@ -106,24 +108,6 @@ fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observatio
         seen.label = generated::receiver_label(seen.receiver);
     }
     Ok(receivers)
-}
-
-fn due(db: &Connection, thread: &str, session: &str) -> Result<Option<String>> {
-    if threads::held(db, thread)? == 0 {
-        return Ok(None);
-    }
-    Waiting::read(db, thread, session)?.due_at(db)
-}
-
-pub fn waiting_for<C>(db: &Connection, session: &str, every: &[Thread<C>]) -> Result<Projection> {
-    let id = Some(session);
-    Ok(Projection {
-        receivers: receivers_of(db, id)?,
-        pending: pending_for(db, id, every, None, false, false, |thread, id| {
-            due(db, thread, id)
-        })?,
-        ..Default::default()
-    })
 }
 
 fn prior_main(
