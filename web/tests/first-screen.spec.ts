@@ -52,9 +52,10 @@ async function checkStack(page: Page, atlas = false) {
       }
       if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
     }
-    // The request controls share the input's line inside one field instead of a separate row of scattered buttons.
+    // The request uses the shared frame: its controls follow the input in the same column as the conversation and decision composers.
     const text = root.querySelector('.composer:not(.board-keyboard) .text'), row = root.querySelector('.composer:not(.board-keyboard) .row');
-    if (text && row && row.getBoundingClientRect().top >= text.getBoundingClientRect().bottom) errors.push('request controls below the input');
+    const gap = text && row ? row.getBoundingClientRect().top - text.getBoundingClientRect().bottom : 0;
+    if (gap < -1 || gap > 16) errors.push('request controls do not follow the input');
     return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
   });
   if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);
@@ -134,7 +135,7 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       await page.locator('[data-decision] .grounds').first().click();
       const detail = page.locator('[data-decision-target]').first();
       await expect(detail.locator('.body-html').first()).toContainText('Contact the owner');
-      await expect(detail.locator('textarea').first()).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
+      await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByLabel('Your answer', { exact: true })).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     }
     // Ready work is on the goal's pulse, not a wait.
@@ -174,7 +175,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await expect(turn(reported)).toHaveAttribute('data-who', 'fixture-claude');
     await expect(turn(reported)).toContainText(/to assess the report · Reported repair task · reported \d+m ago/);
     await expect(turn(waiting)).toHaveAttribute('data-who', 'fixture-codex');
-    await expect(turn(waiting)).toContainText(/main \(Codex\) · waiting on a condition · Waiting repair task · waiting \d+m/);
+    await expect(turn(waiting)).toContainText(/main · waiting on a condition · Waiting repair task · waiting \d+m/);
     await expect(turn(waiting)).not.toContainText('The other service needs a new reading');
     // The two genuine waits are drawn once, on the goal, so Waiting does not draw them again.
     await expect(waits.locator('[data-kind="work"]')).toHaveCount(0);
@@ -316,7 +317,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     for (const p of pages) {
       await p.goto(`${f.origin}/agent-company/`);
       const link = p.locator(`main [data-pulse="${small}"] [data-respondent="fixture-codex"] a`);
-      await expect(link).toHaveText('Waiting for Codex worker to answer ↗');
+      await expect(link).toHaveText('Waiting for main to answer ↗');
       await expect(link).toHaveAttribute('href', new RegExp(`/${own}$`));
     }
     await f.apply('fixture-codex', { operation: 'answer', thread: own, question: other.key, basis: other.result.response_basis, body: 'Checked.' });
@@ -424,7 +425,7 @@ test('a tall waiting list does not push Goals off the first screen of the full b
     const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const owed = page.locator('main').getByRole('region', { name: 'Messages waiting for a reply', exact: true });
-    await expect(owed.locator('[data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('fixture-claude → fixture-codex');
+    await expect(owed.locator('[data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('Claude worker → main');
     await expect(owed.locator('[data-owed]').filter({ hasText: 'Tall waiting message' })).toHaveCount(5);
     await expect(goals).toContainText('First use works');
     expect(await order(page), 'sections follow the work order').toBe(true);
@@ -486,8 +487,10 @@ test('desktop Home restores the first screen and collapsing the sidebar keeps de
     await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 360 });
     await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();
+    await expect.poll(() => page.locator('.stage').evaluate(el => el.scrollTop), 'the board scrolls behind its request').toBeGreaterThan(0);
+    await expect(page.getByLabel('New request', { exact: true }), 'the request stays pinned at the bottom while the board scrolls').toBeInViewport({ ratio: 1 });
     await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect.poll(() => page.locator('.stage').evaluate(el => el.scrollTop)).toBe(0);
     await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
     // Links then Home: the first screen comes back in one tap.
     await toolbar.getByRole('button', { name: 'Links', exact: true }).click();
@@ -566,7 +569,7 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const row = goals.locator(`[data-turn="${judged}"]`);
     await expect(row).toBeInViewport();
     await expect(row).toHaveAttribute('data-former', 'true');
-    await expect(row).toContainText(`(former main) · on hold awaiting judgment · ${long} · reported`);
+    await expect(row).toContainText(`former main · on hold awaiting judgment · ${long} · reported`);
     await expect(goals.locator(`[data-goal="${quiet}"] [data-turn="${fresh}"]`)).toContainText('Nobody yet · not taken yet · Nobody has taken this · ready for pickup');
     await expectState(views, 'first');
     // The long title wraps inside the phone width.
@@ -946,7 +949,7 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       await card.locator('details summary').first().click();
       const item = card.locator(`[data-check-item="${task}"]`);
       await expect(item).toContainText('last check: paused');
-      await expect(item).toContainText('held by Codex worker: Awaiting finance approval');
+      await expect(item).toContainText('held by main: Awaiting finance approval');
       await expect(item).toContainText('advice then: Respect the recorded wait and check its release');
       await expect(item.locator('[data-check-changed]')).toHaveText('changed since this check');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -1050,7 +1053,7 @@ test('the last check keeps every hold accessible without calling a progress chec
         await expect(card(running).locator('[data-check]')).toContainText('1 past 3h');
         await expect(card(busy).locator('[data-check]')).toContainText('6 paused on a recorded wait');
         await card(running).locator('[data-work-details] > summary').click();
-        await expect(card(running).locator('[data-work-details]')).toContainText('main (Codex) · working · Carry the parcel');
+        await expect(card(running).locator('[data-work-details]')).toContainText('main · working · Carry the parcel');
         await card(busy).locator('[data-work-details] > summary').click();
         const extra = card(busy).locator('[data-other-checks]');
         await expect(card(busy).locator('[data-check-item]')).toHaveCount(4);
@@ -1058,7 +1061,7 @@ test('the last check keeps every hold accessible without calling a progress chec
         await expect(card(busy).locator('[data-check-item]')).toHaveCount(6);
         const row = extra.locator('p').first();
         const number = (await row.innerText()).match(/Parcel (\d+)/)![1];
-        await expect(row).toContainText('held by Codex worker: Waiting for approval ' + number);
+        await expect(row).toContainText('held by main: Waiting for approval ' + number);
         await expect(row).toContainText('next: Respect the recorded wait and check its release');
         await expect(row.locator('[data-check-changed]')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -1479,7 +1482,7 @@ test('a message whose conversation closed while it was being saved is sent once 
     let release = () => {}; const gate = new Promise<void>(done => { release = done; });
     let saving = 0;
     await page.route('**/api/drafts**', async route => { if (route.request().method() === 'PUT') { saving++; await gate; } await route.continue(); });
-    const editor = pane(page).getByRole('textbox').last();
+    const editor = pane(page).getByRole('textbox', { name: 'Message', exact: true });
     await editor.fill('Send this once.');
     await pane(page).getByRole('button', { name: 'Send', exact: true }).last().tap();
     await expect.poll(() => saving).toBe(1);
@@ -1492,7 +1495,7 @@ test('a message whose conversation closed while it was being saved is sent once 
     for (const n of [1, 2, 3, 4]) await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Later ${n} ${'x'.repeat(30000)}` });
     await page.goto(`${f.origin}${address}`);
     await expect(pane(page)).toContainText('Said later on the desktop.');
-    await expect(pane(page).getByRole('textbox').last()).toHaveValue('');
+    await expect(editor).toHaveValue('');
     expect(await page.evaluate(() => Object.values(localStorage).filter(v => v.includes('Send this once.')).length)).toBe(0);
   } finally { await context.close(); await f.close(); }
 });

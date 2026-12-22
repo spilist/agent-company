@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { stood } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone', async ({ browser }, info) => {
@@ -25,7 +26,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     const address = `/agent-company/ac/mission:${goal.result.object}/${thread}`;
     await page.goto(`${f.origin}${address}?decision=${question}`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Move to the new workspace now?', { exact: true })).toBeVisible();
+    await expect(pane.getByRole('article', { name: 'Message from main' }).getByText('Move to the new workspace now?', { exact: true })).toBeVisible();
     const card = pane.locator(`[data-decision-target="${question}"]`);
     await expect(card.locator('.grounds-html').getByText('Workspace', { exact: true })).toBeVisible();
     await expect(card.locator('.grounds-html table')).toBeVisible();
@@ -34,8 +35,8 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     await page.screenshot({ path: info.outputPath('decision-grounds-390x844.png') });
 
     // A choice and an opinion travel together.
-    await card.getByLabel('Your answer', { exact: true }).fill('After the backup is ready.');
-    await card.getByRole('button', { name: 'Move now', exact: true }).tap();
+    await pane.getByLabel('Your answer', { exact: true }).fill('After the backup is ready.');
+    await (await stood(card.getByRole('button', { name: 'Move now', exact: true }))).tap();
     await expect(card.getByText('Response recorded')).toBeVisible();
     const answered = await f.state();
     const answerId = answered.questions.find(q => q.id === question)!.answer!;
@@ -45,15 +46,14 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     const second = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep the old backup?', options: ['Keep it'], respondent: 'commander', affects: [], supersedes: null });
     const secondId = (second as { key: string }).key;
     await page.goto(`${f.origin}${address}?decision=${secondId}`);
-    const opinion = pane.locator(`[data-decision-target="${secondId}"]`);
-    await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Keep the old backup?', { exact: true })).toBeVisible();
-    const field = opinion.getByLabel('Your answer', { exact: true });
-    const post = opinion.getByRole('button', { name: 'Note only', exact: true });
+    await expect(pane.getByRole('article', { name: 'Message from main' }).getByText('Keep the old backup?', { exact: true })).toBeVisible();
+    const field = pane.getByLabel('Your answer', { exact: true });
+    const post = pane.getByRole('button', { name: 'Note only', exact: true });
     const hide = pane.getByRole('button', { name: 'Hide keyboard', exact: true });
     await field.tap();
     await field.fill('Yes, keep it for a week.');
-    const actions = opinion.locator('.actions button');
-    await expect(actions).toHaveCount(4);
+    const actions = pane.locator('[data-decision-composer] .row button');
+    await expect(actions).toHaveCount(5);
     expect(await actions.evaluateAll(nodes => new Set(nodes.map(el => Math.round(el.getBoundingClientRect().top))).size)).toBe(1);
     await expect(hide).toHaveCount(1);
     await post.tap();
@@ -148,7 +148,7 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     await expect(combined.getByText('Markdown note.')).toBeVisible();
     await expect(combined.locator('iframe')).toHaveAttribute('srcdoc', /Evidence title/);
     await combined.getByRole('button', { name: 'Hide grounds' }).tap();
-    const draft = combined.getByLabel('Your answer', { exact: true });
+    const draft = pane.getByLabel('Your answer', { exact: true });
     await draft.fill('Still considering it.');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detail arrived while reading.' });
     await expect(pane.getByText('A detail arrived while reading.')).toBeVisible();
@@ -181,7 +181,8 @@ test('opening grounds in the current conversation keeps the question visible as 
     const plain = page.url();
     const question = page.locator('[data-decision-target]');
     await expect(question).toBeVisible();
-    const field = page.getByRole('textbox', { name: 'Message', exact: true });
+    const field = page.getByRole('textbox', { name: 'Your answer', exact: true });
+    await page.getByRole('button', { name: 'Answer the decision', exact: true }).click();
     await field.fill('Unfinished reply');
     await page.route('**/evidence/**', async route => { await held; await route.continue(); });
     await page.locator('[data-decision] .grounds').click();

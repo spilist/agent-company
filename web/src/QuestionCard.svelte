@@ -1,44 +1,44 @@
 <script lang="ts">
   import DecisionSubject from './DecisionSubject.svelte';
-  import { onMount, tick } from 'svelte';
-  import AnswerInput from './AnswerInput.svelte';
+  import { tick } from 'svelte';
+  import { shiftConversation, syncConversationLayout } from './reading.ts';
+  import { answerTarget } from './answer-target.svelte.ts';
+  import { answerKey, readable, uploads } from './drafts.svelte.ts';
+  import { SteadyChoices } from './steady.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
   import Notice from './Notice.svelte';
-  import { attachments, actorName, hasGrounds, type ImageRef, type Listing, type Question, type Submit, type Target } from './workspace.ts';
-  // `answer` is given where this card is only read: the choices show, and answering opens the conversation.
-  let { root, reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
-  let answer = $state('');
-  let composing = $state('');
-  let draft = $state('');
-  let answerInput = $state<AnswerInput>();
-  let images = $state<ImageRef[]>([]);
-  let uploading = $state(false);
-  let uploadTotal = $state(0), uploadIndex = $state(0);
-  let problem = $state('');
-  let lastQuestion: string | undefined;
-  $effect(() => {
-    if (lastQuestion !== undefined && question.id !== lastQuestion) problem = '';
-    lastQuestion = question.id;
-  });
-  let input = $state<HTMLInputElement>();
-  let loaded = $state(false);
+  import { actorName, hasGrounds, type Listing, type Question, type Target } from './workspace.ts';
+  let { root, reading, data, question, disabled, visit, loadImage, loadEvidence, choose, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; choose?: (option: string) => Promise<boolean>; question: Question; disabled: boolean; visit: (target: Target) => void; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
+  const answers = answerTarget();
+  let problem = $state(''), looked = $state(0);
+  const id = $derived(question.id), choices = new SteadyChoices(() => id);
+  $effect(() => { void id; void disabled; choices.restart(); });
+  $effect(() => { if (answers?.settling) choices.restart(); });
   let card: HTMLElement;
-  const id = $derived(question.id);
+  let options = $state<HTMLElement>();
+  let pinned = $state(false);
+  const typing = $derived(!!answers?.typing && answers.id === question.id);
+  $effect(() => {
+    if (!typing) return;
+    const frame = requestAnimationFrame(() => {
+      const box = options?.closest('.pane-body');
+      if (!options || !box) return;
+      syncConversationLayout(box);
+      const view = box.getBoundingClientRect(), row = options.getBoundingClientRect();
+      if (row.height > view.height) return;
+      const hidden = row.bottom > view.bottom ? row.bottom - view.bottom : Math.min(0, row.top - view.top);
+      if (hidden) shiftConversation(box, Math.sign(hidden) * Math.ceil(Math.abs(hidden)));
+      syncConversationLayout(box);
+      pinned = row.height <= view.height / 2;
+    });
+    return () => { cancelAnimationFrame(frame); pinned = false; };
+  });
   let showGrounds = $state(false);
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
-  const imageKey = $derived(`ac.answer.images.${data.actor}.${question.id}`);
-  onMount(() => {
-    answer = localStorage.getItem(`ac.answer.${question.id}`) ?? '';
-    images = JSON.parse(localStorage.getItem(imageKey) ?? '[]');
-    loaded = true;
-  });
-  $effect(() => {
-    if (!loaded) return;
-    if (images.length && !question.answer) localStorage.setItem(imageKey, JSON.stringify(images));
-    else localStorage.removeItem(imageKey);
-  });
+  const adding = $derived(uploads.get(answerKey(question.id)));
+  const saved = () => { const kept = readable(answerKey(question.id), data.actor); return !kept || kept.body || kept.images.length || kept.lost; };
   $effect(() => {
     if (reading?.id !== id) return;
     showGrounds = true;
@@ -47,6 +47,8 @@
       if (!message) return;
       message.tabIndex = -1;
       message.focus({ preventScroll: true });
+      const box = message.closest('.pane-body');
+      if (box) syncConversationLayout(box);
       message.scrollIntoView({ block: 'start' });
     });
   });
@@ -54,48 +56,21 @@
   function fetchTable() { if (table) return; tableFailed = false; loadEvidence(`${question.id}/table`).then(html => { table = html; }).catch(() => { tableFailed = true; }); }
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
-  $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
-  async function respond(body: string) {
+  const kept = $derived.by(() => { void looked; return !!adding || saved(); });
+  async function pick(option: string) {
+    looked++; if (kept) return;
     problem = '';
-    if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body, ...attachments(images) })) { if (answer === body) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); } images = []; }
-    else {
-      const fresh = data.questions.find(q => q.id === question.id);
-      problem = fresh?.state === 'stale' ? 'This question\'s premise changed; open the conversation and wait for the new question.'
-        : 'The workspace refused it; read the current conversation before trying again.';
-    }
-  }
-  async function respondWithSelection(option: string) {
-    answerInput?.flush();
-    const opinion = answer.trim();
-    const body = opinion ? `${option}\n\n${opinion}` : option;
-    await respond(body);
-  }
-  const cannotPost = $derived(disabled || uploading || (!answer.trim() && !composing && !images.length));
-  async function postComment(opinionOnly: boolean) {
-    problem = '';
-    answerInput?.flush();
-    const submitted = answer;
-    const attached = images;
-    const opinion = submitted.trim();
-    if (!opinion && !images.length) return;
-    if (await send({ operation: 'comment', opinion_only: opinionOnly, thread: question.thread, body: opinion, ...attachments(attached) })) {
-      if (answer === submitted && !composing) {
-        answerInput?.hide();
-        answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, '');
-      }
-      images = images.filter(image => !attached.includes(image));
-    }
+    if (!await choose!(option)) { problem = 'This answer is not confirmed. The notice above says why.'; }
   }
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
-  async function attach(files: File[]) {
-    uploading = true; problem = ''; uploadTotal = files.length; uploadIndex = 0;
-    try { for (const file of files) { uploadIndex += 1; if (images.length >= 8) throw new Error('An answer can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
-    catch (e) { problem = e instanceof Error ? e.message : String(e); }
-    finally { uploading = false; uploadTotal = 0; uploadIndex = 0; }
-  }
-  function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
-<section bind:this={card!} class="question board-card" data-state={question.state} aria-label="Decision in this conversation">
+{#snippet offered(off: boolean, take: (option: string) => void)}
+  <div class="offered" class:pinned bind:this={options} {@attach choices.watch}>
+    <Notice id="question-early-press" class="question-early-press">{choices.early ? 'The page just moved. Choose again.' : ''}</Notice>
+    <div class="options" role="group" aria-label="Choices">{#each question.options as option}<button type="button" disabled={off} onfocus={() => choices.focus(option)} onkeydown={e => choices.key(e)} onpointerdown={() => choices.down(option)} onpointercancel={() => choices.cancel()} onclick={() => { if (choices.chosen(option)) take(option); }}>{option}</button>{/each}</div>
+  </div>
+{/snippet}
+<section bind:this={card!} class="question" class:board-card={!elsewhere} class:inplace={!!elsewhere} data-state={question.state} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
     {#if question.recognition}
       <p class="prose">{actorName(data, question.recognition.actor)} recorded the commander's comment as <strong>{question.recognition.choice}</strong>.</p>
@@ -106,14 +81,14 @@
     <p class="prose reason">{question.withdrawal.reason}</p>
   {:else if question.state === 'superseded'}
     <p class="muted">{replacement ? actorName(data, replacement.actor) : 'The asker'} replaced this decision{replacement?.thread === question.thread ? ' with a later question in this conversation' : ' in a later conversation'}.</p>
-  {:else if question.state === 'stale'}<Notice id="question-stale" class="question-stale-line">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</Notice>{#if problem}<Notice id="question-problem" class="question-stale-line">{problem}</Notice>{/if}
+  {:else if question.state === 'stale'}<Notice id="question-stale" class="question-stale-line">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</Notice>
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
   <DecisionSubject {root} {data} {question} />
   {#if question.rule_changes_html}<section class="rule-changes" aria-label="Changed rule rows">{#if question.rule_changes_html.includes('<table')}<h3>Rule changes reported by the worker</h3>{/if}<div class="rule-changes-html">{@html question.rule_changes_html}{#if question.rule_table}<details ontoggle={event => { if (event.currentTarget.open) fetchTable(); }}><summary>Whole table</summary>{#if tableFailed}<Notice id="question-evidence-unavailable" class="muted">Evidence unavailable. <button type="button" onclick={fetchTable}>Retry</button></Notice>{:else}{@html table}{/if}</details>{/if}</div></section>{/if}
   {#if hasGrounds(question)}
-    <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
-    {#if showGrounds}
+    {#if !elsewhere}<button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>{/if}
+    {#if showGrounds || elsewhere}
       <div class="grounds">
         {#if question.evidence_present}
           {#if evidence}<p class="muted">Static evidence page — scripts never run.</p><iframe class="evidence-frame" title="Decision evidence" sandbox="" loading="lazy" srcdoc={evidence}></iframe>
@@ -129,33 +104,25 @@
     {/if}
   {/if}
   {#if question.state === 'yours'}
-    <p class="eyebrow">YOUR DECISION</p>
     {#if elsewhere}
-    {#if answer || images.length}<Notice id="question-saved-answer" class="question-saved-answer">Your saved answer is waiting in the conversation.</Notice>{/if}
-    <ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>
+    {#if kept}<Notice id="question-saved-answer" class="question-saved-answer">Your saved answer is waiting in the conversation.</Notice>{/if}
+    {#if choose && !kept}{@render offered(disabled, option => void pick(option))}
+    {:else}<ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>{/if}
+    {#if problem}<Notice id="question-problem" class="question-stale-line">{problem}</Notice>{/if}
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}
+    {@render offered(disabled || !!adding?.total, option => void answers?.answer(option, question))}
     <p class="muted">Answers close this decision. Main reviews comments. Notes keep it open.</p>
-    <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respondWithSelection(option)}>{option}</button>{/each}</div>
-    <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}>
-      <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft placeholder="Your opinion (optional)" onpaste={paste}>
-        {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}<Notice id="image-unavailable-inline" tag="span" class="muted">Image unavailable</Notice>{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}>×</button></span>{/each}</div>{/if}
-        <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
-        <div class="actions">{#if uploading}<Notice id="composer-uploading" tag="span" class="question-uploading">Uploading image {uploadIndex} of {uploadTotal}…</Notice>{/if}<button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{#if uploading}…{:else}+<span> Image</span>{/if}</button>
-          <button type="button" class="opinion" disabled={cannotPost} onclick={() => void postComment(true)}>Note only</button>
-          {#if !images.length}<button type="button" disabled={cannotPost} onclick={() => void postComment(false)}>Comment</button>{/if}
-          <button type="submit" aria-label="Send answer ↗" disabled={cannotPost}>Answer ↗</button>
-        </div>{#if problem}<Notice id="question-problem" class="question-stale-line">{problem}</Notice>{/if}
-      </AnswerInput>
-    </form>
+    {#if adding?.total && answers?.id !== question.id}<Notice id="composer-uploading" class="muted">The choices wait for the image on your answer: uploading {adding.index} of {adding.total}…</Notice>{/if}
     {/if}
   {/if}
   {#if question.affects.length}<p class="muted">One shared choice affects {question.affects.length} related {question.affects.length === 1 ? 'responsibility' : 'responsibilities'}.</p><TargetLinks {data} targets={question.affects} {visit} label="Affected responsibilities" />{/if}
 </section>
 <style>
   .reason { overflow-wrap: anywhere; white-space: pre-wrap; }
-  input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: var(--g0); }.thumb img { width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: var(--g6); }form button { justify-self: end; font-size: var(--fs-body); }form button[type=submit]:enabled { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.offered { position: relative; }.offered.pinned { position: sticky; bottom: 0; z-index: 1; background: var(--row); }.offered :global(.question-early-press) { position: absolute; bottom: 100%; left: 0; z-index: 2; margin: 0; padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); }.offered :global(.question-early-press:empty) { padding: 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   .choices { margin: var(--g3) 0; padding-left: var(--g7); font-size: var(--fs-read); line-height: 1.6; overflow-wrap: anywhere; }
+  .question.inplace { padding: 0; border: 0; min-width: 0; }.inplace .grounds { margin-top: 0; }.inplace .offered { position: sticky; bottom: var(--request-height, 0px); z-index: 1; background: var(--row); border-top: 1px solid var(--line); }.inplace .options { max-height: 45vh; overflow-y: auto; margin: 0; padding: var(--g3) 0; }
   .elsewhere { min-height: var(--tap); padding: var(--g2) var(--g5); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg); }
   :global(.question-saved-answer) { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }
   .grounds-toggle { margin-top: var(--g4); font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
@@ -164,7 +131,7 @@
   .grounds-html :global(table) { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
   .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
   .grounds-html :global(pre) { max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
-  .rule-changes { margin-block: var(--g5); overflow-wrap: anywhere; }
+  .rule-changes { margin-block: var(--g3); overflow-wrap: anywhere; }
   .rule-changes-html :global(strong) { background: var(--row); }
   .rule-changes h3 { margin: 0 0 var(--g3); font-size: var(--fs-body); }
   .rule-changes-html { max-width: 100%; min-width: 0; }
@@ -177,19 +144,11 @@
   .rule-changes-html :global(th):nth-child(4), .rule-changes-html :global(td):nth-child(4) { width: var(--width-rule-name); }
   .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
-  .attach { margin-right: auto; }
-  :global(.question-uploading) { margin-right: auto; font-size: var(--fs-ui); color: var(--fg-muted); }
-  .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
   @media (max-width: 650px), (pointer: coarse) {
     .question.board-card { padding: var(--g2) 0 var(--g2) var(--g3); border-top: 0; border-right: 0; border-bottom: 0; border-left-width: 3px; border-radius: 0; }
     .grounds { margin-top: var(--g3); padding: var(--g2) 0; border-left: 0; background: transparent; }
     .grounds-html :global(blockquote) { margin: var(--g2) 0; border-inline-start: 2px solid var(--line-strong); padding-inline-start: var(--g7); }
     .grounds-html :global(ol), .grounds-html :global(ul) { padding-inline-start: var(--g6); margin-block: var(--g2); }
-    .attach { min-width: var(--tap); font-size: var(--fs-title); }
-    .attach span { display: none; }
-    .question:has(:global(.keyboard-open)) form { gap: var(--g1); }
-    .actions { gap: var(--g1); }
-    .actions button { padding-inline: var(--g1); }
-    .options button, form button, .grounds-toggle { min-height: var(--tap); }
+    .options button, .grounds-toggle { min-height: var(--tap); }
   }
 </style>

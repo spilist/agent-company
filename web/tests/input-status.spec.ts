@@ -47,16 +47,16 @@ test('latest input updates on both surfaces and does not inherit another attempt
     const status = (await note.getByLabel('Latest input delivery').textContent()) ?? '';
     expect(status.trim()).toBe('Latest message: Not delivered: the refusal could not be taken back (database is locked)');
     attempt.seen_at = new Date().toISOString();
-    await update('Seen by fixture-codex');
+    await update('Seen by Codex worker');
     thread.session = 'fixture-claude'; message.body = 'Reassigned receiver';
     await update('Waiting to deliver');
     thread.session = 'fixture-codex'; message.body = 'Restored receiver';
-    await update('Seen by fixture-codex');
+    await update('Seen by Codex worker');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new message with unknown receipt');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await check('Message receipt unknown');
-    await expect(note.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by fixture-codex');
+    await expect(note.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by Codex worker');
     await page.reload();
     await check('Message receipt unknown');
   } finally { await f.close(); }
@@ -74,10 +74,10 @@ test('the real controller changes the visible message state without navigation',
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Not delivered: AC_OVERLORD is not set');
     await f.read('fixture-codex', (await f.state()).comments.find(c => c.thread === thread)!);
-    await check('Seen by fixture-codex');
+    await check('Seen by main');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separately posted reply' });
     await expect(pane.getByText('A separately posted reply')).toBeVisible();
-    await check('Seen by fixture-codex');
+    await check('Seen by main');
   } finally { await f.close(); }
 });
 
@@ -90,12 +90,12 @@ test('main relief retains the actual receipt and shows who still owes a reply', 
     const message = (await f.state()).comments.find(c => c.thread === thread)!;
     await f.read('fixture-codex', message);
     const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
-    await expectUpdate(status, 'Seen by fixture-codex');
+    await expectUpdate(status, 'Seen by main');
     await f.apply('fixture-claude', { operation: 'bind', commission: (await f.state()).commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
     await expectUpdate(status, 'Previous main receipt · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
     await original.getByLabel('Message options').click();
-    await expect(original.getByText('Recorded for fixture-codex')).toBeVisible();
+    await expect(original.getByText('Recorded for former main')).toBeVisible();
     await original.getByLabel('Message options').click();
     await f.apply('fixture-claude', { operation: 'comment', thread, body: 'The successor has replied.' });
     await wake(page);
@@ -125,13 +125,13 @@ test('a prior unobserved send keeps its uncertainty and the reply obligation', a
     await expectUpdate(status, 'Previous main · Sent, not yet seen · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
     await original.getByLabel('Message options').click();
-    await expect(original.getByText('Recorded for fixture-claude')).toBeVisible();
+    await expect(original.getByText('Recorded for Claude worker')).toBeVisible();
     await original.getByLabel('Message options').click();
     attempt.problem = 'overlord answered 500';
     await expectUpdate(status, 'Sent, not yet seen · overlord answered 500 · reply due');
     attempt.seen_at = new Date().toISOString();
     prior.evidence = 'seen';
-    await expectUpdate(status, 'Previous main · Seen by fixture-claude · reply due');
+    await expectUpdate(status, 'Previous main · Seen by Claude worker · reply due');
     attempt.seen_at = null; attempt.hook = true; prior.evidence = 'hook';
     await expectUpdate(status, "Handed to the agent's hook at");
   } finally { await f.close(); }
@@ -178,13 +178,13 @@ test('lost response keeps the prior message status even after the new message ap
     const earlier = (await f.state()).comments.find(c => c.thread === thread)!;
     await f.read('fixture-codex', earlier);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    await expect(pane.getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');
+    await expect(pane.getByLabel('Latest input delivery')).toContainText('Seen by main');
     await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Committed with lost receipt');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(pane.getByText('Committed with lost receipt')).toBeVisible();
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Message receipt unknown');
-    await expect(pane.getByRole('article').filter({ hasText: 'Earlier input' }).getByLabel('Message delivery')).toContainText('Seen by fixture-codex');
+    await expect(pane.getByRole('article').filter({ hasText: 'Earlier input' }).getByLabel('Message delivery')).toContainText('Seen by main');
   } finally { await f.close(); }
 });
 
@@ -282,7 +282,7 @@ test('a new comment on accepted work is tracked separately from completion', asy
     const check = async (label: string) => { await expect(card.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
     await check('Not delivered: AC_OVERLORD is not set');
     await f.read('fixture-codex', (await f.state()).comments.at(-1)!);
-    await check('Seen by fixture-codex');
+    await check('Seen by main');
     await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A separate answer to the new question' });
     await expect(pane.getByText('A separate answer to the new question')).toBeVisible();
     // The answer is read while the completed conversation is open, so it refolds without changing completion.
@@ -315,7 +315,7 @@ test('a decision shows main and owner delivery independently beside the answer o
     const mine = page.getByRole('article', { name: 'Message from You', exact: true });
     const receipt = mine.filter({ hasText: answer.body }).getByLabel('Latest input delivery');
     await expectUpdate(receipt, 'Main · Waiting: the receiver is not idle · working');
-    await expect(receipt).toContainText('Seen by fixture-claude');
+    await expect(receipt).toContainText('Seen by Claude worker');
     await expect(mine.filter({ hasText: 'Owner only' })).not.toContainText('working');
     receiver.receiver = 'unanswered'; receiver.label = 'Waiting: overlord did not answer'; receiver.detail = '';
     await expectUpdate(receipt, 'overlord did not answer');
@@ -332,7 +332,7 @@ test('a decision shows main and owner delivery independently beside the answer o
     await page.screenshot({ path: info.outputPath('waiting.png') });
     view.delivery.pending = [];
     view.delivery.attempts.push({ id: 'sent', thread: id, session: main, provider_session: 'provider', generation: 1, messages, sent_at: now, seen_at: now });
-    await expectUpdate(receipt, 'Seen by fixture-codex');
+    await expectUpdate(receipt, 'Seen by main');
     await expect(receipt).not.toContainText('input is not clear');
     await page.screenshot({ path: info.outputPath('recovered.png') });
   } finally { await f.close(); }

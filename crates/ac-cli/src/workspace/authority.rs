@@ -1,6 +1,7 @@
 use super::{Result, generated, types::*};
 use crate::journal;
 use rusqlite::{Connection, params};
+use std::path::Path;
 
 pub(crate) fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let Some(capability) = generated::action_capability(request.command.action()) else {
@@ -52,6 +53,46 @@ fn matches(grant: &GrantView, actor: &str, target: Option<&str>, capability: Cap
         grant.grant.capabilities.contains(&capability),
         grant.revoked_at.is_some(),
     )
+}
+
+fn stands_in(granted: &[GrantView], bound: &[CommissionView], actor: &str) -> bool {
+    let named = |capabilities: &[Capability]| capabilities.contains(&Capability::StandIn);
+    actor != "commander"
+        && (granted
+            .iter()
+            .any(|g| g.grant.session == actor && named(&g.grant.capabilities))
+            || bound.iter().any(|c| {
+                c.commission.sessions.iter().any(|s| s == actor)
+                    && named(&c.commission.capabilities)
+            }))
+}
+
+pub fn barred(db: &Connection, actor: &str) -> Result<bool> {
+    let granted = views(db, "WHERE document LIKE '%\"stand_in\"%'")?;
+    Ok(stands_in(&granted, &super::lifecycle::all(db)?, actor))
+}
+
+pub const SHUT: &str = "This session was given `stand_in` by a newer build. This build cannot keep that lock, so it serves the session nothing";
+
+pub fn shut(root: &Path, actor: &str) -> Result<bool> {
+    if matches!(actor, "commander" | "administration") {
+        return Ok(false);
+    }
+    barred(
+        &crate::storage::read_database(&root.join("journal.sqlite3"))?,
+        actor,
+    )
+}
+
+pub fn registered(db: &Connection, name: &str) -> bool {
+    super::store::load_session(db, name).is_ok() && matches!(barred(db, name), Ok(false))
+}
+
+pub fn refuse_stand_in(capabilities: &[Capability]) -> Result<()> {
+    if capabilities.contains(&Capability::StandIn) {
+        return Err("This build has no officer stand-in and cannot grant `stand_in`".into());
+    }
+    Ok(())
 }
 
 pub fn acting(request: &Request, registered: &dyn Fn(&str) -> bool) -> Result<()> {
@@ -118,6 +159,9 @@ pub(super) fn any_work(db: &Connection, actor: &str) -> Result<bool> {
             Scope::Target { key } => Some(key),
         }
     }
+    if barred(db, actor)? {
+        return Ok(false);
+    }
     Ok(grants(db)?
         .iter()
         .any(|g| matches(g, actor, target(&g.grant.scope), Capability::Work))
@@ -141,13 +185,14 @@ pub(super) fn may(
 ) -> bool {
     let key = format!("task:{task}");
     let target = Some(key.as_str());
+    let commissioned =
+        |c: &CommissionView| super::lifecycle::matches(c, actor, target, capability, c.generation);
     actor == "commander"
-        || bound
-            .iter()
-            .any(|c| super::lifecycle::matches(c, actor, target, capability, c.generation))
-        || granted
-            .iter()
-            .any(|g| matches(g, actor, target, capability))
+        || !stands_in(granted, bound, actor)
+            && (bound.iter().any(commissioned)
+                || granted
+                    .iter()
+                    .any(|g| matches(g, actor, target, capability)))
 }
 
 pub fn find(
@@ -158,6 +203,9 @@ pub fn find(
 ) -> Result<Option<Authority>> {
     if actor == "commander" {
         return Ok(Some(Authority::Commander));
+    }
+    if barred(db, actor)? {
+        return Ok(None);
     }
     if let Some(c) = super::lifecycle::all(db)?
         .iter()
@@ -183,6 +231,9 @@ pub fn valid(
     target: &str,
     capability: Capability,
 ) -> Result<bool> {
+    if barred(db, actor)? {
+        return Ok(false);
+    }
     match authority {
         Authority::Commander => Ok(actor == "commander"),
         Authority::Grant { id } => Ok(grants(db)?
@@ -233,6 +284,7 @@ pub fn execute(
             if capabilities.is_empty() {
                 return Err("A grant must name its capabilities".into());
             }
+            refuse_stand_in(capabilities)?;
             validate_scope(db, scope)?;
             journal::intent::preserved(db, root, source)?;
             let grant = Grant {

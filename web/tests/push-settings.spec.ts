@@ -701,6 +701,7 @@ test.describe('push notification open', () => {
       await expect.poll(() => reads).toBe(1);
       const field = pane.getByRole('textbox', { name: 'Message', exact: true });
       await field.fill('Confirm during prepare');
+      await page.clock.runFor(600); // The input rests half a second before a press sends.
       const sent = page.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().method() === 'POST');
       await pane.getByRole('button', { name: 'Send', exact: true }).click();
       await sent;
