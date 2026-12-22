@@ -161,12 +161,13 @@ fn project(
         .transpose()?;
     let all_asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = brief::possible_answers(tx, viewer, &journal, &every, all_asked)?;
+    let starts = worker::holdings::starts(root, &journal);
     let mut goals = board::goals(
         &journal,
         &every,
         all_asked,
         repositories::placement::current(tx)?,
-        worker::holdings::starts(root, &journal),
+        starts.clone(),
         &mains,
     );
     let wip = wip::view(tx, &goals)?;
@@ -198,7 +199,17 @@ fn project(
     let promises = promises::project(tx, &threads)?;
     measured(Phase::Board);
     let mut history = match kind {
-        SnapshotKind::First => None,
+        SnapshotKind::First => {
+            if comments.iter().any(|c| {
+                c.id.starts_with("mcp-") && c.body.starts_with(crate::workspace::mcp::GOAL_LABEL)
+            }) {
+                let mut history = history::look(tx, session)?;
+                history.owed_replies.retain(|r| r.goal_proposal.is_some());
+                Some(history)
+            } else {
+                None
+            }
+        }
         SnapshotKind::Look => Some(history::look(tx, session)?),
         SnapshotKind::Full => {
             let sources = task_view::history_sources(&interpretations, task);
@@ -273,6 +284,8 @@ fn project(
             (&threads, &frames),
         )?;
     }
+    let uncovered =
+        worker::next::uncovered(tx, &journal, &goals, (&every, all_asked), &mains, viewer)?;
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
@@ -306,6 +319,16 @@ fn project(
         )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
+    let uncovered = uncovered.filter(|open| journal.missions.iter().any(|m| m.id == open.mission));
+    let next = worker::next::project(
+        tx,
+        &journal,
+        &goals,
+        (&every, all_asked),
+        &perf,
+        &reviewers,
+        uncovered.as_ref(),
+    )?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
@@ -328,6 +351,7 @@ fn project(
     let seat = {
         let status = worker::seat::status(root, tx);
         SeatStatus {
+            automatic_queue: crate::workspace::landing::serial::enabled(),
             machines: worker::machines::project(root, &journal, &sessions, &status),
             enabled: status.enabled,
             skip: status.seat.entries().to_vec(),
@@ -341,7 +365,7 @@ fn project(
         SnapshotKind::Look => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
     };
-    let home = board::home(
+    let mut home = board::home(
         &goals,
         &threads,
         &promises,
@@ -351,6 +375,17 @@ fn project(
         &wip,
         installed.as_ref(),
     );
+    if session.is_none() && viewer == Some("commander") {
+        let asked_all = conversation::questions(tx, &every, None)?;
+        schedule::goal_check::read(
+            tx,
+            &journal,
+            &mut home.goals,
+            (&every, &asked_all),
+            starts,
+            rev,
+        )?;
+    }
     let counts = observed
         .devices
         .as_ref()
@@ -375,11 +410,13 @@ fn project(
         decisions,
         interpretations,
         goals,
+        next,
+        uncovered,
         boards,
         links,
         repositories,
         stats,
-        schedules: schedule::project(tx)?,
+        schedules: schedule::project(tx, session.is_none() && viewer == Some("commander"))?,
         journal,
         sessions,
         threads,
@@ -427,6 +464,7 @@ fn tag(
     let conditions = serde_json::to_string(&observed.conditions)?;
     let count = serde_json::to_string(&observed.occurrences)?;
     let overdue = promises::overdue_tag(tx)?;
+    let late = schedule::goal_check::reading_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
     let archive = history::terminal::stamps(root);
@@ -447,7 +485,7 @@ fn tag(
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{late}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }

@@ -216,6 +216,12 @@ pub fn status(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
     let mut state = serde_json::json!({"status":status, "unit":unit, "commit":commit});
     if failed && status == "failed" {
         state["result"] = field("Result=").unwrap_or("").into();
+        if let Some(code) = field("ExecMainStatus=")
+            .and_then(|code| code.parse::<u8>().ok())
+            .filter(|code| *code != 0)
+        {
+            state["exit"] = code.into();
+        }
         if let Some(id) = field("InvocationID=").filter(valid_id) {
             state["invocation"] = id.into();
         }
@@ -236,7 +242,11 @@ fn summary(line: &str) -> Option<String> {
         | "formal verification"
         | "cargo build"
         | "npm run workspace"
-        | "workspace upgrade" => (),
+        | "workspace upgrade"
+        | "upgrade checks"
+        | "clear upgrade stage"
+        | "upgrade install"
+        | "upgrade cleanup" => (),
         _ => return None,
     }
     let kind = match kind {
@@ -256,7 +266,7 @@ fn summary(line: &str) -> Option<String> {
     ))
 }
 
-fn cause(store: &Path, invocation: &str) -> String {
+fn cause(store: &Path, invocation: &str, exit: Option<u8>) -> String {
     use std::io::Read;
     let path = store
         .join("runtime")
@@ -273,16 +283,20 @@ fn cause(store: &Path, invocation: &str) -> String {
                 .take(2),
         );
     }
-    let detail = if steps.is_empty() {
-        "step and exit status unavailable".into()
-    } else {
-        steps.join(", ")
+    let detail = match exit {
+        _ if !steps.is_empty() => steps.join(", "),
+        Some(code) => format!("step unavailable (the unit exited with status {code})"),
+        None => "step and exit status unavailable".into(),
     };
     format!("{detail}. Read journalctl --user _SYSTEMD_INVOCATION_ID={invocation}")
 }
 
 fn valid_id(id: &&str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn exit_code(value: &serde_json::Value) -> Option<u8> {
+    value["exit"].as_u64()?.try_into().ok()
 }
 
 const REQUESTS: u64 = 3;
@@ -301,7 +315,7 @@ pub fn supervise(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
         state["status"] = "held".into();
         return Ok(state);
     };
-    state["cause"] = cause(store, &invocation).into();
+    state["cause"] = cause(store, &invocation, exit_code(&state)).into();
     let index = match rows.iter().position(|row| row["invocation"] == invocation) {
         Some(index) => index,
         None if rows.len() >= RETRIES => {
@@ -309,7 +323,9 @@ pub fn supervise(store: &Path, systemctl: &Path) -> Result<serde_json::Value> {
             return Ok(state);
         }
         None => {
-            rows.push(serde_json::json!({"invocation":invocation, "requests":0}));
+            rows.push(
+                serde_json::json!({"invocation":invocation, "requests":0, "exit":state["exit"]}),
+            );
             rows.len() - 1
         }
     };
@@ -351,7 +367,7 @@ pub(super) fn notices(
     let (record, _, _) = reservation(store)?;
     let mut notices = Vec::new();
     if let Some(invocation) = record["retries"][0]["invocation"].as_str().filter(valid_id) {
-        let cause = cause(store, invocation);
+        let cause = cause(store, invocation, exit_code(&record["retries"][0]));
         notices.push(serde_json::json!({"key":key("failed"),"text":format!(
             "Automatic install of {sha} for report {} failed (unit {unit}, run {invocation}): {cause}. The queue reruns the same merge for up to {RETRIES} failed runs and posts again only if it stays held. Do not start a manual install while a rerun runs.",
             work.report)}));

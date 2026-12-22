@@ -1,5 +1,8 @@
 A newly relieved main can launch, follow, merge and install a task in `spilist/agent-company` from the primary checkout.
-By default the worker publishes its own pull request.
+For public ac work, read the controller’s `seat.automatic_queue` in the task view.
+With `true` the queue owns the PR. With `false` the worker publishes its own PR.
+If the field is missing or invalid, keep the commit local and report with `ac:outside-queue` for main to confirm the route unless main explicitly directed a queue handoff for this task.
+Local queue settings cannot establish the controller’s choice.
 Use one main and one checkout for all merges and installations, including after relief.
 The [automatic queue](#automatic-queue-handoff) is off by default.
 
@@ -83,10 +86,10 @@ For friction first seen after reporting, the author or main adds the same kind o
 
 ## Automatic queue handoff
 
-Use only with an explicit queue prompt for a public ac change.
+Use only for a public ac change when the task view shows `seat.automatic_queue` true or main explicitly directs this handoff for an unknown route.
 Workers still use a local [handoff branch](#worker-publication), a public identity, the full gate, both critiques and the privacy inspection under **Worker publication**.
 Run `git fetch origin main` and `cargo run --quiet --locked -- docs public "$(git rev-parse HEAD)"`.
-A gate-failed ac report shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. Pull requests, merge and external review remain with the queue.
+A gate-failed ac report with one `ac:queue` row shows `Gate failed · not queued` on its Board row with the observation, and the supervisor posts one main repair comment per task and commit asking for a same-tree verification rerun; the unchanged resume loop restarts the worker from that trigger, capped at one automatic retry per commit. Before reporting, the worker pushes only its handoff branch so another machine can continue the commit after rejection or reassignment; the queue and resumed workers fetch missing commits from those branches. A failed integration Verify run first reruns its failed jobs once on the same tree; the queue remembers the run and attempt it asked for, waits while CI still shows that attempt and never asks twice, even after an error, gives a rebuilt integration its own rerun, counts a rerun unseen after half an hour as spent, and posts the repair only then, saying what became of the rerun. A repair that no worker resumes within five minutes reopens the task for any member: the supervisor returns its conversation to main and records main's rejection naming the request and the checkpoint commit. Pull requests, merge and external review remain with the queue.
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the integration push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
@@ -101,7 +104,22 @@ Explain how to exercise them and supply the relevant evidence on the task.
 When uncertain use `decision`.
 `decision` asks for a recorded choice. Main makes it or asks the commander, as under [Who decides](#who-decides). Report and stop; do not wait for the commander.
 Never include the row for private work or when publication is forbidden.
-A report without this handoff stays outside the queue, including PRs opened before activation.
+A recorded report without this handoff stays outside the queue, including PRs opened before activation.
+While the queue is enabled, the server refuses an ac report with a passing gate and a full commit that has neither a valid row nor exactly one `{"reference":"ac:outside-queue","observation":"<why>"}` row; nothing is recorded, the take stays open and the corrected request can reuse its key.
+Use the `ac:outside-queue` row for intended manual, private or unapproved delivery, never both rows; a report with both is refused whether or not the queue is enabled.
+The receipt's `result.handoff.status` says `handoff_recorded`, `outside_queue`, `not_queued` or `not_applicable`.
+Main's report notice names the same state before the summary.
+For every `not_queued` report, read `result.handoff.next` or the same instruction in the notice.
+A report with a commit whose gate is omitted or unrun and that has no handoff row requires main to return the task for verification and resubmission.
+A report without a commit and without an `ac:queue` row, such as a [workspace delivery](#workspace-delivery), is `not_applicable` or keeps its declared `outside_queue` hold and asks for no verification; main returns it only if the task required a repository change.
+An `ac:queue` row without a commit is `not_queued`.
+For a failed gate with a commit and a single queue row, check for the same-commit retry before returning the task.
+An unpassed report with a commit and one `ac:outside-queue` row keeps the declared reason and adds `unpassed` and `next`.
+Main can return the task or decide manual delivery while respecting the hold.
+With duplicate `ac:queue` rows, an unpassed report is accepted as `not_queued`. The receipt and notice name both problems and explain that main must return the task for correction because automatic retry requires a single row.
+A recorded handoff is not yet a queue result; follow the task for it.
+If an authorized handoff was missed, the consumer can return the current report with the specific gap and request fresh verification from its checkpoint.
+A later comment cannot enroll an existing report.
 
 ### Enable for the first run
 
@@ -214,7 +232,7 @@ Keep the original merge hold in place.
 The installer reservation records the receipt used for launch, so later replies cannot change the installation evidence or trigger another launch.
 Watch Verify on the actual merge and then `$STORE/landing-install.json` for the unit name.
 Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
-When the unit fails, the queue reports it as failed and posts one notice on the task with the failing step, its exit status and a fixed word for the kind of failure (missing file, permission, disk, memory, network) when known; the diagnostic text itself stays on the host.
+When the unit fails, the queue reports it as failed and posts one notice on the task with the failing step, its exit status and a fixed word for the kind of failure (missing file, permission, disk, memory, network) when known; the diagnostic text itself stays on the host. A failure outside the installer's child processes names the upgrade phase (checks, clearing the stage, install, cleanup); when no step was recorded, the notice carries the unit's exit status.
 Use the journalctl command in the notice on the install host to read the diagnostic. Raw output and checkout paths stay on that host.
 It starts the same unit again for the same merge, for at most two failed runs.
 Before each start request it records the failed run and the request in the reservation, so a lost reply or a service restart never spends a second rerun on one failure, and a repeated request leaves a rerun that already began alone.
@@ -242,7 +260,7 @@ Use the new head for any required decision.
 Only a Git conflict or outstanding review blocker before reservation uses the existing bounded repair path.
 A conflict can precede creation of a PR.
 When automatic worker resume is enabled, watch for the repair comment and restart from the reported commit.
-Otherwise main rejects with the evidence and full local checkpoint, then starts the replacement worker with the exported queue settings.
+Otherwise the supervisor reopens the task five minutes after the request by main's rejection with the evidence and full checkpoint, and the next member starts from that commit.
 Resolve against current main from that checkpoint, verify and repeat the queue handoff.
 Leave an uncertain merge with main even if a later review blocks it.
 Main investigates failed checks and missing evidence on the integrated PR.
@@ -309,7 +327,7 @@ If refused, preserve workspace content privately, start a clean branch from curr
 Deleting the draft in a subsequent commit leaves the earlier version in history.
 Leave already published history intact and tell main privately about any incident.
 
-For repository changes, every ac worker CLI has permission for its own branch, PR and review replies unless the task explicitly restricts publication.
+For public ac changes with `seat.automatic_queue` false, the worker has permission for its own branch, PR and review replies unless the task restricts publication.
 Main alone merges and installs.
 Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
 Use the checks in `.agents/skills/member/SKILL.md`, a clean handoff branch and a PR description in `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.

@@ -443,6 +443,8 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
         f.registered = true ∧ f.rested = false) := by facts
 
 rust_module rules where
+  emit_fn cronQuiet
+  emit_fn cronCovers
   emit_fn trustAdd
   emit_fn trustRemove
   emit_fn resume

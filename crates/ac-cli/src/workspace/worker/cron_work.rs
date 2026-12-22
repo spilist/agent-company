@@ -45,7 +45,52 @@ pub(super) fn give_back(endpoint: &str, key: &Path, board: &Value) -> Result<(us
     Ok((threads.len() - refused.len(), refused))
 }
 
-pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
+pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Value, Option<Value>) {
+    let mission = &board["uncovered"]["mission"];
+    match super::next_create::open(endpoint, key, board) {
+        Ok(None) => (Value::Null, None),
+        Ok(Some(task)) => match client::json_call(endpoint, key, "state", None) {
+            Ok(after) => (json!({"task": task, "mission": mission}), Some(after)),
+            Err(error) => (
+                json!({"task": task, "mission": mission, "board": error.to_string()}),
+                None,
+            ),
+        },
+        Err(error) => (
+            json!({"mission": mission, "error": error.to_string()}),
+            None,
+        ),
+    }
+}
+
+pub(super) fn sorties(board: &Value) -> Vec<String> {
+    board["journal"]["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|task| task["state"]["phase"] == "running" || task["state"]["phase"] == "waiting")
+        .filter_map(|task| task["current_sortie"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Stopped {
+    pub(super) task: String,
+    pub(super) sortie: String,
+    pub(super) handoff: String,
+    pub(super) fresh: bool,
+}
+
+const PLACED: time::Duration = time::Duration::minutes(20);
+
+fn fresh(taken: &Value, now: time::OffsetDateTime) -> bool {
+    taken
+        .as_str()
+        .and_then(super::super::task_time::timestamp)
+        .is_none_or(|taken| now - taken < PLACED)
+}
+
+pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
     let Some(actor) = board["actor"].as_str() else {
         return Vec::new();
     };
@@ -60,13 +105,10 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
             }
             let id = task["id"].as_str()?;
             let sortie = task["current_sortie"].as_str()?;
-            if !task["sorties"]
+            let taken = task["sorties"]
                 .as_array()?
                 .iter()
-                .any(|s| s["id"] == sortie && s["owner"] == actor)
-            {
-                return None;
-            }
+                .find(|s| s["id"] == sortie && s["owner"] == actor)?;
             let threads: Vec<&str> = board["threads"]
                 .as_array()?
                 .iter()
@@ -91,7 +133,12 @@ pub(super) fn stopped(board: &Value) -> Vec<(String, String)> {
             {
                 return None;
             }
-            Some((id.to_owned(), sortie.to_owned()))
+            Some(Stopped {
+                task: id.to_owned(),
+                sortie: sortie.to_owned(),
+                handoff: super::super::report_commit::handoff_branch(actor, id),
+                fresh: fresh(&taken["recorded_at"], time::OffsetDateTime::now_utc()),
+            })
         })
         .collect()
 }
@@ -126,13 +173,25 @@ mod tests {
             {"id":"w","state":{"phase":"waiting"},"current_sortie":"t","sorties":[{"id":"t","owner":"cron"}]},
             {"id":"other","state":{"phase":"running"},"current_sortie":"u","sorties":[{"id":"u","owner":"other"}]}
         ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"},{"id":"tw","target":{"kind":"task","id":"w"},"session":"cron"}],"comments":[{"thread":"tw","actor":"main","acknowledged_by":["cron"]}]});
-        assert_eq!(stopped(&b), [("r".into(), "s".into())]);
+        let named = |b: &Value| -> Vec<String> {
+            let all = stopped(b).into_iter();
+            all.map(|s| format!("{} {}", s.task, s.sortie)).collect()
+        };
+        assert_eq!(named(&b), ["r s"]);
         b["comments"][0]["acknowledged_by"] = json!([]);
-        assert_eq!(
-            stopped(&b),
-            [("r".into(), "s".into()), ("w".into(), "t".into())]
-        );
+        assert_eq!(named(&b), ["r s", "w t"]);
         b["threads"][0]["session"] = json!("other");
-        assert_eq!(stopped(&b), [("w".into(), "t".into())]);
+        assert_eq!(named(&b), ["w t"]);
+    }
+
+    #[test]
+    fn a_take_stays_fresh_for_twenty_minutes_and_while_its_time_is_unknown() {
+        let now = super::super::super::task_time::timestamp("2026-12-22T01:00:00Z").unwrap();
+        let at = |taken: Value| fresh(&taken, now);
+        assert!(at(json!("2026-12-22T00:40:01Z")));
+        assert!(!at(json!("2026-12-22T00:40:00Z")));
+        assert!(at(json!("2026-12-22T01:05:00Z")));
+        assert!(at(json!("not a time")));
+        assert!(at(Value::Null));
     }
 }

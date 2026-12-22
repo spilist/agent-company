@@ -55,12 +55,9 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
         (first["status"].as_str(), first["retries"].as_u64()),
         (Some("retrying"), Some(1))
     );
-    assert!(
-        first["cause"]
-            .as_str()
-            .unwrap()
-            .contains(&format!("_SYSTEMD_INVOCATION_ID={a}"))
-    );
+    assert!(first["cause"].as_str().unwrap().starts_with(&format!(
+        "step unavailable (the unit exited with status 2). Read journalctl --user _SYSTEMD_INVOCATION_ID={a}"
+    )));
     let path = dir.join("landing-install.json");
     let mut legacy: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     legacy["retries"][0]["cause"] = "token=SYNTHETIC".into();
@@ -115,12 +112,9 @@ fn a_failed_run_is_named_rerun_twice_held_and_released_by_a_manual_install() {
             .unwrap()
             .starts_with("install-failed-")
     );
-    assert!(
-        rows[0]["text"]
-            .as_str()
-            .unwrap()
-            .contains(&format!("run {a}): step and exit status unavailable"))
-    );
+    assert!(rows[0]["text"].as_str().unwrap().contains(&format!(
+        "run {a}): step unavailable (the unit exited with status 2)"
+    )));
     assert!(
         rows[1]["key"]
             .as_str()
@@ -342,7 +336,7 @@ fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
     for size in [512, 513] {
         let prefix = "x".repeat(size - line.len() - 1);
         fs::write(&path, format!("{prefix}\n{line}")).unwrap();
-        let result = cause(dir, &invocation);
+        let result = cause(dir, &invocation, None);
         assert!(!result.contains("token=SYNTHETIC"));
         assert_eq!(
             result.contains("npm ci --ignore-scripts (exit status 1)"),
@@ -354,12 +348,12 @@ fn source_diagnostic_stays_private_and_summary_is_scoped_to_invocation() {
         format!("SYNTHETIC\t2\n{line}formal verification\tunknown\ncargo build\t2"),
     )
     .unwrap();
-    let result = cause(dir, &invocation);
+    let result = cause(dir, &invocation, None);
     assert!(result.starts_with(
         "npm ci --ignore-scripts (exit status 1), formal verification (exit status unavailable)."
     ));
     assert!(!result.contains("SYNTHETIC"));
-    assert!(!cause(dir, &"b".repeat(32)).contains("npm"));
+    assert!(!cause(dir, &"b".repeat(32), None).contains("npm"));
 }
 
 #[test]
@@ -375,7 +369,7 @@ fn failure_kind_separates_the_same_exit_status_without_raw_text() {
     ]
     .map(|kind| {
         fs::write(&path, format!("workspace upgrade\t1\t{kind}\n")).unwrap();
-        cause(dir, &id)
+        cause(dir, &id, None)
     });
     assert!(
         causes[0].contains("workspace upgrade (exit status 1, a file or directory was missing)")
@@ -391,7 +385,7 @@ fn failure_kind_separates_the_same_exit_status_without_raw_text() {
     assert_eq!(causes[5], causes[6]);
     assert!(causes[5].contains("workspace upgrade (exit status 1)."));
     fs::write(&path, "workspace upgrade\t1\t/srv/alice token=SYNTHETIC\n").unwrap();
-    let result = cause(dir, &id);
+    let result = cause(dir, &id, None);
     assert!(!result.contains("alice") && !result.contains("SYNTHETIC"));
     assert!(result.contains("workspace upgrade (exit status 1)."));
 }

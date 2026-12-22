@@ -3,6 +3,7 @@ use std::{
     env, fs, io,
     os::unix::fs::symlink,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
 };
 
 use crate::{Result, git, together, web::npm};
@@ -116,6 +117,8 @@ fn closed_failure_kind(detail: &str) -> &'static str {
     }
 }
 
+static RECORDED: AtomicBool = AtomicBool::new(false);
+
 fn diagnostic(store: &Path, step: &str, code: Option<i32>, detail: &str) {
     use std::sync::Mutex;
     static LOCK: Mutex<()> = Mutex::new(());
@@ -123,6 +126,7 @@ fn diagnostic(store: &Path, step: &str, code: Option<i32>, detail: &str) {
         && id.len() == 32
         && id.bytes().all(|c| c.is_ascii_hexdigit())
     {
+        RECORDED.store(true, Ordering::Relaxed);
         let _guard = LOCK.lock().unwrap();
         let summary = store
             .join("runtime")
@@ -408,6 +412,15 @@ pub fn upgrade() -> Result {
         return run("./install.sh", &[]);
     };
     let store = location("AC_STORE", ".local/share/agent-company")?;
+    let mut step = "upgrade checks";
+    staged(&store, &target, &mut step).inspect_err(|error| {
+        if !RECORDED.load(Ordering::Relaxed) {
+            diagnostic(&store, step, None, &error.to_string());
+        }
+    })
+}
+
+fn staged(store: &Path, target: &str, step: &mut &str) -> Result {
     let pending = store.join("runtime/upgrade-pending");
     let marker = fs::read_to_string(&pending)?;
     let (_, revision) = marker
@@ -426,14 +439,17 @@ pub fn upgrade() -> Result {
     {
         return Err("Upgrade needs a private .tools directory".into());
     }
+    *step = "clear upgrade stage";
     match fs::remove_dir_all(STAGE) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
         _ => (),
     }
     fs::create_dir_all(STAGE)?;
-    let installed = install(&store, revision);
+    *step = "upgrade install";
+    let installed = install(store, revision);
     let cleanup = fs::remove_dir_all(STAGE);
     installed?;
+    *step = "upgrade cleanup";
     cleanup?;
     fs::remove_file(pending)?;
     println!("Installed {revision}");

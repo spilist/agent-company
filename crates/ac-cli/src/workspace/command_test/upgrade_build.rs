@@ -6,7 +6,7 @@ const XTASK: &str = concat!(
     "/../../target/xtask/debug/xtask"
 );
 
-fn fixture(root: &Path) -> Command {
+pub(crate) fn fixture(root: &Path) -> Command {
     let repo = root.join("repo");
     for directory in [
         "web/node_modules",

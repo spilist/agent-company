@@ -321,4 +321,4 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
 }
 
 #[path = "upgrade_build.rs"]
-mod upgrade_build;
+pub(crate) mod upgrade_build;

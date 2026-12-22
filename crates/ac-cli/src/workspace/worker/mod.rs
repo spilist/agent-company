@@ -8,11 +8,16 @@ pub(super) use start_failure::StartFailure;
 
 mod commands;
 mod cron;
+mod cron_limit;
 mod cron_observe;
 mod cron_recovery;
 mod cron_work;
 mod exit_summary;
 pub use commands::{check, run};
+pub(super) fn noted(request: Value) -> Result<Value> {
+    cron_recovery::note(&request)?;
+    Ok(request)
+}
 mod free_check;
 mod fresh;
 pub mod generated;
@@ -23,6 +28,8 @@ mod limit_recovery;
 mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
+pub(crate) mod next;
+mod next_create;
 pub(super) mod outcome;
 mod pi_setup;
 mod reclaim;

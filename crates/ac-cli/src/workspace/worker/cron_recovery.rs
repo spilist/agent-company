@@ -1,7 +1,10 @@
 use super::cron_observe::{Host, Observe};
+use super::cron_work::Stopped;
 use super::{Result, slots};
 use serde_json::{Value, json};
-use std::{fs, path::Path};
+use std::{collections::BTreeSet, fs, path::Path};
+
+pub(super) const TASKS_ENV: &str = "AC_CRON_TASKS";
 
 pub(super) fn lock() -> Result<fs::File> {
     let root = slots::root()?;
@@ -25,6 +28,98 @@ fn marker(tree: &Path) -> Result<std::path::PathBuf> {
 
 pub(super) fn group_file(tree: &Path) -> Result<std::path::PathBuf> {
     Ok(marker(tree)?.with_extension("group"))
+}
+
+pub(super) fn tasks_file(tree: &Path) -> Result<std::path::PathBuf> {
+    Ok(marker(tree)?.with_extension("tasks"))
+}
+
+fn branch(tree: &Path) -> Result<String> {
+    let head = slots::line(tree, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    if head != "HEAD" {
+        return Ok(head);
+    }
+    let git = slots::line(tree, &["rev-parse", "--absolute-git-dir"])?;
+    let launched = fs::metadata(marker(tree)?)?.modified()?;
+    for state in ["rebase-merge", "rebase-apply"] {
+        let path = Path::new(&git).join(state).join("head-name");
+        match fs::read_to_string(&path) {
+            Ok(name) if fs::metadata(&path)?.modified()? >= launched => {
+                return Ok(name.trim().trim_start_matches("refs/heads/").to_owned());
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => (),
+        }
+    }
+    slots::line(tree, &["rev-parse", "--abbrev-ref", "HEAD"])
+}
+
+pub(super) fn note(request: &Value) -> Result<()> {
+    use std::io::Write;
+    let Some(path) = std::env::var_os(TASKS_ENV) else {
+        return Ok(());
+    };
+    let task = request["command"]["task"].as_str().unwrap_or_default();
+    fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)?
+        .write_all(format!("-{task}\n").as_bytes())?;
+    Ok(())
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct Cover {
+    pub unknown: bool,
+    pub(super) tracked: bool,
+    pub(super) recording: bool,
+    pub(super) named: BTreeSet<String>,
+    pub(super) before: BTreeSet<String>,
+    pub(super) branch: String,
+}
+
+impl Cover {
+    pub(super) fn covers(&self, stopped: &Stopped) -> bool {
+        super::generated::cron_covers(
+            false,
+            self.tracked,
+            self.named.contains(&stopped.task) || self.branch == stopped.handoff,
+            self.recording,
+            !self.before.contains(&stopped.sortie),
+            stopped.fresh,
+        )
+    }
+
+    fn read(tree: &Path) -> Self {
+        let mut cover = Cover::default();
+        let record = marker(tree)
+            .ok()
+            .and_then(|path| fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .unwrap_or_default();
+        let Some(before) = record["before"].as_array() else {
+            return cover;
+        };
+        let Ok(branch) = branch(tree) else {
+            return cover;
+        };
+        cover.branch = branch;
+        cover.tracked = true;
+        cover.before = before
+            .iter()
+            .filter_map(|sortie| sortie.as_str().map(str::to_owned))
+            .collect();
+        cover
+            .named
+            .extend(record["handed"].as_str().map(str::to_owned));
+        if let Ok(written) = tasks_file(tree).and_then(|path| Ok(fs::read_to_string(path)?)) {
+            for task in written.lines().filter_map(|line| line.strip_prefix('-')) {
+                cover.recording = true;
+                cover.named.insert(task.to_owned());
+            }
+        }
+        cover
+    }
 }
 
 pub(super) fn supervise(group: &Path, argv: &[&str]) -> Result<()> {
@@ -59,11 +154,23 @@ fn owner_with(cli: &str, observe: &dyn Observe) -> Result<String> {
     ))
 }
 
-pub(super) fn starting(tree: &Path, token: &str, owner: &str) -> Result<()> {
-    starting_with(tree, token, owner, &Host)
+pub(super) fn starting(
+    tree: &Path,
+    token: &str,
+    owner: &str,
+    handed: Option<&str>,
+    before: &[String],
+) -> Result<()> {
+    starting_with(tree, token, owner, (handed, before), &Host)
 }
 
-fn starting_with(tree: &Path, token: &str, owner: &str, observe: &dyn Observe) -> Result<()> {
+fn starting_with(
+    tree: &Path,
+    token: &str,
+    owner: &str,
+    (handed, before): (Option<&str>, &[String]),
+    observe: &dyn Observe,
+) -> Result<()> {
     let boot = observe.boot()?;
     let start = observe.start()?;
     let path = marker(tree)?;
@@ -71,13 +178,14 @@ fn starting_with(tree: &Path, token: &str, owner: &str, observe: &dyn Observe) -
     if group.exists() {
         return Err("Slot retains an earlier cron process marker".into());
     }
+    remove(&tasks_file(tree)?)?;
     let staged = path.with_extension("new");
     let mut file = fs::File::create(&staged)?;
     use std::io::Write;
     write!(
         file,
         "{}",
-        json!({"token":token,"owner":owner,"boot":boot,"start":start,"phase":"starting"})
+        json!({"token":token,"owner":owner,"boot":boot,"start":start,"phase":"starting","handed":handed,"before":before})
     )?;
     file.sync_all()?;
     fs::rename(staged, path)?;
@@ -96,11 +204,17 @@ pub(super) struct Recovery {
     pub live: usize,
     pub unknown: usize,
     pub pending: usize,
+    pub covers: Vec<Cover>,
 }
 
 impl Recovery {
-    pub(super) fn quiet(&self) -> bool {
-        self.live == 0 && self.unknown == 0
+    pub(super) fn quiet(&self, stopped: &Stopped) -> bool {
+        let covered = |unknown| {
+            self.covers
+                .iter()
+                .any(|c| c.unknown == unknown && c.covers(stopped))
+        };
+        super::generated::cron_quiet(covered(false), covered(true))
     }
 }
 
@@ -109,7 +223,7 @@ const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
 #[derive(Debug, PartialEq)]
 pub(super) enum Disposition {
     Released,
-    Live { pending: bool },
+    Live { pending: bool, gone: bool },
     Kept(String),
     Unknown(String),
 }
@@ -152,6 +266,7 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
         live: 0,
         unknown: 0,
         pending: 0,
+        covers: Vec::new(),
     };
     for slot in inventory["slots"]
         .as_array()
@@ -163,9 +278,12 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
         let token = slot["token"].as_str().unwrap_or("unknown");
         match dispose(slot, owner, observe) {
             Disposition::Released => recovery.released.push(token.to_owned()),
-            Disposition::Live { pending } => {
+            Disposition::Live { pending, gone } => {
                 recovery.live += 1;
-                recovery.pending += usize::from(pending);
+                recovery.pending += usize::from(pending && !gone);
+                if !gone && let Some(tree) = slot["tree"].as_str() {
+                    recovery.covers.push(Cover::read(Path::new(tree)));
+                }
                 recovery.held.push(
                     json!({"token": token, "state": "live", "reason": "still has a live process"}),
                 );
@@ -175,6 +293,10 @@ fn recover_with(observe: &dyn Observe) -> Result<Recovery> {
                 .push(json!({"token": token, "state": "kept", "reason": reason})),
             Disposition::Unknown(reason) => {
                 recovery.unknown += 1;
+                recovery.covers.push(Cover {
+                    unknown: true,
+                    ..Cover::default()
+                });
                 recovery
                     .held
                     .push(json!({"token": token, "state": "unknown", "reason": reason}));
@@ -190,15 +312,19 @@ fn busy(
     boot: &str,
     start: u64,
     group: Option<i32>,
-) -> Result<bool> {
+) -> Result<(bool, bool)> {
     let same_boot = boot == observe.boot()?;
     if let Some(group) = group
         && same_boot
         && observe.group_live(group)?
     {
-        return Ok(true);
+        return Ok((true, false));
     }
-    observe.tree_busy(tree, if same_boot { start } else { 0 })
+    let gone = !same_boot || group.is_some();
+    Ok((
+        observe.tree_busy(tree, if same_boot { start } else { 0 })?,
+        gone,
+    ))
 }
 
 fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disposition> {
@@ -240,13 +366,14 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };
-    if busy(observe, tree, boot, start, process_group)? {
+    let (held, gone) = busy(observe, tree, boot, start, process_group)?;
+    if held {
         let pending = fs::metadata(&path)
             .and_then(|meta| meta.modified())
             .ok()
             .and_then(|written| written.elapsed().ok())
             .is_some_and(|age| age < PENDING);
-        return Ok(Disposition::Live { pending });
+        return Ok(Disposition::Live { pending, gone });
     }
     Ok(match release(token, &path, &group) {
         Ok(()) => Disposition::Released,
@@ -256,13 +383,16 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
 
 fn release(token: &str, path: &Path, group: &Path) -> Result<()> {
     slots::release(token, false)?;
-    if path.exists() {
-        fs::remove_file(path)?;
+    remove(&path.with_extension("tasks"))?;
+    remove(path)?;
+    remove(group)
+}
+
+fn remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
     }
-    if group.exists() {
-        fs::remove_file(group)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

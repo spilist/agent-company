@@ -9,6 +9,7 @@ pub(crate) fn fetch_worker_refs(repo: &Path, duration: Duration) -> Result<()> {
         .args([
             "fetch",
             "--no-tags",
+            "--prune",
             "origin",
             "+refs/heads/worker/*:refs/remotes/origin/worker/*",
         ]);

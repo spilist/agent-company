@@ -1,5 +1,6 @@
 use super::{Workspace, wait};
-use std::{fs, path::Path};
+use crate::upgrade_test::upgrade_build;
+use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 pub(super) fn arm(w: &Workspace) {
     fs::write(w.store.join("fail-upgrade"), "").unwrap();
@@ -48,6 +49,31 @@ fn restarts(root: &Path) -> usize {
         .count()
 }
 
+fn real_failures(w: &Workspace) {
+    let checkout = tempfile::tempdir().unwrap();
+    let mut install = upgrade_build::fixture(checkout.path());
+    install.env("AC_STORE", &w.store);
+    let armed = w.store.join("fail-upgrade");
+    fs::remove_file(&armed).unwrap();
+    let locked = checkout.path().join("repo/.tools/upgrade-stage/locked");
+    fs::create_dir_all(&locked).unwrap();
+    fs::write(locked.join("file"), "").unwrap();
+    let mode = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    for (id, outcome) in [("a", "success"), ("c", "release")] {
+        let result = install
+            .env("INVOCATION_ID", id.repeat(32))
+            .env("OUTCOME", outcome)
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{outcome}");
+        if id == "a" {
+            mode(0o700);
+        }
+    }
+    arm(w);
+}
+
 pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     wait(root, "the launched upgrade fails", || {
@@ -55,25 +81,12 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     });
     let pending = w.store.join("runtime/upgrade-pending");
     assert!(pending.exists());
-    for (id, kind) in [("a".repeat(32), "missing"), ("c".repeat(32), "denied")] {
-        fs::write(
-            w.store
-                .join(format!("runtime/landing-install-diagnostic-{id}")),
-            "npm ERR! token=SYNTHETIC",
-        )
-        .unwrap();
-        fs::write(
-            w.store
-                .join(format!("runtime/landing-install-summary-{id}")),
-            format!("npm ci --ignore-scripts\t1\t{kind}\n"),
-        )
-        .unwrap();
-    }
+    real_failures(w);
     unit(root, 'a');
     fs::write(root.join("unit-status.fixture"), "unit-replay-unit-status").unwrap();
     wait(root, "first rerun", || restarts(root) >= 1);
     wait(root, "first rerun logged", || {
-        log().contains("npm ci --ignore-scripts (exit status 1, a file or directory was missing)")
+        log().contains("clear upgrade stage (exit status unavailable, permission was denied)")
             && log().contains("Rerun 1/2")
     });
     wait(root, "failure notice", || {
@@ -82,9 +95,8 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     let first = notices(w, task, "failed").remove(0);
     assert!(
         first.contains(merged)
-            && first.contains(
-                "npm ci --ignore-scripts (exit status 1, a file or directory was missing)"
-            ),
+            && first
+                .contains("clear upgrade stage (exit status unavailable, permission was denied)"),
         "{first}"
     );
     unit(root, 'b');
@@ -96,13 +108,17 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     assert!(log().contains("failed after 2 reruns"));
     let held = notices(w, task, "held").remove(0);
     assert!(held.contains("the reserved checkout"));
-    assert!(held.contains("(exit status 1, permission was denied)"));
+    assert!(held.contains("cargo build (exit status 1, a file or directory was missing)"));
     for (body, id) in [(first, "a"), (held, "c")] {
         assert!(body.contains(&format!(
             "journalctl --user _SYSTEMD_INVOCATION_ID={}",
             id.repeat(32)
         )));
         assert!(!body.contains("SYNTHETIC") && !body.contains(root.to_str().unwrap()));
+        assert!(
+            !body.contains("upgrade-stage") && !body.contains("/tmp"),
+            "{body}"
+        );
     }
     let reruns = restarts(root);
     assert_eq!(reruns, 2);
