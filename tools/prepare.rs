@@ -383,3 +383,8 @@ fn staged(store: &Path, target: &str, step: &mut &str) -> Result {
     println!("Installed {revision}");
     Ok(())
 }
+
+pub fn cases() -> Result {
+    diagnostic::cases();
+    Ok(())
+}

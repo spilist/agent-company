@@ -95,22 +95,16 @@ impl Collector {
 
 pub(crate) const DRAIN: Duration = Duration::from_secs(2);
 
-#[cfg(test)]
-mod diagnostic_tests {
-    use super::*;
+pub(crate) fn cases() {
     use std::io::{self, Cursor};
-
-    #[test]
-    fn error_survives_warnings_and_later_parallel_output() {
-        let stderr = format!(
-            "{}npm ERR! network ECONNRESET\n",
-            "warning-warning-warning\n".repeat(100)
-        );
-        let stdout = "ok1\nok2\nok3\nok4\n";
-        let read = |text: String| {
-            Collector::start(Cursor::new(text), io::sink()).finish_by(Instant::now() + DRAIN)
-        };
-        assert_eq!(read(stderr), ("npm ERR! network ECONNRESET".into(), true));
-        assert!(!read(stdout.into()).1);
-    }
+    let stderr = format!(
+        "{}npm ERR! network ECONNRESET\n",
+        "warning-warning-warning\n".repeat(100)
+    );
+    let stdout = "ok1\nok2\nok3\nok4\n";
+    let read = |text: String| {
+        Collector::start(Cursor::new(text), io::sink()).finish_by(Instant::now() + DRAIN)
+    };
+    assert_eq!(read(stderr), ("npm ERR! network ECONNRESET".into(), true));
+    assert!(!read(stdout.into()).1);
 }

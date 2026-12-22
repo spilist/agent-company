@@ -221,7 +221,7 @@ This includes a matched pending event whose context hook is missing, unverified,
 A continuation carries the failure stage and a request to check delivery without resending uncertain work.
 The reply limit itself never asks for another continuation.
 Each hook fault has per-session change memory, so a persisting fault is told once per channel and a different one is told when it appears. The tool and Stop channels are remembered separately because an agent may hear only one of them.
-[One rule](../../journal/spec/Delivery/Recipient.lean) forgets a told fault of any kind, including a launcher failure or stale build: it was seen to succeed and was last seen ten minutes or more ago. A recurrence before that is the same fault. A different failure is not a success of the first.
+[One rule](../../journal/spec/Delivery/Recipient.lean) forgets a told fault of any kind, including a launcher failure or stale build: it was seen to succeed and was last seen ten minutes or more ago. The success is remembered, so a fault that comes back ten minutes or more after its last sighting is new even when no check ran in between. A recurrence before that, or a fault with no success since, is the same fault. A different failure is not a success of the first.
 A failed input claim is such a fault too. At Stop it reaches only the operator and asks for no continuation, because the claim's outcome is unknown and is never sent again by that hook.
 A reply check that times out at a first Stop likewise reaches only the operator and asks for no continuation. A reply list that was read still blocks Stop for its unanswered messages.
 Each check sees the whole held list, so a held thread found routed or no longer owed on either channel counts as a success for that thread alone.

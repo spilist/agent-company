@@ -1,0 +1,14 @@
+# Local test builds only: these libraries take 30% of the process tests' user time unoptimized.
+# Hosted jobs compile every library again each run, where building them costs more than it saves.
+[profile.dev.package]
+aho-corasick.opt-level = 2
+hashbrown.opt-level = 2
+libsqlite3-sys.opt-level = 2
+memchr.opt-level = 2
+miniz_oxide.opt-level = 2
+regex-automata.opt-level = 2
+rusqlite.opt-level = 2
+serde_core.opt-level = 2
+serde_json.opt-level = 2
+sha2.opt-level = 2
+zstd-sys.opt-level = 2

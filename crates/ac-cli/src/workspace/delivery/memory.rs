@@ -28,17 +28,24 @@ pub(crate) fn settled(
         else {
             continue;
         };
-        let Ok(mut seen) = seen.parse::<u64>() else {
+        let mut succeeded_since = seen.ends_with('+');
+        let Ok(mut seen) = seen.trim_end_matches('+').parse::<u64>() else {
             continue;
         };
-        if of_kind == kind && current.iter().any(|current| current == detail) {
-            told.push((of_channel, detail));
-            seen = now;
-        } else if of_kind == kind && generated::fault_forgotten(succeeded, now.saturating_sub(seen))
-        {
-            continue;
+        if of_kind == kind {
+            let observed = current.iter().any(|current| current == detail);
+            succeeded_since |= !observed && succeeded;
+            if generated::fault_forgotten(succeeded_since, now.saturating_sub(seen)) {
+                continue;
+            }
+            if observed {
+                told.push((of_channel, detail));
+                seen = now;
+                succeeded_since = false;
+            }
         }
-        text += &format!("{of_channel} {of_kind} {seen} {detail}\n");
+        let mark = if succeeded_since { "+" } else { "" };
+        text += &format!("{of_channel} {of_kind} {seen}{mark} {detail}\n");
     }
     let mut fresh = Vec::new();
     for (detail, line) in details.iter().zip(&current) {
