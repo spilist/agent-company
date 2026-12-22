@@ -94,7 +94,6 @@ pub struct GoalWork {
     /// When the current turn began (Lean `turnSince`); none for finished or undated work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
-    /// The condition a waiting task's latest report names for resuming.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
     /// Why ready work is not offered although the journal keeps it ready (Lean `workLabel`).

@@ -34,8 +34,9 @@ fn serve(responses: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
             let mut buffer = Vec::new();
             let mut chunk = [0u8; 1024];
             while !buffer.windows(4).any(|window| window == b"\r\n\r\n") {
-                let Ok(size) = stream.read(&mut chunk) else {
-                    break;
+                let size = match stream.read(&mut chunk) {
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    read => read.unwrap_or(0),
                 };
                 if size == 0 {
                     break;

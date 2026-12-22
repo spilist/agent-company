@@ -47,7 +47,7 @@ test('company index shows journal statistics and distinguishes recent from stale
 			const at = Math.floor(Date.now() / 1000) - age;
 			return writeFile(join(f.store, 'evidence/perf-series.jsonl'), [
 				{ rev: '0123456789', at: at - 3600, ms: 150 },
-				{ rev: '89abcdef12', at, ms: 310, local_ms: 92000, ci: { pr: 1, run: 1234, queue_seconds: 0, run_seconds: 419 } },
+				{ rev: '89abcdef12', at, ms: 310, build: { threads: 0, comments: 0, proposals: 0, wall_us: {}, thread_cpu_us: {}, confirmation: { pairs: [], fastest_ratio: 2, reproduced: true, load_1: null, cpus: null } }, local_ms: 92000, ci: { pr: 1, run: 1234, queue_seconds: 0, run_seconds: 419 } },
 			].map(row => JSON.stringify(row)).join('\n'));
 		};
 		await timings(60);
@@ -768,4 +768,35 @@ test.describe('Browser timings', () => {
 			await expect(panel).toContainText('Comment edit · 0 samples');
 		} finally { await f.close(); }
 	});
+});
+
+test('commander sees a budget warning, its trend and recovery on a phone', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const f = new Fixture();
+  await f.start();
+  let level = 'attention';
+  const reads: string[] = [];
+  await page.route('**/api/response-performance', route => { reads.push('status'); return route.fulfill({ json: { level, stale: false } }); });
+  await page.route('**/api/response-performance/trend', route => { reads.push('trend'); return route.fulfill({ json: {
+    level, stale: false,
+    trend: [{ at: 1797672676, view: 'first', encoding: 'gzip', build_ms: 400, first_ms: 420, raw_bytes: 2000000, encoded_bytes: 1100000 }],
+  } }); });
+  try {
+    await page.clock.install();
+    await f.connect(page);
+    const summary = page.getByText('Board performance · Over budget', { exact: true });
+    await expect(summary).toBeVisible();
+    expect(reads).not.toContain('trend');
+    await summary.click();
+    await expect(page.getByText(/420 ms server headers ready/)).toBeVisible();
+    expect(reads.filter(read => read === 'trend')).toHaveLength(1);
+    expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    level = 'unknown';
+    await page.clock.fastForward(30000);
+    await expect(page.getByText('Board performance · Not yet confirmed', { exact: true })).toBeVisible();
+    level = 'ok';
+    await page.clock.fastForward(30000);
+    await expect(page.getByText('Board performance · Within budget', { exact: true })).toBeVisible();
+  } finally { await context.close(); await f.close(); }
 });

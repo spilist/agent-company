@@ -232,11 +232,13 @@ fn a_reader_over_the_bound_can_leave_sections_out_and_the_answer_names_them() {
             response.headers()["etag"].to_str().unwrap().to_owned(),
         )
     };
+    let journal = w.hold_revision();
     let (_, whole_tag) = ask("state", "none");
     let (status, omit_tag) = ask("state?omit=comments", &whole_tag);
     assert_eq!(status, 200);
     assert_ne!(whole_tag, omit_tag);
     assert_eq!(ask("state?omit=comments", &omit_tag).0, 304);
+    journal.execute_batch("ROLLBACK").unwrap();
     let cli = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "show", &w.endpoint])

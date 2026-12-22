@@ -1,4 +1,4 @@
-use super::state::{ScreenHeaders, Selection, build};
+use super::state::{ScreenHeaders, Selection, Under, build};
 use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
 use axum::body::Bytes;
 use std::{
@@ -23,13 +23,13 @@ const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
 const MAX_BODY_AGE: Duration = Duration::from_secs(60);
 const MAX_FLIGHTS: usize = 4;
-const MAX_BUILDS: usize = 4;
+pub(super) const MAX_BUILDS: usize = 4;
 const MAX_LATE: usize = 3;
 const UNFINISHED: Duration = Duration::from_secs(10);
 
-type Failure = (StatusCode, Value);
+pub(super) type Failure = (StatusCode, Value);
 
-fn broken(error: impl std::fmt::Display) -> Failure {
+pub(super) fn broken(error: impl std::fmt::Display) -> Failure {
     let body = json!({"error": error.to_string()});
     (StatusCode::INTERNAL_SERVER_ERROR, body)
 }
@@ -49,7 +49,15 @@ pub(super) struct Ready {
 
 impl Ready {
     fn new(tag: String, value: &Value) -> crate::workspace::Result<Self> {
-        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        Self::packed(tag, value, flate2::Compression::default())
+    }
+
+    pub fn packed(
+        tag: String,
+        value: &Value,
+        level: flate2::Compression,
+    ) -> crate::workspace::Result<Self> {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), level);
         let mut encoder = BufWriter::new(encoder);
         serde_json::to_writer(&mut encoder, value)?;
         let gzip = encoder.into_inner().map_err(|e| e.into_error())?.finish()?;
@@ -57,6 +65,11 @@ impl Ready {
             tag,
             gzip: gzip.into(),
         })
+    }
+
+    fn raw_bytes(&self) -> u64 {
+        let size = self.gzip.last_chunk().copied().map(u32::from_le_bytes);
+        size.unwrap_or_default().into()
     }
 
     fn raw(&self) -> std::io::Result<Vec<u8>> {
@@ -168,6 +181,7 @@ struct Inner {
     bytes: usize,
 }
 
+#[derive(Clone)]
 pub(super) struct Views(Arc<Inner>);
 
 impl Default for Views {
@@ -445,7 +459,7 @@ pub(super) async fn read(
                 kind,
                 known,
                 &screen,
-                Some(turn),
+                Under::Turn(turn),
             )
             .and_then(|(tag, view)| view.map(|view| Ready::new(tag, &view)).transpose())
             .map_err(|e| super::failure(e.as_ref()))

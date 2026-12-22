@@ -88,7 +88,7 @@ pub(crate) fn repair_key(task: &str, report: &str) -> String {
     )
 }
 
-fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
+pub(super) fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open(store.join("worker-resume.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS retry_after(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,failures INTEGER NOT NULL) STRICT;")?;
@@ -129,7 +129,15 @@ pub(crate) fn pending_deadline(
     report: &str,
     trigger: &str,
 ) -> Result<Option<i64>> {
-    let db = attempts_db(store)?;
+    pending_in(&attempts_db(store)?, task, report, trigger)
+}
+
+pub(super) fn pending_in(
+    db: &rusqlite::Connection,
+    task: &str,
+    report: &str,
+    trigger: &str,
+) -> Result<Option<i64>> {
     let row: Option<(i64, i64)> = db.query_row("SELECT deadline,unixepoch('now') FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3", params![task,report,trigger], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
     match row {
         Some((deadline, now)) if !generated::retry_due(now.try_into()?, deadline.try_into()?) => {

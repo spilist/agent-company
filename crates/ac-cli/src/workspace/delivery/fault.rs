@@ -1,10 +1,13 @@
-use super::super::reply_config::folder;
+use super::super::{client::TIMED_OUT, reply_config::folder};
 use crate::storage;
 use serde_json::{Value, json};
 use std::{
     fs,
     io::{Read, Seek, Write},
+    time::{SystemTime, UNIX_EPOCH},
 };
+
+const QUIET_SECONDS: u64 = 600;
 
 pub(super) fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
     let dir = folder(directory)?;
@@ -110,7 +113,10 @@ impl Faults {
             return unsaved();
         }
         let channel = if self.stop { "stop" } else { "tool" };
-        let (text, fresh) = next(&old, channel, kind, details, scope);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |now| now.as_secs());
+        let (text, fresh) = settled(&old, channel, kind, details, scope, now);
         if old != text
             && (file.rewind().is_err()
                 || file.write_all(text.as_bytes()).is_err()
@@ -120,6 +126,36 @@ impl Faults {
         }
         fresh
     }
+}
+
+fn settled(
+    old: &str,
+    channel: &str,
+    kind: &str,
+    details: &[String],
+    scope: Scope,
+    now: u64,
+) -> (String, Vec<String>) {
+    let stamp = format!("last {kind} ");
+    let last = old
+        .lines()
+        .find_map(|line| line.strip_prefix(&stamp)?.parse::<u64>().ok());
+    let recent = last.is_some_and(|last| now.saturating_sub(last) < QUIET_SECONDS);
+    let unstamped: String = old
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with(&stamp))
+        .collect();
+    let (mut text, fresh) = next(&unstamped, channel, kind, details, scope);
+    if details.iter().any(|detail| detail == TIMED_OUT) {
+        text += &format!("{stamp}{now}\n");
+    } else if recent {
+        let timeout = format!(" {kind} {TIMED_OUT}\n");
+        let kept = |line: &&str| line.ends_with(&timeout) && !text.contains(*line);
+        let kept: String = unstamped.split_inclusive('\n').filter(kept).collect();
+        text += &kept;
+        text += &format!("{stamp}{}\n", last.unwrap_or(now));
+    }
+    (text, fresh)
 }
 
 fn next(

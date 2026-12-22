@@ -56,6 +56,8 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
         "Wrong result.",
     );
     assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
+    let blocked = || w.show()["home"]["blocked"].clone();
+    assert_eq!(blocked(), json!([]), "a judge who can act is not blocked");
     assert_eq!(
         inbox_tasks(&w, "reviewer-2"),
         none,
@@ -83,8 +85,17 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
     assert!(show["waiting"][0]["session"].is_null());
     assert!(show["goals"][0]["pulse"]["turns"][0]["who"].is_null());
     assert_eq!(show["goals"][0]["pulse"]["turns"][0]["next"], "hold");
+    let revoked = blocked();
+    assert_eq!(revoked[0]["task"], id);
+    assert!(revoked[0]["who"].is_null(), "{revoked}");
+    assert_eq!(
+        revoked[0]["reason"],
+        show["goals"][0]["pulse"]["turns"][0]["step"]
+    );
     grant(&w, "reviewer-1-again", "reviewer-1", &id, json!(["assess"]));
     assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
+    assert_eq!(w.show()["waiting"][0]["session"], "reviewer-1");
+    assert_eq!(blocked(), json!([]));
     assert_eq!(
         w.show_as("reviewer-1")["threads"][0]["status"]["state"],
         "your_assessment"

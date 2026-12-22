@@ -61,6 +61,7 @@
       {@const label = [row.who, row.what, row.waiting ? (row.queued ? `reported ${row.waiting} ago` : `Waiting ${row.waiting} ago`) : '(time not recorded)'].filter(Boolean).join(' · ')}
       <p class="row" data-kind={row.kind}>
         {#if row.href && row.go}<a href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>{label} ↗</a>{:else}{label}{/if}
+        {#if row.why}<span class="why">{row.why}</span>{/if}
       </p>
     {/each}
   </section>
@@ -81,6 +82,7 @@
   .count { color: var(--dim); }
   .row { margin-top: var(--g2); padding: var(--g2) var(--g5); border-left: 3px solid var(--need); font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
   .row a { color: inherit; text-decoration: none; }
+  .why { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .owed-message { display: grid; gap: var(--g3); border-left: 3px solid var(--need); text-decoration: none; }
   .owed-message .facts { display: flex; flex-wrap: wrap; gap: 0 var(--g4); font-size: var(--fs-ui); color: var(--dim); }
   @media (max-width: 650px), (pointer: coarse) { .row { padding-top: var(--g6); padding-bottom: var(--g6); } }

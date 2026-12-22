@@ -63,9 +63,13 @@ fn prefix(sortie: &str) -> String {
 impl Episode {
     // The latest native completion wins, even if an older read arrived later.
     // On a tie the controller only admits forward transitions. A quota closes it.
-    pub(in crate::workspace) fn last(db: &Connection, task: &str, sortie: &str) -> Result<Self> {
-        let row = db.query_row(
-            "SELECT COALESCE(json_extract(request,'$.command.worker_idle.finished_at'),
+    fn latest(
+        db: &Connection,
+        task: &str,
+        sortie: &str,
+    ) -> Result<Option<(String, u64, Option<String>)>> {
+        Ok(db.query_row(
+            "SELECT key, COALESCE(json_extract(request,'$.command.worker_idle.finished_at'),
                              json_extract(request,'$.command.worker_limit.finished_at')) AS finished,
                     json_extract(request,'$.command.worker_idle.stage')
              FROM workspace_requests
@@ -81,9 +85,12 @@ impl Episode {
                    AND g.revoked_at IS NULL AND g.id=t.session||'-grant')
              ORDER BY finished DESC, sequence DESC LIMIT 1",
             [&format!("{}*", prefix(sortie)), task, sortie],
-            |r| Ok((r.get::<_, i64>(0)?.unsigned_abs(), r.get::<_, Option<String>>(1)?))
-        ).optional()?;
-        let Some((finished, mark)) = row else {
+            |r| Ok((r.get(0)?, r.get::<_, i64>(1)?.unsigned_abs(), r.get(2)?))
+        ).optional()?)
+    }
+
+    pub(in crate::workspace) fn last(db: &Connection, task: &str, sortie: &str) -> Result<Self> {
+        let Some((_, finished, mark)) = Self::latest(db, task, sortie)? else {
             return Ok(Self::default());
         };
         let stage = match mark {
@@ -103,6 +110,17 @@ impl Episode {
     ) -> Result<Option<String>> {
         let last = Self::last(db, task, sortie)?;
         Ok((last.stage == Some(Idle::Alert)).then(|| idle_key(sortie, last.finished, Idle::Alert)))
+    }
+
+    pub(in crate::workspace) fn notice(
+        db: &Connection,
+        task: &str,
+        sortie: &str,
+    ) -> Result<Option<String>> {
+        if let Some((key, _, None)) = Self::latest(db, task, sortie)? {
+            return Ok(Some(key));
+        }
+        Self::current(db, task, sortie)
     }
 }
 

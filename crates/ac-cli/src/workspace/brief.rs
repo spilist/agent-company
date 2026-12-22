@@ -341,14 +341,8 @@ pub fn project(
             deadline,
         });
     }
-    let (main_receiver, waiting_delivery) = main_reach(
-        db,
-        main_session.as_deref(),
-        session,
-        delivery,
-        every,
-        detailed,
-    )?;
+    let (main_receiver, waiting_delivery) =
+        main_reach(main_session.as_deref(), session, delivery, detailed)?;
     Ok(Brief {
         possible_answers,
         main_session,
@@ -367,18 +361,11 @@ pub fn screen(
     possible_answers: Vec<PossibleAnswer>,
     session: Option<&str>,
     delivery: &delivery::Projection,
-    every: &[Thread],
     detailed: bool,
 ) -> Result<Brief> {
     let main_session = lifecycle::main_session(db)?;
-    let (main_receiver, waiting_delivery) = main_reach(
-        db,
-        main_session.as_deref(),
-        session,
-        delivery,
-        every,
-        detailed,
-    )?;
+    let (main_receiver, waiting_delivery) =
+        main_reach(main_session.as_deref(), session, delivery, detailed)?;
     Ok(Brief {
         possible_answers,
         main_session,
@@ -393,11 +380,9 @@ pub fn screen(
 }
 
 fn main_reach(
-    db: &Connection,
     main_session: Option<&str>,
     session: Option<&str>,
     delivery: &delivery::Projection,
-    every: &[Thread],
     detailed: bool,
 ) -> Result<(Option<MainReceiver>, Vec<serde_json::Value>)> {
     let show_main = session.is_none_or(|id| main_session == Some(id));
@@ -418,19 +403,8 @@ fn main_reach(
         None
     };
     let waiting_delivery = if let Some(main) = main_session {
-        // Only another session's inbox lacks the main receiver's pending rows.
-        let main_only = session
-            .filter(|id| *id != main)
-            .map(|_| delivery::project(db, Some(main), every, detail))
-            .transpose()?;
         let mut rows = Vec::new();
-        for pending in main_only
-            .as_ref()
-            .unwrap_or(delivery)
-            .pending
-            .iter()
-            .filter(|p| p.session == main)
-        {
+        for pending in delivery.pending.iter().filter(|p| p.session == main) {
             rows.push(if detail {
                 serde_json::to_value(pending)?
             } else {

@@ -28,7 +28,8 @@ pub(super) fn snapshots(marker: &Path, child: &mut std::process::Child, delays: 
 #[test]
 fn two_slow_snapshots_do_not_open_work() {
     let (w, _, origin, series) = super::prepare("noise");
-    super::install(&w, 2, &origin);
+    let reads = [Duration::from_millis(850); 2];
+    super::install_confirmation(&w, &reads, 0, 0, &origin);
     let row = super::latest(&series);
     assert!(row["ms"].as_f64().unwrap() < 825.0, "{row}");
     assert!(row["state"]["pending"].as_array().unwrap().is_empty());
@@ -73,7 +74,7 @@ fn legacy_baseline_opening_uses_the_median_after_a_fast_first_read() {
         .find(|t| t["id"] == task)
         .unwrap();
     assert_eq!(work["reference"], format!("ac:thread:{origin}"));
-    for label in ["Regression persists", "Recovery measurement"] {
+    for label in ["Regression persists", "Recovery confirmed"] {
         let count = view["comments"]
             .as_array()
             .unwrap()
