@@ -39,10 +39,12 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
+The Rust job runs as [three parts](../tools/xtask/rust_parts.rs#cases) on separate runners, listed as `rust (1)` to `rust (3)`. Each builds the tests and runs every third test of every test binary, so a new binary or test needs no assignment. The first part also runs the launcher, hook, daemon and native observer checks.
+A failed part does not stop the others. Read `Part K/N` in a part's log for how many tests it took from each binary.
 Open the workflow run summary to see command-relative phase timelines with elapsed seconds and pass or fail.
 Parallel or nested rows overlap and must not be added together; GitHub job duration includes setup outside xtask.
 Local verification prints the same phase report to stderr, including CPU reservation time when applicable.
-The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. It never falls back to the shared workspace archive; only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
+The Formal job restores only the pinned Lean and TLC tools, Cargo registry and xtask build directory, separately from the Lean build cache. Only a successful Formal job on main seeds its tool cache. A miss still runs proofs, generated freshness and both successful and intentionally broken TLC cases.
 Draft pull requests skip the suites; marking them ready triggers verification without a new commit.
 The plan rejects a pull request when the checked-out merge parents do not match the event; only a verified pair can proceed to the suites.
 An unreadable diff for a matched pair runs the full suites.
@@ -54,13 +56,13 @@ The [ownership rule](Documentation.md#ownership) keeps directory readers outside
 Decision records, agent prompts, reviewer configuration and workflow YAML all require full verification.
 An empty or unreadable diff or a dirty local tree also runs full verification.
 On a new pull request event for an unchanged head, the plan can reuse the latest prior Verify run for that pull request if it passed on the same base and merged tree. Manual reruns keep the original scope checks.
-The recorded attempt must have passed all four suites. The new run checks documentation again and names the earlier run in the step summary.
+The recorded attempt must have passed all four suites, including every Rust part. The new run checks documentation again and names the earlier run in the step summary.
 A skipped suite, missing receipt or API failure prevents reuse.
 When the base moves, even a disjoint edit to review prose can change an input read by new code. Code changes therefore run in full again, while review prose alone still gets the documentation check.
 A base update alone does not trigger a pull request event.
 The ADR profile and its Rust–Lean comparison share the same file selection.
 The documentation job uses Rust, Node and its structural tools without checking Java or provisioning Lean and TLC.
-Docs and Web share only cached Cargo downloads and the registry index; neither restores the workspace tool archive or compiled outputs.
+Docs, Web and Rust share only cached Cargo downloads and the registry index; none restores compiled outputs.
 A successful Docs job on main is the only writer for that cache. A cold key may compile and download more until a full main run or an explicit main dispatch seeds it.
 A push to main still runs the plan and aggregate. It skips the four suites only when the successful pull request run identifies the same merged tree and base. Missing or inconsistent evidence runs full CI.
 The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
@@ -128,7 +130,7 @@ The macOS scope names the deferred isolation proof (Bubblewrap read-only `/` and
 CI also runs `cargo xtask non-linux-build`, which adds the `x86_64-apple-darwin` target and checks `tools/xtask` for it so platform-specific branches compile before a macOS worker runs them.
 
 `cargo xtask verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
-Inside the namespace [a Rust helper](../tools/test-output.rs) sends both test streams to standard error and leaves standard output for the trace.
+Inside the namespace [a Rust helper](../tools/test-output.rs) sends both test streams to standard error and leaves standard output for the trace. With `--part=K/N` before a Rust test binary it lists the tests and names every Nth one from the Kth to the harness; `--part=J-K/N` holds the parts from J to K; a part left without tests exits without starting it, because the harness would otherwise run them all.
 Use `cargo xtask rust-test --test workspace-command upgrade_test` after `cargo xtask formal` for a focused run or `cargo xtask isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
 `cargo xtask test ...`, `cargo xtask hook-test` and `cargo xtask web-verify` use the same launcher for those tests.
 The Rust test targets and hosted CI build [the landing fixture](../tools/landing-fixture.rs) and use the current [preparation code](../tools/prepare.rs) compiled into the runner.

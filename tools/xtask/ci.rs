@@ -21,6 +21,7 @@ pub(super) fn meta(args: &[&str]) -> Option<Result> {
             cases()
                 .and_then(|()| super::verify::cases())
                 .and_then(|()| super::phase::cases())
+                .and_then(|()| super::rust_parts::cases())
         }),
         MetaCommand::Aggregate => aggregate(),
         MetaCommand::Record => record(),
@@ -106,6 +107,14 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
 }
 
 const SUITES: [&str; 4] = ["formal", "rust", "web", "docs"];
+
+fn suite_jobs() -> impl Iterator<Item = String> {
+    SUITES
+        .into_iter()
+        .filter(|name| *name != "rust")
+        .map(String::from)
+        .chain(super::rust_parts::jobs())
+}
 
 fn successful_steps<'a>(
     data: &'a Value,
