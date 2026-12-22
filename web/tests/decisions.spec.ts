@@ -443,8 +443,8 @@ test('a long decision list keeps the goals one open away from the phone first re
       await expect(first).toBeInViewport({ ratio: 1 });
       await expect(goals.getByText('0 of 11 accepted', { exact: false }).first()).toBeInViewport({ ratio: 1 });
       if (context === phone) {
-        // Run deferred work without reaching the 3 s poll, so an eager second read still shows.
-        await page.clock.runFor(1000);
+        const deferredWorkBeforeNextPollMs = 1000;
+        await page.clock.runFor(deferredWorkBeforeNextPollMs);
         expect(reads).toEqual(['first']);
       }
       const goalHref = await first.getAttribute('href');

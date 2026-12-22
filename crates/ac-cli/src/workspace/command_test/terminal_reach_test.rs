@@ -43,8 +43,6 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
     (status, tag, body)
 }
 
-/// Polls until a wanted board stops changing. With a tag, the caller has just written to a log, so
-/// the first conditional answer must already differ, whether or not the import has finished.
 fn settled(
     w: &Workspace,
     tag: Option<String>,
@@ -90,12 +88,10 @@ fn poll_until(
     }
 }
 
-/// The terminal view before an import: exactly these rows, with input still counted as pending.
 fn behind(terminal: &Value, rows: &[&str]) -> bool {
     words(terminal) == rows && terminal["captured_later"] != 0
 }
 
-/// The terminal view after it: exactly these rows and nothing pending.
 fn current(terminal: &Value, rows: &[&str]) -> bool {
     words(terminal) == rows && terminal["captured_later"] == 0
 }

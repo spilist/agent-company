@@ -70,8 +70,6 @@ export function recordState(page: Page) {
 }
 
 // Install before navigation. Only the test clock advances across the timeout boundary.
-// Capture the pause target before installing so a slow scheduling gap cannot make pauseAt
-// fast-forward backwards from the browser clock already running a minute ahead.
 export async function pauseClock(page: Page) {
   const target = Date.now();
   await page.clock.install({ time: target - 60000 });
