@@ -593,7 +593,7 @@ test.describe('words not confirmed as recorded', () => {
       await expect(pane(page).getByRole('group', { name: 'Written message', exact: true })).toContainText('First');
       await toMessage(page);
       await expect(message(page)).toHaveValue('Second');
-      await expect(unkept(page)).toContainText('This was not sent: the input turned while an earlier message was being saved.');
+      await expect(unkept(page)).toContainText('This was not sent: the input turned or closed while an earlier message was being saved.');
       expect(await said()).toEqual(['Alpha plan']);
     } finally { save?.let(false); await f.closeRouted(page); }
   });
@@ -628,7 +628,7 @@ test.describe('words not confirmed as recorded', () => {
     } finally { await f.closeRouted(page); }
   });
 
-  test('two unlabelled sessions of one engine are told apart by their IDs', async ({ page }) => {
+  test('unlabelled sessions keep their plain name, and the grants list tells them apart by ID', async ({ page }) => {
     const { f } = await asked(page);
     try {
       const ids = ['ar-1111-20', 'ar-1111-21'], { source } = (await f.state()).comments[0];
@@ -637,11 +637,11 @@ test.describe('words not confirmed as recorded', () => {
         await f.apply('commander', { operation: 'grant', session: id, scope: { kind: 'company' }, capabilities: ['work'], source, reason: 'Work' });
       }
       const named = (await f.state()).sessions.filter(s => ids.includes(s.id)).map(s => s.name);
-      expect(named.sort()).toEqual(['Codex worker (ar-1111-20)', 'Codex worker (ar-1111-21)']);
+      expect(named.sort()).toEqual(['Codex worker', 'Codex worker']);
       await page.goto(`${f.origin}/agent-company/other`);
       await page.getByRole('button', { name: /Settings/ }).first().tap();
       const grants = page.locator('.company-settings');
-      for (const id of ids) await expect(grants.locator('p', { hasText: 'direct grant' }).filter({ hasText: id })).toHaveCount(1);
+      for (const id of ids) await expect(grants.locator('p', { hasText: 'direct grant' }).filter({ hasText: id })).toHaveText(`Codex worker · ${id} · direct grant`);
     } finally { await f.closeRouted(page); }
   });
 });

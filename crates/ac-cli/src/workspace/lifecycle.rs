@@ -89,27 +89,11 @@ impl Mains {
                 format!("{}{rest} worker", first.to_uppercase())
             }
         };
-        let shown = |s: &super::types::Session| {
-            if s.label == s.id {
-                name(s)
-            } else {
-                s.label.clone()
-            }
-        };
-        let mut sharing = std::collections::HashMap::<String, usize>::new();
-        for session in &sessions {
-            *sharing.entry(shown(session)).or_default() += 1;
-        }
         sessions
             .into_iter()
-            .map(|session| {
-                let shown = shown(&session);
-                let name = if sharing[&shown] > 1 {
-                    Some(format!("{shown} ({})", session.id))
-                } else {
-                    (session.label == session.id).then_some(shown)
-                };
-                NamedSession { name, session }
+            .map(|session| NamedSession {
+                name: (session.label == session.id).then(|| name(&session)),
+                session,
             })
             .collect()
     }

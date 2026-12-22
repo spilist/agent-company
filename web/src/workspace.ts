@@ -452,7 +452,7 @@ export function frameOf<D extends Listing>(data: D, thread: Thread): D['frames']
 export function actorName(data: Pick<Listing, 'sessions'>, actor: string | null): string { const session = data.sessions.find(s => s.id === actor); return actor === 'commander' ? 'You' : session?.name ?? session?.label ?? actor ?? 'No owner'; }
 export function holderName(data: Pick<Listing, 'sessions'>, turn: { who: string | null; main: boolean; former: boolean }): string {
   const name = actorName(data, turn.who);
-  return turn.main ? 'main' : turn.former && !name.startsWith('former main') ? `${name} (former main)` : name;
+  return turn.main ? 'main' : turn.former && name !== 'former main' ? `${name} (former main)` : name;
 }
 export function parentTitle(data: Listing, target: Target): string {
   if (target.kind === 'main') return 'Main';

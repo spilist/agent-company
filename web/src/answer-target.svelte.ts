@@ -107,7 +107,7 @@ export class AnswerTarget {
     const key = this.key(question.id), held = readable(key, outbox.actor)?.keeping, saving = held && !recorded(outbox)(held.id);
     if (saving || (!aimed && (this.left(question.id) || uploads.get(key)?.total || lostImage(key, outbox.actor)))) {
       await this.aim(question.id);
-      this.problem = saving ? unsaved : 'What you wrote here goes with your choice. Check it, then choose again.';
+      this.problem = held && outbox.writes.has(held.id) ? unsaved : 'What you wrote here goes with your choice. Check it, then choose again.';
       return;
     }
     const words = aimed ? this.input?.words() : undefined;

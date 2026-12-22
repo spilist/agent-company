@@ -285,7 +285,7 @@
     const next = turn.then(() => {
       if (epoch !== outbox.connection) return false;
       if (loaded && from === visit) return keep(posting);
-      const why = `This was not ${posting ? 'sent' : 'written'}: the input turned while an earlier message was being saved.`;
+      const why = `This was not ${posting ? 'sent' : 'written'}: the input turned or closed while an earlier message was being saved.`;
       if (loaded && at === key) failed = why;
       giveBack(at, owner, why);
       return false;
