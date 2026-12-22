@@ -35,6 +35,11 @@ pub(super) fn every_beside(
     paced(name, app, work, beside, sleep, pass);
 }
 
+fn landing_pace(named: Option<&str>) -> Duration {
+    let millis = named.and_then(|value| value.parse().ok());
+    Duration::from_millis(millis.filter(|n| (100..=2000).contains(n)).unwrap_or(2000))
+}
+
 fn paced(
     name: &'static str,
     app: Arc<App>,
@@ -76,11 +81,14 @@ fn paced(
 
 pub(super) fn landing(app: &Arc<App>) {
     let mut last_hold = None;
-    every(
+    let named = std::env::var("AC_LANDING_PASS_MILLIS").ok();
+    let pace = landing_pace(named.as_deref());
+    paced(
         "landing",
-        2,
         app.clone(),
         "integrate reported work",
+        |_| String::new(),
+        move || std::thread::sleep(pace),
         move |store| {
             // At most one immediate follow-up, with a fresh lock, actor and selection.
             let mut pass = || super::super::landing::supervisor::configured(store, &mut last_hold);
@@ -153,6 +161,14 @@ impl App {
         }
         Ok(answer)
     }
+}
+
+#[test]
+fn only_a_named_pace_shortens_the_two_second_landing_pass() {
+    for unchanged in [None, Some(""), Some("99"), Some("2001"), Some("fast")] {
+        assert_eq!(landing_pace(unchanged), Duration::from_secs(2));
+    }
+    assert_eq!(landing_pace(Some("250")), Duration::from_millis(250));
 }
 
 #[cfg(test)]

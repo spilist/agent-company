@@ -1,7 +1,14 @@
-use super::{Result, clean_tree};
-use std::{fs, path::Path, time::Instant};
+use super::{
+    Result, ac, ci, clean_tree, clippy, command, context_with, docs, document_checks, env, formal,
+    format_rust, generated, hook, isolation, main_receiver, overlord, passed, phase, pins, prepare,
+    reuse, run, rust_parts, rust_tests, structural_checks, suites, together, web,
+};
+use std::{fs, path::Path, process::Stdio, time::Instant};
 
 pub(super) fn record_duration(dir: &Path, tree: &str, millis: u128) -> Result {
+    if passed::counts().reused > 0 {
+        return Ok(());
+    }
     fs::create_dir_all(dir)?;
     let file = tempfile::NamedTempFile::new_in(dir)?;
     fs::write(file.path(), format!("{tree} {millis}"))?;
@@ -36,6 +43,10 @@ pub(super) fn record_marker(
     before: Option<String>,
     scope: &str,
 ) -> Result {
+    if passed::counts().doubted > 0 {
+        eprintln!("This tree is not kept as passing: a model failed on it before it passed");
+        return Ok(());
+    }
     if let Some(tree) = tree
         && clean_tree().as_ref() == Some(tree)
         && let Err(error) = super::reuse::record(tree, slot, elapsed, before, scope)
@@ -76,4 +87,94 @@ pub(super) fn set_lease_fd(fd: i32) {
 
 pub(super) fn lease_fd() -> i32 {
     VERIFY_LEASE_FD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(super) fn suite_budget() -> (bool, usize) {
+    let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
+    let threads = generated::parallel_rust(cpus);
+    let set = env::var("RUST_TEST_THREADS").ok();
+    if generated::overlap_suites(set.is_some(), threads) {
+        let workers = threads + generated::browser_workers();
+        return (true, workers as usize * suites::SHARES);
+    }
+    (false, set.and_then(|n| n.parse().ok()).unwrap_or(6))
+}
+
+fn verify_checks(binary: &str) -> Result {
+    phase("Lean", formal::build)?;
+    phase("Generated freshness", || formal::each("check-generated"))?;
+    phase("CI plan self-test", ci::local_cases)?;
+    let models = || phase("TLC models and broken variants", || formal::models(true));
+    let checks = || {
+        main_receiver::cases()?;
+        phase("Hook tests", || hook::test(false))?;
+        phase("Context hook", || context_with(binary))?;
+        phase("Clippy", clippy)?;
+        web::checks_with(binary)
+    };
+    if suite_budget().0 {
+        // TLC reads checked-in models and has private scratch space per JVM.
+        together(checks, models)
+    } else {
+        models()?;
+        checks()
+    }
+}
+
+fn verify_suites() -> Result {
+    let (overlap, budget) = suite_budget();
+    let daemon = || phase("Native daemon", || overlord::prepare(false));
+    if !cfg!(target_os = "linux") {
+        phase("Rust tests", || rust_tests(&[]))?;
+        web::playwright(false)?;
+        daemon()?;
+    } else if overlap {
+        together(|| rust_parts::local(budget, &[]), daemon)?;
+    } else {
+        rust_parts::local(budget, &[])?;
+        daemon()?;
+    }
+    phase("Native worker observers", || overlord::observers(false))
+}
+
+fn described(binary: &str, hosted: bool) -> Result {
+    run(command(binary)
+        .args(["company", "describe", "--json"])
+        .stdout(Stdio::null()))?;
+    phase("Structural checks", || structural_checks(hosted))
+}
+
+pub(super) fn verify_docs(hosted: bool) -> Result {
+    let binary = phase("Documentation", docs)?;
+    described(&binary, hosted)
+}
+
+pub(super) fn verify_local() -> Result {
+    phase("Isolation", || isolation(false))?;
+    let slot = super::slot()?;
+    if slot {
+        prepare::own_tools()?;
+        prepare::tools_share()?;
+    }
+    phase("Rust format", format_rust)?;
+    phase("Doctor", pins::doctor)?;
+    if slot {
+        phase("Web dependencies", prepare::share)?;
+    }
+    let binary = phase("ac binary", ac)?;
+    let documents = || {
+        phase("Documentation", || document_checks(&binary))?;
+        described(&binary, false)
+    };
+    if suite_budget().0 {
+        together(|| verify_checks(&binary), documents)?;
+    } else {
+        documents()?;
+        verify_checks(&binary)?;
+    }
+    verify_suites()?;
+    if !cfg!(target_os = "linux") {
+        eprintln!("Passed {}", reuse::full_scope());
+    }
+    Ok(())
 }

@@ -8,7 +8,9 @@ mod hook;
 #[path = "../../.agents/skills/relieve/receiver.rs"]
 mod main_receiver;
 mod overlord;
+mod passed;
 mod phase;
+mod suites;
 use phase::phase;
 mod pins;
 mod platform;
@@ -23,7 +25,7 @@ mod web;
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -125,6 +127,11 @@ fn docs() -> Result<String> {
         phase("Web dependencies", prepare::share)?;
     }
     let binary = ac()?;
+    document_checks(&binary)?;
+    Ok(binary)
+}
+
+fn document_checks(binary: &str) -> Result {
     for args in [
         "sources",
         "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
@@ -133,10 +140,9 @@ fn docs() -> Result<String> {
         "check --profile files --lengths docs",
         "graph docs .github AGENTS.md README.md crates/ac-cli/src",
     ] {
-        run(command(&binary).arg("docs").args(args.split_whitespace()))?;
+        run(command(binary).arg("docs").args(args.split_whitespace()))?;
     }
-    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))?;
-    Ok(binary)
+    run(command("awiki").args(["lint", "-root", ".", "-recursive"]))
 }
 
 fn structural_checks(hosted: bool) -> Result {
@@ -236,7 +242,14 @@ fn rust_suite(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     phase("Landing test fixture build", || {
         tools("build", &["--bin", "landing-fixture"])
     })?;
-    test_command(hosted, wrapper)
+    workspace_tests(hosted, wrapper)
+}
+fn workspace_tests(hosted: bool, wrapper: &[&str]) -> Result<Command> {
+    let mut cmd = test_command(hosted, wrapper)?;
+    if !hosted {
+        cmd.arg("--config=tools/test-profile.toml");
+    }
+    Ok(cmd)
 }
 fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
@@ -303,67 +316,12 @@ fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Se
     })
 }
 
-fn verify_suites(binary: &str) -> Result {
-    phase("CI plan self-test", ci::local_cases)?;
-    let models = || phase("TLC models and broken variants", formal::models);
-    let checks = || {
-        main_receiver::cases()?;
-        phase("Hook tests", || hook::test(false))?;
-        phase("Context hook", || context_with(binary))?;
-        phase("Clippy", clippy)?;
-        web::checks_with(binary)
-    };
-    let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
-    let threads = generated::parallel_rust(cpus);
-    if generated::overlap_suites(env::var_os("RUST_TEST_THREADS").is_some(), threads) {
-        // TLC reads checked-in models and has private scratch space per JVM.
-        together(checks, models)?;
-        let suite = || phase("Rust tests", || rust_parts::local(threads));
-        together(suite, || web::playwright(false))?;
-    } else {
-        models()?;
-        checks()?;
-        phase("Rust tests", || rust_tests(&[]))?;
-        web::playwright(false)?;
-    }
-    phase("Native daemon", || overlord::prepare(false))?;
-    phase("Native worker observers", || overlord::observers(false))
-}
-
-fn verify_docs(hosted: bool) -> Result<String> {
-    let binary = phase("Documentation", docs)?;
-    run(command(&binary)
-        .args(["company", "describe", "--json"])
-        .stdout(Stdio::null()))?;
-    phase("Structural checks", || structural_checks(hosted))?;
-    Ok(binary)
-}
-
 fn clean_tree() -> Option<String> {
     if git(&["status", "--porcelain"]).ok()?.is_empty() {
         git(&["rev-parse", "HEAD^{tree}"]).ok()
     } else {
         None
     }
-}
-
-fn verify_local() -> Result {
-    phase("Isolation", || isolation(false))?;
-    let slot = slot()?;
-    if slot {
-        prepare::own_tools()?;
-        prepare::tools_share()?;
-    }
-    phase("Rust format", format_rust)?;
-    phase("Doctor", pins::doctor)?;
-    let binary = verify_docs(false)?;
-    phase("Lean", formal::build)?;
-    phase("Generated freshness", || formal::each("check-generated"))?;
-    verify_suites(&binary)?;
-    if !cfg!(target_os = "linux") {
-        eprintln!("Passed {}", reuse::full_scope());
-    }
-    Ok(())
 }
 
 fn main() -> Result {
@@ -375,7 +333,12 @@ fn main() -> Result {
         return hook::guard();
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
-    phase::report(|| dispatch(&args))
+    let done = phase::report(|| dispatch(&args));
+    let counts = passed::counts();
+    if counts.ran + counts.reused > 0 {
+        eprintln!("{}", counts.told());
+    }
+    done
 }
 
 fn dispatch(args: &[&str]) -> Result {
@@ -430,6 +393,11 @@ fn dispatch(args: &[&str]) -> Result {
         ["webkit-phone"] => web::webkit(),
         ["web-lint"] => web::lint_only(),
         ["web-checks"] => web::checks(),
+        ["suites", named @ ..] => verify::reserved(|| {
+            formal::build()?;
+            web::builds(&ac()?)?;
+            rust_parts::local(verify_run::suite_budget().1, named)
+        }),
         ["web-verify"] => web::verify(false),
         ["company-view"] => web::company(),
         ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
@@ -447,7 +415,7 @@ fn dispatch(args: &[&str]) -> Result {
             formal::rules()
         }
         ["freshness"] => phase("Generated freshness", || formal::each("check-generated")),
-        ["model-check"] => phase("TLC models and broken variants", formal::models),
+        ["model-check"] => phase("TLC models and broken variants", || formal::models(false)),
         [model] if model.starts_with("model-") => {
             pins::tlc()?;
             formal::group(&model[6..])
@@ -471,7 +439,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["ci-static"] => phase("Rust format", format_rust)
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
-        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_docs(true)).map(drop),
+        ["ci-docs"] => pins::ci_docs().and_then(|()| verify_run::verify_docs(true)),
         ["ci-web"] => web::verify(true),
         ["--help" | "-h"] => {
             println!(
