@@ -181,7 +181,7 @@ fn project(
         None => wiki::project(tx, root, &threads)?,
     };
     measured(Phase::Wiki);
-    let frames: Vec<Frame> = journal::store::query(
+    let mut frames: Vec<Frame> = journal::store::query(
         tx,
         "SELECT document FROM workspace_frames ORDER BY sequence",
         [],
@@ -202,6 +202,7 @@ fn project(
         starts.clone(),
         &mains,
     );
+    retro::actions::annotate(tx, &journal, &mut goals, &mains)?;
     let wip = wip::view(tx, &goals)?;
     let (perf, installed) = observed.performance;
     let rev = installed.as_ref().map(|i| i.rev.as_str());
@@ -215,10 +216,7 @@ fn project(
         .flatten();
     duty::attach(tx, &mut conditions)?;
     board::order(&mut conditions);
-    let frames: Vec<Frame> = frames
-        .into_iter()
-        .filter(|f| threads.iter().any(|t| t.id == f.thread))
-        .collect();
+    frames.retain(|f| threads.iter().any(|t| t.id == f.thread));
     let interpretations: Vec<Value> = interpretations
         .into_iter()
         .filter(|i| {

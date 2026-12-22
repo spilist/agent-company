@@ -46,6 +46,7 @@ fn journal(observed: i64, phases: &[(&str, &str, Phase, i64)]) -> Journal {
         observed_at: at(observed),
         missions: vec![],
         tasks: vec![crate::workspace::stats::tests::task(vec![], vec![])],
+        outcomes: vec![],
         entries: (phases.iter().enumerate())
             .map(|(i, &(key, actor, phase, minute))| entry(i as i64, key, actor, phase, minute))
             .collect(),

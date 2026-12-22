@@ -13,6 +13,8 @@
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
+  import Rest from './Rest.svelte';
+  import { covers } from './boardScope.ts';
   import LinkedText from './LinkedText.svelte';
   import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
@@ -72,7 +74,7 @@
     if (!visibleReady || digest === undefined || revision === undefined) return;
     if (active) acknowledge(); else firstOpen = false;
   });
-  const filling = $derived((data.screen_pending === true && (data.pending_thread ?? thread.id) === thread.id) || data.comments.some(c => c.thread === thread.id && c.preview === true));
+  const filling = $derived(!covers(data, thread.id));
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
   let pane: HTMLElement;
@@ -126,7 +128,7 @@
       {#each tasks as one (one.id)}
         {@const taskRepo = data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.repository ?? repo}
         <section class="reports" aria-label="Work reports"><p class="work-head">Work · {data.goals.flatMap(g => g.work).find(w => w.task === one.id)?.label}</p>
-          {#if !one.reports.length}<p class="muted">No report yet.</p>{/if}
+          {#if !one.reports.length && !filling}<p class="muted">No report yet.</p>{/if}
           {#each [...one.reports].reverse() as card (card.id)}
             {@const state = preview(card.commit)}
             {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
@@ -165,10 +167,10 @@
     {:else if mode === 'knowledge'}<WikiPanel {root} {token} {data} {thread} {disabled} {download} {send} {open} />
     {/if}
   </div>
-  {#if mode === 'conversation' && !live && (unread || outgoing.length)}
+  {#if mode === 'conversation' && filling}
+    <div class="jump filling"><Rest {data} thread={thread.id} tag="span" /></div>
+  {:else if mode === 'conversation' && !live && (unread || outgoing.length)}
     <div class="jump"><Notice id="thread-jump" tag="span"><button onclick={() => reader.jump()}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></Notice></div>
-  {:else if mode === 'conversation' && filling}
-    <div class="jump filling"><Notice id="thread-filling" tag="span">Loading the rest of this conversation…</Notice></div>
   {/if}
   </div>
   <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
@@ -193,7 +195,8 @@
   h2 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g0) var(--g5); overflow-wrap: anywhere; }
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 var(--g6); min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
   .reader { position: relative; flex: 1; min-height: 30px; }
-  .jump.filling { pointer-events: none; color: var(--dim); font-size: var(--fs-meta); }
+  .jump.filling { pointer-events: none; background: var(--bg); padding-left: var(--g2); color: var(--dim); font-size: var(--fs-meta); }
+  .pane-body[aria-busy="true"] { padding-bottom: var(--g12); }
   .jump { position: absolute; bottom: 6px; right: 12px; z-index: 2; }
   .jump button { min-height: var(--tap); background: var(--fg); color: var(--bg); padding: 0 var(--g5); }
   .pane-body { height: 100%; min-width: 0; padding: var(--g3) var(--g5); overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; overflow-anchor: none; overscroll-behavior: contain; scroll-padding-block: var(--g1); }.pane > :global(.composer) { flex-shrink: 1; min-height: 60px; background: var(--bg); padding-bottom: var(--space-dock); }.interpretation { border-left: 3px solid var(--line-strong); padding: var(--g2) var(--g4); margin-bottom: var(--g6); font-size: var(--fs-body); line-height: 1.5; background: var(--row); }.interpretation p { margin: var(--g1) 0; }.interpretation.earlier { border-color: var(--need); background: var(--need-bg); }.eyebrow { font-size: var(--fs-tag); letter-spacing: .05em; color: var(--dim); }.earlier .eyebrow { color: var(--need); }.next { color: var(--fg-muted); }

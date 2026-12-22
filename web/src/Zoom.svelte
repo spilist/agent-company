@@ -4,6 +4,7 @@
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
   import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { goalOutcomeLabel } from './outcome.ts';
   let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const above = $derived(data.scope ? '' : board.repository);
@@ -22,13 +23,13 @@
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
-  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={above ? repositoryAddress(root, above) : root} onclick={e => inside(e, up)}>{above || 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1></div>
+  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={above ? repositoryAddress(root, above) : root} onclick={e => inside(e, up)}>{above || 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1>{#if goal?.closed} <span class="outcome" data-goal-outcome>{goalOutcomeLabel(goal.outcome)}</span>{:else if goal?.awaiting_outcome} <span class="outcome" data-awaiting-outcome>Awaiting goal outcome</span>{/if}</div>
   {#snippet details()}
   {#if goal}
     {#each goal.work as work, index (work.task)}
       <div class="work" data-phase={work.phase}>
         <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{index + 1}. {work.title}</b></button><span>{work.standing}{#if work.repository !== goal.repository}{` · in\u00a0${work.repository}`}{/if} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
-        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}{#if condition.text_preview}{" "}<span class="muted">Shortened here</span>{/if}</span></li>{/each}</ol>
+        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span>{#if condition.text_preview}<small class="muted">Shortened here</small>{/if}</li>{/each}</ol>
       </div>
     {/each}
     {#if products.length}
@@ -43,13 +44,13 @@
   {#if board.kind === 'area'}
     {@const members = areaGoals(data, board)}
     {#snippet links(goals: Goal[])}
-      <ul class="products">{#each goals as item (item.mission)}<li><a class="goal-link" href={addressOf(data, root, `mission:${item.mission}`)}>{item.title}</a></li>{/each}</ul>
+      <ul class="products">{#each goals as item (item.mission)}<li><a class="goal-link" href={addressOf(data, root, `mission:${item.mission}`)}>{item.title}</a>{#if item.closed}<span class="outcome">{goalOutcomeLabel(item.outcome)}</span>{/if}</li>{/each}</ul>
     {/snippet}
     {#if !board.goals.length}<p class="muted">No goal names this area yet.</p>{/if}
     {#if members.open.length}<h2 class="secondary">Open goals</h2>{@render links(members.open)}{/if}
     {@const pendingReview = members.closed.filter(g => !isSettled(g))}
     {@const archived = members.closed.filter(isSettled)}
-    {#if pendingReview.length}<h2 class="secondary">Closed goals awaiting a decision</h2>{@render links(pendingReview)}{/if}
+    {#if pendingReview.length}<h2 class="secondary">Closed goals with open questions</h2>{@render links(pendingReview)}{/if}
     {#if archived.length}<details><summary>Closed goals ({archived.length})</summary>{@render links(archived)}</details>{/if}
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
@@ -73,12 +74,13 @@
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .doing-open { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
   .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
-  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: var(--g2); align-items: baseline; }
-  .conds li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; gap: var(--g2); align-items: baseline; }
+  .conds li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
   .products li { overflow-wrap: anywhere; min-width: 0; }
   .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .goal-link { display: flex; align-items: center; min-height: var(--tap); }
+  .outcome { margin-left: var(--g2); color: var(--dim); font-size: var(--fs-ui); font-weight: 400; }
   summary { cursor: pointer; line-height: var(--tap); }
   .canvas { padding: var(--g2) 0; }
 </style>

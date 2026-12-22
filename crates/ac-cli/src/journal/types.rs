@@ -21,6 +21,14 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         repository: Option<String>,
     },
+    ConcludeGoal {
+        mission: String,
+        mission_revision: u64,
+        work_key: String,
+        outcome: GoalOutcome,
+        reason: String,
+        evidence: Vec<Evidence>,
+    },
     ReviseMission {
         mission: String,
         expected_revision: u64,
@@ -113,6 +121,47 @@ pub struct Evidence {
 pub enum Verdict {
     Accept,
     Reject,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalOutcome {
+    Achieved,
+    Stopped,
+    Legacy,
+}
+
+impl GoalOutcome {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Achieved => "achieved",
+            Self::Stopped => "stopped",
+            Self::Legacy => "legacy",
+        }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "achieved" => Some(Self::Achieved),
+            "stopped" => Some(Self::Stopped),
+            "legacy" => Some(Self::Legacy),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct MissionOutcome {
+    pub seq: i64,
+    pub key: String,
+    pub mission: String,
+    pub outcome: GoalOutcome,
+    pub reason: String,
+    pub evidence: Vec<Evidence>,
+    pub actor: String,
+    pub recorded_at: String,
+    pub work_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_at: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -288,6 +337,7 @@ pub struct Journal {
     pub observed_at: String,
     pub missions: Vec<Mission>,
     pub tasks: Vec<Task>,
+    pub outcomes: Vec<MissionOutcome>,
     pub entries: Vec<Entry>,
 }
 

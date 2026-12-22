@@ -3,6 +3,7 @@ import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 import { mergeDecisions, mergeQuestion, mergeWikiRow } from './screenMerge.ts';
+import type { GoalOutcome } from './outcome.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
@@ -44,14 +45,14 @@ export interface Pulse {
   last: { task: string; title: string; thread: string | null; at: string | null; by: string | null } | null;
   turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take' | 'queue' | 'hold'; step?: string; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
 }
-export interface Goal { mission: string; repository: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; text_preview?: boolean; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
+export interface Goal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; work_key?: string; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; text_preview?: boolean; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
 /** The installed build of this store, stated apart from acceptance; `confirmed` when its measured start matches it. */
 export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
-export const isCut = (text: string | null | undefined, mark: boolean | undefined) => mark === true && !!text?.endsWith('…');
-export interface Question { body_preview?: boolean; grounds_preview?: boolean; recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread' | 'issue'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
+export interface Question { body_preview?: boolean; recognition?: { key: string; actor: string; choice: string; rationale?: string; reviewed?: string[]; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread' | 'issue'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'stale' | 'waiting' | 'yours' }
+export const askedOf = (question: Question, message?: Comment) => question.body_preview && message && !message.preview ? message.body : question.body;
 export function hasGrounds(question: Question) {
   return !!question.grounds_html || !!question.evidence_present || !!question.images?.length;
 }
@@ -121,7 +122,7 @@ export interface CheckHold { reason?: string; by?: string; question?: string; re
 export interface CheckMove { id: string; thread: string; by: string; at: string }
 export interface CheckItem { task: string; state: string; since?: string; next?: string; hold?: CheckHold; comment?: CheckMove; changed?: boolean }
 export interface GoalCheck { state: 'changed' | 'uncertain' | 'unobserved' | 'stale' | 'stalled' | 'unconfirmed' | 'watching' | 'paused' | 'waiting' | 'recovered' | 'clear'; at: string | null; age_seconds: number | null; changed_open?: number; watching: number; stalled: number; unrouted: number; paused: number; waiting: number; unconfirmed: number; recovered: number; commented: number; silent: number; oldest_since: string | null; moved: CheckMove | null; items: CheckItem[] }
-export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; working: number; ready: number; reported: number; waiting: number; held: number; queued: number; more: number; check?: GoalCheck }
+export interface HomeGoal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; met: number; total: number; last: HomeResult | null; latest_known: boolean; open: number; working: number; ready: number; reported: number; waiting: number; held: number; queued: number; more: number; check?: GoalCheck }
 export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'verify_failed' | 'queue_blocked'; reason: string; who: string | null; main: boolean; former: boolean; since: string | null }
 export interface HomeMainReceiver { session: string; receiver: string; label: string; detail: string; action: string; pending: number; observed_at: string }
 export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null }
@@ -129,9 +130,9 @@ export interface Home { promises: HomePromise[]; recent: HomeResult | null; goal
 export interface Workspace {
   labels?: Labels; amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
-  screen_pending?: boolean; pending_thread?: string;
+  screen_pending?: boolean;
   message_state?: { thread: string; readers: { session: string; comments: string[] }[]; uncovered: string[]; recent: string[] };
-  partial?: string[];
+  lacking?: ReadonlySet<string>;
   scope?: string;
   home?: Home;
   read_publications?: string[];
@@ -172,7 +173,7 @@ export interface Listing {
   sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
   /** Every goal by name; a goal still on the goal overview also carries its pulse. */
-  goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed'> & { pulse?: Pulse })[];
+  goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed' | 'outcome' | 'awaiting_outcome' | 'work_key'> & { pulse?: Pulse })[];
   installed?: Installed | null;
   boards: Workspace['boards']; repositories: Repository[];
   frames: Pick<Frame, 'id' | 'title'>[];
@@ -266,7 +267,6 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   if (next.amendment_cursors) merged.amendment_cursors = maxCursors(current.amendment_cursors, next.amendment_cursors);
   if (next.comment_cursors) merged.comment_cursors = maxCursors(current.comment_cursors, next.comment_cursors);
   merged.screen_pending = next.screen_pending === true;
-  merged.pending_thread = next.message_state?.thread;
   if (Array.isArray(update.comments)) {
     merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));
@@ -419,10 +419,10 @@ export interface DispositionRecord { id: string; actor: string; recorded_at: str
 export interface RecordedReview { id: string; proposal: string; recorder: string; provenance: string; context: string; lens: string; verdict: 'pass' | 'block' | 'defer'; complete: boolean; available: boolean; unread: string; evidence: { reference: string; observation: string }[]; findings: { id: string; description: string; evidence: { reference: string; observation: string }[] }[]; dispositions: Disposition[]; disposition_history: DispositionRecord[]; commit: string | null; receipt: string | null }
 /** The review status the server computed (Board.lean reviewStatus) for one report's own commit. */
 export interface ReportReview { task: string; report: string; status: 'unknown' | 'pass' | 'overruled' | 'blocked'; receipt: string | null }
-export interface DecisionMade { thread: string; question: string; question_body: string; answer: string; answer_body: string; question_body_preview?: boolean; answer_body_preview?: boolean }
+export interface DecisionMade { thread: string; question: string; question_body: string; answer: string; answer_body: string }
 export interface Raised { thread: string; kind: string; reference: string }
 export interface OwedWiki { thread: string; task: string | null; owner: string; label: string; needs_new_proposal: boolean }
-export interface Proposal { content_omitted?: boolean; html_omitted?: boolean; id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; progress: boolean; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews: RecordedReview[]; html: string; decisions: DecisionMade[]; raised: Raised[] }
+export interface Proposal { content_omitted?: boolean; html_omitted?: boolean; id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; progress: boolean; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews_digest?: string; reviews?: RecordedReview[]; html: string; decisions: DecisionMade[]; raised: Raised[] }
 export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null; decisions?: DecisionMade[]; raised: Raised[] }
 
 /** A landing review record, marked by the workspace as one, is a record and not something said in the conversation. */

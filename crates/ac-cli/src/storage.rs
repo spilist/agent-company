@@ -77,6 +77,14 @@ pub fn transaction<'a>(
     domain: &str,
     migrations: &[&str],
 ) -> Result<rusqlite::Transaction<'a>, Box<dyn std::error::Error>> {
+    Ok(upgrade(connection, domain, migrations)?.0)
+}
+
+pub fn upgrade<'a>(
+    connection: &'a mut rusqlite::Connection,
+    domain: &str,
+    migrations: &[&str],
+) -> Result<(rusqlite::Transaction<'a>, usize), Box<dyn std::error::Error>> {
     let transaction =
         connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -87,7 +95,7 @@ pub fn transaction<'a>(
     for migration in &migrations[version..] {
         transaction.execute_batch(migration)?;
     }
-    Ok(transaction)
+    Ok((transaction, version))
 }
 
 pub(crate) const DIFFERENT_INPUT: &str = "The request key already identifies different input; recover the original or use a new key for new work.";
