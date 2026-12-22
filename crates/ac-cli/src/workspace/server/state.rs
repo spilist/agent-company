@@ -169,7 +169,10 @@ pub(super) async fn snapshot(
                 let frames: Vec<_> = shown.frames.iter().filter(|row| row.thread == id).collect();
                 let interpretations: Vec<_> = shown.interpretations.iter().filter(|row| row["thread"] == id).collect();
                 let board = crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
+                let mut officer = serde_json::to_value(&shown.main_brief.officer)?;
+                crate::workspace::officer::narrow(&mut officer, &id);
                 return Ok(json!({"tag":tag,"view":{"status":{
+                    "officer":officer,
                     "thread":thread,"frames":frames,"interpretations":interpretations,"board":board,"viewer":shown.actor
                 }}}));
             }

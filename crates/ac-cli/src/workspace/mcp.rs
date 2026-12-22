@@ -296,28 +296,8 @@ impl Bridge<'_> {
             "status" => {
                 let mut status = json!({"thread":thread,"frames":related("frames").collect::<Vec<_>>(),"interpretations":related("interpretations").collect::<Vec<_>>()});
                 let mut officer = state["main_brief"]["officer"].clone();
-                if officer["latest"]["thread"] != self.thread
-                    && let Some(latest) = officer["latest"].as_object_mut()
-                {
-                    latest.remove("body");
-                    let source = &latest["source"];
-                    let kept = json!({"id":source["id"],"kind":source["kind"],"origin":source["origin"],"timestamp":source["timestamp"]});
-                    latest.insert("source".into(), kept);
-                    latest.remove("reply");
-                    if let Some(work) = latest.get_mut("work").and_then(Value::as_array_mut) {
-                        work.iter_mut().for_each(|w| {
-                            w.as_object_mut().map(|w| w.remove("title"));
-                        });
-                    }
-                }
+                super::officer::narrow(&mut officer, self.thread);
                 status["officer"] = officer;
-                if self.board {
-                    status["board"] = json!(super::board_text::board_lines(
-                        &state,
-                        "ENDPOINT",
-                        "SESSION_CREDENTIAL"
-                    ));
-                }
                 return Ok(status);
             }
             "evidence" => {

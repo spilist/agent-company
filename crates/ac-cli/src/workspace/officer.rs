@@ -38,6 +38,27 @@ pub struct Reply {
     pub actor: String,
 }
 
+/// Another conversation's latest request keeps its ids and work phases only.
+pub(super) fn narrow(officer: &mut serde_json::Value, thread: &str) {
+    if officer["latest"]["thread"] != thread
+        && let Some(latest) = officer["latest"].as_object_mut()
+    {
+        latest.remove("body");
+        let source = &latest["source"];
+        let kept = serde_json::json!({"id":source["id"],"kind":source["kind"],"origin":source["origin"],"timestamp":source["timestamp"]});
+        latest.insert("source".into(), kept);
+        latest.remove("reply");
+        if let Some(work) = latest
+            .get_mut("work")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            work.iter_mut().for_each(|w| {
+                w.as_object_mut().map(|w| w.remove("title"));
+            });
+        }
+    }
+}
+
 fn origin(actor: &str, body: &str) -> &'static str {
     if actor == "commander" {
         "commander"

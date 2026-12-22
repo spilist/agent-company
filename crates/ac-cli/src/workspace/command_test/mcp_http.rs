@@ -323,6 +323,12 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     assert!(!failed, "{status}");
     let status: Value = serde_json::from_str(&status).unwrap();
     assert_eq!(status["thread"]["id"], main);
+    let officer = &status["officer"];
+    assert_eq!(officer["state"], "seated");
+    assert_eq!(officer["latest"]["thread"], other);
+    assert!(officer["latest"]["work"][0]["id"].is_string(), "{officer}");
+    assert!(officer["latest"]["work"][0].get("title").is_none());
+    assert!(!officer["left"].as_array().unwrap().is_empty());
     let board = status["board"].to_string();
     assert!(
         board.contains("viewer worker-b") && board.contains("First use works"),
