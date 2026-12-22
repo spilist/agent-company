@@ -205,7 +205,7 @@ The **Decisions** heading counts the cards in the current view.
 Open **History** beside **Decisions** to read past answers, withdrawals and replacements in this view, newest first by the time each decision closed.
 For a choice recognized from a comment, the decision closes when the choice is recorded.
 A later question explicitly replacing an answered question leaves the original decision time intact.
-While search, **History**, **Links** or usage stays open, each update also completes one conversation that changed since the full board was read, so they stay whole without reading that board again. The reader completes the conversation it shows first.
+While search, **History**, **Links** or usage stays open, each update also completes one conversation that changed since the full board was read, without reading that board again. Search always covers what is loaded and says while newer messages are still being read. The reader completes the conversation it shows first.
 History uses the questions and answer comments on the full board. On a phone’s first visit, tapping **History** loads that board and opens the list even when no decision is waiting.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
 **Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).

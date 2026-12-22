@@ -19,7 +19,7 @@ test('search finds an earlier message and still finds boards', async ({ page }) 
   } finally { await f.close(); }
 });
 
-test('search reads the whole board when a poll brought only part of a conversation', async ({ page }) => {
+test('search keeps what is loaded and fills in a changed conversation while a full board read cannot finish', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
@@ -32,12 +32,14 @@ test('search reads the whole board when a poll brought only part of a conversati
     release();
     await expect(page.locator(`article[data-thread="${thread}"]`)).toContainText('8 ↗');
     const reads = recordState(page);
+    await page.route('**/api/state', route => route.request().headers()['ac-refresh'] ? route.continue() : new Promise(() => {}));
     const search = page.getByRole('textbox', { name: 'Find a conversation' });
     const matches = page.getByRole('region', { name: 'Matching conversations' });
-    for (const words of ['hidden middle word', 'distant ending']) {
+    for (const words of ['Plan the garden', 'hidden middle word', 'distant ending']) {
       await search.fill(words);
-      await expect(matches).toContainText(words);
+      await expect(matches).toContainText(words, { timeout: 15000 });
     }
-    expect(reads.filter(read => read.whole).length).toBe(1);
+    expect(reads.filter(read => read.whole)).toEqual([]);
+    await expect(page.getByRole('button', { name: /Reconnect/ })).toHaveCount(0);
   } finally { await f.close(); }
 });

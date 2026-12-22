@@ -9,7 +9,6 @@ export function labelOf(source: Pick<Listing, 'labels' | 'boards'>, id: string) 
   return task && { title: task.title, board: source.boards.list.some(b => b.key === key) ? key : 'other' };
 }
 export const boardKeyOf = (source: First | Workspace, id: string) => source.boards.list.find(b => b.threads.includes(id))?.key ?? ('labels' in source ? labelOf(source, id)?.board : undefined) ?? '';
-export const lacking = (data: Workspace) => !!data.scope || !!data.partial || data.wiki.publications.some(p => p.head && p.state === 'published' && p.observation === 'matching' && p.html == null);
 export function forgetHeld(id: string) {
   for (const key of Object.keys(localStorage)) {
     if (!key.startsWith('ac.compose.')) continue;
