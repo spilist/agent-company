@@ -47,12 +47,19 @@ fn withdraw(
     let identity = crate::storage::digest(format!("{}:{base}", work.report).as_bytes());
     let repo = serial::checkout()?;
     let found = github_publish::lookup(manual::REPO, &identity, head, &repo, gh.executable);
-    let closed = match found {
+    let runless = match found {
         Err(error) if error.is::<github_publish::ClosedUnmerged>() => true,
         found => match found? {
             Some(pr) => {
+                confirm(db, work, base, head)?;
                 github_publish::confirm_observed(store, manual::REPO, &identity, head, &pr)?;
-                false
+                let age: Option<i64> = db.query_row(
+                    "SELECT unixepoch('now')-unixepoch(?1)",
+                    [pr["created_at"].as_str()],
+                    |row| row.get(0),
+                )?;
+                age.and_then(|age| u64::try_from(age).ok())
+                    .is_some_and(|age| !generated::rerun_waits(0, 0, age))
             }
             None if !stale_unresolved(db, work)? => {
                 return Err("Its confirmed PR is not listed".into());
@@ -67,7 +74,7 @@ fn withdraw(
         },
     };
     match manual::stop(gh, &stale::branch(&work.report, base)?, head)? {
-        manual::Stop::Unlisted if closed => Ok(()),
+        manual::Stop::Unlisted if runless => Ok(()),
         manual::Stop::Unlisted => Err("Its Verify run is not listed yet".into()),
         manual::Stop::Ended(run) if rerun::withdrawn(db, work, &run)? => {
             Err("Its requested rerun is not listed yet".into())

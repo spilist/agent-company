@@ -222,3 +222,46 @@ fn withdrawn_lost_creations_return_their_lanes_once_listed_or_expired() {
     q.publish("fourth", &commits[3], 10);
     assert_eq!((q.posts().len(), q.holders()), (4, 2));
 }
+
+#[test]
+fn a_withdrawn_report_whose_run_never_starts_returns_its_lane() {
+    let (mut q, commits) = Queue::start(&["first", "second", "third"]);
+    let first = q.publish("first", &commits[0], 7);
+    q.publish("second", &commits[1], 8);
+    q.save(
+        &format!("lanes/ci-{}", first.head),
+        &json!({"workflow_runs":[]}),
+    );
+    q.withdraw("first");
+    q.logged("ws-first-report held. Its Verify run is not listed yet");
+    assert_eq!((q.posts().len(), q.holders()), (2, 2));
+    let mut old = first.pr.clone();
+    old["created_at"] = json!("2026-12-01T00:00:00Z");
+    q.save(old["head"]["ref"].as_str().unwrap(), &old);
+    q.publish("third", &commits[2], 9);
+    assert!(q.lines("cancelled").is_empty());
+}
+
+#[test]
+fn a_withdrawn_pull_request_seen_once_keeps_its_lane_when_it_is_not_listed() {
+    let (mut q, commits) = Queue::start(&["first", "second", "third"]);
+    q.wait("creations without a reply", || q.markers().len() == 2);
+    q.withdraw("first");
+    fs::write(q.root.join("refuse-cancel"), "").unwrap();
+    let first = q.publish("first", &commits[0], 7);
+    q.wait("refused stop", || !q.lines("refused").is_empty());
+    assert_eq!(q.markers().len(), 1);
+    let branch = first.pr["head"]["ref"].as_str().unwrap();
+    fs::remove_file(q.root.join(branch)).unwrap();
+    q.logged("ws-first-report held. Its confirmed PR is not listed");
+    let before = q.lines("missing-pr").len();
+    q.restart();
+    q.wait("later lookups", || {
+        q.lines("missing-pr").len() >= before + 4
+    });
+    assert_eq!((q.posts().len(), q.holders()), (2, 2));
+    fs::remove_file(q.root.join("refuse-cancel")).unwrap();
+    q.save(branch, &first.pr);
+    q.publish("third", &commits[2], 9);
+    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
+}

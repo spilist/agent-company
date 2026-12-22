@@ -132,7 +132,7 @@ The merge hold and installation fence are unchanged, so one report merges while 
 GitHub keeps a PR's `base.sha` at its creation value after main moves. The queue's own fetch of main at the start of each publication step is what detects a stranded integration.
 A lane gives up an integration only after its Verify run ended or GitHub accepted the cancellation. Runs GitHub is still stopping can briefly exceed two.
 A run that is not listed yet, or a rerun the queue requested and GitHub has not shown, keeps the lane, because releasing it would let that run start unowned.
-A withdrawn report whose PR creation is unconfirmed is reconciled the same way. The creation file is written before the request, so its absence proves that nothing was asked. A request still unseen after half an hour is treated as lost. If its PR appears later, its run is unowned but can never merge.
+A withdrawn report whose PR creation is unconfirmed is reconciled the same way. A listed PR is recorded as confirmed before its creation file is removed. Without that record, a missing creation file proves that nothing was asked, because the file is written before the request. A request still unseen after half an hour is treated as lost. If its PR appears later, its run is unowned but can never merge. A PR of a withdrawn report that GitHub gave no Verify run for half an hour after its creation is treated as having none.
 Main's blocker is read before any failed or cancelled run, so a restart after the cancellation still sends the blocker to repair.
 A withdrawn report whose PR creation is unknown now costs its own lane. It used to stop the whole queue.
 A stale decision counts as awaiting main's choice while a lane still checks it. Without that, both lanes could re-enter one each.
@@ -148,6 +148,9 @@ Known limits:
 - Screen comparison runs inside the supervisor pass, so a slow build delays both lanes.
 - A crash between recording completion and removing the hold files still needs the manual reconciliation in the landing guide.
 - A failed Verify keeps its lane for the one automatic rerun, up to half an hour if the rerun never appears. The simulation predates that rerun, so measure its lane time separately.
+- Closing a PR before GitHub lists its run frees the lane at once, so that run can start unowned. It can never merge.
+- The age of a creation file is its modification time. A time in the future holds the lane until the clock passes it by half an hour.
+- When a withdrawn report's commit is reported again on the same base, both PRs share one head. Verification reads only the newest run of that head, so the new report can wait until main moves.
 - Main receives more integrations to judge. If its verdicts regularly take longer than Verify, return to `AC_LANDING_LANES=1`.
 
 ## Resuming after progress

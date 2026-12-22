@@ -424,6 +424,25 @@ fn probe_completed_review_wait_allows_another_report() {
     pass.main
         .set(Ok(check["base"].as_str().unwrap().into()))
         .unwrap();
+    for (verdict, amended, tried, wakes) in [
+        ("pass", json!(null), json!(null), true),
+        ("blocker", json!(null), json!(7), true),
+        ("pass", json!(null), json!(9), false),
+        ("unknown", json!(null), json!(7), false),
+        ("pass", json!({}), json!(7), false),
+    ] {
+        let (mut view, mut check) = (view.clone(), check.clone());
+        check["decided"] = tried;
+        view["comments"] = json!([{"thread":"task","report":"report","landing_review":true,
+            "main_at_write":true,"sequence":9,"amended":amended,
+            "body":json!({"review":{"reference":"other","observation":"reply"},"verdict":verdict}).to_string()}]);
+        let status = pass.status(&view, &work, &check).unwrap().unwrap();
+        assert_eq!(
+            (status.clear, status.needs_main),
+            (wakes, !wakes),
+            "{verdict}"
+        );
+    }
     pass.view.set(Ok(view)).unwrap();
     let mut items = queue(&["second"]);
     items.push((String::new(), work));

@@ -181,6 +181,7 @@ pub(super) struct Integration<'a> {
     pub base: &'a str,
     pub tree: &'a str,
     pub final_check: bool,
+    pub resumed: bool,
 }
 
 pub(super) enum Source<'a> {
@@ -228,26 +229,11 @@ pub(super) fn submit(
     if integration.is_some()
         && let Err(error) = &tested
     {
-        let facts = ci_facts(&**error);
-        let pending = facts.as_ref().is_some_and(|f| f["ci"] == "pending");
-        if pending {
-            super::absence::reset(git, task)?;
-        }
-        let review = receipt(gh, number, head, &pr);
-        let settled = facts.is_some() && !pending;
-        if settled && review.as_ref().is_err_and(|e| !review_pending(&**e)) {
-            return review.map(|_| Value::Null);
-        }
-        if let Ok(review) = review {
-            let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
-            if verdict == "blocker" {
-                return Err(Blocker(detail).into());
-            }
-            if let Some(mut facts) = facts.filter(|_| pending && verdict == "unknown") {
-                facts["review_request"] = json!(detail);
-                facts["hold_reason"] = json!(error.to_string());
-                return Ok(facts);
-            }
+        let work = (task, field(original, "id")?);
+        if let Some(facts) =
+            verification::judged(gh, git, work, (number, head), &pr, &first, &**error)?
+        {
+            return Ok(facts);
         }
     }
     let tested = tested?.ok_or("Missing tested merge")?;
@@ -299,16 +285,22 @@ pub(super) fn submit(
             "blocker" => return Err(Blocker(detail).into()),
             _ if integration.is_some() => {
                 let choice = installation(&view, task, current, &screens, requested, head)?;
+                let id = field(current, "id")?;
+                let resumed = integration.is_some_and(|i| i.resumed);
                 if generated::serial_review_wait(
                     !last.internal(),
-                    last.undecided(&view, task, field(current, "id")?),
+                    !super::external::judged(&view, task, id)
+                        || resumed && last.undecided(&view, task, id),
                     last.matches(&first_review.evidence),
                     current == original && same_base && latest["head"]["sha"] == head,
                     mergeable,
                     (choice.clear || choice.needs_main) && !choice.open_offer,
                 ) {
-                    return Ok(json!({"review_wait":true,"review":last.evidence,
-                        "head":head,"base":base,"screens":screens,"review_request":detail}));
+                    let decided = super::external::decided(&first, task, id);
+                    return Ok(
+                        json!({"review_wait":true,"review":last.evidence,"decided":decided,
+                        "head":head,"base":base,"screens":screens,"review_request":detail}),
+                    );
                 }
                 return Ok(json!({"review_request":detail}));
             }

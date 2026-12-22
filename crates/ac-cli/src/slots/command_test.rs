@@ -67,6 +67,7 @@ impl Fixture {
             .arg("slot")
             .args(args)
             .env("AC_SLOTS", self.slots())
+            .env("XDG_STATE_HOME", self.root.path().join("state"))
             .env("AC_SLOT_COUNT", "2")
             .env("AC_SLOT_MEGABYTES", "2")
             .output()
@@ -328,6 +329,7 @@ fn a_damaged_worktree_or_a_failed_claim_does_not_block_its_slot() {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["slot", "claim", other.to_str().unwrap(), owner])
             .env("AC_SLOTS", fixture.slots())
+            .env("XDG_STATE_HOME", fixture.root.path().join("state"))
             .env("AC_SLOT_COUNT", count)
             .output()
             .unwrap()
@@ -372,6 +374,7 @@ fn simultaneous_claims_never_share_a_slot() {
                     &format!("worker {number}"),
                 ])
                 .env("AC_SLOTS", fixture.slots())
+                .env("XDG_STATE_HOME", fixture.root.path().join("state"))
                 .env("AC_SLOT_COUNT", "2")
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::null())
@@ -459,4 +462,23 @@ fn a_release_leaves_a_tracked_dot_worker_alone() {
         status.is_empty(),
         "tracked .worker should keep the tree clean, got: {status}"
     );
+}
+
+#[test]
+fn a_release_drops_untracked_request_scratch_and_keeps_other_work() {
+    let fixture = Fixture::new();
+    let claimed = fixture.claim("worker");
+    let tree = path(&claimed["tree"]);
+    let token = claimed["token"].as_str().unwrap();
+    fs::create_dir(tree.join(".worker")).unwrap();
+    fs::write(tree.join(".worker/task.json"), "{}").unwrap();
+    fs::write(tree.join(".worker-notes"), "keep\n").unwrap();
+    assert!(
+        fixture
+            .refused(&["release", token])
+            .contains(".worker-notes")
+    );
+    fs::remove_file(tree.join(".worker-notes")).unwrap();
+    fixture.ok(&["release", token]);
+    assert!(!tree.join(".worker").exists());
 }

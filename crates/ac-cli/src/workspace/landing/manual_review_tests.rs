@@ -203,6 +203,7 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
     };
     let candidate = Integration {
         final_check: true,
+        resumed: false,
         work: &work,
         head: HEAD,
         base: BASE,
@@ -225,6 +226,7 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
         &view,
         &Integration {
             final_check: false,
+            resumed: false,
             ..candidate
         },
     )
@@ -287,6 +289,7 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
     };
     let candidate = Integration {
         final_check: false,
+        resumed: false,
         work: &work,
         head: HEAD,
         base: BASE,
@@ -418,6 +421,7 @@ fn completed_review_wait_requires_stable_receipt_and_completed_verify() {
     };
     let candidate = Integration {
         final_check: false,
+        resumed: false,
         work: &work,
         head: HEAD,
         base: BASE,
@@ -437,7 +441,37 @@ fn completed_review_wait_requires_stable_receipt_and_completed_verify() {
             || Ok(view.clone()),
         )
     };
-    assert_eq!(run().unwrap()["review_wait"], true);
+    let parked = run().unwrap();
+    assert_eq!(parked["review_wait"], true);
+    let decision = |review: &Value, verdict: &str| {
+        let mut after = view.clone();
+        after["comments"] = json!([{"thread":"task","report":"report","landing_review":true,
+            "main_at_write":true,"sequence":9,"amended":null,
+            "body":json!({"review":review,"verdict":verdict}).to_string()}]);
+        after
+    };
+    let resumed = Integration {
+        resumed: true,
+        ..candidate
+    };
+    let judged = |candidate: &Integration, before: &Value, after: &Value| {
+        let mut views = vec![after.clone(), before.clone()];
+        let source = Source::Queue(candidate);
+        submit(&gh, &dir.join("hold"), "task", 7, false, source, || {
+            Ok(views.pop().unwrap())
+        })
+        .unwrap()
+    };
+    let other = decision(&json!({"reference":"other","observation":"reply"}), "pass");
+    assert_eq!(judged(&resumed, &view, &other)["decided"], Value::Null);
+    let seen = judged(&resumed, &other, &other);
+    assert_eq!(
+        (&seen["review_wait"], &seen["decided"]),
+        (&json!(true), &json!(9))
+    );
+    assert_ne!(judged(&candidate, &other, &other)["review_wait"], true);
+    let unknown = decision(&parked["review"], "unknown");
+    assert_ne!(judged(&resumed, &unknown, &unknown)["review_wait"], true);
     assert!(!dir.join("sent").exists());
     store(
         dir,

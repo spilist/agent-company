@@ -55,6 +55,9 @@ fn reviewed_off_lane(w: &mut Workspace) {
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let posts = fs::read(root.join("created")).unwrap();
+    w.stop();
+    fs::remove_file(root.join("arrival-fixture")).unwrap();
+    w.start();
     deliver(w, &repo, "blocked", "main", &["reject-arrival", "caller"]);
     deliver(w, &repo, "clash", "main^", &["clash"]);
     deliver(w, &repo, "clean", "main", &["clean"]);
@@ -120,6 +123,7 @@ pub(super) fn setup_with(names: &[&str], lanes: bool) -> (Workspace, Vec<String>
         fs::rename(tmp, root.join(file)).unwrap();
     };
     save("repositories.json", json!({"ac":repo}));
+    fs::write(root.join("arrival-fixture"), "none").unwrap();
     for file in ["serial-queue", "builtin-landing"] {
         fs::write(root.join(file), "").unwrap();
     }
@@ -137,6 +141,11 @@ fn review_wait_survives_restart_and_sends_next_report_to_repair() {
 }
 
 #[test]
+fn a_decision_on_a_newer_reply_wakes_the_parked_review() {
+    exercise("fresh");
+}
+
+#[test]
 fn other_reports_are_reviewed_while_one_holds_the_publication_lane() {
     exercise("off-lane");
 }
@@ -151,8 +160,46 @@ fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
     exercise("moved");
 }
 
+fn updated(root: &std::path::Path, prior: &Value) -> Value {
+    use sha2::{Digest, Sha256};
+    let items: Vec<Value> =
+        serde_json::from_slice(&fs::read(root.join("comments")).unwrap()).unwrap();
+    let records: Vec<Value> = items
+        .iter()
+        .map(|c| json!([c["id"], c["user"]["login"], c["updated_at"], c["body"]]))
+        .collect();
+    let digest: String = Sha256::digest(serde_json::to_vec(&records).unwrap())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut fresh = prior.clone();
+    let text = prior["observation"].as_str().unwrap();
+    let (read, _) = text.split_once("discussion SHA256 ").unwrap();
+    fresh["observation"] = json!(format!("{read}discussion SHA256 {digest}"));
+    assert_ne!(fresh, *prior);
+    fresh
+}
+
+fn scans(root: &std::path::Path, db: &rusqlite::Connection) {
+    for _ in 0..2 {
+        db.execute(
+            "INSERT INTO landing_progress(task,report,status) VALUES('obsolete','old','active')",
+            [],
+        )
+        .unwrap();
+        wait(root, "queue scan", || {
+            !db.prepare("SELECT 1 FROM landing_progress WHERE task='obsolete'")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        });
+    }
+}
+
 fn exercise(mode: &str) {
-    let (mut w, reports) = setup(&["manual", "first", "third"]);
+    let names = ["manual", "first", "third"];
+    let count = if mode == "fresh" { 2 } else { 3 };
+    let (mut w, reports) = setup(&names[..count]);
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let git = |args: &[&str]| run(&repo, args);
@@ -238,6 +285,14 @@ fn exercise(mode: &str) {
                 "SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND confirmed=1",
             )
         });
+        let review = helpers::review(&w, "ws-first-task", head, None);
+        helpers::judge(
+            &w,
+            "ws-first-task",
+            "ws-first-report",
+            "superseded",
+            &review,
+        );
         w.stop();
         git(&["switch", "-qc", "upstream", "main"]);
         fs::write(repo.join("upstream"), "upstream").unwrap();
@@ -259,10 +314,10 @@ fn exercise(mode: &str) {
         assert_eq!(posts().len(), 1);
         assert!(!root.join("cancelled").exists());
         w.stop();
-        save("comments", json!([]));
-        helpers::running(save, head, &first, "in_progress");
+        verify(&first);
         w.start();
         let next = published(1, &moved, 1, 8);
+        assert!(!sent.exists() && !hold.exists());
         let other = next["head"]["sha"].as_str().unwrap();
         w.stop();
         expose(&next, "third", false);
@@ -281,7 +336,7 @@ fn exercise(mode: &str) {
                 "SELECT 1 FROM workspace_comments WHERE thread='ws-third-task' AND id GLOB 'repair-*'",
             )
         });
-        assert!(root.join("cancelled").exists());
+        assert!(!root.join("cancelled").exists());
         let again = published(2, &moved, 0, 7);
         let rebuilt = again["head"]["sha"].as_str().unwrap();
         assert!(exists(&format!(
@@ -316,10 +371,28 @@ fn exercise(mode: &str) {
     }
     verify(&first);
     let prior = helpers::review(&w, "ws-first-task", head, None);
+    let parked = || {
+        exists(
+            "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.review_wait')=1 AND json_extract(snapshot,'$.publishing') IS NULL",
+        )
+    };
+    if mode == "fresh" {
+        wait(&root, "parked review", parked);
+        w.stop();
+        expose(&first, "first", true);
+        verify(&first);
+        w.start();
+        let fresh = updated(&root, &prior);
+        helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
+        wait(&root, "merge after the newer decision", || sent.exists());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(sent).unwrap()).unwrap()["sha"],
+            head
+        );
+        return;
+    }
     let third = publication(1);
-    assert!(exists(
-        "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.review_wait')=1 AND json_extract(snapshot,'$.publishing') IS NULL"
-    ));
+    assert!(parked());
     assert!(!sent.exists() && !hold.exists());
     w.stop();
     expose(&third, "third", false);
@@ -358,6 +431,12 @@ fn exercise(mode: &str) {
     assert_eq!(posts().len(), 2);
     save(first["head"]["ref"].as_str().unwrap(), first.clone());
     let fresh = helpers::review(&w, "ws-first-task", head, Some(&prior));
+    wait(&root, "parked after the old pass", parked);
+    w.stop();
+    fs::write(root.join("count-polls"), "").unwrap();
+    w.start();
+    scans(&root, &db);
+    assert!(!root.join("polls").exists());
     assert!(!sent.exists() && !hold.exists());
     helpers::judge(&w, "ws-first-task", "ws-first-report", "fresh", &fresh);
     wait(&root, "authorized merge", || sent.exists());

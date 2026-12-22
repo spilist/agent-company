@@ -4,20 +4,34 @@ Green concepts cite Lean definitions whose names the compiler resolves, which sh
 An arrow is a synchronization: when its source action happens, its target is constrained or follows.
 The last column of the synchronization table says how far each arrow is checked.
 
-Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the Cron wake continuation condition from Worker/Observation.lean, and the list of cited names.
-Written by hand: the remaining principle text, purposes and synchronization sentences, and the state and actions of the other concepts, which are not checked against code.
-Not covered yet: the product apps, the mission and session concepts, and vocabulary entries for landing and cron wake.
+Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, and the list of cited names.
+Written by hand: the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.
+Not covered yet: the product apps, and vocabulary entries for mission, area, landing and cron wake.
 
 ## Map
 
 ```mermaid
 flowchart TD
+    mission["Mission"]:::named
+    area["Area"]:::named
     task["Task"]:::named
     report["Report"]:::named
     verdict["Verdict"]:::named
     landing["Landing"]:::named
     wake["Cron wake"]:::named
+    session["Session"]:::named
+    relief["Relief"]:::named
+    memory["Correction across channels"]:::named
+    replay["Request replay"]:::named
     conversation["Conversation"]:::named
+    task -->|"accepted-work"| mission
+    task -->|"dropped-work"| mission
+    mission -->|"goal-placement"| area
+    mission -->|"lasting-area"| area
+    relief -->|"binding-fences"| session
+    relief -->|"main-route-follows"| conversation
+    conversation -->|"reply-survives"| relief
+    conversation -->|"receipts-survive"| relief
     report -->|"report-names-latest"| verdict
     verdict -->|"accept-completes"| task
     verdict -->|"reject-reopens"| task
@@ -28,6 +42,13 @@ flowchart TD
     landing -->|"merge-never-completes"| verdict
     wake -->|"wake-returns-route"| conversation
     conversation -->|"message-wakes"| wake
+    memory -->|"relay-enters-thread"| conversation
+    memory -->|"web-follow-up"| conversation
+    memory -->|"missing-return-link"| memory
+    conversation -->|"amendment-reaches-receiver"| memory
+    memory -->|"retry-after-loss"| replay
+    memory -->|"correction-changes-result"| report
+    replay -->|"one-effect"| memory
     conversation -->|"ack-before-report"| report
     classDef named fill:#d8f0dc,stroke:#2f7d3f
     classDef prose fill:#eeeeee,stroke:#777777
@@ -60,6 +81,14 @@ Rules open from many phases are not drawn:
 
 | Name | When | Then | Meaning | Evidence | Status |
 |---|---|---|---|---|---|
+| accepted-work | task.accept | mission.check | Accepted work contributes to closure alongside any dropped work. | Lean `AcBoard.goalClosed` | Lean name resolves |
+| dropped-work | task.cancel | mission.check | A cancellation can close the mission when it finishes the last outstanding task. | Lean `AcBoard.finished` | Lean name resolves |
+| goal-placement | mission.group | area.lookup | A task inherits its goal’s recorded area. Missing placement stays visible. | Lean `AcBoard.areaOf` | Lean name resolves |
+| lasting-area | mission.check | area.place | Closing a mission leaves its area available for future goals. | Design [docs/design/Areas.md](<../docs/design/Areas.md>) | cited, unchecked |
+| binding-fences | relief.bind | session.act | Only a current binding can exercise the commission within its delegated scope. | Lean `AcWorkspace.commissioned` | Lean name resolves |
+| main-route-follows | relief.bind | conversation.assign | Binding reroutes every conversation that follows main to the new holder and advances its route generation. Existing sorties keep their owners. | File `crates/ac-cli/src/workspace/lifecycle.rs` | cited, unchecked |
+| reply-survives | conversation.comment | relief.inherit | On a main route a valid reply still counts after relief because the author held main when writing it. | Lean `AcDelivery.responder_exactly` | Lean name resolves |
+| receipts-survive | conversation.acknowledge | relief.inherit | On main duty an exact receipt keeps that version in history without presenting it again as incoming. | Lean `AcDelivery.incoming_exactly` | Lean name resolves |
 | report-names-latest | report.report | verdict.accept | A verdict must name the latest delivered report of the current sortie. | Lean `AcJournal.Guard.report` | Lean name resolves |
 | accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | reject-reopens | verdict.reject | task.claim | Rejecting returns the task to ready and clears the sortie, so the next claim starts a new generation. | Lean `AcJournal.Action.rule` | Lean name resolves |
@@ -70,7 +99,70 @@ Rules open from many phases are not drawn:
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | wake-returns-route | wake.release | conversation.return | After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
 | message-wakes | conversation.comment | wake.select | A new or amended unread message lets a waiting task be considered when the wake permits continuation. | Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>) | cited, unchecked |
+| relay-enters-thread | memory.relay | conversation.comment | A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations. | File `crates/ac-cli/src/workspace/owed_messages.rs` | cited, unchecked |
+| web-follow-up | memory.correct | conversation.comment | A different author posts a new message because only the author can amend the original. | Lean `AcWorkspace.only_its_author_amends_a_message` | Lean name resolves |
+| missing-return-link | memory.correct | memory.return | AC still needs to connect the web follow-up to the original relay so Grok Bot can retrieve the corrected result. | Intended, not verified | intended, unverified |
+| amendment-reaches-receiver | conversation.amend | memory.deliver | A receiver holding older text is due a correction. A receiver holding nothing is due the latest text as its first delivery. | Lean `AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text` | Lean name resolves |
+| retry-after-loss | memory.relay | replay.retry | After a lost reply, identical input under the same key returns the receipt without another post. | File `crates/ac-cli/src/workspace/store/replay.rs` | cited, unchecked |
+| correction-changes-result | memory.correct | report.report | Even if main was busy, the member should check the corrected request and report the remaining difference. | Intended, not verified | intended, unverified |
+| one-effect | replay.retry | memory.return | The web board and Grok Bot should point to one request and one authorized effect with the original evidence. | Intended, not verified | intended, unverified |
 | ack-before-report | conversation.acknowledge | report.report | The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states. | File `.agents/skills/member/SKILL.md` | cited, unchecked |
+
+## Mission
+
+Purpose: Give one consumer outcome a finish even when tasks in several repositories contribute.
+Code names: goal, mission.
+Vocabulary entry: none yet.
+Status: cites Lean names that resolve.
+
+### State
+
+- revision: The current statement of the goal.
+- work: The tasks belonging to this mission and their phases.
+
+### Actions
+
+- group: Keep contributions to the same outcome under one goal.
+- check: Recompute closure from all current task phases.
+
+### Operational principle
+
+With no tasks the mission is open. With work it closes when every task is in one of these phases: accepted, cancelled. One cancelled task alone leaves it closed. Cancellation drops work without establishing success. The [roadmap](Roadmap.md) asks us to count the outcome once across repositories. This is a planning rule.
+
+### Evidence
+
+- Lean `AcBoard.goalClosed`
+- Lean `AcBoard.finishedPhases`
+- Lean `AcBoard.a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work`
+- Code [crates/ac-cli/src/workspace/board/mod.rs](<../crates/ac-cli/src/workspace/board/mod.rs>)
+
+## Area
+
+Purpose: Keep responsibility for a product concern visible across successive missions.
+Code names: area, goal placement.
+Vocabulary entry: none yet.
+Status: cites Lean names that resolve.
+
+### State
+
+- standard: What good means for this concern and what evidence shows its current quality.
+- placements: The goals assigned to the area.
+
+### Actions
+
+- place: Use the first matching question in the [area catalogue](Areas.yaml) to choose one area for a goal.
+- lookup: Read the recorded placement through the goal. Work without a goal has no area.
+
+### Operational principle
+
+The area persists after its missions close. For example, placing the launch goal in correctness gives its work the area correctness. With only the other goal placed it is unplaced.
+
+### Evidence
+
+- Lean `AcBoard.areaOf`
+- Lean `AcBoard.a_conversation_outside_a_goal_has_no_area`
+- Lean `AcBoard.no_area_is_found_where_no_goal_names_one`
+- Design [docs/design/Areas.md](<../docs/design/Areas.md>)
 
 ## Task
 
@@ -224,15 +316,135 @@ Status: cites Lean names that resolve.
 
 ### Operational principle
 
-After checking slots, a wake can resume owned stopped work only when no cron slot is live or unknown. Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI.
+After checking slots, a wake can resume owned stopped work only when no live or unknown cron slot may be on the task. Otherwise it considers only ready work. With no eligible work it starts nothing. A wake can start at most one CLI.
 
 ### Evidence
 
 - Lean `AcWorker.cronQuiet`
+- Lean `AcWorker.cronCovers`
 - Code [crates/ac-cli/src/workspace/worker/cron.rs](<../crates/ac-cli/src/workspace/worker/cron.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_recovery.rs](<../crates/ac-cli/src/workspace/worker/cron_recovery.rs>)
 - Code [crates/ac-cli/src/workspace/worker/cron_work.rs](<../crates/ac-cli/src/workspace/worker/cron_work.rs>)
 - Design [docs/design/Cron Wake.md](<../docs/design/Cron Wake.md>)
+
+## Session
+
+Purpose: Give one CLI context an identity for receiving messages and acting on delegated work.
+Code names: registered session.
+Vocabulary entry: `session` in the [company vocabulary](<Company Vocabulary.yaml>).
+Status: cites Lean names that resolve.
+
+### State
+
+- identity: The registered provider session and its host.
+- receiver: Evidence of which running context can receive input.
+
+### Actions
+
+- register: Record the session identity.
+- resume: Check the receiver and recover pending work from original records.
+- act: Request an operation under the applicable grant or commission.
+
+### Operational principle
+
+Ending a session leaves shared work and conversation history intact. A local checkpoint helps locate originals. Recovery after arbitrary interruption and sustained operation remain unverified.
+
+### Evidence
+
+- Lean `AcWorkspace.Action.register`
+- Design [docs/Operating Coverage.md](<../docs/Operating Coverage.md>)
+
+## Relief
+
+Purpose: Replace the operations officer while preserving the main role, unit memory and scope of each order.
+Code names: main, commission, binding generation.
+Vocabulary entry: `main` in the [company vocabulary](<Company Vocabulary.yaml>).
+Status: cites Lean names that resolve.
+
+### State
+
+- commission: The delegated scope, capabilities and enrolled sessions.
+- binding: The current holder and generation.
+- memory: The stable main conversation retains orders, pending messages and exact receipts.
+
+### Actions
+
+- bind: Select an enrolled successor at the expected generation and advance the generation.
+- inherit: Read outstanding orders and messages on the existing main route.
+
+### Operational principle
+
+Binding changes who may exercise the commission. It cannot widen an order or confer new capabilities. Delivery can remain pending after authority transfers.
+
+### Evidence
+
+- Lean `AcWorkspace.Action.bind`
+- Lean `AcWorkspace.replaced_binding_denied`
+- Lean `AcWorkspace.a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_enrolled_session`
+- Design [docs/design/Relief.md](<../docs/design/Relief.md>)
+
+## Correction across channels
+
+Purpose: Let someone ask in Grok Bot, correct the request on the web board and find the result in Grok Bot after a change of officer.
+Code names: record_statement, relay, amendment.
+Vocabulary entry: none yet.
+Status: cites Lean names that resolve.
+
+### State
+
+- source: AC keeps the original words and their provenance. A dedicated relay identifies the conversation, event and opaque revision. A session quote remains unverified and grants no authority.
+- request: The intended shared view keeps the latest interpretation, expected effect and remaining difference beside the original and links the result to evidence.
+- receiver: For local amendment 1, what the receiver holds determines what is due. Nothing → first delivery, the original → correction, the latest text → nothing due.
+
+### Actions
+
+- relay: The dedicated Grok Bot bridge requests a reply from main on the connected main thread. Only the original relay session can amend that event, naming its current revision as the predecessor.
+- correct: On the web, authors can amend their own messages. A web correction to a relay authored by another session is a separate follow-up.
+- deliver: Select the latest outstanding text for the receiver. Delivery alone cannot show that a member read it or changed the result.
+- return: The dedicated evidence query returns the session’s relays in the configured conversation and outcomes for each current digest. A separate web follow-up does not revise the relay or automatically appear as its outcome.
+
+### Operational principle
+
+When the requested edition changes, the successor should see the correction before reporting and the requester should be able to check the edition received. The link from a separate web correction to the original relay and its corrected result in Grok Bot is missing. The live round trip remains unverified.
+
+### Evidence
+
+- Lean `AcDelivery.outstanding`
+- Lean `AcDelivery.correction`
+- Lean `AcDelivery.a_correction_stays_owed_after_acknowledging_an_earlier_text`
+- Code [web/src/Conversation.svelte](<../web/src/Conversation.svelte>)
+- Code [crates/ac-cli/src/workspace/mcp.rs](<../crates/ac-cli/src/workspace/mcp.rs>)
+- Code [crates/ac-cli/src/workspace/owed_messages.rs](<../crates/ac-cli/src/workspace/owed_messages.rs>)
+- Code [crates/ac-cli/src/workspace/delivery/store/selection.rs](<../crates/ac-cli/src/workspace/delivery/store/selection.rs>)
+- Code [crates/ac-cli/src/workspace/delivery/unread.rs](<../crates/ac-cli/src/workspace/delivery/unread.rs>)
+- Design [docs/Roadmap.md](<../docs/Roadmap.md>)
+
+## Request replay
+
+Purpose: Recover a lost AC reply without applying the same workspace command twice.
+Code names: workspace_requests, replay.
+Vocabulary entry: none yet.
+Status: cites Lean names that resolve.
+
+### State
+
+- key: The relay key binds the thread and tool to the source conversation, event and revision.
+- receipt: AC stores the encoded request and its result under the request key.
+
+### Actions
+
+- retry: Reuse the key and identical request to recover the stored receipt. A new source revision has a different key.
+- refuse: Refuse changed relay input under a used key. Only a question can replay changed bytes when request fields match and command differences are confined to basis and supersedes.
+
+### Operational principle
+
+A retry can recover one recorded correction. A workspace receipt alone cannot establish that an external product change happened exactly once.
+
+### Evidence
+
+- Lean `AcWorkspace.replays`
+- Lean `AcWorkspace.a_changed_decision_never_replays`
+- Code [crates/ac-cli/src/workspace/store/replay.rs](<../crates/ac-cli/src/workspace/store/replay.rs>)
 
 ## Conversation
 

@@ -237,6 +237,40 @@ pub(in crate::workspace::landing) fn stop(gh: &GitHub, branch: &str, sha: &str) 
     Ok(Stop::Cancelled)
 }
 
+pub(super) fn judged(
+    gh: &GitHub,
+    git: &Path,
+    (task, report): (&str, &str),
+    (number, head): (u64, &str),
+    pr: &Value,
+    view: &Value,
+    error: &(dyn std::error::Error + 'static),
+) -> Result<Option<Value>> {
+    let facts = super::ci_facts(error);
+    let pending = facts.as_ref().is_some_and(|f| f["ci"] == "pending");
+    if pending {
+        super::super::absence::reset(git, task)?;
+    }
+    let review = match super::receipt(gh, number, head, pr) {
+        Ok(review) => review,
+        Err(error) if facts.is_some() && !pending && !super::review_pending(&*error) => {
+            return Err(error);
+        }
+        Err(_) => return Ok(None),
+    };
+    let (verdict, detail) = review.verdict(view, task, report);
+    if verdict == "blocker" {
+        return Err(super::Blocker(detail).into());
+    }
+    Ok(facts
+        .filter(|_| pending && verdict == "unknown")
+        .map(|mut facts| {
+            facts["review_request"] = serde_json::json!(detail);
+            facts["hold_reason"] = serde_json::json!(error.to_string());
+            facts
+        }))
+}
+
 pub(super) fn verify(
     gh: &GitHub,
     sha: &str,

@@ -106,7 +106,11 @@ pub(in crate::workspace::landing) fn snapshot(db: &Connection, work: &Work) -> R
 pub(in crate::workspace::landing) fn publish(db: &Connection, work: &Work) -> Result<()> {
     let mut next = snapshot(db, work)?;
     if next["ready"] != true && next["publishing"] != true {
+        let resumed = next["review_wait"] == true;
         next = serde_json::json!({});
+        if resumed {
+            next["resumed"] = serde_json::json!(true);
+        }
     }
     next["publishing"] = serde_json::json!(true);
     db.execute(

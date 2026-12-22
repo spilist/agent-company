@@ -99,6 +99,27 @@ impl Decision {
     }
 }
 
+fn latest<'a>(view: &'a Value, task: &str, report: &str) -> Option<&'a Value> {
+    // Report-bound comments are in journal order. Never search past a superseding decision.
+    view["comments"].as_array()?.iter().rev().find(|c| {
+        generated::review_slot(
+            c["thread"] == task,
+            c["report"] == report,
+            c["landing_review"] == true && c["main_at_write"] == true,
+        )
+    })
+}
+
+pub(super) fn decided(view: &Value, task: &str, report: &str) -> Option<u64> {
+    let last = latest(view, task, report).filter(|c| c["amended"].is_null())?;
+    let decision: Decision = serde_json::from_str(last["body"].as_str()?).ok()?;
+    matches!(decision.verdict.as_str(), "pass" | "blocker").then(|| last["sequence"].as_u64())?
+}
+
+pub(super) fn judged(view: &Value, task: &str, report: &str) -> bool {
+    latest(view, task, report).is_some()
+}
+
 impl Receipt {
     pub(super) fn internal(&self) -> bool {
         self.evidence["observation"]
@@ -133,28 +154,13 @@ impl Receipt {
     }
 
     pub(super) fn undecided(&self, view: &Value, task: &str, report: &str) -> bool {
-        view["comments"].as_array().is_some_and(|rows| {
-            !rows.iter().any(|c| {
-                generated::review_slot(
-                    c["thread"] == task,
-                    c["report"] == report,
-                    c["landing_review"] == true && c["main_at_write"] == true,
-                )
-            })
-        })
+        !latest(view, task, report)
+            .and_then(|c| serde_json::from_str::<Decision>(c["body"].as_str()?).ok())
+            .is_some_and(|decision| self.matches(&json!(&decision.review)))
     }
 
     pub fn verdict(&self, view: &Value, task: &str, report: &str) -> (String, String) {
-        // Report-bound comments are in journal order. Never search past a superseding decision.
-        let latest = view["comments"].as_array().and_then(|rows| {
-            rows.iter().rev().find(|c| {
-                generated::review_slot(
-                    c["thread"] == task,
-                    c["report"] == report,
-                    c["landing_review"] == true && c["main_at_write"] == true,
-                )
-            })
-        });
+        let latest = latest(view, task, report);
         let choice = latest.and_then(|c| {
             let decision: Decision = serde_json::from_str(c["body"].as_str()?).ok()?;
             let same = self.matches(&json!(&decision.review));

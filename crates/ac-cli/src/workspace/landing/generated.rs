@@ -195,7 +195,8 @@ pub fn serial_parked(clear: bool, needs_main: bool, moved: bool, other_awaiting:
     !clear && !((needs_main && moved) && !other_awaiting)
 }
 
-/// Only a completed, stable external review with no main decision may yield its lane.
+/// Only a completed, stable external review with no main decision on it may yield its lane.
+/// A first review also keeps the lane when a decision names other evidence.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn serial_review_wait(external: bool, absent: bool, stable: bool, current: bool, mergeable: bool, no_hold: bool) -> bool {
