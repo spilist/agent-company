@@ -182,6 +182,7 @@
     {/if}
     <p class="muted">State build is flagged above 1.5× the retained baseline when that baseline took at least 100 ms and alternating previous/current executables reproduce the slowdown on the same host. Install timings and that comparison come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
     {#if stats}
+      {#if clocked.missed}<Notice id="links-stats-stale">Statistics could not be read again · showing the last ones</Notice>{/if}
       <h3>Workers per task</h3>
       <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>
       {#each stats.tasks as task (task.task)}
