@@ -71,7 +71,7 @@ fn owed_replies(tx: &Connection, session: Option<&str>) -> Result<Vec<workspace:
     Ok(owed_replies)
 }
 
-fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
+pub(super) fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
     if comments.is_empty() {
         return Ok(());
     }

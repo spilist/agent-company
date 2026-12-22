@@ -14,6 +14,7 @@ pub(super) struct Selection {
     omit: Option<String>,
     pub task: Option<String>,
     status: Option<String>,
+    read: Option<String>,
 }
 
 #[cfg(test)]
@@ -290,9 +291,12 @@ pub(super) fn build(
                 .collect();
             let board =
                 crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
+            let mut officer = serde_json::to_value(&shown.main_brief.officer)?;
+            crate::workspace::officer::narrow(&mut officer, &id);
             return Ok((
                 tag,
                 Some(json!({"status":{
+                    "officer":officer,
                     "thread":thread,"frames":frames,"interpretations":interpretations,"board":board,"viewer":shown.actor
                 }})),
             ));
@@ -415,6 +419,18 @@ pub(super) async fn snapshot(
         (_, Some("stats")) => "stats",
         _ => "full",
     };
+    if kind == "look"
+        && let Some(id) = &selection.status
+        && let Some(tool) = selection
+            .read
+            .as_deref()
+            .filter(|s| matches!(*s, "summary" | "evidence" | "decisions"))
+    {
+        let (id, tool) = (id.clone(), tool.to_owned());
+        return blocking(move || store::connected::read(&app.root, &actor.0, &id, &tool))
+            .await
+            .map(IntoResponse::into_response);
+    }
     let known = headers.get("if-none-match").and_then(|v| v.to_str().ok());
     let screen = ScreenHeaders::read(&headers);
     let plain = selection.task.is_none()

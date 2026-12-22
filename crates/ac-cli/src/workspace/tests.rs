@@ -116,3 +116,42 @@ fn a_tasks_numbered_requirements_are_its_conditions_and_a_task_without_any_is_on
     assert_eq!(conditions_of("Title", "No numbered line."), ["Title"]);
     assert_eq!(conditions_of("Title", "1.not a condition"), ["Title"]);
 }
+
+#[test]
+fn a_lookup_that_could_not_be_made_is_not_a_completed_negative() {
+    use super::generated::Source;
+    use super::server::identity::{proxy, source};
+    use std::io::{Error, ErrorKind};
+    let at = |port| std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let read = |kind: ErrorKind| proxy(Err(Error::from(kind)), at(50000), at(4817), 0).0;
+    assert!(!read(ErrorKind::PermissionDenied));
+    assert!(!read(ErrorKind::Other));
+    assert!(read(ErrorKind::NotFound));
+    let rows = |uids: &[u32]| {
+        let row = |(n, uid): (usize, &u32)| {
+            format!(
+                "{n}: 0100007F:C350 0100007F:12D1 01 0:0 00:0 0 {uid} 0 {} 1\n",
+                n + 7
+            )
+        };
+        let table = uids.iter().enumerate().map(row).collect();
+        proxy(Ok(table), at(50000), at(4817), 0)
+    };
+    assert_eq!(rows(&[0]), (true, true));
+    assert_eq!(rows(&[1008]), (true, false), "another user is refused");
+    assert_eq!(rows(&[]), (false, false), "a missing row proves nothing");
+    assert_eq!(rows(&[0, 1008]), (false, false), "nor do two sockets");
+    let v6 = "[::1]:50000".parse().unwrap();
+    assert_eq!(proxy(Ok(String::new()), v6, at(4817), 0), (true, false));
+    let bound = |ip: &str, kind: ErrorKind| source(&[ip.into()], |_| Err(Error::from(kind)));
+    assert_eq!(bound("100.64.0.1", ErrorKind::Other), Source::Untold);
+    assert_eq!(
+        bound("100.64.0.1", ErrorKind::AddrNotAvailable),
+        Source::Elsewhere
+    );
+    assert_eq!(
+        bound("192.0.2.1", ErrorKind::AddrNotAvailable),
+        Source::Unknown
+    );
+    assert_eq!(bound("192.0.2.1", ErrorKind::Other), Source::Unknown);
+}

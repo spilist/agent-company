@@ -52,17 +52,26 @@ impl Waiting {
     }
 }
 
+/// The conversations whose waiting messages are read; `history` still reads every earlier main's
+/// receipts, for a caller that lists them.
+#[derive(Clone, Copy)]
+pub(in crate::workspace) struct Within<'a> {
+    pub threads: &'a HashSet<String>,
+    pub history: bool,
+}
+
 pub(in crate::workspace) fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
     every: &[crate::workspace::types::Thread<C>],
-    only: Option<&HashSet<String>>,
+    only: Option<Within<'_>>,
     markers_only: bool,
     detail: bool,
     deadline: impl Fn(&str, &str) -> Result<Option<String>>,
 ) -> Result<Vec<Pending>> {
-    rules(db, only)?;
-    prior::refresh(db, only)?;
+    let reach = only.filter(|only| !only.history).map(|only| only.threads);
+    rules(db, reach)?;
+    prior::refresh(db, reach)?;
     crate::workspace::landing::notice::refresh(db, every)?;
     crate::workspace::landing::notice::refresh_assessments(db, every)?;
     crate::workspace::schedule::premortem::refresh(db, every)?;
@@ -83,7 +92,7 @@ pub(in crate::workspace) fn pending_for<C>(
     ))?;
     for thread in every
         .iter()
-        .filter(|thread| only.is_none_or(|only| only.contains(&thread.id)))
+        .filter(|thread| only.is_none_or(|only| only.threads.contains(&thread.id)))
     {
         let mut recipients = Vec::new();
         if let Some(assigned) = thread.session.as_deref() {

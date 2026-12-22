@@ -29,7 +29,7 @@
       {#if home.stalled.main_receiver}{@const receiver = home.stalled.main_receiver}<Notice id="workspace-main-receiver" class="stall need" data-stall="main-receiver"><strong>Main cannot receive messages:</strong> {receiver.label}{#if receiver.detail}{` · ${receiver.detail}`}{/if}. {receiver.pending} {receiver.pending === 1 ? 'message waits' : 'messages wait'}. {receiver.action}.</Notice>{/if}
       {#if home.stalled.wip_full}<Notice id="workspace-wip-limit" class="stall need" data-stall="wip">Goal limit reached ({home.stalled.wip_open} of {home.stalled.wip_limit}). Close a goal or raise the limit in Settings.</Notice>{/if}
       {#if home.stalled.conditions_attention || home.stalled.conditions_unknown}
-        <Notice id="workspace-condition-checks" class="stall" data-stall="conditions">{#if home.stalled.conditions_board}{@const link = { href: addressOf(data, root, home.stalled.conditions_board), run: () => zoom(home.stalled.conditions_board!) }}<a href={link.href} onclick={e => inside(e, link.run)}>{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''} ↗</a>{:else}{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''}{/if}{#each home.stalled.attention ?? [] as line}<br />{line}{/each}</Notice>
+        <Notice id="workspace-condition-checks" class="stall" data-stall="conditions">{#if home.stalled.conditions_board}{@const link = { href: addressOf(data, root, home.stalled.conditions_board), run: () => zoom(home.stalled.conditions_board!) }}<a href={link.href} onclick={e => inside(e, link.run)}>{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''} ↗</a>{:else}{home.stalled.conditions_attention ? `${home.stalled.conditions_attention} checks need attention` : ''}{home.stalled.conditions_attention && home.stalled.conditions_unknown ? ' · ' : ''}{home.stalled.conditions_unknown ? `${home.stalled.conditions_unknown} checks unknown` : ''}{/if}{#each home.stalled.attention ?? [] as line}<span class="check">{line}</span>{/each}</Notice>
       {/if}
     </section>
   {/if}
@@ -88,6 +88,8 @@
   :global(.stall) { margin: var(--g2) 0; padding: var(--g2) var(--g3); border-left: 3px solid var(--line-strong); font-size: var(--fs-ui); overflow-wrap: anywhere; }
   :global(.stall.need) { border-color: var(--need); color: var(--need); background: var(--need-bg); }
   :global(.stall a) { color: inherit; }
+  .check { display: block; }
+  @media (max-width: 899px) { .check { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
   .promise-row { margin: var(--g1) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .promise-row.overdue, .promise-row.overdue strong { color: var(--need); }
   .recent { margin: var(--g2) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }

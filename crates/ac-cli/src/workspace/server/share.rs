@@ -179,14 +179,10 @@ pub(super) async fn read(
         return Ok((StatusCode::NOT_MODIFIED, head).into_response());
     }
     let task = selection.task.is_some();
-    let level = match kind {
-        "full" if !task => flate2::Compression::fast(),
-        _ => flate2::Compression::default(),
-    };
     let source = app.clone();
     let make = move |under: Under<'_>| {
         build(&source, &actor, &selection, kind, None, &screen, under)
-            .and_then(|(tag, view)| Ready::packed(tag, &view.ok_or("Missing view")?, level))
+            .and_then(|(tag, view)| Ready::new(tag, &view.ok_or("Missing view")?))
             .map(Arc::new)
             .map_err(|e| failure(e.as_ref()))
     };

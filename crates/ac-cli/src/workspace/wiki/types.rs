@@ -173,6 +173,7 @@ pub struct ProposalView {
     /// The words the proposal and its required critique are shown with.
     pub status: String,
     pub critique_status: String,
+    pub reviews_digest: String,
     pub reviews: Vec<RecordedReview>,
     pub html: String,
     pub decisions: Vec<DecisionMade>,

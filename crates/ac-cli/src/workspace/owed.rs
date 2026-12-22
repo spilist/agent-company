@@ -69,7 +69,7 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
 
 fn check_peer(db: &Connection, request: &Request, session: bool, thread: &str) -> Result<()> {
     let routed: bool = db.query_row(
-        "SELECT route_role IS 'main' AND session IS NOT NULL FROM workspace_threads WHERE id=?1",
+        "SELECT route_role IS 'main' FROM workspace_threads WHERE id=?1",
         [thread],
         |row| row.get(0),
     )?;

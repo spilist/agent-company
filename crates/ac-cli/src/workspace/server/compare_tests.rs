@@ -340,7 +340,7 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
     apply(
         "report",
         "worker",
-        json!({"operation":"report","task":REPORTED,"expected":expected(REPORTED),"sortie":sortie(&db),"summary":"Done","evidence":evidence}),
+        json!({"operation":"report","task":REPORTED,"expected":expected(REPORTED),"sortie":sortie(&db, REPORTED),"summary":"Done","evidence":evidence}),
     );
     check("report");
     apply(
@@ -363,6 +363,50 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         json!({"operation":"conclude_goal","mission":mission,"mission_revision":1,"work_key":goal["work_key"],"outcome":"achieved","reason":"It works","evidence":evidence}),
     );
     check("conclude");
+    // Another session finishes later, so one session's own last work is not the company's.
+    let later = "ws-later-task";
+    apply(
+        "later",
+        "commander",
+        json!({"operation":"open","title":"Later","body":"Do it","requirements":"1. Check it","session":"second","consumer":"commander"}),
+    );
+    crate::storage::database(&root.join("worker-rotation.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE worker_runs(session TEXT PRIMARY KEY, task TEXT NOT NULL, agent TEXT NOT NULL, host TEXT NOT NULL) STRICT;
+             INSERT INTO worker_runs VALUES ('worker','ws-quiet-task','codex','This machine'),('second','ws-later-task','codex','This machine');",
+        )
+        .unwrap();
+    apply(
+        "grant-quiet",
+        "commander",
+        json!({"operation":"grant","session":"worker","scope":{"kind":"target","key":"task:ws-quiet-task"},"capabilities":["work"],"source":source(),"reason":"Help"}),
+    );
+    for (task, session, verdict) in [
+        ("ws-quiet-task", "worker", "reject"),
+        (later, "second", "accept"),
+    ] {
+        apply(
+            &format!("take-{session}"),
+            session,
+            json!({"operation":"take","task":task,"expected":expected(task)}),
+        );
+        apply(
+            &format!("report-{session}"),
+            session,
+            json!({"operation":"report","task":task,"expected":expected(task),"sortie":sortie(&db, task),"summary":"Done","evidence":evidence}),
+        );
+        apply(
+            &format!("assess-{session}"),
+            "commander",
+            json!({"operation":"assess","task":task,"expected":expected(task),"report":format!("ws-report-{session}"),"verdict":verdict,"summary":"Read","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}),
+        );
+    }
+    check("last work");
+    let own = answer(&app(root), "worker", Read::First(Some("worker")), false);
+    let last = &own["seat"]["machines"][0]["agents"];
+    assert!(last.to_string().contains("ws-quiet-task"), "{last}");
+    assert_eq!(own["home"]["recent"]["task"], REPORTED);
     apply(
         "reopened",
         "commander",
@@ -384,11 +428,11 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
     assert!(whole["comments"].to_string().contains("Use the long form"));
 }
 
-fn sortie(db: &rusqlite::Connection) -> Value {
+fn sortie(db: &rusqlite::Connection, task: &str) -> Value {
     let task: String = db
         .query_row(
             "SELECT json_extract(document,'$.current_sortie') FROM tasks WHERE id=?1",
-            [REPORTED],
+            [task],
             |r| r.get(0),
         )
         .unwrap();

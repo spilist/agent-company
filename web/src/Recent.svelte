@@ -1,7 +1,7 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
   import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
-  let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
+  let { data, root, open, loading }: { loading: boolean; data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const firstLine = (body: string, limit = 140) => body.trim().replace(/\s+/g, ' ').slice(0, limit) || 'Attached image';
@@ -112,7 +112,7 @@
 {/snippet}
 
 <section aria-label="Recent conversations" class="recent-view">
-  <h2>Recent</h2>
+  <h2>Recent{#if loading}<span class="loading"> · Loading conversations…</span>{/if}</h2>
   {#if groups.relays.length}
     <section aria-label="Unverified relays">
       <h3>Unverified relays</h3>
@@ -151,6 +151,7 @@
 </section>
 
 <style>
+  .loading { letter-spacing: 0; text-transform: none; font-weight: 400; }
   .quote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-ui); }
   .recent-view h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   h3 { margin: 0; padding: var(--g3) var(--g4) var(--g1); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; color: var(--dim); }

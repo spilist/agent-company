@@ -21,7 +21,7 @@
       if (repo && productOfThread(data, thread.id) !== repo) return [];
       return [{ key: `owed:${reply.comment}`, kind: 'owed' as const, who: reply.actor && reply.actor !== 'commander'
         ? `${actorName(data, reply.actor)} → ${actorName(data, reply.session)}`
-        : actorName(data, reply.session), what: threadTitle(data, thread), body: reply.body, waiting: waited(reply.recorded_at), why: null, href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) }];
+        : actorName(data, reply.session), what: threadTitle(data, thread), body: reply.body, why: reply.body_preview ? 'Shortened here' : null, waiting: waited(reply.recorded_at), href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) }];
     });
   });
   const rows = $derived.by((): Row[] => {
@@ -72,7 +72,7 @@
     {#each owedRows as row (row.key)}
       <a class="owed-message board-card" data-owed={row.key.slice(5)} href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>
         <span class="prose">{row.body}</span>
-        <span class="facts">{row.who} · {row.what} · Waiting {row.waiting} ↗</span>
+        <span class="facts">{row.who} · {row.what} · Waiting {row.waiting}{row.why ? ` · ${row.why}` : ''} ↗</span>
       </a>
     {/each}
   </section>

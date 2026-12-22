@@ -169,7 +169,9 @@ async fn observe(State(app): State<Arc<App>>, request: Request<Body>, next: Next
         .and_then(|h| h.to_str().ok())
         .unwrap_or("")
         .to_owned();
+    let drawn = request.headers().contains_key("if-none-match");
     let eligible = actor
+        && !(drawn && view == "first")
         && request.uri().query().is_none()
         && matches!(view.as_str(), "first" | "board")
         && !request.headers().contains_key("ac-refresh");

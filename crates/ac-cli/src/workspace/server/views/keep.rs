@@ -171,12 +171,17 @@ pub(super) fn start(
     });
 }
 
-fn leave_queue(inner: &Inner, key: &str, source: &Source, covers: u64) -> Option<Instant> {
+pub(super) fn leave_queue(
+    inner: &Inner,
+    key: &str,
+    source: &Source,
+    covers: u64,
+) -> Option<Instant> {
     let (revision, began) = ((source.revision)(), Instant::now());
     let mut slots = lock(inner);
     trim(inner, &mut slots);
     let mut flights = slots.get_mut(key)?.flights.iter_mut();
-    let flight = flights.find(|flight| flight.covers == covers)?;
+    let flight = flights.find(|flight| flight.covers == covers && flight.queued.is_some())?;
     (flight.queued, flight.began, flight.revision) = (None, began, revision);
     Some(began)
 }

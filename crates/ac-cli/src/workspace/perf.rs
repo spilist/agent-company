@@ -353,19 +353,11 @@ pub(crate) fn measure_and_append(
 /// A sample recorded for another revision never reads as current.
 pub(crate) fn status(store: &Path) -> Perf {
     let mut history = read_rows(&series_file(store)).unwrap_or_default();
-    let active_incident = history
-        .last()
-        .and_then(|r| r.state.as_ref())
-        .is_some_and(incident::State::active);
-    let retry_overflow = history
-        .last()
-        .and_then(|r| r.state.as_ref())
-        .is_some_and(incident::State::retry_overflowed);
-    let overflow_boundary = history
-        .last()
-        .and_then(|r| r.state.as_ref())
-        .and_then(incident::State::overflow_boundary)
-        .cloned();
+    let state = history.last().and_then(|r| r.state.as_ref());
+    let active_incident = state.is_some_and(incident::State::active);
+    let closed = state.is_some_and(|state| state.closed(store));
+    let retry_overflow = state.is_some_and(incident::State::retry_overflowed);
+    let overflow_boundary = state.and_then(incident::State::overflow_boundary).cloned();
     let confirmed = history
         .last()
         .and_then(|row| row.build.as_deref())
@@ -451,6 +443,10 @@ pub(crate) fn status(store: &Path) -> Perf {
         cur.rev, cur.ms, prev.rev, prev.ms
     );
     let (level, summary) = match ratio {
+        _ if closed => (
+            Level::Ok,
+            format!("state-build: main closed the regression; latest {pair}"),
+        ),
         _ if active_incident => (
             Level::Attention,
             format!("state-build: active regression; latest {pair}"),

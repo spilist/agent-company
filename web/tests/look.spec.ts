@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import type { HomeBlock, Workspace } from '../src/workspace.ts';
+import { carry } from '../src/boardScope.ts';
+import type { First, HomeBlock, Workspace } from '../src/workspace.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, readlink, symlink, stat } from 'node:fs/promises';
@@ -222,4 +223,11 @@ test('the performance panel withdraws its verdict when a reading fails or grows 
     for (let n = 0; n < 4; n++) await page.clock.fastForward(30000);
     await expect(summary).toHaveText('Board performance · Not confirmed · the last reading is old, before that within budget');
   } finally { await f.close(); }
+});
+
+test('a phone that read one board shows the pickup state of that read on its home', () => {
+  const seat = (failing: boolean) => ({ enabled: true, skip: [], version: 1, reason: 'needs AC_SEAT_KEY', failing });
+  const empty = { actor: 'commander', boards: { list: [] }, questions: [], threads: [], goals: [], sessions: [], frames: [], comments: [], journal: { tasks: [], missions: [] }, wiki: { publications: [] } };
+  const first = { ...empty, view: 'first', written: 0, seat: seat(false) } as unknown as First;
+  expect(carry(first, { ...empty, scope: 'other', seat: seat(true) } as unknown as Workspace, '').seat?.failing).toBe(true);
 });

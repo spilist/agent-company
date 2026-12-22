@@ -22,7 +22,7 @@ mod prior;
 mod selection;
 pub(in crate::workspace) use backlog::Backlog;
 pub(super) use pending::Waiting;
-pub(super) use pending::pending_for;
+pub(in crate::workspace) use pending::{Within, pending_for};
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
 pub(super) use selection::{marker_rows, pending};
@@ -110,7 +110,10 @@ pub fn project(
         }
         Some(threads)
     });
-    let only = only.as_ref();
+    let only = only.as_ref().map(|threads| Within {
+        threads,
+        history: false,
+    });
     let pending = pending_for(db, session, every, only, false, detail, |thread, id| {
         if threads::held(db, thread)? == 0 {
             return Ok(None);

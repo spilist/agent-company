@@ -82,11 +82,23 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
         .header("authorization", &auth)
         .header("accept-encoding", "gzip")
         .header("ac-view", "first")
-        .header("if-none-match", tag)
+        .header("if-none-match", &tag)
         .call()
         .unwrap();
     assert_eq!(unchanged.status().as_u16(), 304);
     assert_eq!(report()["trend"].as_array().unwrap().len(), 1);
+    w.apply("news", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"News for a home already on screen","session":null}));
+    let mut redrawn = client
+        .get(format!("{}/api/state", w.endpoint))
+        .header("authorization", &auth)
+        .header("accept-encoding", "identity")
+        .header("ac-view", "first")
+        .header("if-none-match", &tag)
+        .call()
+        .unwrap();
+    assert_eq!(redrawn.status().as_u16(), 200);
+    assert_ne!(redrawn.headers()["etag"], tag.as_str());
+    redrawn.body_mut().read_to_vec().unwrap();
     let mut no_gzip = client
         .get(format!("{}/api/state", w.endpoint))
         .header("authorization", &auth)
@@ -96,6 +108,18 @@ fn response_performance_counts_completed_gzip_and_ignores_not_modified() {
         .unwrap();
     assert_eq!(no_gzip.headers()["content-encoding"], "zstd");
     no_gzip.body_mut().read_to_vec().unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let encodings = loop {
+        let trend = report()["trend"].clone();
+        let rows = trend.as_array().unwrap().iter();
+        let encodings: Vec<_> = rows.map(|row| row["encoding"].clone()).collect();
+        if encodings.contains(&json!("zstd")) {
+            break encodings;
+        }
+        assert!(std::time::Instant::now() < deadline, "{trend}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(encodings, ["gzip", "zstd"], "only opening reads count");
     w.stop();
     w.start();
     let restored: Value = client

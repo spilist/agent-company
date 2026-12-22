@@ -109,6 +109,9 @@ fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
     }
     Ok(entries)
 }
+pub(super) fn digest(reviews: &[RecordedReview]) -> Result<String> {
+    Ok(crate::storage::digest(&serde_json::to_vec(reviews)?))
+}
 /// The eligible reviews of distinct contexts and perspectives, in recording order.
 fn credited<'a>(
     proposal: &Proposal,

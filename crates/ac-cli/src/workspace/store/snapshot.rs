@@ -79,7 +79,7 @@ impl Observation {
     }
 }
 
-fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+pub(super) fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     super::schema(&tx)?;
@@ -134,6 +134,28 @@ fn goal_proposals(
     };
     let proposed = owed.into_iter().filter(|r| r.goal_proposal.is_some());
     Ok(proposed.collect())
+}
+
+/// Leaves the work and goals of the conversations one session sees.
+fn keep_session(journal: &mut journal::types::Journal, visible: &[Thread]) {
+    journal.tasks.retain(|task| {
+        visible
+            .iter()
+            .any(|t| matches!(&t.target,Target::Task{id} if id == &task.id))
+    });
+    journal.missions.retain(|mission| {
+        journal.tasks.iter().any(|t| t.mission == mission.id)
+            || visible
+                .iter()
+                .any(|t| matches!(&t.target,Target::Mission{id} if id == &mission.id))
+    });
+    journal.entries.retain(|entry| {
+        journal.tasks.iter().any(|t| t.id == entry.receipt.object)
+            || journal
+                .missions
+                .iter()
+                .any(|m| m.id == entry.receipt.object)
+    });
 }
 
 fn project(
@@ -323,10 +345,32 @@ fn project(
     let delays = worker::holdings::blockers(root, &journal);
     let (threads, only) = match &reach {
         Some(reach) => {
-            let seat = first.then(|| worker::machines::seat(root, tx, &journal, &sessions));
+            // One session's first view names the last work among its own rows, on Home and on each
+            // machine.
+            let own = session.map(|_| {
+                let mut own = journal::types::Journal {
+                    store: String::new(),
+                    observed_at: String::new(),
+                    missions: Vec::new(),
+                    tasks: journal.tasks.clone(),
+                    outcomes: Vec::new(),
+                    entries: Vec::new(),
+                    ..journal
+                };
+                keep_session(&mut own, &visible);
+                own
+            });
+            let own = own.as_ref().unwrap_or(&journal);
+            let seat = first.then(|| worker::machines::seat(root, tx, own, &sessions));
+            let lasts: Vec<_> = goals
+                .iter()
+                .filter(|_| session.is_some())
+                .map(|goal| goal.pulse.last.as_ref().map(|last| &last.thread))
+                .collect();
             let named = [
                 serde_json::to_value(&plan)?,
                 serde_json::to_value(&seat)?,
+                serde_json::to_value(&lasts)?,
                 serde_json::to_value(&owed)?,
                 serde_json::to_value(if first { &questions[..] } else { &[] })?,
             ];
@@ -470,12 +514,12 @@ fn project(
             questions: &questions,
             comments: &comments,
             wiki: &wiki,
-            delivery,
+            pending: &delivery.pending,
             comment_facts,
         },
     )?;
     if kind == SnapshotKind::Full
-        && reach.is_none()
+        && screen.is_none_or(|screen| screen.scope.is_none())
         && let Some(history) = history.as_mut()
     {
         let commander = viewer == Some("commander") && session.is_none() && task.is_none();
@@ -496,24 +540,7 @@ fn project(
         }
     };
     if session.is_some() {
-        journal.tasks.retain(|task| {
-            visible
-                .iter()
-                .any(|t| matches!(&t.target,Target::Task{id} if id == &task.id))
-        });
-        journal.missions.retain(|mission| {
-            journal.tasks.iter().any(|t| t.mission == mission.id)
-                || visible
-                    .iter()
-                    .any(|t| matches!(&t.target,Target::Mission{id} if id == &mission.id))
-        });
-        journal.entries.retain(|entry| {
-            journal.tasks.iter().any(|t| t.id == entry.receipt.object)
-                || journal
-                    .missions
-                    .iter()
-                    .any(|m| m.id == entry.receipt.object)
-        });
+        keep_session(&mut journal, &visible);
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
@@ -542,7 +569,6 @@ fn project(
         uncovered.as_ref(),
     )?;
     let repositories = observed.repositories.shown();
-    let retro_threads = retro::thread_ids(tx)?;
     let goal_of = reach::goals_of(&journal, &every);
     let boards = board::boards(
         &visible,
@@ -550,7 +576,7 @@ fn project(
         &goals,
         &conditions,
         &repositories,
-        &retro_threads,
+        &retro::thread_ids(tx)?,
     );
     let stats = if kind == SnapshotKind::Look || reach.is_some() {
         None

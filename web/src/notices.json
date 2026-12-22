@@ -38,8 +38,8 @@
   "workspace-first-read": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "routes/+page.svelte: first read loading, full-board read error, Request received",
-    "disappears": "Cause: the full board loads or the read failure resolves"
+    "where": "routes/+page.svelte: first read loading, full-board read error, Request received, Updating while the view is not yet confirmed",
+    "disappears": "Cause: the full board loads, the read failure resolves or a current first view arrives"
   },
   "workspace-target-loading": {
     "role": "status",
@@ -52,6 +52,12 @@
     "lifetime": { "kind": "cause" },
     "where": "routes/+page.svelte: compact fixed progress while an already-drawn view refreshes for a matching notification",
     "disappears": "Cause: the in-place refresh finishes or fails, or the page is replaced"
+  },
+  "workspace-tap-loading": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: compact fixed progress while a tap or Back waits for the board it opens",
+    "disappears": "Cause: the board arrives, a later tap replaces it, or the connection notice takes over"
   },
   "workspace-not-found": {
     "role": "status",
@@ -329,6 +335,12 @@
     "where": "WikiArticle.svelte: earlier publication status/warning",
     "disappears": "Cause: the publication becomes current or the page changes"
   },
+  "proposal-load-error": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "ProposalRow.svelte: proposal body fetch failed",
+    "disappears": "Cause: retry succeeds, the proposal changes, or it closes"
+  },
   "wiki-panel-warning": {
     "role": "status",
     "lifetime": { "kind": "cause" },
@@ -376,6 +388,12 @@
     "lifetime": { "kind": "cause" },
     "where": "ThreadPane.svelte: commit preview failed",
     "disappears": "Cause: files become available or the commit changes"
+  },
+  "conversation-rest": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Rest.svelte: a view of a conversation, decision or proposal that is not all here",
+    "disappears": "Cause: the whole conversation arrives"
   },
   "thread-jump": {
     "role": "status",

@@ -6,6 +6,7 @@ use std::{fs, path::Path};
 
 mod briefs;
 mod comments;
+pub(super) mod connected;
 mod history;
 mod linked;
 mod reach;

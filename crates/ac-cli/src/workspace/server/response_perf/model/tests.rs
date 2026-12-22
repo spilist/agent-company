@@ -352,3 +352,15 @@ fn unfinished_first_reads_raise_latency_and_clear_with_the_next_healthy_pair() {
     report.add(sample(40, 100, 100_000, "gzip"));
     assert_eq!(report.latency_level, 1);
 }
+
+#[test]
+fn reads_back_under_the_budget_end_the_over_budget_state() {
+    let mut report = Report::default();
+    report.add(sample(10, 400, 100_000, "gzip"));
+    report.add(sample(20, 400, 100_000, "gzip"));
+    assert_eq!(report.level, "attention");
+    report.add(sample(30, 200, 100_000, "gzip"));
+    assert_eq!(report.level, "attention", "one read under the budget");
+    report.add(sample(40, 200, 100_000, "gzip"));
+    assert_eq!(report.level, "warning");
+}

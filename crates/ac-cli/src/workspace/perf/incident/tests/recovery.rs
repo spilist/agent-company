@@ -195,3 +195,44 @@ fn unreadable_receipts_pause_recovery_and_retain_the_new_sample() {
     assert!(state.active.is_some());
     assert!(!state.pending.iter().any(|event| event.recovered));
 }
+
+#[test]
+fn an_incident_that_main_closed_leaves_the_board_before_the_next_sample() {
+    for phase in ["cancelled", "accepted"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("runtime/current")).unwrap();
+        fs::write(root.join("runtime/current/revision"), "same").unwrap();
+        valid_origins(root, &["valid"]);
+        let add = |ms, slower| {
+            let build = Some(timing::Build::fixture(slower));
+            append_with_validation(root, "same", ms, Some("valid"), false, false, build).unwrap();
+        };
+        add(300., false);
+        add(850., true);
+        assert_eq!(status(root).level, Level::Attention);
+        let rows = read_rows(&series_file(root)).unwrap();
+        let task = format!("ws-{PREFIX}{}", rows.last().unwrap().id);
+        let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
+        db.execute_batch("ALTER TABLE tasks ADD COLUMN document TEXT")
+            .unwrap();
+        let set = |phase: &str| {
+            let state = json!({"state":{"phase":phase}}).to_string();
+            db.execute("DELETE FROM tasks WHERE id=?1", [&task])
+                .unwrap();
+            db.execute(
+                "INSERT INTO tasks(id,document) VALUES(?1,?2)",
+                [&task, &state],
+            )
+            .unwrap();
+        };
+        set("running");
+        assert_eq!(status(root).level, Level::Attention);
+        set(phase);
+        let closed = status(root);
+        assert_eq!(closed.level, Level::Ok, "{phase}: {}", closed.summary);
+        add(850., false);
+        let next = status(root);
+        assert_eq!(next.level, Level::Ok, "{phase}: {}", next.summary);
+    }
+}

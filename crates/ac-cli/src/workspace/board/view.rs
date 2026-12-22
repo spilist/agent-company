@@ -37,6 +37,7 @@ pub struct ThreadView {
     pub thread: Thread,
     pub status: Status,
     pub opened_by_commander: bool,
+    pub latest_sequence: i64,
     pub finished: bool,
     pub commander_share: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
