@@ -3,7 +3,8 @@
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
-  import { actorName, areaGoals, goalOutcomeLabel, isSettled, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { goalOutcomeLabel } from './outcome.ts';
   let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const drawn = $derived(boardOf(data, board.key));

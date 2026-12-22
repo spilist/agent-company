@@ -22,17 +22,27 @@ pub fn applied<'a>(
         .find(|o| o.mission == mission && o.superseded_at.is_none() && o.work_key == key)
 }
 
+pub fn by_mission(tasks: &[Task]) -> HashMap<&str, Vec<&Task>> {
+    let mut found: HashMap<&str, Vec<&Task>> = HashMap::new();
+    for task in tasks {
+        found.entry(&task.mission).or_default().push(task);
+    }
+    found
+}
+
+pub fn last_sequence(outcomes: &[MissionOutcome]) -> i64 {
+    outcomes.iter().map(|row| row.seq).max().unwrap_or(0)
+}
+
+pub fn judged_after(row: &MissionOutcome, sequence: i64) -> bool {
+    row.outcome != GoalOutcome::Legacy && row.seq > sequence
+}
+
 pub fn grouped<'a>(
     outcomes: &'a [MissionOutcome],
     tasks: &'a [Task],
 ) -> HashMap<&'a str, Option<&'a MissionOutcome>> {
-    let mut by_mission: HashMap<&str, Vec<&Task>> = HashMap::new();
-    for task in tasks {
-        by_mission
-            .entry(task.mission.as_str())
-            .or_default()
-            .push(task);
-    }
+    let mut by_mission = by_mission(tasks);
     let mut missions: HashSet<&'a str> = tasks.iter().map(|task| task.mission.as_str()).collect();
     for row in outcomes {
         missions.insert(row.mission.as_str());

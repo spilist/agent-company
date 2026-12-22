@@ -15,7 +15,7 @@ pub use view::*;
 
 use super::repositories::{Shown, generated as repository, placement};
 use super::{Result, delivery, types::*, wiki::Wiki};
-use crate::journal::Journal;
+use crate::journal::{Journal, outcomes};
 use generated::Asking;
 use rusqlite::Connection;
 use serde_json::Value;
@@ -445,23 +445,15 @@ pub fn goals<C>(
     mains: &crate::workspace::lifecycle::Mains,
 ) -> Vec<Goal> {
     let asks = asks(threads, questions);
-    let mut by_mission: HashMap<&str, Vec<_>> = HashMap::new();
-    for task in &journal.tasks {
-        by_mission
-            .entry(task.mission.as_str())
-            .or_default()
-            .push(task);
-    }
-
+    let mut by_mission = outcomes::by_mission(&journal.tasks);
     journal
         .missions
         .iter()
         .map(|mission| {
             let tasks = by_mission.remove(mission.id.as_str()).unwrap_or_default();
-            let work_key = crate::journal::outcomes::work_key(tasks.iter().copied());
+            let work_key = outcomes::work_key(tasks.iter().copied());
             let outcome =
-                crate::journal::outcomes::applied(&journal.outcomes, &mission.id, &work_key)
-                    .map(|row| row.outcome);
+                outcomes::applied(&journal.outcomes, &mission.id, &work_key).map(|row| row.outcome);
             let work: Vec<_> = tasks
                 .into_iter()
                 .map(|task| {

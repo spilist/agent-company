@@ -1,6 +1,7 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  import { addressOf, goalOutcomeLabel, isSettled, placeOf, repositoryAddress, stamp, type Workspace } from './workspace.ts';
+  import { addressOf, isSettled, placeOf, repositoryAddress, stamp, type Workspace } from './workspace.ts';
+  import { goalOutcomeLabel } from './outcome.ts';
   import { latestShown, moreShown, productDetail } from './board.generated.ts';
   import { products, type Placed, type Product } from './products.ts';
   let { data, root, open, zoom, enter, repo = '' }: { repo?: string; data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void } = $props();

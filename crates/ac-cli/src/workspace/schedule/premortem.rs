@@ -1,7 +1,7 @@
 //! One durable sample per due run. A notice key belongs to a journal event across
 //! samples, including temporary holds and changes of main.
 use super::{Result, generated};
-use crate::journal::generated::Phase;
+use crate::journal::{generated::Phase, outcomes};
 use crate::workspace::{
     board, conversation, duty, landing, retro, task_time, threads,
     types::{QuestionView, Thread},
@@ -153,27 +153,17 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
     let main = duty::ensure_main_conversation(db)?;
     let prior = latest(db)?.unwrap_or_default();
     let prior_cursor = prior["outcome_cursor"].as_i64().unwrap_or(0);
-    let cursor = journal
-        .outcomes
-        .iter()
-        .map(|row| row.seq)
-        .max()
-        .unwrap_or(0);
+    let cursor = outcomes::last_sequence(&journal.outcomes);
     let mut sample = json!({"at":journal.observed_at,"previous_at":prior["at"],"outcome_cursor":cursor,"goals":{},"reports":{},"checks":{},"departures":{}});
-    let applied = crate::journal::outcomes::grouped(&journal.outcomes, &journal.tasks);
+    let applied = outcomes::grouped(&journal.outcomes, &journal.tasks);
     let mut risks = 0;
     for goal in goals {
         let id = &goal.mission;
         let before = &prior["goals"][id]["accepted"];
         let outcome = applied.get(id.as_str()).copied().flatten();
-        let new_outcome = outcome.is_some_and(|row| {
-            !matches!(row.outcome, crate::journal::GoalOutcome::Legacy) && row.seq > prior_cursor
-        });
-        if !generated::include_goal(
-            goal.closed,
-            prior["goals"][id]["closed"] == false,
-            new_outcome,
-        ) {
+        let new_outcome = outcome.is_some_and(|row| outcomes::judged_after(row, prior_cursor));
+        let was_open = prior["goals"][id]["closed"] == false;
+        if !generated::include_goal(goal.closed, was_open, new_outcome) {
             continue;
         }
         let tasks = journal.tasks.iter().filter(|t| t.mission == *id);

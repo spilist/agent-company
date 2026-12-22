@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import GoalPulse from './GoalPulse.svelte';
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, elapsed, goalOutcomeLabel, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
+  import { actorName, addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
+  import { goalOutcomeLabel } from './outcome.ts';
   // The goals of a phone's first read: each goal still on the goal overview carries its pulse, the same
   // rows the goal cards of the full board draw, so progress and stalls read before anything else loads.
   let { data, root, open, zoom }: { data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();

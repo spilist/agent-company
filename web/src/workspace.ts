@@ -3,6 +3,7 @@ import { segment } from './repository.generated.ts';
 import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 import { mergeQuestion, mergeWikiRow } from './screenMerge.ts';
+import type { GoalOutcome } from './outcome.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
@@ -43,10 +44,6 @@ export interface Pulse {
   met: number; total: number; more: number; latest_known: boolean;
   last: { task: string; title: string; thread: string | null; at: string | null; by: string | null } | null;
   turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take' | 'queue' | 'hold'; step?: string; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
-}
-export type GoalOutcome = 'achieved' | 'stopped' | 'legacy';
-export function goalOutcomeLabel(outcome?: GoalOutcome | null): string {
-  return outcome === 'achieved' ? 'Achieved' : outcome === 'stopped' ? 'Stopped' : outcome === 'legacy' ? 'Legacy closed' : 'Closed';
 }
 export interface Goal { mission: string; repository: string; title: string; closed: boolean; outcome?: GoalOutcome | null; awaiting_outcome?: boolean; work_key?: string; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
 /** The installed build of this store, stated apart from acceptance; `confirmed` when its measured start matches it. */

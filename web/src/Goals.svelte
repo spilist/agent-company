@@ -2,7 +2,8 @@
   import Squares from './Squares.svelte';
   import ConditionList from './ConditionList.svelte';
   import GoalPulse from './GoalPulse.svelte';
-  import { addressOf, goalOutcomeLabel, isSettled, repositoryAddress, type Square, type Workspace } from './workspace.ts';
+  import { addressOf, isSettled, repositoryAddress, type Square, type Workspace } from './workspace.ts';
+  import { goalOutcomeLabel } from './outcome.ts';
   let { data, root, zoom, enter, open, repo = '' }: { data: Workspace; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const mine = $derived(data.goals.filter(g => !repo || g.repository === repo));
