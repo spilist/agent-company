@@ -292,6 +292,7 @@ test('a request whose receipt comes late does not open over the next one being w
 });
 
 test('the link above a goal names and addresses the place it opens', async ({ browser }) => {
+  test.setTimeout(90000);
   const { f, made: [alpha] } = await goals('Alpha');
   const context = await browser.newContext(handset);
   try {
@@ -305,5 +306,46 @@ test('the link above a goal names and addresses the place it opens', async ({ br
       await expect(name === 'ac' ? page.getByRole('heading', { level: 1, name, exact: true }) : firstView(page)).toBeVisible();
       if (name === 'ac') await page.close();
     }
+  } finally { await context.close(); await f.close(); }
+});
+
+test('a conversation that moved to another goal never opens over a part of that goal as if it were all of it', async ({ browser }) => {
+  test.setTimeout(90000);
+  const { f, made: [alpha, beta] } = await goals('Alpha', 'Beta');
+  const context = await browser.newContext(handset);
+  let release = () => {}; const held = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const main = (await f.state()).comments[0].thread;
+    await f.apply('fixture-codex', { operation: 'work', thread: main, basis: (await f.thread(main)).basis, mission: beta.mission, mission_revision: 1, title: 'Second Beta work', requirements: 'Do it.', consumer: 'fixture-claude', session: 'fixture-codex' });
+    const page = await context.newPage(), zoom = page.getByRole('region', { name: 'Beta works zoomed in', exact: true });
+    await page.route('**/api/state', async route => { if (route.request().headers()['ac-scope'] === `mission:${beta.mission}`) await held; await route.fallback().catch(() => {}); });
+    await f.openAuthenticated(page, `${alpha.at}/${beta.task}`);
+    await expect(pane(page)).toContainText('Which day for Beta?');
+    const part = await drew(page, '.zoom .work, .zoom .canvas');
+    await pane(page).getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    await expect(page.locator('main.workspace').getByText('Loading this board…')).toBeVisible();
+    await expect(page.locator('[data-notice="workspace-tap-loading"]')).toBeVisible();
+    expect(await part()).toBeUndefined();
+    release();
+    for (const title of ['Observe Beta', 'Second Beta work']) await expect(zoom.locator('.work').filter({ hasText: title })).toHaveCount(1);
+  } finally { release(); await context.close(); await f.close(); }
+});
+
+test('one Back returns from another goal to the conversation it was opened from', async ({ browser }) => {
+  test.setTimeout(90000);
+  const { f, made: [alpha, beta] } = await goals('Alpha', 'Beta');
+  const context = await browser.newContext(handset);
+  try {
+    await f.apply('commander', { operation: 'answer', thread: alpha.task, question: alpha.question, basis: (await f.state()).questions.find(q => q.id === alpha.question)!.response_basis, body: 'Friday' });
+    const page = await context.newPage(), title = page.getByRole('heading', { level: 1, name: 'Beta works', exact: true });
+    await f.openAuthenticated(page, `${alpha.at}/${alpha.task}`);
+    await expect(message(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('link').filter({ hasText: 'Beta works' }).first().tap();
+    await expect(title).toBeVisible();
+    await expect(page).toHaveURL(f.origin + beta.at);
+    await page.goBack();
+    await expect(pane(page)).toContainText('Which day for Alpha?');
+    await expect(page).toHaveURL(`${f.origin}${alpha.at}/${alpha.task}`);
   } finally { await context.close(); await f.close(); }
 });

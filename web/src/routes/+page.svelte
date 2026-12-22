@@ -78,7 +78,7 @@
   $effect(() => { if (data && retroHour === undefined) { const [h, m] = data.retro.time_kst.split(':').map(Number); retroHour = h; retroMinute = m; retroPeriod = data.retro.period_hours; } });
   let seatSkip = $state(''), seatReason = $state(''), seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
-  let needsLogin = $state(false), rejected = false, observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), turning = $state(false), again503: ReturnType<typeof setTimeout> | undefined;
+  let needsLogin = $state(false), rejected = false, observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
   let refreshing = false, refreshAfterCommit = false, nextFull = false, screenApplied = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, held: Held = {};
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -197,7 +197,7 @@
       if (!data) release.restore(snapshot.actor, v => view = v);
       restoring = false; observedSpeculatively = speculative; if (!unchanged) { held = heldBy(held, answer, screen, active); snapshot.partial = partial(held, snapshot); } data = snapshot; tag = keepsTag(draftsCurrent) ? response.headers.get('ETag') ?? '' : ''; connected = true; needsLogin = entering = false; connectionError = ''; if (scoped) { scope = scoping; if (latest) { const known = asks.drawn(carry(first, snapshot, active), true); if (first) first = known; } } else { scope = ''; first = null; firstTag = ''; } if (intent === wanted) intent = null;
       if (landing && lands(landing)) { const at = landing; landing = null; arrive(at); } targetLoading = false; if (screen && (snapshot.screen_pending || (spans && snapshot.partial?.length && nextThread(snapshot, held, selected, true, new URLSearchParams(readingPage ? location.search : '')) !== active))) refreshAfterCommit = true;
-      const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { turning = true; void tick().then(() => { run(); turning = false; }); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
+      const due = queued && (!scoped || queued.need === scoping); const kept = scoped ? undefined : carried.at(-1); if (!scoped) carried = []; if (queued && due) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) { if (scoped) run(); else void tick().then(run); } } else if (!queued && kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
       if (scoped) void tick().then(() => { if (scope && !place.length && !lost && !landing && !intent) leaveScope(); });
     } catch (cause) {
       if (controller.signal.aborted || epoch !== refreshEpoch) return;
@@ -382,7 +382,7 @@
     return () => { stopTiming(); observation?.abort(); clearTimeout(again503); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); window.removeEventListener('notice-input', writing); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
-  $effect(() => { if (data && landing && lands(landing)) { const at = landing; landing = null; arrive(at); } else if (scope && zoomed && zoomed !== scope && !intent && !turning) need(undefined, false, zoomed, selected || undefined); });
+  $effect(() => { if (data && landing && lands(landing)) { const at = landing; landing = null; arrive(at); } else if (scope && zoomed && zoomed !== scope && !intent) need(undefined, false, zoomed, selected || undefined); });
   $effect(() => {
     if (readingPage || !data || landing || address === location.pathname || (lost && !place.length)) return;
     lost = false; history[terminals.left() || (place[1] && here().at(-1) === place[1]) ? 'replaceState' : 'pushState']({ ...history.state, terminal: undefined }, '', address);
@@ -469,7 +469,7 @@
         <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={first} {root} open={openThere} visit={visitThere} enter={gate(enter)} push={connected && !showCompany && first.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) drop(); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={first} {root} open={openThere} zoom={zoomThere} />{/if}
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} {endpoint} {token} zoom={zoomTo} />
-      {:else}
+      {:else if scope && zoomed !== scope}<h1>{zoomedBoard?.title}</h1><p class="muted">Loading this board…</p>{:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => { drop(); filesRepo = repo; }}>Files</button></div>{/if}{#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
         {#if !zoomedBoard}
           {#if repo}<div class="repo-heading"><a href={root} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); company(); }}>Company</a><span aria-hidden="true">/</span><h1>{repo}</h1></div>{/if}
@@ -484,7 +484,7 @@
           <Promises {data} {open} />
           <Plots {data} {root} {open} zoom={zoomTo} {enter} {repo} {outbox} {upload} {loadImage} />
         {:else}
-          <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
+          <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo && !scope) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
         {/if}
       {/if}
     </main>

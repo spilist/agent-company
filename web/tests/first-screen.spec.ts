@@ -1628,7 +1628,7 @@ test('a loaded board shows what changed elsewhere, says what is still loading an
   } finally { await f.close(); }
 });
 
-test('a goal read alone still offers its files, its repository and the other goals it names', async ({ browser }) => {
+test('a goal read alone still offers its files, the other goals it names and the way up to the company', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture(), context = await browser.newContext(handset);
   try {
@@ -1644,9 +1644,9 @@ test('a goal read alone still offers its files, its repository and the other goa
     await expect(files).toBeVisible();
     await page.goto(`${f.origin}${goalPath(beta.mission)}`);
     await expect(heading(page, 'Beta works')).toBeVisible();
-    await page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('link', { name: 'ac', exact: true }).tap();
-    await expect(heading(page, 'ac')).toBeVisible();
-    await expect(page).toHaveURL(`${f.origin}/agent-company/ac`);
+    await page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('link', { name: 'Company', exact: true }).tap();
+    await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(`${f.origin}/agent-company/`);
   } finally { await context.close(); await f.close(); }
 });
 
