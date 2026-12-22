@@ -5,8 +5,7 @@
   import TargetLinks from './TargetLinks.svelte';
   import Notice from './Notice.svelte';
   import { attachments, actorName, hasGrounds, type ImageRef, type Listing, type Question, type Submit, type Target } from './workspace.ts';
-  // `answer` is given where this card is only read: the choices show, and answering opens the conversation.
-  let { root, reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
+  let { root, reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence, choose, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; choose?: (option: string) => Promise<boolean>; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   let answer = $state('');
   let composing = $state('');
   let draft = $state('');
@@ -62,6 +61,12 @@
         : 'The workspace refused it; read the current conversation before trying again.';
     }
   }
+  let settling = $state(true);
+  onMount(() => { let timer: ReturnType<typeof setTimeout>; const frame = requestAnimationFrame(() => { timer = setTimeout(() => settling = false, 500); }); return () => { cancelAnimationFrame(frame); clearTimeout(timer); }; });
+  async function pick(option: string) {
+    problem = ''; settling = true;
+    if (!await choose!(option)) { settling = false; problem = 'This answer is not confirmed. The notice above says why.'; }
+  }
   async function respondWithSelection(option: string) {
     answerInput?.flush();
     const opinion = answer.trim();
@@ -93,7 +98,7 @@
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
-<section bind:this={card!} class="question board-card" data-state={question.state} aria-label="Decision in this conversation">
+<section bind:this={card!} class="question" class:board-card={!elsewhere} class:inplace={!!elsewhere} data-state={question.state} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
     {#if question.recognition}
       <p class="prose">{actorName(data, question.recognition.actor)} recorded the commander's comment as <strong>{question.recognition.choice}</strong>.</p>
@@ -109,8 +114,8 @@
   {/if}
   <DecisionSubject {root} {data} {question} />
   {#if hasGrounds(question)}
-    <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
-    {#if showGrounds}
+    {#if !elsewhere}<button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>{/if}
+    {#if showGrounds || elsewhere}
       <div class="grounds">
         {#if question.evidence_present}
           {#if evidence}<p class="muted">Static evidence page — scripts never run.</p><iframe class="evidence-frame" title="Decision evidence" sandbox="" loading="lazy" srcdoc={evidence}></iframe>
@@ -126,10 +131,12 @@
     {/if}
   {/if}
   {#if question.state === 'yours'}
-    <p class="eyebrow">YOUR DECISION</p>
+    {#if !elsewhere}<p class="eyebrow">YOUR DECISION</p>{/if}
     {#if elsewhere}
     {#if answer || images.length}<Notice id="question-saved-answer" class="question-saved-answer">Your saved answer is waiting in the conversation.</Notice>{/if}
-    <ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>
+    {#if choose && !answer && !images.length}<div class="options" role="group" aria-label="Choices">{#each question.options as option}<button type="button" disabled={disabled || settling} onclick={() => void pick(option)}>{option}</button>{/each}</div>
+    {:else}<ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>{/if}
+    {#if problem}<Notice id="question-problem" class="question-stale-line">{problem}</Notice>{/if}
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}
     <p class="muted">Answers close this decision. Main reviews comments. Notes keep it open.</p>
@@ -153,6 +160,7 @@
   .reason { overflow-wrap: anywhere; white-space: pre-wrap; }
   input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: var(--g0); }.thumb img { width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: var(--g6); }form button { justify-self: end; font-size: var(--fs-body); }form button[type=submit]:enabled { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   .choices { margin: var(--g3) 0; padding-left: var(--g7); font-size: var(--fs-read); line-height: 1.6; overflow-wrap: anywhere; }
+  .question.inplace { padding: 0; border: 0; min-width: 0; }.inplace .grounds { margin-top: 0; }.inplace .options { position: sticky; bottom: 0; z-index: 1; max-height: 45vh; overflow-y: auto; margin: 0; padding: var(--g3) 0; background: var(--row); border-top: 1px solid var(--line); }
   .elsewhere { min-height: var(--tap); padding: var(--g2) var(--g5); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg); }
   :global(.question-saved-answer) { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }
   .grounds-toggle { margin-top: var(--g4); font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
