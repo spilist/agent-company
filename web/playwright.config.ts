@@ -7,7 +7,9 @@ export default defineConfig({
 });
 
 import type { Workspace } from './src/workspace.ts';
+import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
 type Screen = { name: string; goto: string; wait: string; role?: 'heading' | 'complementary'; open?: 'files' | 'links' };
@@ -344,10 +346,18 @@ async function openScreen(page: Page, screen: Screen, origin: string, observatio
   await page.evaluate(() => scrollTo(0, 0));
 }
 
+type BrowserRegistry = { findExecutable(name: string): { executablePath(): string | undefined } };
+
+function captureExecutable() {
+  const core = createRequire(import.meta.url)('playwright-core/lib/coreBundle') as { registry: { registry: BrowserRegistry } };
+  const shell = core.registry.registry.findExecutable('chromium-headless-shell').executablePath();
+  return shell && existsSync(shell) ? shell : chromium.executablePath();
+}
+
 export async function launchCaptureBrowser(owner?: string) {
   let executablePath: string | undefined;
   if (owner) {
-    const executable = chromium.executablePath();
+    const executable = captureExecutable();
     const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
     executablePath = join(dirname(owner), `browser-${process.pid}`);
     await writeFile(executablePath, `#!/bin/sh\nprintf '%s\\n' "$$" > ${quote(owner)}\nexec ${quote(executable)} "$@"\n`, { mode: 0o700 });

@@ -1,10 +1,12 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, chromium } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { started, open, pane } from './comment-fixture.ts';
 import { closeWithin, finishFailure, launchCaptureBrowser, loadState, missingRegion, observed, persistCapture, trackTransport, whole } from '../playwright.config.ts';
 
@@ -140,6 +142,24 @@ test('capture records the actual browser process group for timeout cleanup', asy
     await browser.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('capture owns the headless shell where full Chromium is absent', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-shell-'));
+  const script = `
+    import { readFile } from 'node:fs/promises';
+    import { launchCaptureBrowser } from './playwright.config.ts';
+    const browser = await launchCaptureBrowser(process.env.OWNER);
+    process.kill(-Number(await readFile(process.env.OWNER, 'utf8')), 0);
+    await browser.close();`;
+  try {
+    const shell = dirname(dirname(chromium.executablePath())).replace('chromium-', 'chromium_headless_shell-');
+    await symlink(shell, join(dir, basename(shell)));
+    await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: join(import.meta.dirname, '..'),
+      env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: dir, OWNER: join(dir, 'browser-owner') },
+    });
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test('phone shows a message partition and returns to unknown after an edit', async ({ page }) => {
