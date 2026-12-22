@@ -125,14 +125,15 @@ fn linked(interpretations: &[Value], selected: Option<&Thread>) -> HashSet<Strin
 fn goal_proposals(
     tx: &Connection,
     session: Option<&str>,
-    narrow: bool,
 ) -> Result<Vec<crate::workspace::owed::OwedReply>> {
-    let mut owed = match narrow {
-        true => crate::workspace::owed::goal_proposals(tx, session)?,
-        false => history::look(tx, session)?.owed_replies,
+    let owed = crate::workspace::owed::goal_proposals(tx, session)?;
+    #[cfg(test)]
+    let owed = match WHOLE.get() {
+        true => history::look(tx, session)?.owed_replies,
+        false => owed,
     };
-    owed.retain(|reply| reply.goal_proposal.is_some());
-    Ok(owed)
+    let proposed = owed.into_iter().filter(|r| r.goal_proposal.is_some());
+    Ok(proposed.collect())
 }
 
 fn project(
@@ -315,7 +316,7 @@ fn project(
     }
     measured(Phase::Board);
     let owed = match first {
-        true => goal_proposals(tx, session, reach.is_some())?,
+        true => goal_proposals(tx, session)?,
         false => Vec::new(),
     };
     let delays = worker::holdings::blockers(root, &journal);

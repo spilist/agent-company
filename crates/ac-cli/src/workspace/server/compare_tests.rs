@@ -438,10 +438,42 @@ fn briefs_follow_their_rows_and_every_start_fills_them_again() {
     db.execute("UPDATE tasks SET document=?1", [&renamed])
         .unwrap();
     assert_eq!((title().as_str(), missing()), ("Two", 0));
-    db.execute("DELETE FROM workspace_briefs", []).unwrap();
-    assert_eq!(missing(), 2);
+    // A crash before the commit takes the brief back with its task.
+    db.execute_batch("BEGIN").unwrap();
+    let lost = task.to_string().replace("One", "Lost");
+    db.execute("UPDATE tasks SET document=?1", [&lost]).unwrap();
+    assert_eq!(title(), "Lost");
+    db.execute_batch("ROLLBACK").unwrap();
+    assert_eq!((title().as_str(), missing()), ("Two", 0));
+    // The next start repairs a brief that no longer says what its task says.
+    db.execute_batch("UPDATE workspace_briefs SET document=json_set(document,'$.revisions[0].title','Old') WHERE kind='task'; DELETE FROM workspace_briefs WHERE kind='mission';")
+        .unwrap();
+    assert_eq!((title().as_str(), missing()), ("Old", 3));
     store::initialize(dir.path()).unwrap();
     assert_eq!((title().as_str(), missing()), ("Two", 0));
+    // A backup from before briefs has neither the table nor what writes it.
+    let mut before = String::new();
+    for kind in ["trigger", "view", "table"] {
+        let named: Vec<String> = db
+            .prepare(
+                "SELECT name FROM sqlite_schema WHERE type=?1 AND name GLOB 'workspace_brief*'",
+            )
+            .unwrap()
+            .query_map([kind], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(!named.is_empty());
+        for name in named {
+            before += &format!("DROP {kind} {name};");
+        }
+    }
+    db.execute_batch(&before).unwrap();
+    let restored = task.to_string().replace("One", "Restored");
+    db.execute("UPDATE tasks SET document=?1", [&restored])
+        .unwrap();
+    store::initialize(dir.path()).unwrap();
+    assert_eq!((title().as_str(), missing()), ("Restored", 0));
     db.execute_batch("DELETE FROM tasks; DELETE FROM missions;")
         .unwrap();
     let left: i64 = db
