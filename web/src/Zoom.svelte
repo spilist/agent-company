@@ -6,6 +6,7 @@
   import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
+  const above = $derived(data.scope ? '' : board.repository);
   const drawn = $derived(boardOf(data, board.key));
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   // What the goal's work last produced: its newest reports and the wiki pages its conversations published.
@@ -21,7 +22,7 @@
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
-  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>{board.repository ?? 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1></div>
+  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={above ? repositoryAddress(root, above) : root} onclick={e => inside(e, up)}>{above || 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1></div>
   {#snippet details()}
   {#if goal}
     {#each goal.work as work, index (work.task)}
