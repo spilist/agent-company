@@ -447,3 +447,21 @@ impl GitHub<'_> {
 #[cfg(test)]
 #[path = "github_tests.rs"]
 mod tests;
+
+pub(super) fn already_failing(failed: &[String], main: &[String]) -> bool {
+    let suite = |job: &str| job.split(" (").next().unwrap_or_default().to_owned();
+    !failed.is_empty()
+        && failed
+            .iter()
+            .all(|job| main.iter().any(|red| suite(red) == suite(job)))
+}
+
+#[test]
+fn a_failure_that_moved_to_another_part_is_already_failing_on_main() {
+    let jobs = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let main = jobs(&["rust (1)", "verify"]);
+    assert!(already_failing(&jobs(&["rust (2)", "verify"]), &main));
+    assert!(already_failing(&jobs(&["rust"]), &main));
+    assert!(!already_failing(&jobs(&["web"]), &main));
+    assert!(!already_failing(&[], &main));
+}

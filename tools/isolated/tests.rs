@@ -5,6 +5,10 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::Instant;
 
+#[allow(dead_code)]
+#[path = "../test-output.rs"]
+mod test_output;
+
 fn isolated() -> Command {
     Command::new(env::current_exe().unwrap().with_file_name("isolated"))
 }
@@ -339,4 +343,38 @@ fn trace_eof_cannot_hide_a_live_sandbox() {
     let error = supervise(&mut cmd, targets, Duration::from_secs(1)).unwrap_err();
     assert!(error.to_string().contains("after trace closed"), "{error}");
     assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_part_runs_only_its_own_tests_and_an_empty_one_runs_none() {
+    let exe = env::current_exe().unwrap();
+    let list = Command::new(&exe)
+        .args(["--list", "--format", "terse"])
+        .output()
+        .unwrap();
+    let list = String::from_utf8(list.stdout).unwrap();
+    let names: Vec<_> = list.lines().collect();
+    let private = names.iter().position(|n| *n == "tests::private: test");
+    let run = |k: usize, n: usize| {
+        let output = isolated()
+            .arg(exe.with_file_name("test-output"))
+            .arg(format!("--part={k}/{n}"))
+            .arg(&exe)
+            .args(["--ignored", "--nocapture"])
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{log}");
+        log
+    };
+    let log = run(private.unwrap() + 1, names.len());
+    assert!(
+        log.contains("private sockets connected") && log.contains("1 passed; 0 failed"),
+        "{log}"
+    );
+    let log = run(names.len() + 1, names.len() + 1);
+    assert!(
+        log.contains(": 0 of ") && !log.contains("test result"),
+        "{log}"
+    );
 }
