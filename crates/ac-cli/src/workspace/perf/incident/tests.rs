@@ -2,9 +2,10 @@ use super::*;
 
 fn valid_origins(root: &Path, ids: &[&str]) {
     let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
-    db.execute_batch("CREATE TABLE workspace_requests(key TEXT); CREATE TABLE tasks(id TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT);").unwrap();
+    db.execute_batch("CREATE TABLE workspace_requests(key TEXT); CREATE TABLE tasks(id TEXT, document TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT);").unwrap();
     for id in ids {
-        db.execute("INSERT INTO tasks VALUES (?1)", [id]).unwrap();
+        db.execute("INSERT INTO tasks(id) VALUES (?1)", [id])
+            .unwrap();
         db.execute(
             "INSERT INTO workspace_threads VALUES (?1, ?2)",
             [*id, &json!({"kind":"task","id":id}).to_string()],
@@ -13,134 +14,131 @@ fn valid_origins(root: &Path, ids: &[&str]) {
     }
 }
 
+fn unreadable_store() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("runtime/current")).unwrap();
+    fs::create_dir_all(dir.path().join("evidence")).unwrap();
+    fs::write(dir.path().join("runtime/current/revision"), "same").unwrap();
+    dir
+}
+
+fn store(origins: &[&str]) -> tempfile::TempDir {
+    let dir = unreadable_store();
+    valid_origins(dir.path(), origins);
+    dir
+}
+
+fn same() -> timing::Build {
+    timing::Build::fixture(false)
+}
+
+fn slower() -> timing::Build {
+    timing::Build::fixture(true)
+}
+
+fn unavailable() -> timing::Build {
+    let mut build = same();
+    build.confirmation = None;
+    build
+}
+
+fn faster() -> timing::Build {
+    timing::Build::paired(2_000_000, 1_000_000)
+}
+
+fn add(root: &Path, ms: f64, origin: Option<&str>, build: timing::Build) {
+    append_with_validation(root, "same", ms, origin, false, false, Some(build)).unwrap();
+}
+
+fn add_transient(root: &Path, ms: f64, build: timing::Build) {
+    append_with_validation(root, "same", ms, Some("valid"), true, true, Some(build)).unwrap();
+}
+
+fn last(root: &Path) -> Row {
+    read_rows(&series_file(root)).unwrap().pop().unwrap()
+}
+
+fn state(root: &Path) -> State {
+    last(root).state.unwrap()
+}
+
+fn row(id: &str, first_ms: Option<f64>, ms: f64, build: Option<timing::Build>) -> Row {
+    Row {
+        id: id.into(),
+        state: None,
+        local_ms: None,
+        ci: None,
+        build: build.map(|build| to_raw_value(&build).unwrap()),
+        first_ms,
+        rev: id.into(),
+        at: now_secs(),
+        ms,
+    }
+}
+
+fn record(state: &mut State, previous: Option<&Row>, current: &Row) {
+    state.record(Some("origin"), previous, current, true, false, false);
+}
+
 mod median;
 mod paired;
 
 #[test]
 fn transient_validation_failure_does_not_pause_pending_work() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = unreadable_store();
     let root = dir.path();
-    fs::create_dir_all(root.join("runtime/current")).unwrap();
-    fs::write(root.join("runtime/current/revision"), "same").unwrap();
-    append(root, "same", 300., Some("valid")).unwrap();
-    append(root, "same", 850., Some("valid")).unwrap();
-    let before = read_rows(&series_file(root)).unwrap();
-    let event = head(&before).unwrap().id.clone();
-    append_with_validation(
-        root,
-        "same",
-        850.,
-        Some("valid"),
-        true,
-        true,
-        Some(timing::Build::fixture(true)),
-    )
-    .unwrap();
-    let after = read_rows(&series_file(root)).unwrap();
-    assert_eq!(head(&after).unwrap().id, event);
-    assert!(!after.last().unwrap().state.as_ref().unwrap().paused);
+    add(root, 300., Some("valid"), slower());
+    add(root, 850., Some("valid"), slower());
+    let event = state(root).pending[0].id.clone();
+    add_transient(root, 850., slower());
+    let after = state(root);
+    assert_eq!(after.pending[0].id, event);
+    assert!(!after.paused);
 }
 
 #[test]
 fn unreadable_active_opening_is_checked_before_replaying_the_correction() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = unreadable_store();
     let root = dir.path();
-    fs::create_dir_all(root.join("runtime/current")).unwrap();
-    fs::write(root.join("runtime/current/revision"), "same").unwrap();
-    append_with_validation(
-        root,
-        "same",
-        300.,
-        None,
-        false,
-        false,
-        Some(timing::Build::fixture(false)),
-    )
-    .unwrap();
-    append(root, "same", 850., Some("legacy")).unwrap();
+    add(root, 300., None, same());
+    add(root, 850., Some("legacy"), slower());
     // The configured origin was checked, but the receipt database is now unavailable.
-    append(root, "same", 850., Some("corrected")).unwrap();
-    let rows = read_rows(&series_file(root)).unwrap();
-    let last = rows.last().unwrap();
-    let state = last.state.as_ref().unwrap();
-    assert_eq!(state.pending.len(), 1);
-    assert_eq!(state.retries.len(), 1);
+    add(root, 850., Some("corrected"), slower());
+    let latest = last(root);
+    let before = latest.state.unwrap();
+    assert_eq!((before.pending.len(), before.retries.len()), (1, 1));
     valid_origins(root, &["corrected"]);
     tick(root, "unused", &mut None).unwrap();
-    let replayed = read_rows(&series_file(root)).unwrap();
-    let opening = head(&replayed).unwrap();
-    assert_eq!(opening.id, last.id);
-    assert_eq!(opening.baseline.id, last.id);
+    let opening = state(root).pending[0].clone();
+    assert_eq!(opening.id, latest.id);
+    assert_eq!(opening.baseline.id, latest.id);
     assert_eq!(opening.baseline.origin.as_deref(), Some("corrected"));
 }
 
 #[test]
 fn confirmed_phase_specific_cpu_regression_opens_with_its_phase() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = unreadable_store();
     let root = dir.path();
-    fs::create_dir_all(root.join("runtime/current")).unwrap();
-    fs::write(root.join("runtime/current/revision"), "same").unwrap();
-    append_with_validation(
-        root,
-        "same",
-        300.,
-        Some("valid"),
-        false,
-        false,
-        Some(timing::Build::fixture_profile(false)),
-    )
-    .unwrap();
-    append_with_validation(
-        root,
-        "same",
-        850.,
-        Some("valid"),
-        false,
-        false,
-        Some(timing::Build::fixture_profile(true)),
-    )
-    .unwrap();
-    let rows = read_rows(&series_file(root)).unwrap();
-    let event = head(&rows).unwrap();
+    for (ms, slow) in [(300., false), (850., true)] {
+        let build = timing::Build::fixture_profile(slow);
+        add(root, ms, Some("valid"), build);
+    }
+    let event = state(root).pending[0].clone();
     assert!(!event.recovered);
-    assert!(
-        event.diagnosis.contains("specific phase Wiki"),
-        "{}",
-        event.diagnosis
-    );
+    let said = &event.diagnosis;
+    assert!(said.contains("specific phase Wiki"), "{said}");
 }
 
 #[test]
 fn retries_preserve_sample_order_after_database_recovery() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = unreadable_store();
     let root = dir.path();
-    fs::create_dir_all(root.join("runtime/current")).unwrap();
-    fs::write(root.join("runtime/current/revision"), "same").unwrap();
-    append(root, "same", 300., None).unwrap();
-    append_with_validation(
-        root,
-        "same",
-        850.,
-        Some("valid"),
-        true,
-        true,
-        Some(timing::Build::fixture(true)),
-    )
-    .unwrap();
-    append_with_validation(
-        root,
-        "same",
-        300.,
-        None,
-        false,
-        false,
-        Some(timing::Build::paired(2_000_000, 1_000_000)),
-    )
-    .unwrap();
+    add(root, 300., None, slower());
+    add_transient(root, 850., slower());
+    add(root, 300., None, faster());
     valid_origins(root, &["valid"]);
     tick(root, "unused", &mut None).unwrap();
-    let rows = read_rows(&series_file(root)).unwrap();
-    let state = rows.last().unwrap().state.as_ref().unwrap();
+    let state = state(root);
     assert!(state.retries.is_empty());
     assert!(state.paused);
     assert!(state.active.is_none());
@@ -150,21 +148,10 @@ fn retries_preserve_sample_order_after_database_recovery() {
 
 #[test]
 fn validation_backlog_is_bounded_and_overflow_is_visible() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = store(&["valid"]);
     let root = dir.path();
-    fs::create_dir_all(root.join("evidence")).unwrap();
     let mut state = State::default();
-    let mut row = Row {
-        id: "sample".into(),
-        state: None,
-        local_ms: None,
-        ci: None,
-        build: None,
-        first_ms: None,
-        rev: "same".into(),
-        at: now_secs(),
-        ms: 850.,
-    };
+    let mut row = row("same", None, 850., None);
     let limit = crate::workspace::duty::generated::sample_limit() as usize;
     for index in 0..(limit + 10) {
         let origin = if index % 2 == 0 { Some("valid") } else { None };
@@ -175,13 +162,18 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
     let first = state.overflow_first.clone();
     state.record(Some("valid"), None, &row, true, true, true);
     assert_eq!(state.overflow_first, first);
-    valid_origins(root, &["valid"]);
     state.retry_validation(root).unwrap();
     assert!(!state.paused);
     assert!(state.retries.is_empty());
     state.record(Some("missing"), None, &row, true, true, true);
     state.retry_validation(root).unwrap();
     assert!(state.paused);
+    state.record(None, None, &row, true, false, false);
+    state.retry_validation(root).unwrap();
+    assert!(state.paused);
+    state.record(Some("valid"), None, &row, true, true, true);
+    state.retry_validation(root).unwrap();
+    assert!(!state.paused);
     let pending_before = state.pending.len();
     state.record(Some("valid"), Some(&row), &row, true, false, false);
     assert_eq!(state.pending.len(), pending_before);
@@ -197,17 +189,13 @@ fn origin_requires_its_own_task_conversation() {
     let db = rusqlite::Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE tasks(id TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT); INSERT INTO tasks VALUES ('task-a');").unwrap();
     assert!(!valid_origin(&db, "task-a").unwrap());
-    db.execute(
-        "INSERT INTO workspace_threads VALUES (?1, ?2)",
-        ["task-a", r#"{"kind":"task","id":"task-b"}"#],
+    db.execute_batch(
+        r#"INSERT INTO workspace_threads VALUES ('task-a', '{"kind":"task","id":"task-b"}')"#,
     )
     .unwrap();
     assert!(!valid_origin(&db, "task-a").unwrap());
-    db.execute(
-        "UPDATE workspace_threads SET target=?1",
-        [r#"{"kind":"task","id":"task-a"}"#],
-    )
-    .unwrap();
+    db.execute_batch(r#"UPDATE workspace_threads SET target='{"kind":"task","id":"task-a"}'"#)
+        .unwrap();
     assert!(valid_origin(&db, "task-a").unwrap());
     db.execute_batch("DROP TABLE workspace_threads").unwrap();
     assert!(valid_origin(&db, "task-a").is_err());
@@ -215,118 +203,65 @@ fn origin_requires_its_own_task_conversation() {
 
 #[test]
 fn corrected_origin_retains_slowdown_after_invalid_measurement() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = unreadable_store();
     let root = dir.path();
-    fs::create_dir_all(root.join("runtime/current")).unwrap();
-    fs::write(root.join("runtime/current/revision"), "same").unwrap();
-    append(root, "same", 300., None).unwrap();
-    append_with_validation(
-        root,
-        "same",
-        850.,
-        None,
-        true,
-        false,
-        Some(timing::Build::fixture(true)),
-    )
-    .unwrap();
-    append(root, "same", 850., Some("valid")).unwrap();
-    let rows = read_rows(&series_file(root)).unwrap();
-    assert_eq!(
-        rows.last().unwrap().state.as_ref().unwrap().pending.len(),
-        1
-    );
+    add(root, 300., None, slower());
+    append_with_validation(root, "same", 850., None, true, false, Some(slower())).unwrap();
+    add(root, 850., Some("valid"), slower());
+    assert_eq!(state(root).pending.len(), 1);
 }
 
 #[test]
 fn unset_origin_keeps_measurements_and_pauses_the_queue() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = store(&["first", "second"]);
     let root = dir.path();
-    valid_origins(root, &["first", "second"]);
-    fs::create_dir_all(root.join("runtime/current")).unwrap();
-    fs::write(root.join("runtime/current/revision"), "same").unwrap();
-    let rows = || read_rows(&series_file(root)).unwrap();
+    let head_id = || head(&[last(root)]).map(|event| event.id.clone());
     for ms in [300., 600., 1200.] {
-        append(root, "same", ms, None).unwrap();
+        add(root, ms, None, slower());
     }
     assert_eq!(status(root).level, Level::Attention);
-    assert!(
-        rows()
-            .last()
-            .unwrap()
-            .state
-            .as_ref()
-            .unwrap()
-            .pending
-            .is_empty()
-    );
-    append(root, "same", 3000., Some("first")).unwrap();
-    append(root, "same", 4000., None).unwrap();
+    assert!(state(root).pending.is_empty());
+    add(root, 3000., Some("first"), slower());
+    add(root, 4000., None, slower());
     tick(root, "unused", &mut None).unwrap();
-    assert!(head(&rows()).is_none());
-    append_with_validation(
-        root,
-        "same",
-        1200.,
-        None,
-        false,
-        false,
-        Some(timing::Build::paired(2_000_000, 1_000_000)),
-    )
-    .unwrap();
-    let paused = rows();
-    assert!(head(&paused).is_none());
-    let sample = paused.last().unwrap();
-    let queued = &sample.state.as_ref().unwrap().pending;
+    assert!(head_id().is_none());
+    add(root, 1200., None, faster());
+    assert!(head_id().is_none());
+    let queued = state(root).pending;
     assert_eq!(queued.len(), 2);
     assert!(queued[1].recovered);
 
-    append(root, "same", 3000., Some("second")).unwrap();
-    let series = rows();
-    let latest = series.last().unwrap();
-    let state = latest.state.as_ref().unwrap();
+    add(root, 3000., Some("second"), slower());
+    let latest = last(root);
+    let state = latest.state.unwrap();
     let [first, second] = state.pending.as_slice() else {
         panic!("unexpected incident queue: {:?}", state.pending);
     };
-    assert_eq!(head(&series).unwrap().id, queued[0].id);
-    assert_eq!(first.baseline.origin.as_deref(), Some("first"));
-    assert_eq!(first.baseline.id, first.id);
-    assert!(!first.recovered);
+    assert_eq!(head_id().as_ref(), Some(&queued[0].id));
+    let active = state.active.as_ref().unwrap();
+    for base in [&first.baseline, &second.baseline, active] {
+        assert_eq!(base.id, first.id);
+        assert_eq!(base.origin.as_deref(), Some("first"));
+    }
+    assert!(!first.recovered && !second.recovered);
     assert_ne!(second.id, first.id);
     assert_eq!(second.id, latest.id);
-    assert_eq!(second.baseline.id, first.id);
-    assert_eq!(second.baseline.origin.as_deref(), Some("first"));
-    assert!(!second.recovered);
-    let active = state.active.as_ref().unwrap();
-    assert_eq!(active.id, first.id);
-    assert_eq!(active.origin.as_deref(), Some("first"));
 }
 
 #[test]
 fn pruning_and_a_pending_retry_keep_the_first_incident_and_its_baseline() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = store(&["ws-first"]);
     let root = dir.path();
-    valid_origins(root, &["ws-first"]);
-    fs::create_dir_all(root.join("runtime/current")).unwrap();
-    fs::write(root.join("runtime/current/revision"), "same").unwrap();
     let file = series_file(root);
-    append_with_validation(
-        root,
-        "same",
-        640.0,
-        Some("ws-first"),
-        false,
-        false,
-        Some(timing::Build::fixture(false)),
-    )
-    .unwrap();
+    let add = |ms, build| add(root, ms, Some("ws-first"), build);
+    add(640., same());
     mark_pending(root, "same").unwrap();
     let pending = fs::read(pending_file(root)).unwrap();
-    append(root, "same", 7700.0, Some("ws-first")).unwrap();
+    add(7700., slower());
     // The rename succeeded but cleanup did not.
     fs::write(pending_file(root), pending).unwrap();
     assert_eq!(status(root).level, Level::Attention);
-    append(root, "same", 7700.0, Some("ws-first")).unwrap();
+    add(7700., slower());
     let mut rows = read_rows(&file).unwrap();
     assert_eq!(rows.len(), 2);
     let incident = rows[1].id.clone();
@@ -339,21 +274,12 @@ fn pruning_and_a_pending_retry_keep_the_first_incident_and_its_baseline() {
     assert_eq!(fs::read(&file).unwrap(), before);
     mark_pending(root, "same").unwrap();
     assert_eq!(status(root).level, Level::Unknown);
-    append(root, "same", 7700.0, Some("ws-first")).unwrap();
-    append_with_validation(
-        root,
-        "same",
-        640.0,
-        Some("ws-first"),
-        false,
-        false,
-        Some(timing::Build::paired(2_000_000, 1_000_000)),
-    )
-    .unwrap();
-    append(root, "same", 7700.0, Some("ws-first")).unwrap();
+    add(7700., slower());
+    add(640., faster());
+    add(7700., slower());
     let rows = read_rows(&file).unwrap();
     assert_eq!(rows.len(), 3);
-    let state = rows.last().unwrap().state.as_ref().unwrap();
+    let state = state(root);
     assert_eq!(state.pending.len(), 3);
     for event in &state.pending {
         assert_eq!(event.baseline.id, incident);
@@ -363,30 +289,38 @@ fn pruning_and_a_pending_retry_keep_the_first_incident_and_its_baseline() {
 }
 
 #[test]
-fn persisting_slowdown_without_a_pair_reproduction_does_not_recover_the_incident() {
-    let dir = tempfile::tempdir().unwrap();
+fn an_opening_without_a_valid_origin_is_retired_with_its_follow_ups_unless_it_was_sent() {
+    let dir = store(&["valid"]);
     let root = dir.path();
-    fs::create_dir_all(root.join("runtime/current")).unwrap();
-    fs::write(root.join("runtime/current/revision"), "same").unwrap();
-    valid_origins(root, &["valid"]);
-    for (ms, build) in [
-        (300., timing::Build::fixture_profile(false)),
-        (850., timing::Build::fixture_profile(true)),
-        (850., timing::Build::fixture_profile(false)),
-        (300., timing::Build::paired(2_000_000, 1_000_000)),
-    ] {
-        append_with_validation(root, "same", ms, Some("valid"), false, false, Some(build)).unwrap();
-        let rows = read_rows(&series_file(root)).unwrap();
-        let state = rows.last().unwrap().state.as_ref().unwrap();
-        assert_eq!(
-            (
-                state.active.is_none(),
-                state.pending.last().is_some_and(|e| e.recovered)
-            ),
-            (ms == 300., ms == 300. && state.pending.len() > 1),
-            "{ms}"
-        );
+    let mut last = row("last", Some(850.), 850., Some(slower()));
+    let mut state = State::default();
+    record(
+        &mut state,
+        Some(&row("before", Some(300.), 300., None)),
+        &last,
+    );
+    let mut dependent = state.pending[0].clone();
+    dependent.id = "dependent".into();
+    state.pending.push(dependent);
+    for origin in [Some("missing"), None] {
+        for event in &mut state.pending {
+            event.baseline.origin = origin.map(str::to_owned);
+        }
+        last.state = Some(state.clone());
+        write_rows_atomic(&series_file(root), &[last.clone()]).unwrap();
+        tick(root, "unused", &mut None).unwrap();
+        let retired = super::tests::state(root);
+        assert!(retired.pending.is_empty() && retired.active.is_none());
+        assert_eq!(retired.deferred.unwrap().rev, "before");
     }
+    let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
+    db.execute_batch("INSERT INTO workspace_requests VALUES('state-build-last')")
+        .unwrap();
+    write_rows_atomic(&series_file(root), &[last]).unwrap();
+    tick(root, "unused", &mut None).unwrap();
+    let sent = super::tests::state(root);
+    assert_eq!(sent.pending[0].id, "dependent");
+    assert!(sent.active.is_some());
 }
 
 mod recovery;

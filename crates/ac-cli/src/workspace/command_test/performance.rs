@@ -4,10 +4,8 @@ mod contention;
 use crate::{delivery::until, upgrade_test::fixture_link};
 #[path = "performance/delay.rs"]
 mod delay;
-#[path = "performance/legacy.rs"]
-mod legacy;
-#[path = "performance/origin.rs"]
-mod origin;
+#[path = "performance/taken.rs"]
+mod taken;
 #[path = "performance/unresolved.rs"]
 mod unresolved;
 use std::{
@@ -97,20 +95,13 @@ fn latest(series: &Path) -> Value {
 
 #[test]
 fn installed_regression_survives_lost_reply_and_main_rotation() {
-    check_installation("metrics", false);
-    check_installation("latency", true);
-}
-
-fn check_installation(key: &str, legacy: bool) {
-    let (mut w, mission, origin, series) = prepare(key);
-    if !legacy {
-        let mut baseline = latest(&series);
-        baseline["first_ms"] = json!(550);
-        fs::write(&series, baseline.to_string()).unwrap();
-    }
+    let (mut w, mission, origin, series) = prepare("metrics");
+    let mut baseline = latest(&series);
+    baseline["first_ms"] = json!(550);
+    fs::write(&series, baseline.to_string()).unwrap();
     install(&w, 5, &origin);
 
-    let mut slow = latest(&series);
+    let slow = latest(&series);
     let wall = &slow["build"]["wall_us"];
     let cpu = &slow["build"]["thread_cpu_us"];
     let used = cpu["inputs"].as_u64().unwrap();
@@ -137,32 +128,6 @@ fn check_installation(key: &str, legacy: bool) {
     let elapsed = (slow["ms"].as_f64().unwrap() * 1000.0).round() as u64;
     assert!(elapsed.abs_diff(total) <= phases.len() as u64, "{slow}");
     let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
-    let mut replay = slow.clone();
-    if legacy {
-        slow.as_object_mut().unwrap().remove("build");
-        let active = replay["state"]["active"].as_object_mut().unwrap();
-        active.remove("median");
-        active.remove("opened_by_median");
-        // An older uncommitted opening and its dependent comment precede real work.
-        let pending = slow["state"]["pending"].as_array_mut().unwrap();
-        let mut orphan = pending[0].clone();
-        orphan["id"] = json!("11111111111111111111111111111111");
-        orphan["baseline"]["id"] = orphan["id"].clone();
-        orphan["baseline"]["origin"] = json!("missing-task");
-        pending.insert(0, orphan.clone());
-        orphan["id"] = json!("22222222222222222222222222222222");
-        orphan["baseline"].as_object_mut().unwrap().remove("origin");
-        pending.insert(1, orphan);
-        // A committed legacy opening still owns the recovery after a lost reply.
-        replay["state"]["pending"][0]["baseline"]
-            .as_object_mut()
-            .unwrap()
-            .remove("origin");
-        replay["state"]["active"]
-            .as_object_mut()
-            .unwrap()
-            .remove("origin");
-    }
     fs::remove_file(&series).unwrap();
     w.start();
     // The controller is live before the series appears, with no journal wakeup.
@@ -182,61 +147,17 @@ fn check_installation(key: &str, legacy: bool) {
     };
     drained();
     assert_eq!(latest(&series)["build"], slow["build"]);
-    // Before any follow-up or scheduled check, only the new incident needs main.
-    let pickup = |view: &Value, holder: &str| {
-        let notices: Vec<_> = view["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| {
-                c["actor"] == "controller" && c["id"].as_str().unwrap().starts_with("premortem-")
-            })
-            .collect();
-        assert_eq!(notices.len(), 1, "{notices:?}");
-        assert_eq!(notices[0]["thread"], task);
-        let recipients: Vec<_> = view["delivery"]["pending"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|p| p["thread"] == task)
-            .map(|p| (&p["session"], &p["count"]))
-            .collect();
-        assert_eq!(recipients, [(&json!(holder), &json!(1))]);
-        notices[0]["id"].clone()
-    };
     let opened = w.show();
     let latest_public = &opened["perf"]["history"][0];
     assert_eq!(latest_public["rev"], slow["rev"]);
     assert!(latest_public.get("build").is_none());
     assert!(latest_public.get("first_ms").is_none());
-    let notice = pickup(&opened, "worker-a");
-    let turn = |view: &Value, id: &str| {
-        view["goals"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|g| g["pulse"]["turns"].as_array().unwrap())
-            .find(|t| t["task"] == id)
-            .unwrap()
-            .clone()
-    };
-    assert!(turn(&opened, &origin)["who"].is_null());
-    // Change the task basis and leave only the incident eligible by phase.
-    w.apply(
-        "change",
-        "commander",
-        json!({"operation":"cancel","task":origin,
-        "expected":w.basis_for(&origin),"reason":"The original measurement work is obsolete."}),
-    );
     w.apply("rotate", "worker-b", binding(1, "worker-b"));
-    assert_eq!(pickup(&w.show(), "worker-b"), notice);
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
-    fs::write(&series, replay.to_string()).unwrap();
-    if !legacy {
-        // The watcher fails its first readiness check, delaying the measured read.
-        fs::write(w.directory.path().join("units"), "both").unwrap();
-    }
+    fs::write(&series, slow.to_string()).unwrap();
+    // The watcher fails its first readiness check, delaying the measured read.
+    fs::write(w.directory.path().join("units"), "both").unwrap();
     let followup = |delay, index: usize, recovered| {
         install(&w, delay, &origin);
         let row = latest(&series);
@@ -248,12 +169,7 @@ fn check_installation(key: &str, legacy: bool) {
         assert_eq!(event["recovered"], recovered, "{row}");
         row["id"].as_str().unwrap().to_owned()
     };
-    let repeated = followup(if legacy { 1 } else { 5 }, 1, false);
-    if legacy {
-        let row = latest(&series);
-        assert!(row["ms"].as_f64().unwrap() < 825.0);
-        assert_eq!(row["state"]["pending"][1]["ms"], row["first_ms"]);
-    }
+    let repeated = followup(5, 1, false);
     let recovery = followup(0, 2, true);
     let pending_recovery = latest(&series);
     w.start();
@@ -354,108 +270,37 @@ fn prepare(key: &str) -> (Workspace, String, String, std::path::PathBuf) {
     (w, mission, origin, series)
 }
 
-fn check_saved_validation_retry(mode: u8) {
-    let (mut w, _, origin, series) = prepare("origin");
-    let previous = latest(&series);
-    install(&w, 5, &origin);
-    let mut sample = latest(&series);
-    let id = sample["id"].as_str().unwrap().to_owned();
-    let mut current = sample.clone();
-    current.as_object_mut().unwrap().remove("state");
-    sample["state"]["active"] = Value::Null;
-    sample["state"]["deferred"] = Value::Null;
-    sample["state"]["pending"] = json!([]);
-    sample["state"]["retries"] = json!([{ "origin":origin, "invalid":false,
-        "previous":previous, "current":current, "installed":true }]);
-    if mode != 0 {
-        sample["state"]["retry_overflow"] = json!(true);
-        sample["state"]["overflow_pending"] = json!(true);
-        sample["state"]["overflow_paused"] = json!(true);
-        sample["state"]["overflow_origin"] = if mode == 1 {
-            json!(origin)
-        } else {
-            Value::Null
-        };
-        sample["state"]["overflow_first"] = json!(["omitted", sample["at"]]);
-        sample["state"]["paused"] = json!(true);
-    }
-    fs::write(&series, format!("{sample}\n")).unwrap();
-    w.start();
-    if mode == 2 {
-        until("retained work remains paused", || {
-            let last = latest(&series);
-            (last["state"]["retries"] == json!([])
-                && last["state"]["paused"] == true
-                && !last["state"]["pending"].as_array().unwrap().is_empty())
-            .then_some(())
-        });
-        w.stop();
-        install(&w, 0, &origin);
-        w.start();
-    }
-    until("saved validation retry is delivered", || {
-        let last = latest(&series);
-        (last["state"]["retries"] == json!([]) && last["state"]["pending"] == json!([]))
-            .then_some(())
-    });
-    let view = w.show();
-    let incident = view["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == format!("ws-state-build-{id}"))
-        .unwrap();
-    assert_eq!(incident["reference"], format!("ac:thread:{origin}"));
-    assert_eq!(incident["assessments"], json!([]));
-}
-
-fn check_bad_origin(legacy_first: bool, backlog: bool) {
+#[test]
+fn a_bad_origin_behind_a_backlog_is_retired_and_its_correction_opens_work() {
     let (mut w, _, origin, series) = prepare("origin");
     let [opening, recovery] = ["a", "b"].map(|digit| digit.repeat(32));
-    if backlog {
-        // A valid incident and its recovery await delivery, as two upgrades would leave them.
-        // Fixed measurements keep the recovery below 1.5x the baseline under any machine load.
-        let mut row = latest(&series);
-        let baseline =
-            json!({"origin":origin,"id":opening,"rev":"previous","ms":row["ms"],"at":row["at"]});
-        let event = |id: &str, ms, recovered| json!({"id":id,"rev":"installed","at":row["at"],"ms":ms,"baseline":baseline,"recovered":recovered,"paired":recovered});
-        let pending = json!([event(&opening, 900, false), event(&recovery, 550, true)]);
-        row["state"] = json!({"paused":false,"active":null,"pending":pending});
-        // The state rides on the latest sample's row, here the recovery.
-        (row["id"], row["rev"]) = (json!(recovery), json!("installed"));
-        fs::write(&series, format!("{row}\n")).unwrap();
-    }
+    // A valid incident and its recovery await delivery, as two upgrades would leave them.
+    // Fixed measurements keep the recovery below 1.5x the baseline under any machine load.
+    let mut row = latest(&series);
+    let baseline =
+        json!({"origin":origin,"id":opening,"rev":"previous","ms":row["ms"],"at":row["at"]});
+    let event = |id: &str, ms, recovered| json!({"id":id,"rev":"installed","at":row["at"],"ms":ms,"baseline":baseline,"recovered":recovered,"paired":recovered});
+    let pending = json!([event(&opening, 900, false), event(&recovery, 550, true)]);
+    row["state"] = json!({"paused":false,"active":null,"pending":pending});
+    // The state rides on the latest sample's row, here the recovery.
+    (row["id"], row["rev"]) = (json!(recovery), json!("installed"));
+    fs::write(&series, format!("{row}\n")).unwrap();
     let error = install(&w, 5, "missing-task");
     assert!(error.contains("Invalid AC_PERF_ORIGIN"), "{error}");
     let invalid = latest(&series);
     assert!(invalid["ms"].as_f64().unwrap() > 825.0);
-    assert_eq!(
-        invalid["state"]["pending"].as_array().unwrap().len(),
-        if backlog { 1 } else { 0 }
-    );
-    if legacy_first {
-        // Simulate a legacy opening, possibly behind a valid incident and recovery.
-        let mut legacy = invalid.clone();
-        let id = invalid["id"].clone();
-        let baseline = json!({"origin":"missing-task", "id":id, "rev":"previous", "ms":300, "at":invalid["at"]});
-        legacy["state"]["active"] = baseline.clone();
-        legacy["state"]["deferred"] = Value::Null;
-        legacy["state"]["paused"] = json!(false);
-        legacy["state"]["pending"].as_array_mut().unwrap().push(json!({ "id":id, "rev":invalid["rev"], "at":invalid["at"], "ms":invalid["ms"], "baseline":baseline, "recovered":false }));
-        fs::write(&series, format!("{legacy}\n")).unwrap();
-    }
-    if legacy_first && !backlog {
-        w.start();
-        until("invalid legacy opening retired", || {
-            (latest(&series)["state"]["pending"] == json!([])).then_some(())
-        });
-        w.stop();
-    }
-    let quoted = if legacy_first {
-        format!("wrong\rAC_PERF_ORIGIN='{origin}'")
-    } else {
-        format!("\"{origin}\"")
-    };
+    assert_eq!(invalid["state"]["pending"].as_array().unwrap().len(), 1);
+    // Simulate a legacy opening, possibly behind a valid incident and recovery.
+    let mut legacy = invalid.clone();
+    let id = invalid["id"].clone();
+    let baseline =
+        json!({"origin":"missing-task", "id":id, "rev":"previous", "ms":300, "at":invalid["at"]});
+    legacy["state"]["active"] = baseline.clone();
+    legacy["state"]["deferred"] = Value::Null;
+    legacy["state"]["paused"] = json!(false);
+    legacy["state"]["pending"].as_array_mut().unwrap().push(json!({ "id":id, "rev":invalid["rev"], "at":invalid["at"], "ms":invalid["ms"], "baseline":baseline, "recovered":false }));
+    fs::write(&series, format!("{legacy}\n")).unwrap();
+    let quoted = format!("wrong\rAC_PERF_ORIGIN='{origin}'");
     install(&w, 5, &quoted);
     let corrected = latest(&series);
     assert_ne!(invalid["rev"], corrected["rev"]);
@@ -466,24 +311,22 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
     });
     let view = w.show();
     let tasks = view["journal"]["tasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), if backlog { 3 } else { 2 });
+    assert_eq!(tasks.len(), 3);
     let published = |id: &str| {
         tasks
             .iter()
             .any(|t| t["id"] == id && t["reference"] == format!("ac:thread:{origin}"))
     };
     assert!(published(&expected));
-    if backlog {
-        let task = format!("ws-state-build-{opening}");
-        assert!(published(&task));
-        let recovered: Vec<_> = view["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["body"].as_str().unwrap().contains("Recovery confirmed"))
-            .collect();
-        assert!(recovered.is_empty(), "{recovered:?}");
-        let old = tasks.iter().find(|t| t["id"] == task).unwrap();
-        assert_ne!(old["state"]["phase"], "cancelled");
-    }
+    let task = format!("ws-state-build-{opening}");
+    assert!(published(&task));
+    let recovered: Vec<_> = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["body"].as_str().unwrap().contains("Recovery confirmed"))
+        .collect();
+    assert!(recovered.is_empty(), "{recovered:?}");
+    let old = tasks.iter().find(|t| t["id"] == task).unwrap();
+    assert_ne!(old["state"]["phase"], "cancelled");
 }
