@@ -112,6 +112,11 @@ pub(super) fn setup(names: &[&str], arrival: &str) -> (Workspace, Vec<String>) {
     };
     save("repositories.json", json!({"ac":repo}));
     fs::write(root.join("arrival-fixture"), arrival).unwrap();
+    fs::write(
+        root.join("state-home"),
+        root.join("state").to_str().unwrap(),
+    )
+    .unwrap();
     for file in ["serial-queue", "builtin-landing"] {
         fs::write(root.join(file), "").unwrap();
     }

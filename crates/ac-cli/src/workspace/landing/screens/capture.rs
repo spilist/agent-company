@@ -67,7 +67,7 @@ fn run(repo: &Path, root: &Path, program: &str, args: &[&str]) -> WorkspaceResul
     let mut command = Command::new(program);
     command.current_dir(root).args(args);
     let limit = std::time::Duration::from_secs(900);
-    super::super::bounded_diagnostic_for(command, &[], limit).map_err(|e| {
+    super::super::bounded_diagnostic_for(command, &[], limit, None).map_err(|e| {
         failure(
             repo,
             &format!(
@@ -83,15 +83,19 @@ fn run(repo: &Path, root: &Path, program: &str, args: &[&str]) -> WorkspaceResul
 fn bounded_line(repo: &Path, root: &Path, args: &[&str]) -> WorkspaceResult<String> {
     let mut command = Command::new("git");
     command.current_dir(root).args(args);
-    let output =
-        super::super::bounded_diagnostic_for(command, &[], std::time::Duration::from_secs(120))
-            .map_err(|error| {
-                failure(
-                    repo,
-                    "Screen checkout failed (environment unavailable)",
-                    error,
-                )
-            })?;
+    let output = super::super::bounded_diagnostic_for(
+        command,
+        &[],
+        std::time::Duration::from_secs(120),
+        None,
+    )
+    .map_err(|error| {
+        failure(
+            repo,
+            "Screen checkout failed (environment unavailable)",
+            error,
+        )
+    })?;
     Ok(String::from_utf8(output)?.trim().to_owned())
 }
 

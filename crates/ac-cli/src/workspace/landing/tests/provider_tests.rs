@@ -6,7 +6,7 @@ fn provider_exit_and_pipe_eof_are_independent() {
     let run = |mode: &str| {
         let mut command = Command::new(crate::process_support::fixture_binary());
         command.arg(mode);
-        bounded_diagnostic_for(command, &[], std::time::Duration::from_secs(2))
+        bounded_diagnostic_for(command, &[], std::time::Duration::from_secs(2), None)
     };
     // An inherited writer keeps the pipe open past the leader's exit.
     let start = std::time::Instant::now();
@@ -16,13 +16,13 @@ fn provider_exit_and_pipe_eof_are_independent() {
     let closed = run("close").unwrap_err().to_string();
     assert!(closed.contains("provider failed"), "{closed}");
     assert!(closed.contains("exit status: 1"), "{closed}");
-    assert!(
-        run("diagnostic")
-            .unwrap_err()
-            .to_string()
-            .contains("missing browser")
-    );
-    let diagnostic = run("diagnostic-tail").unwrap_err().to_string();
+    let kept = |mode: &str| {
+        let error = run(mode).unwrap_err().to_string();
+        assert!(!error.contains("dependency"), "{error}");
+        crate::host_output::kept_text(&error)
+    };
+    assert!(kept("diagnostic").contains("missing browser"));
+    let diagnostic = kept("diagnostic-tail");
     assert!(
         diagnostic.contains("late dependency failure"),
         "{diagnostic}"

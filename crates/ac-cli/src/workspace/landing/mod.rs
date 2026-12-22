@@ -28,10 +28,10 @@ pub mod supervisor;
 #[cfg(test)]
 mod tests;
 #[cfg(not(target_os = "linux"))]
-pub(crate) use bounded::stop_child_now;
+pub(in crate::workspace) use bounded::stop_child_now;
+pub(in crate::workspace) use bounded::{BoundedTail, key_text, stop_child, stop_owned_group};
 pub(crate) use bounded::{
-    BoundedTail, bounded, bounded_diagnostic_for, bounded_for, bounded_nested,
-    bounded_nested_limit, key_text, stop_child, stop_owned_group,
+    bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
 };
 
 use super::Result;

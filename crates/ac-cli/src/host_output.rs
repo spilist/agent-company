@@ -191,4 +191,13 @@ impl fmt::Display for HostFailure {
 impl std::error::Error for HostFailure {}
 
 #[cfg(test)]
+pub(crate) fn kept_text(message: &str) -> String {
+    let (_, name) = message
+        .split_once("raw output stays on this host as ")
+        .expect(message);
+    let name = name.split_inclusive(".log").next().unwrap();
+    std::fs::read_to_string(directory().join(name)).unwrap()
+}
+
+#[cfg(test)]
 mod tests;

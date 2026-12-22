@@ -14,7 +14,7 @@ const DIAGNOSTIC_TAIL: usize = 4096;
 pub(crate) struct BoundedTail(Arc<Mutex<Vec<u8>>>);
 
 impl BoundedTail {
-    pub(crate) fn drain<R: Read + Send + 'static>(
+    pub(in crate::workspace) fn drain<R: Read + Send + 'static>(
         &self,
         mut reader: R,
     ) -> std::thread::JoinHandle<()> {
@@ -30,7 +30,7 @@ impl BoundedTail {
         })
     }
 
-    pub(crate) fn text(&self) -> String {
+    pub(in crate::workspace) fn text(&self) -> String {
         let bytes = self.0.lock().unwrap_or_else(|error| error.into_inner());
         sanitize(&bytes)
     }
@@ -122,10 +122,11 @@ pub(crate) fn bounded_diagnostic_for(
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
+    secret: Option<&str>,
 ) -> Result<Vec<u8>> {
     let stderr = BoundedTail::default();
     let stdout = BoundedTail::default();
-    match bounded_mode(
+    bounded_mode(
         command,
         input,
         duration,
@@ -133,28 +134,41 @@ pub(crate) fn bounded_diagnostic_for(
         OUTPUT_LIMIT,
         Some(&stderr),
         Some(&stdout),
-    ) {
-        Ok(output) => Ok(output),
-        Err(error) => {
-            let stderr = stderr.text();
-            let stdout = stdout.text();
-            let mut notes = Vec::new();
-            if !stdout.is_empty() {
-                notes.push(format!("stdout: {stdout}"));
-            }
-            if !stderr.is_empty() {
-                notes.push(format!("stderr: {stderr}"));
-            }
-            if notes.is_empty() {
-                Err(error)
-            } else {
-                Err(format!("{error}; {}", notes.join("; ")).into())
-            }
-        }
-    }
+    )
+    .map_err(|error| {
+        let notes = [("stdout", stdout.text()), ("stderr", stderr.text())];
+        keep_on_host("screen command", error, &notes, secret)
+    })
 }
 
-pub(crate) fn key_text(ac: &Path, copy: &Path) -> Result<String> {
+fn keep_on_host(
+    step: &'static str,
+    error: Box<dyn std::error::Error>,
+    notes: &[(&str, String)],
+    secret: Option<&str>,
+) -> Box<dyn std::error::Error> {
+    let mut raw = notes
+        .iter()
+        .filter(|(_, text)| !text.is_empty())
+        .map(|(name, text)| format!("{name}: {text}\n"))
+        .collect::<String>();
+    if raw.is_empty() {
+        return error;
+    }
+    if let Some(secret) = secret.filter(|secret| !secret.is_empty()) {
+        raw = raw.replace(secret, "[redacted]");
+    }
+    let kept = crate::host_output::HostFailure::keep(
+        &crate::host_output::directory(),
+        step,
+        None,
+        &format!("{error}\n"),
+        raw.as_bytes(),
+    );
+    format!("{error}; {kept}").into()
+}
+
+pub(in crate::workspace) fn key_text(ac: &Path, copy: &Path) -> Result<String> {
     key_text_for(ac, copy, std::time::Duration::from_secs(30))
 }
 
@@ -166,7 +180,7 @@ fn key_text_for(ac: &Path, copy: &Path, duration: std::time::Duration) -> Result
 
 fn key_output(command: Command, duration: std::time::Duration) -> Result<String> {
     let stderr = BoundedTail::default();
-    match bounded_mode(
+    bounded_mode(
         command,
         &[],
         duration,
@@ -174,14 +188,12 @@ fn key_output(command: Command, duration: std::time::Duration) -> Result<String>
         OUTPUT_LIMIT,
         Some(&stderr),
         None,
-    ) {
-        Ok(output) => Ok(String::from_utf8_lossy(&output).trim().to_string()),
-        Err(error) if stderr.text().is_empty() => Err(error),
-        Err(error) => Err(format!("{error}; stderr: {}", stderr.text()).into()),
-    }
+    )
+    .map(|output| String::from_utf8_lossy(&output).trim().to_string())
+    .map_err(|error| keep_on_host("workspace key", error, &[("stderr", stderr.text())], None))
 }
 
-pub(crate) fn stop_child(child: &mut Child) {
+pub(in crate::workspace) fn stop_child(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
         return;
     }
@@ -196,7 +208,7 @@ pub(crate) fn stop_child(child: &mut Child) {
     terminate_child(child);
 }
 
-pub(crate) fn stop_owned_group(file: &Path) {
+pub(in crate::workspace) fn stop_owned_group(file: &Path) {
     let Some(pid) = std::fs::read_to_string(file)
         .ok()
         .and_then(|text| text.trim().parse::<i32>().ok())
@@ -208,7 +220,7 @@ pub(crate) fn stop_owned_group(file: &Path) {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn stop_child_now(child: &mut Child) {
+pub(in crate::workspace) fn stop_child_now(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
         return;
     }
@@ -257,8 +269,11 @@ mod tests {
         let error = super::key_output(command, Duration::from_secs(2))
             .unwrap_err()
             .to_string();
-        assert!(error.contains("key store unreadable"), "{error}");
+        assert!(!error.contains("key store unreadable"), "{error}");
         assert!(!error.contains("secret-key"), "{error}");
+        let kept = crate::host_output::kept_text(&error);
+        assert!(kept.contains("key store unreadable"), "{kept}");
+        assert!(!kept.contains("secret-key"), "{kept}");
     }
 
     #[test]

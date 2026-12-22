@@ -18,14 +18,7 @@ fn automatic_build_failure_reaches_approval_and_install() {
     super::exercise_queue(false, Some(3));
 }
 
-pub(super) fn diagnostic(repo: &Path, reason: &str) -> String {
-    let (_, id) = reason.split_once("local log ").expect(reason);
-    assert!(id.starts_with("capture-") && !id.contains('/'));
-    let path = repo.join(".git/ac-screen-logs").join(id);
-    use std::os::unix::fs::PermissionsExt;
-    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
-    fs::read_to_string(path).unwrap()
-}
+pub(super) use super::helpers::diagnostic;
 
 fn held_captures(repo: &Path) -> (std::path::PathBuf, Vec<String>) {
     let captures = repo.join(".git/ac-screens");

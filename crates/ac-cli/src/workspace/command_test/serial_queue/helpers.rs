@@ -415,3 +415,18 @@ pub(super) fn pending(root: &Path, head: &str) -> usize {
         .filter(|line| line.contains(head) && line.contains("status in_progress"))
         .count()
 }
+
+pub(super) fn diagnostic(repo: &std::path::Path, reason: &str) -> String {
+    let (_, id) = reason.split_once("local log ").expect(reason);
+    assert!(id.starts_with("capture-") && !id.contains('/'));
+    let path = repo.join(".git/ac-screen-logs").join(id);
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+    let log = fs::read_to_string(path).unwrap();
+    let Some((_, name)) = log.split_once("raw output stays on this host as ") else {
+        return log;
+    };
+    let name = name.split_inclusive(".log").next().unwrap();
+    let state = repo.parent().unwrap().join("state");
+    fs::read_to_string(state.join("agent-company/host-output").join(name)).unwrap() + &log
+}
