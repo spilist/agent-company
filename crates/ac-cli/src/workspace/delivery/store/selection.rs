@@ -185,7 +185,7 @@ pub(in crate::workspace) fn check_report(
     }
     if !unread.is_empty() {
         return Err(format!(
-            "Before reporting, read {} in one fresh ac workspace show ENDPOINT KEY. \
+            "Before reporting, read {} in one fresh ac workspace task ENDPOINT KEY {task}. \
              Apply corrections and recheck affected work. As {session}, use ac workspace apply \
              ENDPOINT KEY FILE for each acknowledge request with a fresh key, thread, comment id \
              and digest (amended.digest or source.snapshot) from that reading, then retry the report.",

@@ -1,16 +1,18 @@
 //! The last row carries the baseline and outstanding effects across history pruning.
 //! Acknowledging an effect never holds the series lock across a network call.
+use super::origin::valid_origin;
+pub(super) use super::origin::validate_origin;
 use super::*;
 use crate::{
     journal, storage,
     workspace::{
         authority, client, credentials,
         duty::generated::{
-            SampleAction, SampleBasis, SampleDelivery, defer_invalid, retain_retired_baseline,
-            retry_frozen, retry_full, sample_action, sample_basis, sample_delivery, sample_paused,
+            SampleAction, SampleBasis, SampleDelivery, defer_invalid, retry_frozen, retry_full,
+            sample_action, sample_basis, sample_delivery, sample_paused,
         },
         lifecycle, threads,
-        types::{Capability, Target},
+        types::Capability,
     },
 };
 use rusqlite::OptionalExtension;
@@ -25,19 +27,6 @@ pub(crate) fn automatic(task: &str) -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Baseline {
-    #[serde(default)]
-    median: bool,
-    #[serde(default)]
-    opened_by_median: bool,
-    origin: Option<String>,
-    id: String,
-    rev: String,
-    ms: f64,
-    at: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Event {
     id: String,
     rev: String,
@@ -45,6 +34,12 @@ struct Event {
     ms: f64,
     baseline: Baseline,
     recovered: bool,
+    #[serde(default)]
+    paired: bool,
+    #[serde(default)]
+    unproven: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    diagnosis: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,12 +49,18 @@ struct Retry {
     previous: Option<Box<Row>>,
     current: Box<Row>,
     installed: bool,
+    #[serde(default)]
+    observation: Option<bool>,
+    #[serde(default)]
+    improved: bool,
 }
 
 struct RecordFlags {
     invalid: bool,
     transient: bool,
     replay: bool,
+    observation: Option<bool>,
+    improved: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -85,71 +86,20 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn suspend(&mut self) {
+        self.paused = true;
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.active.is_some()
+    }
+
     pub(super) fn retry_overflowed(&self) -> bool {
         self.retry_overflow
     }
     pub(super) fn overflow_boundary(&self) -> Option<&(String, i64)> {
         self.overflow_first.as_ref()
     }
-    pub(super) fn retry_validation(&mut self, root: &Path) -> Result<()> {
-        // An earlier incident may still be awaiting delivery. Only the active
-        // opening can absorb a corrected sample, regardless of queue position.
-        let opening = self
-            .active
-            .as_ref()
-            .and_then(|base| self.pending.iter().find(|e| e.id == base.id));
-        if opening.is_none() && self.retries.is_empty() && !self.overflow_pending {
-            return Ok(());
-        }
-        let db = storage::read_database(&root.join("journal.sqlite3"))?;
-        if let Some(event) = opening
-            && matches!(event.delivery(&db)?, SampleDelivery::Retire)
-        {
-            let id = event.id.clone();
-            eprintln!("Invalid AC_PERF_ORIGIN: retiring undelivered incident {id}");
-            self.retire(&id);
-        }
-        while let Some(retry) = self.retries.first().cloned() {
-            let origin = retry.origin.as_deref();
-            let valid = origin.map_or(Ok(false), |o| valid_origin(&db, o))?;
-            if let Some(origin) = origin.filter(|_| !valid) {
-                eprintln!("Invalid AC_PERF_ORIGIN: {origin}");
-            }
-            self.record_inner(
-                if valid { origin } else { None },
-                retry.previous.as_deref(),
-                &retry.current,
-                retry.installed,
-                RecordFlags {
-                    invalid: retry.invalid || (retry.origin.is_some() && !valid),
-                    transient: false,
-                    replay: true,
-                },
-            );
-            self.retries.remove(0);
-        }
-        if self.overflow_pending {
-            self.paused = if let Some(origin) = self.overflow_origin.as_deref() {
-                let valid = valid_origin(&db, origin)?;
-                if !valid {
-                    eprintln!("Invalid AC_PERF_ORIGIN: {origin}");
-                }
-                !valid
-            } else {
-                self.overflow_paused
-            };
-            self.overflow_pending = false;
-            self.overflow_origin = None;
-        }
-        Ok(())
-    }
-    fn retire(&mut self, id: &str) {
-        self.pending.retain(|e| e.baseline.id != id);
-        if retain_retired_baseline(self.active.as_ref().is_some_and(|b| b.id == id)) {
-            self.deferred = self.active.take();
-        }
-    }
-
     pub(super) fn record(
         &mut self,
         origin: Option<&str>,
@@ -168,6 +118,8 @@ impl State {
                 invalid,
                 transient,
                 replay: false,
+                observation: None,
+                improved: false,
             },
         );
     }
@@ -184,7 +136,19 @@ impl State {
             invalid,
             transient,
             replay,
+            observation,
+            improved,
         } = flags;
+        let current_build = current
+            .build
+            .as_deref()
+            .and_then(|build| serde_json::from_str::<timing::Build>(build.get()).ok());
+        let confirmation = current_build
+            .as_ref()
+            .and_then(|build| build.confirmation.as_ref());
+        let observation =
+            observation.or_else(|| confirmation.and_then(|value| value.observation()));
+        let improved = improved || confirmation.is_some_and(|value| value.improved());
         if retry_frozen(self.retry_overflow, replay) {
             self.overflow_pending = true;
             self.overflow_origin = if transient {
@@ -227,6 +191,8 @@ impl State {
                 previous,
                 current: Box::new(current),
                 installed,
+                observation,
+                improved,
             });
             return;
         }
@@ -244,6 +210,8 @@ impl State {
                 })
             }),
             SampleBasis::Previous => previous.map(|p| Baseline {
+                contradicted: false,
+                noted: false,
                 median: p.first_ms.is_some(),
                 opened_by_median: false,
                 origin: origin.map(str::to_owned),
@@ -251,6 +219,10 @@ impl State {
                 rev: p.rev.clone(),
                 ms: p.ms,
                 at: p.at,
+                build: p
+                    .build
+                    .as_deref()
+                    .and_then(|build| serde_json::from_str(build.get()).ok()),
             }),
         };
         let Some(mut base) = baseline else { return };
@@ -258,29 +230,54 @@ impl State {
         let Some(ms) = current.incident_ms(base.median, first_read) else {
             return;
         };
+        let reproduced = observation == Some(true);
         let ratio = ratio(ms, base.ms);
+        if reproduced && !slow(ratio) {
+            base.contradicted = true;
+            if let Some(active) = self.active.as_mut() {
+                active.contradicted = true;
+            }
+        }
+        let confirmed_regression = ratio.is_some() && reproduced;
         if invalid && self.active.is_none() {
-            if defer_invalid(installed, slow(ratio)) {
+            if defer_invalid(installed, confirmed_regression) {
                 self.deferred = Some(base);
             } else if installed && ratio.is_some() {
-                self.deferred = None;
+                self.retry_once(base, ratio);
             }
             return;
         }
-        if self.active.is_none()
-            && self.deferred.is_some()
-            && installed
-            && ratio.is_some()
-            && !slow(ratio)
-        {
-            self.deferred = None;
+        if self.active.is_none() && installed && ratio.is_some() && !confirmed_regression {
+            self.retry_once(base.clone(), ratio);
         }
         let action = sample_action(
             !self.paused,
             self.active.is_some(),
             installed && ratio.is_some(),
-            slow(ratio),
+            observation.is_some(),
+            if self.active.is_some() {
+                slow(ratio) || reproduced
+            } else {
+                confirmed_regression
+            },
+            improved,
+            base.noted || base.contradicted,
         );
+        let diagnosis = current_build
+            .as_ref()
+            .map(|current| {
+                let confirmation = current
+                    .confirmation
+                    .as_ref()
+                    .map(|value| value.summary())
+                    .unwrap_or_else(|| "same-host comparison unavailable".into());
+                let baseline = base.build.as_ref();
+                let phases = baseline
+                    .map(|baseline| current.diagnosis(baseline))
+                    .unwrap_or_else(|| "phase baseline unavailable".into());
+                format!("{confirmation}; {phases}")
+            })
+            .unwrap_or_else(|| "build diagnostics unavailable".into());
         match action {
             SampleAction::Skip => return,
             SampleAction::OpenWork => {
@@ -289,6 +286,11 @@ impl State {
                 self.active = Some(base.clone());
             }
             SampleAction::Recover => self.active = None,
+            SampleAction::Unproven => {
+                if let Some(active) = self.active.as_mut() {
+                    active.noted = true;
+                }
+            }
             SampleAction::Evidence => (),
         }
         self.pending.push(Event {
@@ -298,42 +300,22 @@ impl State {
             ms,
             baseline: base,
             recovered: matches!(action, SampleAction::Recover),
+            paired: matches!(action, SampleAction::Recover),
+            unproven: matches!(action, SampleAction::Unproven),
+            diagnosis,
         });
     }
 }
 
-// Missing records and mismatched targets are configuration errors. A failed
-// database read is different: leave outstanding work intact and retry later.
-fn valid_origin(db: &rusqlite::Connection, origin: &str) -> Result<bool> {
-    let task: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",
-        [origin],
-        |r| r.get(0),
-    )?;
-    let target: Option<String> = db
-        .query_row(
-            "SELECT target FROM workspace_threads WHERE id=?1",
-            [origin],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let Some(target) = target else {
-        return Ok(false);
-    };
-    let target: Target = serde_json::from_str(&target)?;
-    Ok(task
-        && target
-            == Target::Task {
-                id: origin.to_owned(),
-            })
-}
-
-pub(super) fn validate_origin(root: &Path, origin: &str) -> Result<bool> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    valid_origin(&db, origin)
-}
-
 impl Event {
+    fn standing(&self) -> &'static str {
+        if self.unproven {
+            "This sample is back within the limit, but no same-host comparison shows this release clearly faster than the slow one, so the incident stays open. Main decides whether to close it."
+        } else {
+            "Regression persists."
+        }
+    }
+
     fn key(&self) -> String {
         if self.id == self.baseline.id {
             format!("{PREFIX}{}", self.id)
@@ -351,6 +333,9 @@ impl Event {
             [self.key()],
             |r| r.get(0),
         )?;
+        if !first && (self.unproven || self.recovered && done) {
+            return self.follow_up(db, done);
+        }
         let valid = if first && !done {
             match self.baseline.origin.as_deref() {
                 Some(origin) => valid_origin(db, origin)?,
@@ -374,20 +359,21 @@ impl Event {
             return Ok(action);
         }
         let first = self.id == self.baseline.id;
+        if self.recovered && !first {
+            return self.deliver_recovery(root, endpoint);
+        }
         let task = format!("ws-{PREFIX}{}", self.baseline.id);
         let main =
             lifecycle::main_session(&db)?.ok_or("No bound main for installation evidence")?;
         let credential = credentials::path(root, Some(&main))?;
         let base = &self.baseline;
         let evidence = format!(
-            "Installed state-build {} at {} measured {:.3} ms against {} at {} ({:.3} ms), {:.2}x. Sample {}.",
+            "Installed state-build {} at {} measured {:.3} ms against {}. {} Sample {}.",
             self.rev,
             self.at,
             self.ms,
-            base.rev,
-            base.at,
-            base.ms,
-            self.ms / base.ms,
+            base.against(self.ms),
+            self.diagnosis,
             self.id
         );
         let command = if first {
@@ -417,12 +403,7 @@ impl Event {
                 "title":"Investigate installed state-build regression",
                 "requirements":format!("1. Counterexample: installed state-build remains above 1.5x its baseline.\nVerify the cause and recovery on the installed store before acceptance. {evidence}")})
         } else {
-            let label = if self.recovered {
-                "Recovery measurement. Verify current performance before acceptance."
-            } else {
-                "Regression persists."
-            };
-            json!({"operation":"comment","thread":task,"body":format!("{label} {evidence}")})
+            json!({"operation":"comment","thread":task,"body":format!("{} {evidence}", self.standing())})
         };
         client::session_call(
             endpoint,
@@ -495,5 +476,9 @@ pub(crate) fn tick(
     }
     Ok(())
 }
+mod baseline;
+use baseline::Baseline;
+pub(super) mod recovery;
 #[cfg(test)]
 mod tests;
+mod validation;

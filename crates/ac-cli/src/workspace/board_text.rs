@@ -184,6 +184,22 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             )
         });
     }
+    let (seat, home) = (&view["seat"], &view["home"]);
+    lines.push(format!(
+        "auto pickup {} last check {} {}",
+        if seat["enabled"] == true { "on" } else { "off" },
+        text(&seat["reason"]),
+        drill(".seat")
+    ));
+    for (name, cap) in [("machines", 4), ("requests", TEXT_CAP)] {
+        let filter = format!(".home.{name}");
+        item_lines(&mut lines, array(&home[name]), &filter, cap, |v| {
+            format!("{name} {}", text(v))
+        });
+    }
+    if let Some(more) = home["requests_more"].as_u64().filter(|n| *n > 0) {
+        lines.push(format!("requests more {more} {}", drill(".threads[]")));
+    }
     // Goals and their conditions, one line per open goal.
     let goals = array(&view["goals"]);
     let open: Vec<&Value> = goals
@@ -291,10 +307,11 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         TEXT_CAP,
         |c| {
             format!(
-                "condition {} {} since {}",
+                "condition {} {} since {} {}",
                 text(&c["subject"]),
                 text(&c["level"]),
-                text(&c["since"])
+                text(&c["since"]),
+                text(&c["summary"])
             )
         },
     );

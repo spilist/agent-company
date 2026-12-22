@@ -31,10 +31,13 @@ fn accept_within_a_minute(listener: &TcpListener) -> std::net::TcpStream {
     }
 }
 
-fn request_head(stream: &mut std::net::TcpStream) -> String {
+fn request_head(stream: &mut impl Read) -> String {
     let (mut request, mut chunk) = (Vec::new(), [0u8; 4096]);
     loop {
-        let read = stream.read(&mut chunk).unwrap();
+        let read = match stream.read(&mut chunk) {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            read => read.unwrap(),
+        };
         assert!(read > 0, "the request ended early");
         request.extend_from_slice(&chunk[..read]);
         let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
@@ -47,6 +50,21 @@ fn request_head(stream: &mut std::net::TcpStream) -> String {
             }
         }
     }
+}
+
+#[test]
+fn an_interrupted_read_does_not_end_the_fake_overlord() {
+    struct Interrupted<'a>(bool, &'a [u8]);
+    impl Read for Interrupted<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            if !std::mem::replace(&mut self.0, true) {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            self.1.read(buffer)
+        }
+    }
+    let mut stream = Interrupted(false, b"GET /api/sessions HTTP/1.1\r\n\r\n");
+    assert_eq!(request_head(&mut stream), "get /api/sessions http/1.1");
 }
 
 fn close_refusing(listener: TcpListener) {
@@ -124,7 +142,17 @@ fn pass_on(
     serve(&mut db, root, &hosts, ("worker-a", None)).unwrap();
     serving.join().unwrap();
     let threads = workspace::threads::all(&db).unwrap();
-    project(&db, Some("worker-a"), &threads, true).unwrap()
+    let own = project(&db, Some("worker-a"), &threads, true).unwrap();
+    let whole = project(&db, None, &threads, true).unwrap();
+    for id in ["worker-a", "worker-b"] {
+        let taken = super::of_session(&db, &whole, id).unwrap();
+        let selected = project(&db, Some(id), &threads, true).unwrap();
+        assert_eq!(
+            serde_json::to_value(taken).unwrap(),
+            serde_json::to_value(selected).unwrap()
+        );
+    }
+    own
 }
 
 fn pass(root: &Path, answers: Vec<Answer>) -> workspace::delivery::Projection {

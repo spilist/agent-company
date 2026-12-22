@@ -72,9 +72,11 @@ fn a_task_read_keeps_its_conversation_and_sources_without_another_tasks_records(
     super::super::super::delivery::until("main receiver", || {
         (!w.show()["main_brief"]["main_receiver"].is_null()).then_some(())
     });
+    let journal = w.hold_revision();
     let task_output = read("worker-b", "task");
     let full_output = read("worker-b", "show");
     let main_read: Value = success(read("worker-a", "task"));
+    journal.execute_batch("ROLLBACK").unwrap();
     let focused: Value = success(task_output.clone());
     let full: Value = serde_json::from_slice(&full_output.stdout).unwrap();
     assert!(task_output.stdout.len() < full_output.stdout.len());

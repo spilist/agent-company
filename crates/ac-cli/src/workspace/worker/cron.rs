@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so read the board, take one ready task (or continue one that stopped), carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
+const LINE: &str = "Use the member skill (.agents/skills/member/SKILL.md in this checkout) to advance the team along its goals: no task is assigned, so take one ready task listed below (or continue one that stopped), reading it with `ac workspace task` and never the whole workspace with `show`, carry it to a report or a wait, then end your turn. If a take is refused because another member took it first, take another.";
 
 pub(super) struct Limits {
     pub wall: Duration,
@@ -171,12 +171,11 @@ pub(super) fn prompt(turn: &Turn) -> String {
         ),
     };
     format!(
-        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. {resume} Leave every other running or waiting task alone: a live member may hold it. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
+        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. {resume} Leave every other running or waiting task alone: a live member may hold it. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now ({}): {}.",
         ac.display(),
         key.display(),
-        tasks.len().min(8),
         tasks.len(),
-        tasks.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+        tasks.join(", ")
     )
 }
 
@@ -204,7 +203,7 @@ pub(super) fn tick(
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
-    let board = client::json_call(endpoint, key, "state", None)?;
+    let board = client::wake_call(endpoint, key)?;
     let recovery = super::cron_recovery::recover()?;
     let early = super::cron_work::give_back(endpoint, key, &board);
     let early = match early {
@@ -347,7 +346,7 @@ pub(super) fn tick(
     };
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = client::json_call(endpoint, &key, "state", None)
+    let returned = client::wake_call(endpoint, &key)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,

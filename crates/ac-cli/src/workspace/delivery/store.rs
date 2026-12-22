@@ -32,6 +32,7 @@ pub(in crate::workspace) mod hosts;
 use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
 pub(in crate::workspace) mod main_history;
 mod observation;
+pub use observation::started;
 mod undo;
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
@@ -69,6 +70,9 @@ pub fn project(
         seen.label = generated::receiver_label(seen.receiver);
     }
     let pending = pending_for(db, session, every, None, false, detail, |thread, id| {
+        if threads::held(db, thread)? == 0 {
+            return Ok(None);
+        }
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
     for seen in &mut receivers {
@@ -76,7 +80,20 @@ pub fn project(
         seen.action = generated::receiver_action_for(seen.receiver, refusal);
         seen.blocked = generated::receiver_blocked(seen.receiver, refusal);
     }
-    let prior_main = db
+    let prior_main = prior_main(db, session)?;
+    Ok(Projection {
+        attempts,
+        receivers,
+        pending,
+        prior_main,
+    })
+}
+
+fn prior_main(
+    db: &Connection,
+    session: Option<&str>,
+) -> Result<std::collections::BTreeMap<String, PriorMain>> {
+    Ok(db
         .prepare(
             "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
          JOIN delivery_posts c ON c.id=p.comment WHERE c.actor='commander'
@@ -92,12 +109,18 @@ pub fn project(
                 },
             ))
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn of_session(db: &Connection, whole: &Projection, session: &str) -> Result<Projection> {
+    fn own<T: Clone>(rows: &[T], is: impl Fn(&T) -> bool) -> Vec<T> {
+        rows.iter().filter(|row| is(row)).cloned().collect()
+    }
     Ok(Projection {
-        attempts,
-        receivers,
-        pending,
-        prior_main,
+        attempts: own(&whole.attempts, |row| row.delivery.session == session),
+        receivers: own(&whole.receivers, |row| row.session == session),
+        pending: own(&whole.pending, |row| row.session == session),
+        prior_main: prior_main(db, Some(session))?,
     })
 }
 

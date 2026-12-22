@@ -1,6 +1,12 @@
 use super::{Message, NOW, Observation, Receiver, Refusal, Result, journal, overlord};
 use rusqlite::{Connection, params};
 
+pub fn started(db: &Connection) -> Result<&'static str> {
+    static STARTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let now: String = db.query_row(NOW, [], |r| r.get(0))?;
+    Ok(STARTED.get_or_init(|| now))
+}
+
 pub(super) fn note(
     db: &Connection,
     session: &str,
@@ -9,13 +15,18 @@ pub(super) fn note(
     (refused, refusal): (Vec<Message>, Option<Refusal>),
     target: Option<(&str, &str)>,
 ) -> Result<()> {
+    let started = started(db)?;
     let previous: Vec<Observation> = journal::store::query(
         db,
         "SELECT document FROM workspace_receivers WHERE session=?1",
         [session],
     )?;
     if previous.first().is_some_and(|p| {
-        p.receiver == receiver && p.detail == detail && p.refused == refused && p.refusal == refusal
+        p.observed_at.as_str() >= started
+            && p.receiver == receiver
+            && p.detail == detail
+            && p.refused == refused
+            && p.refusal == refusal
     }) {
         return Ok(());
     }

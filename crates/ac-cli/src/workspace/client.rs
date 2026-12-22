@@ -188,6 +188,11 @@ pub(super) fn session_call(
     send(agent, url, authorization, None, request, route, view)
 }
 
+pub fn wake_call(endpoint: &str, credential: &Path) -> Result<Value> {
+    let route = "state?wake=true";
+    bounded_state_call(endpoint, credential, route, None, "Wake read", 30)
+}
+
 pub fn board_call(endpoint: &str, credential: &Path) -> Result<Value> {
     bounded_state_call(
         endpoint,
@@ -392,6 +397,8 @@ pub fn image(endpoint: &str, credential: &Path, id: &str, output: &Path) -> Resu
     Ok(())
 }
 
+pub(super) const TIMED_OUT: &str = "Controller timed out after 2 seconds.";
+
 // The hook may display this error in a terminal. Keep paths, headers and bodies private.
 pub(super) fn hook(
     endpoint: &str,
@@ -401,7 +408,7 @@ pub(super) fn hook(
     recover: bool,
 ) -> std::result::Result<Value, String> {
     let problem = |error| match error {
-        ureq::Error::Timeout(_) => "Controller timed out after 2 seconds.",
+        ureq::Error::Timeout(_) => TIMED_OUT,
         ureq::Error::Json(_) => "Invalid controller JSON.",
         _ => "Controller request failed.",
     };
