@@ -20,7 +20,8 @@
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
   const full = $derived(isFirst(data) || data.scope || (q && !searchable) ? undefined : data);
   $effect(() => { if (!q) searchable = false; else if (!isFirst(data) && !data.scope && !data.partial) searchable = true; });
-  $effect(() => { if (q) return untrack(() => whole?.()); });
+  const searching = $derived(!!q);
+  $effect(() => { if (searching) return untrack(() => whole?.()); });
   const matches = $derived(q && full ? full.threads.flatMap(thread => {
     const matched = full.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(full, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];

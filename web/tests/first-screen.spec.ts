@@ -1502,3 +1502,34 @@ test('search finds what arrived after it opened', async ({ browser }) => {
     await expect(page.getByRole('region', { name: 'Matching conversations' }).locator('a')).toHaveCount(2, { timeout: 20000 });
   } finally { await context.close(); await f.close(); }
 });
+
+test('search finds the end of a long report, and an open History reads no full board for changes elsewhere', async ({ browser }) => {
+  test.setTimeout(120000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha, beta } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    const reads: boolean[] = [];
+    page.on('request', r => { const h = r.headers(); if (r.url().endsWith('/api/state') && h['ac-view'] === 'board') reads.push(!h['ac-refresh']); });
+    await f.openAuthenticated(page);
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    const find = page.getByLabel('Find a conversation');
+    await find.fill('needle ends');
+    await expect.poll(() => reads.at(-1)).toBe(false);
+    const take = await f.apply('fixture-codex', { operation: 'take', task: beta.task, expected: (await f.thread(beta.task)).basis.task!.expected });
+    await f.apply('fixture-codex', { operation: 'report', task: beta.task, expected: (await f.thread(beta.task)).basis.task!.expected, sortie: take.result.key, summary: paragraphs('needle'), evidence: [{ reference: 'fixture', observation: 'Observed.' }] });
+    await expect(page.getByRole('region', { name: 'Matching conversations' }).locator('a')).toHaveCount(1, { timeout: 20000 });
+    await find.fill('');
+    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await page.getByRole('button', { name: 'History', exact: true }).tap();
+    await expect(page.getByRole('region', { name: 'Decision history' })).toBeVisible();
+    await expect.poll(() => reads.at(-1)).toBe(false);
+    const from = reads.length;
+    for (const n of [1, 2]) {
+      await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: paragraphs(`Elsewhere ${n}`) });
+      const polled = reads.length;
+      await expect.poll(() => reads.length, { timeout: 20000 }).toBeGreaterThan(polled + 1);
+    }
+    expect(reads.slice(from)).not.toContain(true);
+  } finally { await context.close(); await f.close(); }
+});

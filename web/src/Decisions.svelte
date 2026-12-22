@@ -9,7 +9,8 @@
   let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
   export function showHistory() { expanded = true; }
-  $effect(() => { if (expanded && archive) return untrack(() => fresh?.()); });
+  const reviewing = $derived(expanded && !!archive);
+  $effect(() => { if (reviewing) return untrack(() => fresh?.()); });
   let opened = $state<string[]>([]);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });

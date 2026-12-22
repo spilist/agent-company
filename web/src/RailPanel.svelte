@@ -14,7 +14,8 @@
   const full = $derived(isFirst(data) || data.scope ? undefined : data);
   let quotas = $state<ReturnType<typeof limits>>();
   let usage = $state(false);
-  $effect(() => { if (usage) return untrack(() => whole?.()); });
+  const reading = $derived(usage && active === 'Tokens');
+  $effect(() => { if (reading) return untrack(() => whole?.()); });
   let quotaError = $state('');
   let now = $state(Date.now());
   let panel: HTMLDivElement;
