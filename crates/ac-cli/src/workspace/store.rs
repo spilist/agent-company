@@ -85,7 +85,8 @@ pub fn initialize(root: &Path) -> Result<()> {
          WHERE json_extract(request,'$.command.request_reply')=1",
     )?;
     tx.execute_batch(
-        "DROP INDEX IF EXISTS workspace_commander_comments;
+        "CREATE INDEX IF NOT EXISTS workspace_commander_comments
+         ON workspace_comments(thread,sequence) WHERE actor='commander';
          CREATE INDEX IF NOT EXISTS workspace_commander_comments_read ON workspace_comments(
              thread,sequence,id,actor,json_extract(source,'$.kind'),
              json_extract(source,'$.record.main'),recorded_at,digest) WHERE actor='commander'",
