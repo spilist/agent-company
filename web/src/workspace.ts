@@ -312,7 +312,7 @@ export function cachedRead(url: (id: string) => string, token: () => string, fai
 export const narrow = () => !matchMedia('(min-width: 900px)').matches;
 /** Whether a composer keeps text on this device for the identity, under the keys Composer gives it. */
 export function composing(actor: string) {
-  try { return Object.keys(localStorage).some(key => actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`)); }
+  try { return Object.keys(localStorage).some(key => !key.includes('.report.') && (actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`))); }
   catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
 }
 

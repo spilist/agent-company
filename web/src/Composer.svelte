@@ -8,7 +8,7 @@
   import { written } from './input-status.ts';
   import Notice from './Notice.svelte';
   import { noticeInput } from './noticeInput.ts';
-  import { answerKey, attach as arrive, composeKey, keep as store, read, receive, record, uploads, type Held } from './drafts.svelte.ts';
+  import { answerKey, attach as arrive, composeKey, gather, keep as store, read, receive, record, uploads, type Held } from './drafts.svelte.ts';
   import { answerTarget, type AnswerTarget } from './answer-target.svelte.ts';
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder, grouped = false }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; grouped?: boolean } = $props();
@@ -201,16 +201,18 @@
   let restored: { key: string; body: string; images: ImageRef[]; keeping: Held | null; original: string | null; lost?: string } | undefined;
   let resumed: Held | null = null;
   let detach = () => {}, visit = 0;
+  const unrecorded = (held: Held) => !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id);
   function open(key: string) {
     detach(); loaded = false; visit += 1;
     body = ''; images = []; keeping = previousKeep = null; unkept = draftProblem = '';
     let original: string | null = null;
     try {
+      gather(composeKey(actor, context), actor, unrecorded);
       const raw = record(key, actor);
       const draft = read(key, actor, raw), held = draft.keeping;
       if (draft.lost && !uploads.has(key)) uploads.set(key, { index: 0, total: 0, problem: draft.lost });
       const writing = held && outbox.writes.get(held.id);
-      const left = held && !writing && !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id) ? held : null;
+      const left = held && !writing && unrecorded(held) ? held : null;
       const text = [left?.body, draft.body].filter(Boolean).join('\n');
       const files = [...left?.images ?? [], ...draft.images];
       body = text;

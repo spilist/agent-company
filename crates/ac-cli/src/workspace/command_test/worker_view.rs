@@ -59,9 +59,10 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
         let (status, mut full) = read(&w, actor, "state");
         let (narrow_status, narrow) = read(&w, actor, "state?workers=true");
         assert_eq!((status, narrow_status), (200, 200));
-        // Supervision knows a session by its ID; the name is only for a person to read.
-        for session in full["sessions"].as_array_mut().unwrap() {
-            session.as_object_mut().unwrap().remove("name");
+        for display_only in ["name"] {
+            for session in full["sessions"].as_array_mut().unwrap() {
+                session.as_object_mut().unwrap().remove(display_only);
+            }
         }
         assert_eq!(narrow["view"], "workers");
         let mut keys: Vec<_> = narrow.as_object().unwrap().keys().cloned().collect();

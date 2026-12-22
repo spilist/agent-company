@@ -930,6 +930,66 @@ test.describe('answering where the grounds are open', () => {
     await expect(pane.locator('.message.human').last()).toContainText('오늘 밤 켠다');
   });
 
+  const long = Array.from({ length: 30 }, (_, n) => `근거 ${n + 1}. 두 번째 기기는 어제부터 준비되어 있습니다.`).join('\n\n');
+  const middle = async (button: Locator) => { const box = (await button.boundingBox())!; return [box.x + 30, box.y + box.height / 2] as const; };
+  const under = (page: Page, at: readonly [number, number]) => page.evaluate(([x, y]) => { const button = document.elementFromPoint(x, y)?.closest('button'); return button?.closest('[data-decision], [data-decision-target]') ? button.textContent : null; }, at);
+  const answersOf = (page: Page) => { const sent: string[] = []; page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.postDataJSON().command.question); }); return sent; };
+
+  test('nothing covers the choices of long grounds at any place of the page', async ({ page, workspace: f }) => {
+    const { question } = await asked(f, long);
+    await f.openAuthenticated(page);
+    await card(page, question).getByRole('link', { name: 'Read grounds' }).tap();
+    await expect(card(page, question)).toContainText('근거 30.');
+    for (const top of [0, 200, 600, 5000]) {
+      await page.getByRole('main').evaluate((el, to) => { el.scrollTop = to; }, top);
+      for (const name of ['오늘 밤 켠다', '내일 켠다']) await expect.poll(async () => under(page, await middle(choice(page, question, name))), `${name} at ${top}`).toBe(name);
+    }
+  });
+
+  for (const how of ['answered here', 'answered elsewhere']) test(`a tap that lands as the decision above is ${how} does not answer the one that takes its place`, async ({ page, workspace: f }) => {
+    const { thread, question: first } = await asked(f, long);
+    const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: '오래된 기록을 정리해 주세요.', session: 'fixture-codex' })).result.thread as string;
+    const next = (await f.apply('fixture-codex', { operation: 'question', thread: other, basis: (await f.thread(other)).basis, body: '오래된 기록을 지울까요?', options: ['모두 지운다', '그대로 둔다'], respondent: 'commander', grounds: long, affects: [], supersedes: null })).key as string;
+    const sent = answersOf(page);
+    await f.openAuthenticated(page);
+    for (const id of [first, next]) await card(page, id).getByRole('link', { name: 'Read grounds' }).tap();
+    await page.getByRole('main').evaluate(el => { el.scrollTop = 0; });
+    await expect(choice(page, first, '오늘 밤 켠다')).toBeEnabled();
+    const at = await middle(choice(page, first, '오늘 밤 켠다'));
+    const landed = page.evaluate(async ([[x, y], id]) => {
+      while (document.querySelector(`[data-decision="${id}"]`) || !document.elementFromPoint(x, y)?.closest('[aria-label="Choices"] button')) await new Promise(requestAnimationFrame);
+      return document.elementFromPoint(x, y)!.textContent;
+    }, [at, first] as const);
+    if (how === 'answered here') await page.touchscreen.tap(...at);
+    else await f.apply('commander', { operation: 'answer', thread, question: first, basis: (await f.state()).questions.find(q => q.id === first)!.response_basis, body: '내일 켠다' });
+    expect(await landed).toBe('모두 지운다');
+    await page.touchscreen.tap(...at);
+    await expect(choice(page, next, '모두 지운다')).toBeEnabled();
+    expect(sent).toEqual(how === 'answered here' ? [first] : []);
+    expect((await f.state()).questions.find(q => q.id === next)!.answer ?? null).toBeNull();
+    await page.touchscreen.tap(...await middle(choice(page, next, '모두 지운다')));
+    await expect.poll(() => sent.at(-1)).toBe(next);
+  });
+
+  test('a question that takes the place of another in its conversation is not answered by a tap on its way', async ({ page, workspace: f }) => {
+    const { thread, question, ask } = await asked(f), sent = answersOf(page);
+    await f.openAuthenticated(page, `/agent-company/other/${thread}`);
+    const target = (id: string) => page.locator(`[data-decision-target="${id}"]`).getByRole('button', { name: '오늘 밤 켠다', exact: true });
+    await expect(target(question)).toBeEnabled();
+    const seen = page.evaluate(async old => {
+      let button: HTMLButtonElement | undefined;
+      while (!button) { await new Promise(requestAnimationFrame); button = [...document.querySelectorAll<HTMLButtonElement>(`[data-decision-target]:not([data-decision-target="${old}"]) .options button`)][0]; }
+      const box = button.getBoundingClientRect(); return [box.x + 30, box.y + box.height / 2] as const;
+    }, question);
+    const next = await ask('저장된 기록을 모두 지울까요?', question);
+    await page.touchscreen.tap(...await seen);
+    await expect(target(next)).toBeEnabled();
+    expect(sent).toEqual([]);
+    expect((await f.state()).questions.find(q => q.id === next)!.answer ?? null).toBeNull();
+    await target(next).tap();
+    await expect.poll(() => sent).toEqual([next]);
+  });
+
   test('a choice on a question that was replaced meanwhile records nothing and says so', async ({ page, workspace: f }) => {
     const { question, ask } = await asked(f);
     await f.openAuthenticated(page);

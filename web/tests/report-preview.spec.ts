@@ -1,5 +1,6 @@
 import { test as base, expect } from '@playwright/test';
-import { kept, pane, shot, sizes, started } from './comment-fixture.ts';
+import { kept, message, pane, shot, sizes, started } from './comment-fixture.ts';
+import { recordState } from './workspace-fixture.ts';
 
 const test = base.extend<{ fixture: Awaited<ReturnType<typeof started>> }>({
   fixture: async ({ page }, use) => {
@@ -82,5 +83,28 @@ test.describe(name, () => {
     await expect(kept(page)).toContainText('Written on a report.');
     await pane(page).locator('button.send').click();
     await expect.poll(async () => (await f.state()).comments.find(c => c.body === 'Written on a report.')?.report).toBe(plainReport);
+  });
+});
+
+test.describe('words left on a report by an earlier page', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('stand in the one input of their conversation, and leave the first read small', async ({ page, fixture: f }) => {
+    const thread = (await f.state()).threads[0].id, key = `ac.compose.thread.${thread}`;
+    await page.evaluate(key => {
+      localStorage.setItem(`${key}.report.one`, JSON.stringify({ body: '쓰다 만 답장', images: [] }));
+      localStorage.setItem(`${key}.report.two`, JSON.stringify({ body: '', images: [], keeping: { id: 'never-arrived', body: '보내지 못한 답장', images: [] } }));
+    }, key);
+    const reads = recordState(page);
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(page.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(new Set(reads.map(r => r.view))).toEqual(new Set(['first']));
+    await page.goto(`${f.origin}/agent-company/other/${thread}`);
+    await expect(message(page)).toHaveValue(/^(쓰다 만 답장\n보내지 못한 답장|보내지 못한 답장\n쓰다 만 답장)$/);
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(name => name.includes('.report.')))).toEqual([]);
+    await page.reload();
+    await expect(message(page)).toHaveValue(/쓰다 만 답장/);
+    await expect(message(page)).toHaveValue(/보내지 못한 답장/);
   });
 });

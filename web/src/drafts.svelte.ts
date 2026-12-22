@@ -37,6 +37,16 @@ export function keep(key: string, actor: string, { body, images, keeping, lost }
   return record(key, actor);
 }
 
+export function gather(key: string, actor: string, left: (held: Held) => boolean) {
+  for (const reply of Object.keys(localStorage).filter(name => name.startsWith(`${key}.report.`))) {
+    const words = readable(reply, actor), kept = readable(key, actor);
+    if (!words || !kept) continue;
+    const held = words.keeping && left(words.keeping) ? words.keeping : undefined;
+    keep(key, actor, { ...kept, body: [kept.body, held?.body, words.body].filter(Boolean).join('\n'), images: [...kept.images, ...held?.images ?? [], ...words.images] });
+    localStorage.removeItem(reply);
+  }
+}
+
 export const uploads = new SvelteMap<string, Upload>();
 const inputs = new Map<string, Input>();
 export function receive(key: string, input: Input) {

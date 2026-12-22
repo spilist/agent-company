@@ -1,15 +1,18 @@
 <script lang="ts">
   import DecisionSubject from './DecisionSubject.svelte';
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { shiftConversation, syncConversationLayout } from './reading.ts';
   import { answerTarget } from './answer-target.svelte.ts';
   import { answerKey, readable, uploads } from './drafts.svelte.ts';
+  import { SteadyChoices } from './steady.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
   import Notice from './Notice.svelte';
   import { actorName, hasGrounds, type Listing, type Question, type Target } from './workspace.ts';
   let { root, reading, data, question, disabled, visit, loadImage, loadEvidence, choose, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; choose?: (option: string) => Promise<boolean>; question: Question; disabled: boolean; visit: (target: Target) => void; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   const answers = answerTarget();
-  let problem = $state(''), settling = $state(true), looked = $state(0);
+  let problem = $state(''), looked = $state(0);
+  const choices = new SteadyChoices(() => question.id);
+  $effect(() => { void question.id; void disabled; choices.restart(); });
   let card: HTMLElement;
   let options = $state<HTMLElement>();
   let pinned = $state(false);
@@ -54,11 +57,10 @@
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
   const kept = $derived.by(() => { void looked; return !!adding || saved(); });
-  onMount(() => { let timer: ReturnType<typeof setTimeout>; const frame = requestAnimationFrame(() => { timer = setTimeout(() => settling = false, 500); }); return () => { cancelAnimationFrame(frame); clearTimeout(timer); }; });
   async function pick(option: string) {
     looked++; if (kept) return;
-    problem = ''; settling = true;
-    if (!await choose!(option)) { settling = false; problem = 'This answer is not confirmed. The notice above says why.'; }
+    problem = '';
+    if (!await choose!(option)) { problem = 'This answer is not confirmed. The notice above says why.'; }
   }
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
 </script>
@@ -96,16 +98,15 @@
     {/if}
   {/if}
   {#if question.state === 'yours'}
-    {#if !elsewhere}<p class="eyebrow">YOUR DECISION</p>{/if}
     {#if elsewhere}
     {#if kept}<Notice id="question-saved-answer" class="question-saved-answer">Your saved answer is waiting in the conversation.</Notice>{/if}
-    {#if choose && !kept}<div class="options" role="group" aria-label="Choices">{#each question.options as option}<button type="button" disabled={disabled || settling} onclick={() => void pick(option)}>{option}</button>{/each}</div>
+    {#if choose && !kept}<div class="options" role="group" aria-label="Choices" {@attach choices.watch}>{#each question.options as option}<button type="button" disabled={disabled || !choices.still} onpointerdown={() => choices.down(option)} onclick={e => { if (choices.chosen(e, option)) void pick(option); }}>{option}</button>{/each}</div>
     {:else}<ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>{/if}
     {#if problem}<Notice id="question-problem" class="question-stale-line">{problem}</Notice>{/if}
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}
+    <div class="options" class:pinned bind:this={options} {@attach choices.watch}>{#each question.options as option}<button disabled={disabled || !choices.still || !!answers?.settling || !!adding?.total} onpointerdown={() => choices.down(option)} onclick={e => { if (choices.chosen(e, option)) void answers?.answer(option, question); }}>{option}</button>{/each}</div>
     <p class="muted">Answers close this decision. Main reviews comments. Notes keep it open.</p>
-    <div class="options" class:pinned bind:this={options}>{#each question.options as option}<button disabled={disabled || !!answers?.settling || !!adding?.total} onclick={() => void answers?.answer(option, question)}>{option}</button>{/each}</div>
     {#if adding?.total && answers?.id !== question.id}<Notice id="composer-uploading" class="muted">The choices wait for the image on your answer: uploading {adding.index} of {adding.total}…</Notice>{/if}
     {/if}
   {/if}
@@ -113,9 +114,9 @@
 </section>
 <style>
   .reason { overflow-wrap: anywhere; white-space: pre-wrap; }
-.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options.pinned { position: sticky; bottom: 0; z-index: 1; background: var(--row); }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options.pinned { position: sticky; bottom: 0; z-index: 1; background: var(--row); }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }.question :global(.question-stale-line) { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   .choices { margin: var(--g3) 0; padding-left: var(--g7); font-size: var(--fs-read); line-height: 1.6; overflow-wrap: anywhere; }
-  .question.inplace { padding: 0; border: 0; min-width: 0; }.inplace .grounds { margin-top: 0; }.inplace .options { position: sticky; bottom: 0; z-index: 1; max-height: 45vh; overflow-y: auto; margin: 0; padding: var(--g3) 0; background: var(--row); border-top: 1px solid var(--line); }
+  .question.inplace { padding: 0; border: 0; min-width: 0; }.inplace .grounds { margin-top: 0; }.inplace .options { position: sticky; bottom: var(--request-height, 0px); z-index: 1; max-height: 45vh; overflow-y: auto; margin: 0; padding: var(--g3) 0; background: var(--row); border-top: 1px solid var(--line); }
   .elsewhere { min-height: var(--tap); padding: var(--g2) var(--g5); font-weight: 600; box-shadow: inset 0 0 0 1px var(--fg); }
   :global(.question-saved-answer) { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }
   .grounds-toggle { margin-top: var(--g4); font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
@@ -124,7 +125,7 @@
   .grounds-html :global(table) { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
   .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
   .grounds-html :global(pre) { max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
-  .rule-changes { margin-block: var(--g5); overflow-wrap: anywhere; }
+  .rule-changes { margin-block: var(--g3); overflow-wrap: anywhere; }
   .rule-changes-html :global(strong) { background: var(--row); }
   .rule-changes h3 { margin: 0 0 var(--g3); font-size: var(--fs-body); }
   .rule-changes-html { max-width: 100%; min-width: 0; }
