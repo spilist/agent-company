@@ -34,6 +34,30 @@ pub(super) fn read(
     })
 }
 
+pub(super) fn preview(
+    tx: &Connection,
+    session: Option<&str>,
+    threads: &[Thread],
+    comments: &mut [Comment],
+    promises: Vec<Promise>,
+) -> Result<History> {
+    acknowledgements(tx, comments)?;
+    let visible: std::collections::HashSet<&str> =
+        threads.iter().map(|thread| thread.id.as_str()).collect();
+    let mut owed_replies = workspace::owed::all(tx)?;
+    owed_replies.retain(|reply| {
+        visible.contains(reply.thread.as_str()) && session.is_none_or(|s| s == reply.session)
+    });
+    Ok(History {
+        work_sources: vec![],
+        owed_replies,
+        promises,
+        message_outcomes: workspace::promises::outcomes(tx, threads)?,
+        message_partitions: workspace::partition::project(tx, threads)?,
+        terminal: None,
+    })
+}
+
 pub(super) fn look(tx: &Connection, session: Option<&str>) -> Result<History> {
     Ok(History {
         owed_replies: owed_replies(tx, session)?,
@@ -75,18 +99,70 @@ fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, serde::Serialize)]
+pub struct Reader {
+    session: String,
+    comments: Vec<String>,
+}
+
+pub(super) fn readers(tx: &Connection, thread: &str) -> Result<Vec<Reader>> {
+    let mut statement = tx.prepare(
+        "SELECT a.session,c.id,a.amendment,
+                coalesce((SELECT MAX(sequence) FROM workspace_amendments WHERE comment=c.id),0)
+         FROM workspace_comments c JOIN workspace_acknowledgements a ON a.comment=c.id
+         WHERE c.thread=?1 ORDER BY a.session,c.sequence",
+    )?;
+    let mut rows = statement.query([thread])?;
+    let mut readers: Vec<Reader> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let held = u64::try_from(row.get::<_, i64>(2)?).ok();
+        let latest = u64::try_from(row.get::<_, i64>(3)?)?;
+        if workspace::delivery::generated::outstanding(held, latest) {
+            continue;
+        }
+        let session: String = row.get(0)?;
+        if readers
+            .last()
+            .is_none_or(|reader| reader.session != session)
+        {
+            readers.push(Reader {
+                session,
+                comments: Vec::new(),
+            });
+        }
+        if let Some(reader) = readers.last_mut() {
+            reader.comments.push(row.get(1)?);
+        }
+    }
+    Ok(readers)
+}
+
 /// Both the viewer and the scheduled check need amendments and report gates from this transaction.
 pub(in crate::workspace) fn journal(
     tx: &Connection,
     root: &std::path::Path,
 ) -> Result<journal::Journal> {
-    let mut journal = journal::store::show_in(tx, root, None)?;
-    enrich(tx, &mut journal)?;
-    Ok(journal)
+    journal_with(tx, root, true)
+}
+
+pub(super) fn journal_current(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
+    journal_with(tx, root, false)
 }
 
 pub(super) fn look_journal(tx: &Connection, root: &std::path::Path) -> Result<journal::Journal> {
-    let mut journal = journal::store::current_in(tx, root, None)?;
+    journal_with(tx, root, false)
+}
+
+fn journal_with(
+    tx: &Connection,
+    root: &std::path::Path,
+    entries: bool,
+) -> Result<journal::Journal> {
+    let mut journal = if entries {
+        journal::store::show_in(tx, root, None)?
+    } else {
+        journal::store::current_in(tx, root, None)?
+    };
     enrich(tx, &mut journal)?;
     Ok(journal)
 }

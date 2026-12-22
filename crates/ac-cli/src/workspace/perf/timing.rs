@@ -98,6 +98,7 @@ fn snapshot(root: &Path) -> Result<(f64, Build)> {
             viewer: None,
             task: None,
             kind: store::SnapshotKind::Full,
+            screen: None,
             detail: true,
         },
         &mut measured,

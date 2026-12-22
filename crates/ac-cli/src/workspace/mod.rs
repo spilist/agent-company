@@ -46,6 +46,7 @@ mod schedule;
 mod server;
 mod settings;
 mod settings_write;
+mod show;
 mod source_inventory;
 mod stats;
 mod store;
@@ -113,7 +114,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID | --about issue:https://github.com/OWNER/REPO/issues/NUMBER] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
-       ac workspace show ENDPOINT CREDENTIAL_FILE
+       ac workspace show ENDPOINT CREDENTIAL_FILE [--omit SECTIONS]
        ac workspace waits ENDPOINT CREDENTIAL_FILE
        ac workspace task ENDPOINT CREDENTIAL_FILE TASK
        ac workspace look ENDPOINT CREDENTIAL_FILE
@@ -365,11 +366,8 @@ pub fn run(args: &[String]) -> Result<()> {
             })?;
         }
         ["work-index", page, who @ ..] => work_index::run(page.parse()?, who)?,
-        ["show", e, k] => print(&client::call(e, Path::new(k), "state", None)?)?,
-        ["waits", endpoint, credential] => {
-            let view = client::call(endpoint, Path::new(credential), "state", None)?;
-            print(&brief::waits(&view)?)?;
-        }
+        ["show", e, k, tail @ ..] => print(&show::run(e, k, tail)?)?,
+        ["waits", e, k] => print(&brief::waits(&client::call(e, k.as_ref(), "state", None)?)?)?,
         ["task", endpoint, credential, task] => print(&client::task(endpoint, credential, task)?)?,
         ["look", endpoint, credential] => {
             let view = client::board_call(endpoint, Path::new(credential))?;

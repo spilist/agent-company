@@ -315,3 +315,55 @@ fn check_report_reads(engine: &str) {
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
     w.apply("done", "worker-a", report);
 }
+
+#[test]
+fn a_stale_expected_digest_is_refused_until_the_current_text_is_read() {
+    let (w, _stand, thread) = started(vec![]);
+    let original = w.show()["comments"][0].clone();
+    let digest = original["source"]["snapshot"].as_str().unwrap().to_owned();
+    w.apply("fix-1", "commander", amend(&thread, "request", "Fixed first"));
+    w.reject(
+        "stale-save",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"request","body":"Stale save","expected_digest":digest}),
+    );
+    let view = w.show();
+    assert_eq!(view["comments"][0]["body"], "Fixed first");
+    let latest = view["comments"][0]["amended"]["digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "current-save",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"request","body":"Fixed second","expected_digest":latest}),
+    );
+    let view = w.show();
+    assert_eq!(view["comments"][0]["body"], "Fixed second");
+    assert_eq!(view["comments"][0]["amended"]["original"], original["body"]);
+}
+
+#[test]
+fn a_correction_stored_before_the_expected_digest_existed_replays_to_its_receipt() {
+    let (w, _stand, thread) = started(vec![]);
+    let fix = amend(&thread, "request", "Fixed once");
+    let receipt = w.apply("fix-1", "commander", fix.clone());
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let columns: Vec<String> = db
+        .prepare("SELECT name FROM pragma_table_info('workspace_requests')")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let holds = |column: &String| {
+        db.query_row(
+            &format!("SELECT count(*) FROM workspace_requests WHERE instr(CAST({column} AS TEXT),'expected_digest')>0"),
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(columns.iter().map(holds).sum::<i64>(), 0, "{columns:?}");
+    assert_eq!(w.apply("fix-1", "commander", fix), receipt);
+}
