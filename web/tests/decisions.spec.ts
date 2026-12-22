@@ -1,8 +1,9 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { stood } from './comment-fixture.ts';
 import { expectState, Fixture, pauseClock, recordState, workspaceTest } from './workspace-fixture.ts';
 import { mergeScreen, type Workspace } from '../src/workspace.ts';
 
@@ -148,7 +149,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     expect((await f.state()).questions.find(q => q.id === four)!.answer).toBeNull();
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await cards(page).first().getByRole('link', { name: 'Open decision' }).click();
-    await page.locator(`[data-decision-target="${one}"]`).getByRole('button', { name: 'Installation only', exact: true }).click();
+    await (await stood(page.locator(`[data-decision-target="${one}"]`).getByRole('button', { name: 'Installation only', exact: true }))).click();
     await expect(cards(page)).toHaveCount(1);
 
     await region(touch).locator(`[data-decision="${two}"]`).getByRole('link', { name: 'Open decision', exact: true }).tap();
@@ -972,17 +973,21 @@ test.describe('answering where the grounds are open', () => {
   });
 
   test('a question that takes the place of another in its conversation is not answered by a tap on its way', async ({ page, workspace: f }) => {
-    const { thread, question, ask } = await asked(f), sent = answersOf(page);
+    const { thread, ask } = await asked(f), sent = answersOf(page);
+    for (let n = 0; n < 6; n++) await f.apply('fixture-codex', { operation: 'comment', thread, body: `진행 보고 ${n}. ${'기록을 살펴보았습니다. '.repeat(12)}` });
+    const last = (await f.state()).questions[0].id, question = await ask('두 번째 기기를 내일 쓸까요?', last);
     await f.openAuthenticated(page, `/agent-company/other/${thread}`);
     const target = (id: string) => page.locator(`[data-decision-target="${id}"]`).getByRole('button', { name: '오늘 밤 켠다', exact: true });
-    await expect(target(question)).toBeEnabled();
-    const seen = page.evaluate(async old => {
-      let button: HTMLButtonElement | undefined;
-      while (!button) { await new Promise(requestAnimationFrame); button = [...document.querySelectorAll<HTMLButtonElement>(`[data-decision-target]:not([data-decision-target="${old}"]) .options button`)][0]; }
-      const box = button.getBoundingClientRect(); return [box.x + 30, box.y + box.height / 2] as const;
-    }, question);
+    await page.locator('.pane-body').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    const at = await middle(await stood(target(question)));
+    const landed = page.evaluate(async ([[x, y], old]) => {
+      const found = () => document.elementFromPoint(x, y)?.closest('.options button')?.closest('[data-decision-target]')?.getAttribute('data-decision-target');
+      while (!found() || found() === old) await new Promise(requestAnimationFrame);
+      return found();
+    }, [at, question] as const);
     const next = await ask('저장된 기록을 모두 지울까요?', question);
-    await page.touchscreen.tap(...await seen);
+    expect(await landed).toBe(next);
+    await page.touchscreen.tap(...at);
     await expect(target(next)).toBeEnabled();
     expect(sent).toEqual([]);
     expect((await f.state()).questions.find(q => q.id === next)!.answer ?? null).toBeNull();

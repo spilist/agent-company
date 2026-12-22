@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { Fixture } from './workspace-fixture.ts';
-import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage } from './comment-fixture.ts';
+import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage, stood } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 const box = async (target: Locator) => (await target.boundingBox())!;
@@ -210,7 +210,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(answering).toBeVisible();
 
       await opinion.fill('Not today.');
-      await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
+      await (await stood(pane(page).getByRole('button', { name: 'Later', exact: true }))).click();
       await expect.poll(async () => (await f.state()).questions.find(q => q.thread === thread)?.state).toBe('answered');
       await expect(answering).toHaveCount(0);
       await expect(message(page)).toHaveValue('Words not yet sent');
@@ -284,7 +284,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
         expect(boardRight, 'the pinned board request stays inside the board column beside the pane').toBeLessThanOrEqual(paneLeft + 1);
       }
       expect(await shape(answering), 'the decision answer has the same frame shape as the top-level request').toEqual(requestShape);
-      await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
+      await (await stood(pane(page).getByRole('button', { name: 'Later', exact: true }))).click();
       const writing = pane(page).getByRole('form', { name: 'Message composer', exact: true });
       await expect(writing).toBeVisible();
       expect(await shape(writing), 'Message has the same frame shape as the top-level request').toEqual(requestShape);
@@ -552,7 +552,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await pane(page).getByRole('button', { name: 'Write a message', exact: true }).click();
       fail();
       await expect(pane(page).getByRole('button', { name: 'Answer the decision · needs a look', exact: true })).toBeVisible();
-      await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
+      await (await stood(pane(page).getByRole('button', { name: 'Later', exact: true }))).click();
       await expect(pane(page).locator('[data-decision-composer] [data-notice="question-problem"]')).toBeVisible();
       expect((await f.state()).questions.find(q => q.thread === thread)?.state).toBe('yours');
     } finally { fail(); await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
@@ -845,7 +845,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(retry).toHaveCount(0);
       await settled();
       // The installed page kept the words that went with a choice.
-      await press(page, 'Later');
+      await (await stood(pane(page).getByRole('button', { name: 'Later', exact: true }))).click();
       await expect(choice(page)).toHaveCount(0);
       await page.evaluate(key => localStorage.setItem(key, 'Later'), `ac.answer.${question}`);
       await page.reload();

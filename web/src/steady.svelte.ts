@@ -20,13 +20,14 @@ export class SteadyChoices {
     this.look();
     const look = () => { this.look(); }, timer = setInterval(look, LOOK);
     document.addEventListener('visibilitychange', look);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); this.row = undefined; this.place = ''; this.still = false; };
+    document.addEventListener('scroll', look, true);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', look); document.removeEventListener('scroll', look, true); this.row = undefined; this.place = ''; this.still = false; };
   };
-  restart() { this.place = ''; this.still = false; }
-  down(option: string) { this.pressed = this.look() ? `${this.place} ${option}` : ''; }
+  restart() { this.place = this.pressed = ''; this.still = false; }
+  down(option: string) { this.pressed = this.look() ? `${this.identity()} ${option}` : ''; }
   chosen(event: MouseEvent, option: string) {
-    const still = this.look(), pressed = this.pressed;
+    const pressed = this.pressed;
     this.pressed = '';
-    return still && (!event.detail || pressed === `${this.place} ${option}`);
+    return event.detail ? pressed === `${this.identity()} ${option}` : this.look();
   }
 }

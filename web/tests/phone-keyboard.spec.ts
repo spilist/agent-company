@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { standalone, started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
+import { standalone, started, open, pane, message, send, kept, shot, longBoard, stood } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
@@ -282,7 +282,7 @@ test.describe('standalone keyboard', () => {
       await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
       await expect(opinion).toHaveValue('ㅎ');
 
-      await pane(page).getByRole('button', { name: 'Later', exact: true }).tap();
+      await (await stood(pane(page).getByRole('button', { name: 'Later', exact: true }))).tap();
       await expect(message(page)).toBeVisible();
       await capture('conversation', message(page));
       await message(page).fill('Check the board before the next review.');
@@ -404,7 +404,7 @@ test.describe('standalone keyboard', () => {
       await reachable(answer);
       await tokens.tap();
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
-      await pane(page).getByRole('button', { name: 'Later', exact: true }).tap();
+      await (await stood(pane(page).getByRole('button', { name: 'Later', exact: true }))).tap();
       await expect(message(page)).toBeVisible();
       const field = message(page);
       await field.fill('Earlier line\n'.repeat(14));
@@ -473,7 +473,7 @@ for (const saved of [false, true]) test(`a decision arriving while the touch key
     await key('ㄴ').tap();
     await expect(opinion).toHaveValue('ㄴ');
     if (saved) await expect(field, 'keys for the decision never edit other words').toHaveValue(`${before}한`);
-    await pane(page).getByRole('button', { name: 'Hold', exact: true }).tap();
+    await (await stood(pane(page).getByRole('button', { name: 'Hold', exact: true }))).tap();
     await expect(message(page)).toBeVisible();
     await expect(field).toHaveValue(`${before}한`);
   } finally { await context.close(); await f.close(); }

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Fixture, pauseClock } from './workspace-fixture.ts';
-import { message, open, pane, started, toAnswer, toMessage, turned } from './comment-fixture.ts';
+import { message, open, pane, started, toAnswer, toMessage, turned, stood } from './comment-fixture.ts';
 
 test.describe('decision replacement', () => {
   test('one decision survives replacement and old links explain closure', async ({ browser }, info) => {
@@ -22,7 +22,7 @@ test.describe('decision replacement', () => {
       await expect(cards).toHaveCount(1);
       await page.screenshot({ path: info.outputPath('replacement.png') });
       await cards.getByRole('link', { name: 'Open decision' }).click();
-      await page.locator('[data-decision-target]').getByRole('button', { name: 'Keep it', exact: true }).click();
+      await (await stood(page.locator('[data-decision-target]').getByRole('button', { name: 'Keep it', exact: true }))).click();
       await expect(cards).toHaveCount(0);
       await page.goto(new URL(href!, page.url()).href);
       const old = page.locator(`[data-decision-target="${original}"]`);

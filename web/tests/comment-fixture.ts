@@ -167,3 +167,18 @@ export function markSend(page: Page) {
     };
   });
 }
+
+/** A choice of a decision once it has stood still on the screen long enough to be read, as a person presses it. */
+export async function stood(button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  await button.evaluate(async (el: HTMLButtonElement) => {
+    let at = '', since = 0;
+    for (;;) {
+      const { x, y } = el.getBoundingClientRect(), now = performance.now();
+      if (`${x} ${y}` !== at) { at = `${x} ${y}`; since = now; }
+      if (now - since >= 700 && !el.disabled) return;
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  return button;
+}
