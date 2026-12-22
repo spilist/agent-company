@@ -460,3 +460,22 @@ fn a_release_leaves_a_tracked_dot_worker_alone() {
         "tracked .worker should keep the tree clean, got: {status}"
     );
 }
+
+#[test]
+fn a_release_drops_untracked_request_scratch_and_keeps_other_work() {
+    let fixture = Fixture::new();
+    let claimed = fixture.claim("worker");
+    let tree = path(&claimed["tree"]);
+    let token = claimed["token"].as_str().unwrap();
+    fs::create_dir(tree.join(".worker")).unwrap();
+    fs::write(tree.join(".worker/task.json"), "{}").unwrap();
+    fs::write(tree.join(".worker-notes"), "keep\n").unwrap();
+    assert!(
+        fixture
+            .refused(&["release", token])
+            .contains(".worker-notes")
+    );
+    fs::remove_file(tree.join(".worker-notes")).unwrap();
+    fixture.ok(&["release", token]);
+    assert!(!tree.join(".worker").exists());
+}
