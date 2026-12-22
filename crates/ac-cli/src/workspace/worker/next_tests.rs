@@ -93,6 +93,9 @@ fn goal(mission: &str, closed: bool, work: Vec<GoalWork>, met: u64, dropped: u64
         repository: "ac".into(),
         title: format!("goal {mission}"),
         closed,
+        outcome: closed.then_some(GoalOutcome::Achieved),
+        awaiting_outcome: false,
+        work_key: String::new(),
         met,
         dropped,
         untouched: false,
@@ -108,6 +111,7 @@ fn journal(tasks: Vec<Task>) -> Journal {
         observed_at: "2026-12-20T00:00:00Z".into(),
         missions: vec![],
         tasks,
+        outcomes: vec![],
         entries: vec![],
     }
 }
@@ -414,23 +418,33 @@ fn closed_goals_and_open_empty_goal_have_distinct_stop_reasons() {
     assert_eq!(next.action, "stop");
     assert!(next.reason.starts_with("achieved:"), "{}", next.reason);
 
-    let stopped = goal("m1", true, vec![work("a1", Phase::Cancelled)], 0, 1);
+    let mut stopped = goal("m1", true, vec![work("a1", Phase::Cancelled)], 0, 1);
+    stopped.outcome = Some(GoalOutcome::Stopped);
     let next = run(&db, &j, &[stopped], &[], &[], &ok_perf())
         .unwrap()
         .unwrap();
     assert!(next.reason.starts_with("stopped:"), "{}", next.reason);
 
-    let mixed = goal(
+    // The recorded outcome names the ending; the phases of the work do not.
+    let mut legacy = goal(
         "m1",
         true,
         vec![work("a1", Phase::Accepted), work("a2", Phase::Cancelled)],
         1,
         1,
     );
-    let next = run(&db, &j, &[mixed], &[], &[], &ok_perf())
+    legacy.outcome = Some(GoalOutcome::Legacy);
+    let next = run(&db, &j, &[legacy], &[], &[], &ok_perf())
         .unwrap()
         .unwrap();
     assert!(next.reason.starts_with("closed:"), "{}", next.reason);
+
+    let mut awaiting = goal("m1", false, vec![work("a1", Phase::Accepted)], 1, 0);
+    awaiting.awaiting_outcome = true;
+    let next = run(&db, &j, &[awaiting], &[], &[], &ok_perf())
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.reason, "awaiting_outcome:m1");
 
     let empty = goal("m2", false, vec![], 0, 0);
     let next = run(&db, &j, &[empty], &[], &[], &ok_perf())

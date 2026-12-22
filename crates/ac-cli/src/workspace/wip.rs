@@ -33,6 +33,8 @@ pub fn open_count(db: &Connection) -> Result<u64> {
         crate::journal::store::query(db, "SELECT document FROM missions ORDER BY id", [])?;
     let tasks: Vec<Task> =
         crate::journal::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;
+    let outcomes = crate::journal::outcomes::query(db, None)?;
+    let applied = crate::journal::outcomes::grouped(&outcomes, &tasks);
     let mut open = 0u64;
     for mission in &missions {
         let phases: Vec<_> = tasks
@@ -40,7 +42,12 @@ pub fn open_count(db: &Connection) -> Result<u64> {
             .filter(|task| task.mission == mission.id)
             .map(|task| task.state.phase)
             .collect();
-        if !super::board::generated::goal_closed(&phases) {
+        let outcome = applied
+            .get(mission.id.as_str())
+            .copied()
+            .flatten()
+            .map(|row| row.outcome);
+        if !super::board::generated::goal_closed(outcome, &phases) {
             open += 1;
         }
     }
