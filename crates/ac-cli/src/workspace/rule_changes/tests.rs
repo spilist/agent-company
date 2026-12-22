@@ -13,7 +13,7 @@ fn sampled(rules: &[Value]) -> Samples {
 }
 
 fn section(before: &[Value], after: &[Value], generated: &[&str]) -> String {
-    let text = table::changed(&sampled(before), &sampled(after), generated).unwrap();
+    let text = table::changed(&sampled(before), &sampled(after), generated, &[]).unwrap();
     assert!(fits_phone(&text), "{text}");
     text
 }
@@ -65,12 +65,32 @@ fn nothing_uncompared_is_left_out() {
          ※ 없어져 새 빌드와 비교하지 못한 규칙 1개: compose::limits(코드 이름)\n"
     );
     let file = "crates/ac-cli/src/journal/spec/generated/ReceiptRules.tla";
-    let shown = "※ 바뀐 생성 파일(표본 없는 변화는 표에 없음) 1개: generated/ReceiptRules.tla\n";
+    let shown = "※ 표에서 비교하지 않은 생성 파일 1개: generated/ReceiptRules.tla\n";
     assert_eq!(section(&[], &[], &[file]), shown);
     assert_eq!(
         section(&[judges(false)], &[judges(true)], &[file]),
         format!("{JUDGES}\n{shown}")
     );
+}
+
+#[test]
+fn a_changed_constant_is_named_with_both_values_beside_the_judge_rows() {
+    let diff = "--- a/R.tla\n+++ b/R.tla\n-ReceiptTimeoutMs == 15000\n+ReceiptTimeoutMs == 16000\n\
+                -export const receiptTimeoutMs = 15000;\n+export const receiptTimeoutMs = 16000;\n\
+                -pub const SAME: u64 = 1;\n+pub const SAME: u64 = 1;\n+let next = call();\n";
+    let found = constants(diff);
+    assert_eq!(found, ["ReceiptTimeoutMs 15000 → 16000"]);
+    let files = ["a/generated/R.tla", "web/src/compose.generated.ts"];
+    let before = sampled(&[judges(false)]);
+    let after = sampled(&[judges(true)]);
+    let text = table::changed(&before, &after, &files, &found).unwrap();
+    assert_eq!(
+        text,
+        format!(
+            "{JUDGES}\n※ 표에서 비교하지 않음: ReceiptTimeoutMs 15000 → 16000 · 바뀐 생성 파일 2개\n"
+        )
+    );
+    assert!(fits_phone(&text), "{text}");
 }
 
 #[test]
@@ -222,7 +242,7 @@ fn editing_a_file_that_uses_generated_rules_is_compared_without_a_refusal() {
     );
     assert_eq!(
         shown(&generated),
-        "※ 바뀐 생성 파일(표본 없는 변화는 표에 없음) 1개: slots/generated.rs\n"
+        "※ 표에서 비교하지 않은 생성 파일 1개: slots/generated.rs\n"
     );
 }
 
@@ -303,6 +323,7 @@ fn a_new_or_removed_action_is_named_beside_a_changed_one() {
             &sampled(&side(before)),
             &sampled(&side(after)),
             &["a/b.rs"; 9],
+            &[],
         )
         .unwrap()
     };

@@ -2,15 +2,16 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::rule_decision::{TABLE_HEADER, fits_phone, width};
+use super::words::*;
 use super::{Result, Samples};
 
 type Rows = BTreeMap<String, Vec<Value>>;
 
-const RESULT_WIDTH: usize = 270;
+pub(super) const RESULT_WIDTH: usize = 270;
 const CASE_WIDTH: usize = 460;
 const DETAIL_ROWS: usize = 12;
 const LISTED_WIDTH: usize = 480;
-const ACTION_RULE: &str = "journal::action_rule";
+const UNCOMPARED_WIDTH: usize = 210;
 const LISTS_ITSELF: [&str; 3] = [
     ACTION_RULE,
     "journal::action_word",
@@ -35,10 +36,16 @@ struct Section<'a> {
     changes: Vec<Change>,
     unsampled: [Vec<&'a str>; 2],
     generated: Vec<String>,
+    constants: &'a [String],
     compared: usize,
 }
 
-pub(super) fn changed(before: &Samples, after: &Samples, generated: &[&str]) -> Result<String> {
+pub(super) fn changed(
+    before: &Samples,
+    after: &Samples,
+    generated: &[&str],
+    constants: &[String],
+) -> Result<String> {
     let mut section = Section {
         changes: Vec::new(),
         unsampled: Default::default(),
@@ -49,6 +56,7 @@ pub(super) fn changed(before: &Samples, after: &Samples, generated: &[&str]) -> 
                 path[start..].to_owned()
             })
             .collect(),
+        constants,
         compared: 0,
     };
     for name in before.keys().chain(after.keys()).collect::<BTreeSet<_>>() {
@@ -82,6 +90,20 @@ impl Section<'_> {
         self.changes.is_empty()
             && self.unsampled.iter().all(Vec::is_empty)
             && self.generated.is_empty()
+    }
+
+    fn uncompared(&self) -> Option<String> {
+        let count = self.generated.len();
+        let text = if !self.constants.is_empty() {
+            let values = some_of(self.constants);
+            format!("※ 표에서 비교하지 않음: {values} · 바뀐 생성 파일 {count}개")
+        } else if count > 0 {
+            let files = some_of(&self.generated);
+            format!("※ 표에서 비교하지 않은 생성 파일 {count}개: {files}")
+        } else {
+            return None;
+        };
+        Some(text)
     }
 
     fn fit(&self, names: bool) -> (usize, String) {
@@ -161,14 +183,23 @@ impl Section<'_> {
                 "없어져 새 빌드와 비교하지 못한 규칙",
                 &labels(&self.unsampled[1]),
             ),
-            line(
-                "바뀐 생성 파일(표본 없는 변화는 표에 없음)",
-                &self.generated,
-            ),
         ];
         parts.extend(lines.into_iter().flatten());
+        parts.extend(self.uncompared());
         format!("{}\n", parts.join("\n\n"))
     }
+}
+
+fn some_of(items: &[String]) -> String {
+    let fitting = (2..=items.len())
+        .take_while(|end| width(&items[..*end].join(", ")) <= UNCOMPARED_WIDTH)
+        .last()
+        .unwrap_or(1.min(items.len()));
+    let mut text = escaped(&items[..fitting].join(", "));
+    if fitting < items.len() {
+        text = format!("{text} 외 {}개", items.len() - fitting);
+    }
+    text
 }
 
 fn rows(text: &str) -> Result<Rows> {
@@ -325,168 +356,4 @@ fn excerpt(text: &str, start: usize, limit: usize) -> String {
         shown.push(char);
     }
     shown
-}
-fn case_label(rule: &str, args: &[Value]) -> String {
-    if rule == "workspace::judges" && args.len() == 4 && args.iter().all(|value| value.is_boolean())
-    {
-        return [
-            if args[0].as_bool() == Some(true) {
-                "소비자 본인"
-            } else {
-                "소비자 아님"
-            },
-            if args[1].as_bool() == Some(true) {
-                "소비자의 메인 이력 있음"
-            } else {
-                "소비자의 메인 이력 없음"
-            },
-            if args[2].as_bool() == Some(true) {
-                "평가자가 현재 메인"
-            } else {
-                "평가자가 현재 메인 아님"
-            },
-            if args[3].as_bool() == Some(true) {
-                "평가자가 보고자"
-            } else {
-                "평가자가 보고자 아님"
-            },
-        ]
-        .join(" · ");
-    }
-    args.iter()
-        .enumerate()
-        .map(|(at, arg)| plain(arg, word(rule, at == action_argument(rule))))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn result_label(rule: &str, result: &Value) -> String {
-    if rule == "workspace::judges"
-        && let Some(value) = result.as_bool()
-    {
-        return if value {
-            "평가 가능"
-        } else {
-            "평가 불가"
-        }
-        .into();
-    }
-    if let (ACTION_RULE, Some(fields)) = (rule, result.as_array()) {
-        return action_rule(fields, |at| at > 0 && fields[at] != false);
-    }
-    plain(result, word(rule, false))
-}
-
-type Word = fn(&str) -> &str;
-
-fn plain(value: &Value, word: Word) -> String {
-    match value {
-        Value::Bool(true) => "예".into(),
-        Value::Bool(false) => "아니요".into(),
-        Value::Null => "없음".into(),
-        Value::Array(items) => match items.as_slice() {
-            [] => "빈 목록".into(),
-            [Value::String(name)] => word(name).into(),
-            items => items
-                .iter()
-                .map(|item| match item.as_array() {
-                    Some(inner) if inner.len() > 1 => format!("({})", plain(item, word)),
-                    _ => plain(item, word),
-                })
-                .collect::<Vec<_>>()
-                .join(", "),
-        },
-        _ => value.to_string(),
-    }
-}
-
-fn action_rule(fields: &[Value], shown: impl Fn(usize) -> bool) -> String {
-    const NAMES: [&str; 7] = [
-        "동작",
-        "시작 단계",
-        "다음 단계",
-        "조건",
-        "요구 버전 올림",
-        "담당 차례 올림",
-        "담당자 비움",
-    ];
-    fields
-        .iter()
-        .enumerate()
-        .filter(|(at, _)| shown(*at))
-        .map(|(at, field)| {
-            let name = NAMES.get(at).copied().unwrap_or("이름 없는 항목");
-            format!("{name}: {}", plain(field, word(ACTION_RULE, at == 0)))
-        })
-        .collect::<Vec<_>>()
-        .join(" / ")
-}
-
-fn action_argument(rule: &str) -> usize {
-    match rule {
-        "journal::advance" | "journal::refusal" | "journal::refusal_message" => 1,
-        "journal::guard_meaning" => usize::MAX,
-        _ => 0,
-    }
-}
-
-fn word(rule: &str, action: bool) -> Word {
-    match (rule.starts_with("journal::"), action) {
-        (false, _) => |name| name,
-        (true, true) => |name| match name {
-            "Claim" => "맡기",
-            "Report" => "보고",
-            "Wait" => "기다리기",
-            "Accept" => "수락",
-            "Reject" => "돌려보내기",
-            "Cancel" => "취소",
-            "Revise" => "요구 고치기",
-            "Resume" => "이어서 하기",
-            _ => name,
-        },
-        (true, false) => |name| match name {
-            "Mission" => "목표 그대로",
-            "Owner" => "담당자 본인",
-            "Consumer" => "판정할 사람 본인",
-            "Report" => "최신 보고 판정",
-            "Evidence" => "근거 있음",
-            "Counterexample" => "틀린 경우 확인",
-            "Released" => "선행 과업 모두 수락됨",
-            "Unheld" => "기다리는 선행 과업 없음",
-            "Ready" => "시작 전",
-            "Running" => "진행 중",
-            "Waiting" => "기다리는 중",
-            "Reported" => "보고됨",
-            "Accepted" => "수락됨",
-            "Cancelled" => "취소됨",
-            _ => name,
-        },
-    }
-}
-
-fn result_width(rule: &str) -> usize {
-    if rule == ACTION_RULE {
-        usize::MAX
-    } else {
-        RESULT_WIDTH
-    }
-}
-
-fn labels(names: &[&str]) -> Vec<String> {
-    names.iter().map(|name| rule_label(name)).collect()
-}
-
-fn rule_label(rule: &str) -> String {
-    match rule {
-        "workspace::judges" => "평가자 자리",
-        ACTION_RULE => "과업 동작의 조건",
-        "journal::action_word" => "과업 동작의 이름",
-        "journal::advance" => "과업의 다음 상태",
-        "journal::first_missing" => "처음 빠진 조건",
-        "journal::guard_meaning" => "조건 설명",
-        "journal::refusal" => "과업 동작 거절",
-        "journal::refusal_message" => "거절 문구",
-        _ => return format!("{rule}(코드 이름)"),
-    }
-    .into()
 }

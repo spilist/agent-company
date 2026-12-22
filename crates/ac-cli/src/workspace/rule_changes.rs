@@ -8,6 +8,7 @@ use std::{
 mod table;
 #[cfg(test)]
 mod tests;
+mod words;
 
 type Result<T> = std::result::Result<T, String>;
 type Samples = BTreeMap<String, Box<RawValue>>;
@@ -53,7 +54,14 @@ pub(super) fn evidence(repo: &Path, base: &str, commit: &str) -> super::Result<V
             Ok::<_, String>((before, after))
         })?
     };
-    let table = table::changed(&before, &after, &generated)?;
+    let code = generated.iter().filter(|path| !path.ends_with(".md"));
+    let diff = ["diff", "-U0", "--no-renames", base, &head, "--"];
+    let diff = diff.into_iter().chain(code.copied()).collect::<Vec<_>>();
+    let constants = match diff.last() {
+        Some(&"--") => Vec::new(),
+        _ => constants(&git(&repo, &diff)?),
+    };
+    let table = table::changed(&before, &after, &generated, &constants)?;
     Ok(json!({
         "reference": format!("ac:rule-changes:{base}:{head}"),
         "observation": table,
@@ -68,6 +76,47 @@ fn generated<'a>(changed: &[&'a str]) -> Vec<&'a str> {
             || path.ends_with("generated.ts")
     };
     changed.iter().copied().filter(written).collect()
+}
+
+/// Scalar constants whose one definition a generated difference replaces.
+fn constants(diff: &str) -> Vec<String> {
+    let mut found = BTreeMap::<String, (&str, [Vec<&str>; 2])>::new();
+    for line in diff.lines() {
+        let (side, text) = match line.split_at_checked(1) {
+            Some(("-", text)) => (0, text),
+            Some(("+", text)) => (1, text),
+            _ => continue,
+        };
+        let text = ["export ", "pub(crate) ", "pub ", "const "]
+            .iter()
+            .fold(text.trim(), |text, word| {
+                text.strip_prefix(word).unwrap_or(text)
+            });
+        let Some((name, value)) = text.split_once(" == ").or_else(|| text.split_once(" = ")) else {
+            continue;
+        };
+        let name = name.split(':').next().unwrap_or_default().trim();
+        let value = value.trim_end_matches(';');
+        let named = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let quoted = value.len() > 1 && value.starts_with('"') && value.ends_with('"');
+        let scalar = quoted || value.parse::<f64>().is_ok() || value.parse::<bool>().is_ok();
+        if named && scalar {
+            let key = name.replace('_', "").to_lowercase();
+            let values = &mut found.entry(key).or_insert((name, Default::default())).1[side];
+            if !values.contains(&value) {
+                values.push(value);
+            }
+        }
+    }
+    found
+        .into_values()
+        .filter_map(
+            |(name, [was, now])| match (was.as_slice(), now.as_slice()) {
+                ([was], [now]) if was != now => Some(format!("{name} {was} → {now}")),
+                _ => None,
+            },
+        )
+        .collect()
 }
 
 fn suites(changed: &[&str]) -> Result<Vec<(&'static str, &'static str)>> {
