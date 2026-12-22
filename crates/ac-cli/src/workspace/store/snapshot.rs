@@ -312,6 +312,7 @@ fn project(
         },
     )?;
     if kind == SnapshotKind::Full
+        && screen.is_none_or(|screen| screen.include_relays) // a scoped board omits it
         && let Some(history) = history.as_mut()
     {
         let commander = viewer == Some("commander") && session.is_none() && task.is_none();
@@ -374,14 +375,13 @@ fn project(
         uncovered.as_ref(),
     )?;
     let repositories = observed.repositories.shown();
-    let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
         &journal,
         &threads,
         &goals,
         &conditions,
         &repositories,
-        &retro_threads,
+        &retro::thread_ids(tx)?,
     );
     let stats = if kind == SnapshotKind::Look {
         None

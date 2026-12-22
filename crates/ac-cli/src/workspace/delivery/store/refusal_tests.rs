@@ -249,3 +249,14 @@ fn a_refusal_keeps_its_cause_apart_from_the_held_message_and_only_an_unclear_inp
             .all(|p| p.session != "worker-a" || p.count == 0)
     );
 }
+
+#[test]
+fn a_receiver_that_refused_nothing_costs_no_message_query() {
+    let seen = serde_json::from_value(json!({
+        "session": "worker-a", "receiver": "ready", "detail": "", "observed_at": "",
+    }))
+    .unwrap();
+    // This database has no message tables, so preparing the query would fail.
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    assert_eq!(super::refusing_now(&db, &seen).unwrap(), Refusal::Absent);
+}

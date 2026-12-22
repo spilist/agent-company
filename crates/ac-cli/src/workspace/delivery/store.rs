@@ -102,7 +102,10 @@ pub fn project(
 }
 
 fn refusing_now(db: &Connection, seen: &Observation) -> Result<Refusal> {
-    let mut found = db.prepare(&format!(
+    if seen.refused.is_empty() {
+        return Ok(Refusal::Absent);
+    }
+    let mut found = db.prepare_cached(&format!(
         "SELECT 1 {UNREAD} AND c.id=?3 AND c.latest_digest=?4"
     ))?;
     for message in &seen.refused {
