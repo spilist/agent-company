@@ -282,4 +282,9 @@ mod retry_tests {
         ));
         assert!(retry_due(Some(start), start + Duration::from_secs(10)));
     }
+
+    #[test]
+    fn a_read_waits_a_quarter_second_for_its_imports() {
+        assert_eq!(Budget::default().wait, Duration::from_millis(250));
+    }
 }
