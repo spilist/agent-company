@@ -118,7 +118,8 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             tx,
             &reviewers,
         )?;
-        let pending = delivery::pending_for(tx, None, selected, false, false, |_, _| Ok(None))?;
+        let pending =
+            delivery::pending_for(tx, None, &every, Some(id), false, false, |_, _| Ok(None))?;
 
         let threads = board::threads(
             tx,

@@ -150,8 +150,9 @@ The entry starts only on a loopback address, with a session credential, an exist
   Pass `{"board":"full"}` for the detailed lines of `ac workspace look` in place of the summary fields, without message bodies, local endpoint or credential path.
 - The [connected projection](store/connected.rs) reads one SQLite transaction per default HTTP read on the authenticated look route.
   It reuses the board’s goal, pulse and thread rules and supplies the bridge with the selected conversation for evidence and decisions.
-  The [HTTP regression](command_test/mcp_summary.rs) requires p95 at most one second per default read on loopback over twenty calls per tool with intervening writes.
-  This budget excludes the opt-in full board and external proxy transit.
+  The target is at most one second at p95 per default read on loopback, excluding the opt-in full board and external proxy transit.
+  Elapsed time depends on the machine, so the [HTTP regression](command_test/mcp_summary.rs) checks the work instead: all three default reads answer with current data while another conversation is unreadable, which fails any read that loads the whole store.
+  Delivery notices are refreshed from every thread, so a paused notice stays paused in the narrow status.
   Upgrade the controller before the bridge. The default status and health check require the summary fields, even when the lists are empty.
   Only an explicit full board accepts the earlier detailed status.
   A controller that returns ordinary look data or status for the other reads requires an upgrade.

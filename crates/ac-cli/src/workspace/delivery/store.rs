@@ -66,7 +66,7 @@ pub fn project(
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every, false, detail, |thread, id| {
+    let pending = pending_for(db, session, every, None, false, detail, |thread, id| {
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
     for seen in &mut receivers {

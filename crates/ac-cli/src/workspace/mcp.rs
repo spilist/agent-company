@@ -281,6 +281,10 @@ impl Bridge<'_> {
             } else {
                 "questions"
             };
+            // A controller that knows the route answers a missing thread this way for every read.
+            if state["status"].get("thread").is_some_and(Value::is_null) {
+                return Err("Connected thread unavailable".into());
+            }
             if !state["comments"].is_array() || !state[rows].is_array() {
                 return Err("Connected read unavailable; upgrade the workspace controller".into());
             }
