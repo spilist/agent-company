@@ -183,6 +183,8 @@
   const conversationDraft = $derived(Boolean(thread));
   const actor = $derived(outbox.actor);
   const key = $derived(decision?.key() ?? composeKey(actor, context));
+  let listed = $state(false);
+  $effect(() => { if (keyboardOpen) listed = false; });
   const upload = $derived(uploads.get(key)), uploading = $derived(!!upload?.total);
   const lost = $derived(uploading ? 'An image was still uploading when this page closed. Attach it again.' : (upload?.kept && upload.problem) || undefined);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
@@ -367,6 +369,10 @@
   {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
 {/snippet}
 <ComposerFrame label={answering ? 'Decision answer' : replying ? 'Report reply' : label} decision={!!answering} thread={!!thread} open={keyboardOpen} submit={() => { if (answering) void decision!.answer(); else void outbox.sendAll(prepareSend); }}>
+{#snippet offered(id: string, name: string)}
+  {@const waits = decision!.waits(id)}
+  <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${id}`} onclick={() => { if (!settling) { listed = false; void decision!.aim(id); } }}><strong>{name}{waits}</strong> <span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span></button></Notice>
+{/snippet}
 {#snippet top()}
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
@@ -394,10 +400,18 @@
       {#if ready || uploading}<button type="button" disabled={!ready || !outbox.online || settling} onclick={() => void decision!.comment()}>Send as a message</button>{/if}{#if replacement}<button type="button" disabled={settling || uploading} onclick={() => void decision!.aim(replacement.id, true)}>Answer the new question</button>{/if}</Notice>{/if}
     {#if decision.id}<div class="target" class:tight={keyboardOpen}><p id={hint + '-target'}><strong>{over ? `${over}:` : replying ? 'Replying on the report:' : 'Answering'}</strong> {decision.about()}</p>{#if !keyboardOpen}<button type="button" class="aim" aria-disabled={settling || undefined} onclick={() => { if (!settling) void decision!.aim(); }}>{decision.waits() ? `Message${decision.waits()}` : 'Write a message'}</button>{/if}</div>
     {/if}
-    {#if !decision.id || !keyboardOpen}{#each decision.offered as { id, label: name }, index (id)}
-      {@const waits = decision.waits(id)}
-      <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${index}`} onclick={() => { if (!settling) void decision!.aim(id); }}><strong>{name}{waits}</strong> <span id={`${hint}-offered-${index}`}>{decision.about(id)}</span></button></Notice>
-    {/each}{/if}
+    {#if !decision.id || !keyboardOpen}
+      {@const offers = decision.offered}
+      {@const saved = offers.filter(offer => offer.saved)}
+      {#each offers.filter(offer => !offer.saved) as { id, label: name } (id)}{@render offered(id, name)}{/each}
+      {#if saved.length === 1}{@render offered(saved[0]!.id, saved[0]!.label)}
+      {:else if saved.length}
+        {@const name = `${saved.length} unsent ${saved.every(offer => offer.label === 'Reply on a report') ? 'replies' : 'drafts'}`}
+        {@const waits = saved.some(offer => decision!.waits(offer.id) === ' · needs a look') ? ' · needs a look' : ''}
+        <Notice id="decision-offered" tag="div" class="target offered"><button type="button" class="aim" aria-expanded={listed} onclick={() => { listed = keyboardOpen || !listed; if (keyboardOpen) toggleKeyboard(); }}><strong>{name}{waits}</strong> <span aria-hidden="true">{listed ? '▾' : '▸'}</span></button></Notice>
+        {#if listed}<div class="saved-list">{#each saved as { id, label: name } (id)}{@render offered(id, name)}{/each}</div>{/if}
+      {/if}
+    {/if}
     {#if untouched}<Notice id="draft-returned" class="muted">Messages still waiting were not sent. Tap the input before you send them.</Notice>{/if}
   {/if}
 {/snippet}
@@ -471,6 +485,7 @@
   .target.tight { height: var(--g8); margin-bottom: calc(-1 * var(--g1)); }
   :global(.composer) .aim[aria-disabled] { opacity: var(--off); }
   .target button { flex: none; min-height: var(--tap); padding: 0 var(--g3); }
+  .saved-list { display: grid; grid-auto-rows: max-content; gap: var(--g2); min-height: var(--tap); max-height: min(calc(var(--tap) * 3), calc(var(--app-height, 100dvh) * .2)); overflow-y: auto; overscroll-behavior: contain; }
   :global(.offered) .aim { width: 100%; display: flex; gap: var(--g2); align-items: center; min-height: var(--tap); text-align: left; border: 1px solid var(--need); background: var(--need-bg); font-size: var(--fs-ui); }
   :global(.closed-target) { display: flex; flex-wrap: wrap; gap: var(--g2) var(--g3); font-size: var(--fs-ui); }
   :global(.closed-target) p { flex: 1 0 100%; margin: 0; font-weight: 700; }

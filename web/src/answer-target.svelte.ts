@@ -72,9 +72,9 @@ export class AnswerTarget {
     const closed = this.asked.filter(q => q.id !== this.id && q.id !== open && known(q) && this.left(q.id));
     const replies = recordsUnder(under).map(key => report + key.slice(under.length)).filter(id => id !== this.id && this.waits(id));
     return [
-      ...(open ? [{ id: open, label: 'Answer the decision' }] : []),
-      ...closed.map(q => ({ id: q.id, label: q.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision' })),
-      ...replies.map(id => ({ id, label: 'Reply on a report' })),
+      ...(open ? [{ id: open, label: 'Answer the decision', saved: false }] : []),
+      ...closed.map(q => ({ id: q.id, label: q.state === 'yours' ? 'Answer the decision' : 'Words for a closed decision', saved: q.id !== this.open?.id })),
+      ...replies.map(id => ({ id, label: 'Reply on a report', saved: true })),
     ];
   }
   waits(id = '') {

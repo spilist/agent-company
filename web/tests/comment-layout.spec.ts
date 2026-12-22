@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { Fixture } from './workspace-fixture.ts';
-import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage, stood } from './comment-fixture.ts';
+import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage, turned, stood } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 const box = async (target: Locator) => (await target.boundingBox())!;
@@ -1124,5 +1124,154 @@ test.describe('on a phone', () => {
       }
       await expect(answerInput(page)).toBeFocused();
     } finally { await f.close(); }
+  });
+});
+
+/** A control of the input a finger can reach: wholly on the screen, above the keyboard, with nothing over it. */
+const reachable = (target: Locator) => target.evaluate(el => {
+  const r = el.getBoundingClientRect(), keys = document.querySelector('[role=group][aria-label="Virtual keyboard"]')?.getBoundingClientRect();
+  const floor = Math.min(innerHeight, keys?.height ? keys.top : innerHeight);
+  return r.height > 0 && r.top >= 0 && r.bottom <= floor + 0.5 && [r.top + 3, r.top + r.height / 2, r.bottom - 3].every(y => el.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+});
+
+test.describe('saved words above the one input', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('leftover words of closed decisions fold into the same one row and each still opens', async ({ page }) => {
+    test.setTimeout(120000);
+    const { f, thread, ask, closed, said } = await conversation(page);
+    try {
+      await open(page, 'Alpha plan');
+      const hideKeys = async () => { const button = pane(page).getByRole('button', { name: 'Hide keyboard' }); if (await button.isVisible()) await button.tap(); };
+      const answer = pane(page).getByRole('textbox', { name: 'Your answer', exact: true });
+      for (let n = 0; n < 4; n++) {
+        const question = await ask(`Question ${n}?`);
+        await toAnswer(page);
+        await answer.fill(`Words for question ${n}`);
+        await answer.blur();
+        await hideKeys();
+        await toMessage(page);
+        await hideKeys();
+        await closed(question);
+        await expect.poll(async () => (await f.state()).questions.filter(q => q.thread === thread && q.state === 'yours').length).toBe(0);
+      }
+      const rows = pane(page).locator('form.composer .target'), input = pane(page).locator('form.composer textarea.text'), submit = pane(page).locator('form.composer button.send');
+      const fold = pane(page).getByRole('button', { name: /^4 unsent drafts/ });
+      for (const height of [844, 664, 400]) {
+        await page.setViewportSize({ width: 390, height });
+        await expect(rows).toHaveCount(1);
+        await input.tap();
+        await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
+        await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `390x${height}, keyboard up` }).toEqual([true, true]);
+        await expect(rows).toHaveCount(1);
+        await fold.tap();
+        await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `390x${height}, listed` }).toEqual([true, true]);
+        await expect(pane(page).getByRole('button', { name: 'Words for a closed decision · not sent yet', exact: true })).toHaveCount(4);
+        await fold.tap();
+      }
+      for (let left = 4; left > 0; left--) {
+        const direct = pane(page).getByRole('button', { name: 'Words for a closed decision · not sent yet', exact: true });
+        if (left > 1) await pane(page).getByRole('button', { name: `${left} unsent drafts` }).tap();
+        await direct.last().tap();
+        await turned(page);
+        const words = await answer.inputValue();
+        expect(words).toMatch(/^Words for question \d$/);
+        await pane(page).getByRole('button', { name: 'Send as a message', exact: true }).tap();
+        await expect.poll(said).toContain(words);
+        await hideKeys();
+        // An input emptied by sending turns back to messages by itself.
+        await expect(message(page)).toBeVisible();
+        await turned(page);
+      }
+    } finally { await f.close(); }
+  });
+
+  test('any number of unsent report replies takes one row and each still reaches its own report', async ({ page }) => {
+    test.setTimeout(240000);
+    const f = await started(page);
+    try {
+      await f.enroll();
+      const task = (await f.apply('fixture-codex', { operation: 'open', title: 'Many reports', body: 'Many reports.', requirements: 'Show the words.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
+      const expected = async () => (await f.thread(task)).basis.task!.expected;
+      for (let n = 0; n < 10; n++) {
+        const take = await f.apply('fixture-codex', { operation: 'take', task, expected: await expected() });
+        await f.apply('fixture-codex', { operation: 'report', task, expected: await expected(), sortie: take.result.key, summary: `Result number ${n}.`, evidence: [{ reference: 'fixture', observation: 'Seen.' }], commit: null });
+        if (n === 9) break;
+        const report = (await f.state()).journal.tasks.find(t => t.id === task)!.reports.at(-1)!.id;
+        await f.apply('commander', { operation: 'assess', task, expected: await expected(), report, verdict: 'reject', summary: 'Again.', evidence: [{ reference: 'fixture', observation: 'Not yet.' }] });
+      }
+      await f.zoom(page, 'Many reports');
+      await page.locator(`article[data-thread="${task}"]`).click();
+      await turned(page);
+      const submit = pane(page).locator('form.composer button.send'), input = pane(page).locator('form.composer textarea.text');
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+      const rows = pane(page).locator('form.composer .target');
+      const fold = pane(page).getByRole('button', { name: /^\d+ unsent replies/ });
+      const direct = pane(page).getByRole('button', { name: 'Reply on a report · not sent yet', exact: true });
+      let saved = 0;
+      for (const count of [0, 1, 2, 4, 10]) {
+        for (; saved < count; saved++) {
+          await pane(page).getByRole('article', { name: /^Report: / }).filter({ hasText: `Result number ${saved}.` }).getByRole('button', { name: /^Reply on this report/ }).tap();
+          const reply = pane(page).getByRole('textbox', { name: 'Your reply on the report', exact: true });
+          await turned(page);
+          await reply.fill(`Words for result ${saved}`);
+          await reply.blur();
+          if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+          await toMessage(page);
+          if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+          await turned(page);
+        }
+        await message(page).fill('A message');
+        await message(page).blur();
+        for (const height of [844, 664, 400]) {
+          await page.setViewportSize({ width: 390, height });
+          const at = `${count} saved at 390x${height}`;
+          await expect.soft(rows, at).toHaveCount(count ? 1 : 0);
+          await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `${at}, keyboard down` }).toEqual([true, true]);
+          await input.tap();
+          await expect(keys).toBeVisible();
+          await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `${at}, keyboard up` }).toEqual([true, true]);
+          await expect.soft(rows, `${at}, keyboard up`).toHaveCount(count ? 1 : 0);
+          if (count > 1) {
+            // Opening the list is choosing where to write: the keyboard gives the screen to it.
+            await fold.tap();
+            await expect(keys).toBeHidden();
+            await expect.poll(async () => [await reachable(input), await reachable(submit), await reachable(direct.first())], { message: `${at}, listed` }).toEqual([true, true, true]);
+            await input.tap();
+            await expect(direct, 'the list closes when typing resumes').toHaveCount(0);
+          }
+          await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+      }
+      await message(page).fill('');
+      // Every saved reply opens from the one row, also on the shortest screen, and goes to its own report.
+      await page.setViewportSize({ width: 390, height: 400 });
+      for (let left = 10; left > 0; left--) {
+        if (left > 1) {
+          await fold.tap();
+          await expect(fold).toHaveAttribute('aria-expanded', 'true');
+          await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `${left} listed` }).toEqual([true, true]);
+          await expect(direct).toHaveCount(left);
+          await direct.last().tap();
+        } else await direct.tap();
+        const reply = pane(page).getByRole('textbox', { name: 'Your reply on the report', exact: true });
+        await turned(page);
+        const words = await reply.inputValue();
+        await pane(page).getByRole('button', { name: 'Send reply', exact: true }).tap();
+        await expect.poll(async () => {
+          const state = await f.state();
+          const sent = state.comments.find(c => c.body === words);
+          const report = state.journal.tasks.find(t => t.id === task)!.reports.find(r => r.id === sent?.report);
+          return report?.summary;
+        }).toBe(`Result number ${words.split(' ').at(-1)}.`);
+        await expect(reply).toHaveValue('');
+        if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+        await toMessage(page);
+        if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+        await turned(page);
+      }
+      await expect(rows).toHaveCount(0);
+    } finally { await f.closeRouted(page); }
   });
 });
