@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expectState, Fixture, recordState } from './workspace-fixture.ts';
+import { expectState, Fixture, pauseClock, recordState } from './workspace-fixture.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
@@ -430,6 +430,7 @@ test('a long decision list keeps the goals one open away from the phone first re
       const page = await context.newPage();
       const reads: string[] = [];
       page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
+      await pauseClock(page);
       await login(page, f);
       await expect(cards(page)).toHaveCount(10);
       await expect(noShortcut(page)).toHaveCount(0);
@@ -441,7 +442,11 @@ test('a long decision list keeps the goals one open away from the phone first re
       await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
       await expect(first).toBeInViewport({ ratio: 1 });
       await expect(goals.getByText('0 of 11 accepted', { exact: false }).first()).toBeInViewport({ ratio: 1 });
-      if (context === phone) expect(reads).toEqual(['first']);
+      if (context === phone) {
+        const deferredWorkBeforeNextPollMs = 1000;
+        await page.clock.runFor(deferredWorkBeforeNextPollMs);
+        expect(reads).toEqual(['first']);
+      }
       const goalHref = await first.getAttribute('href');
       await first.click();
       await expect(page).toHaveURL(new RegExp(`${goalHref}$`));
@@ -462,13 +467,20 @@ test('a long decision list keeps the goals one open away from the phone first re
         let release: () => void = () => {};
         const held = new Promise<void>(resolve => { release = resolve; });
         const before = reads.length;
+        let boardHeld!: () => void;
+        const boardIntercepted = new Promise<void>(resolve => { boardHeld = resolve; });
         await page.route('**/api/state', async route => {
-          if (route.request().headers()['ac-view'] === 'board') await held;
+          if (route.request().headers()['ac-view'] === 'board') {
+            boardHeld();
+            await held;
+          }
           await route.continue();
         });
+        const boardRequest = page.waitForRequest(r => r.url().endsWith('/api/state') && r.headers()['ac-view'] === 'board');
         await oldDriver.click();
         await expect(page.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
-        expect(reads.slice(before)).toEqual(['board']);
+        await Promise.all([boardRequest, boardIntercepted]);
+        await expect.poll(() => reads.slice(before)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
         await page.goto('about:blank');

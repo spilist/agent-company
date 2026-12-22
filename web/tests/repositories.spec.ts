@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { products } from '../src/products.ts';
 import { readerLinks } from '../src/readerLinks.ts';
 import type { Workspace } from '../src/workspace.ts';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, pauseClock } from './workspace-fixture.ts';
 
 test('a goal names other repositories and can return from their work', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -164,8 +164,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
     try {
       await f.start();
       // Freeze polling before the first workspace mounts, including the page we leave.
-      await page.clock.install();
-      await page.clock.pauseAt(new Date(Date.now() + 1000));
+      await pauseClock(page);
       await f.connect(page);
       const thread = await f.say(page, 'Read this conversation.');
       await f.enroll();

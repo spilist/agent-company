@@ -1,4 +1,6 @@
-use super::super::landing::{bounded, bounded_for, bounded_nested, bounded_nested_limit};
+use super::super::landing::{
+    bounded, bounded_diagnostic_for, bounded_for, bounded_nested, bounded_nested_limit,
+};
 use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::{collections::BTreeSet, process::Command, time::Duration};
 
@@ -64,12 +66,15 @@ impl Children {
 
 type Runner = fn(Command, &[u8], Duration) -> super::super::Result<Vec<u8>>;
 
-fn runners() -> [(&'static str, Runner); 4] {
+fn runners() -> [(&'static str, Runner); 5] {
     let short: Runner = |command, input, _| bounded(command, input);
     let nested_limit: Runner =
         |command, input, duration| bounded_nested_limit(command, input, duration, 65_536);
+    let diagnostic: Runner =
+        |command, input, duration| bounded_diagnostic_for(command, input, duration, None);
     [
         ("bounded", short),
+        ("bounded_diagnostic_for", diagnostic),
         ("bounded_for", bounded_for),
         ("bounded_nested", bounded_nested),
         ("bounded_nested_limit", nested_limit),
