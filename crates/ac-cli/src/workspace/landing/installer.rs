@@ -380,7 +380,17 @@ pub(super) fn notices(
     Ok(notices.into())
 }
 
-pub(super) fn reason(status: &serde_json::Value, sha: &str) -> String {
+pub(super) fn waiting(
+    report: &str,
+    sha: &str,
+    status: &serde_json::Value,
+    notices: serde_json::Value,
+) -> serde_json::Value {
+    let held = format!("Queue report {report} held. {}", reason(status, sha));
+    serde_json::json!({"hold_reason":held, "install_notices":notices})
+}
+
+fn reason(status: &serde_json::Value, sha: &str) -> String {
     let unit = status["unit"].as_str().unwrap_or("the installer unit");
     let cause = status["cause"].as_str().unwrap_or("");
     match status["status"].as_str() {
