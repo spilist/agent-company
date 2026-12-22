@@ -72,6 +72,7 @@ for (const width of [390, 1280]) {
     const f = new Fixture();
     const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390, isMobile: width === 390 });
     const page = await context.newPage();
+    const delay = Promise.withResolvers<void>();
     try {
       await f.start();
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Planning', session: 'fixture-codex' })).result.thread;
@@ -98,7 +99,6 @@ for (const width of [390, 1280]) {
       await pauseClock(page);
       let projected = true;
       const reads: string[] = [];
-      const delay = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => {
         const view = route.request().headers()['ac-view'];
         reads.push(view);
@@ -181,8 +181,9 @@ for (const width of [390, 1280]) {
       await expect(filter.getByRole('option', { name: 'Main', exact: true })).toHaveCount(0);
       await expect(entries.filter({ hasText: 'Keep the original' })).toHaveCount(1);
     } finally {
+      delay.resolve();
+      await f.closeRouted(page);
       await context.close();
-      await f.close();
     }
   });
 }
