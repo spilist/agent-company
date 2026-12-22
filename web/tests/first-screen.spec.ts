@@ -659,6 +659,8 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(main.locator('[data-workers]')).toContainText('Last check');
     await main.locator('[data-workers] summary').click();
     const requests = main.locator('[data-requests]');
+    await expect(requests).toHaveCount(0); // main has promised it
+    await f.apply('commander', { operation: 'comment', thread: notes, body: 'Also the March notes.' });
     await requests.locator('summary').click();
     await expect(requests.locator('a', { hasText: 'Refresh the meeting notes' })).toBeVisible();
     await requests.locator('summary').click();
