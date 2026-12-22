@@ -318,6 +318,11 @@ fn a_look_read_keeps_board_rows_without_the_record_bodies_it_omits() {
         let body = response.body_mut().read_to_string().unwrap();
         (body.clone(), serde_json::from_str::<Value>(&body).unwrap())
     };
+    crate::delivery::until("the first delivery observation of main", || {
+        read(false).1["home"]["stalled"]["main_receiver"]
+            .is_object()
+            .then_some(())
+    });
     let (body, view) = read(true);
     let (_, full) = read(false);
     assert!(
