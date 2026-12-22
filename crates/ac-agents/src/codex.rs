@@ -150,7 +150,6 @@ impl Agent for Codex {
     }
 }
 
-/// The message Codex writes for itself when a Stop hook blocks.
 fn stop_feedback(record: &Value) -> Option<String> {
     let payload = &record["payload"];
     let text = super::text(payload["content"].as_array()?, "input_text");

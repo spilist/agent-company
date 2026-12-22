@@ -128,8 +128,6 @@ pub(super) fn segments(text: &str) -> Vec<(Kind, String)> {
             continue;
         }
         let trimmed = raw.trim_start_matches(['-', '*', '#', '>']).trim();
-        // A list item or bold line can be a step for the commander, so it is never read as a
-        // cancellation. One that says nothing is left to do still is.
         let item = raw.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '*');
         let standing = headers::standing(trimmed, !item);
         let trimmed = standing.as_ref();

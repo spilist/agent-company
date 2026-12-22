@@ -41,7 +41,6 @@ pub const DEFAULT_ENDPOINT: &str = "https://api.openai.com/v1/decisions";
 pub const INPUT_LIMIT: usize = 32 * 1024;
 const TIMEOUT_MS: u64 = 1200;
 const SCREEN_LIMIT: usize = 512 * 1024;
-/// Sending is on only while this file under HOME holds the word `on`.
 pub const SWITCH: &str = ".config/agent-company/decisions-send";
 
 fn request_error(error: &ureq::Error) -> String {
@@ -85,8 +84,6 @@ fn guard_body(body: &Value, encoded: &[u8], values: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// When sending was turned on: the change time of the switch file, or none while it is off.
-/// Turning it off and on again moves this time, so text written in between stays unsent.
 pub fn sending_since() -> Option<OffsetDateTime> {
     sending_since_at(&home().ok()?)
 }
@@ -105,7 +102,6 @@ fn sending_since_at(home: &Path) -> Option<OffsetDateTime> {
     (text.trim() == "on").then(|| OffsetDateTime::from_unix_timestamp_nanos(changed).ok())?
 }
 
-/// Whether text written at `at` (RFC 3339) may be sent. An unreadable time may not.
 pub fn written_after(at: &str, since: OffsetDateTime) -> bool {
     OffsetDateTime::parse(at, &Rfc3339).is_ok_and(|at| at > since)
 }
@@ -154,7 +150,6 @@ fn endpoint() -> &'static str {
     DEFAULT_ENDPOINT
 }
 
-/// `oldest` is when the oldest text in `input` was written (RFC 3339).
 pub fn evaluate(input: &Value, oldest: &str, questions: &[Value]) -> Result<Value> {
     evaluate_at(&home()?, endpoint(), input, oldest, questions)
 }

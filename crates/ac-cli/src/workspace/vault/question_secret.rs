@@ -65,17 +65,12 @@ pub(in crate::workspace) fn reject_known_leaks_many(
     Ok(())
 }
 
-/// Whether finding the value in unrelated text means a leak. A PIN or a word such as `production`
-/// also occurs by chance, and refusing it would stop ordinary messages, the commander's included.
 fn distinctive(value: &str) -> bool {
     let has = |test: fn(&char) -> bool| value.chars().any(|c| test(&c));
     let length = value.chars().count();
     length >= 16 || length >= 8 && has(|c| c.is_ascii_digit()) && has(|c| c.is_alphabetic())
 }
 
-/// Refuses text holding a value that a question references. An unreadable vault does not refuse:
-/// it would stop every message in the company, and this text stays in the local journal. The
-/// outbound guard refuses in that case instead.
 pub(in crate::workspace) fn reject_known_leaks(db: &Connection, text: &str) -> Result<()> {
     if text.is_empty() {
         return Ok(());

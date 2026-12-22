@@ -84,6 +84,13 @@ tracked separately from board projection: when only the tail of the turn is sent
 probability about that tail does not waive a locally uncovered directed segment in the omitted
 prefix.
 
+Text stored in the workspace has a narrower check. It is refused only when it holds a distinctive
+value that a question references: at least sixteen characters, or eight with both letters and
+digits. A PIN or a word such as `production` also occurs by chance, and refusing it would stop
+ordinary messages, the commander's included. An unreadable vault does not refuse stored text,
+because that would stop every message in the company and the text stays in the local journal; the
+outbound guard refuses in that case instead.
+
 These forms are not recognised, so nobody assumes more: a value that was encrypted, hashed,
 compressed, reversed, spelled out in words or shown in an image; other encodings such as base32,
 ROT13, full-width letters, HTML character references, octal or braced escapes, or hexadecimal with

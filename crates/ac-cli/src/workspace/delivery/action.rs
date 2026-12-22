@@ -64,7 +64,6 @@ fn question_line(index: usize, view: &QuestionView, cap: usize) -> (String, bool
     }
 }
 
-/// `total` counts every open question; `open` holds those that may be sent.
 fn judge_input(text: &str, open: &[&QuestionView], total: usize) -> (String, String, bool) {
     let mut every_question = String::new();
     for (index, view) in open.iter().enumerate() {
@@ -239,7 +238,6 @@ pub(super) fn final_message(
     crate::conversations::last_turn(agent, &path, REJECTION).map_err(|error| error.to_string())
 }
 
-/// Opens every block of this check, so the transcript shows which text it rejected.
 const REJECTION: &str = "This turn tells the commander to act or choose";
 
 pub(super) fn block_reason(response: &Value) -> Option<String> {
@@ -262,7 +260,6 @@ pub(super) fn block_reason(response: &Value) -> Option<String> {
     ))
 }
 
-/// Remembers the text the judge rejected, so an unchanged text is not sent again.
 pub(super) struct Rejected {
     file: std::fs::File,
     text: String,

@@ -59,8 +59,6 @@ pub(super) fn commander_no_task(lower: &str) -> bool {
     !other_action && !other_choice
 }
 
-/// The line without the sentences that say nothing is left to do or, if `cancellable`, take a
-/// request back.
 pub(super) fn standing(line: &str, cancellable: bool) -> std::borrow::Cow<'_, str> {
     let clears = |sentence: &str| nothing_left(sentence) || cancellable && takes_back(sentence);
     let sentences: Vec<&str> = line.split_inclusive(['.', '!', '?', '。']).collect();
@@ -79,7 +77,6 @@ fn letters(sentence: &str) -> String {
     lower.chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
-/// The whole sentence says the commander has nothing to do, with no exception or question.
 fn nothing_left(sentence: &str) -> bool {
     const WHEN: &[&str] = &[
         "지금은",
@@ -107,8 +104,6 @@ fn nothing_left(sentence: &str) -> bool {
     !sentence.contains('?') && ["없습니다", "없다", "없어요", "없음"].contains(&none.as_str())
 }
 
-/// Only a sentence that names the request it takes back. `기존 구독을 취소합니다` can be a step
-/// for the commander, so a bare cancellation is not enough, and neither is one named as their task.
 fn takes_back(sentence: &str) -> bool {
     let lower = sentence.to_lowercase();
     let quoted = ["주세요라고", "주세요라는", "주세요\"라고", "주세요\"라는"];

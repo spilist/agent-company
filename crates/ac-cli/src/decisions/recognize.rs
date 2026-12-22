@@ -1,11 +1,9 @@
-//! Finds vault values in outbound text, including changed forms. The contract names what it misses.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use std::collections::HashSet;
 
 const DECODE_ROUNDS: usize = 4;
 const PIECE: usize = 4;
 const FRAGMENT: usize = 12;
-/// The shortest part of a structured value that is looked for on its own.
 const COMPONENT: usize = 8;
 
 struct Needles {
@@ -48,7 +46,6 @@ fn sizes(length: usize) -> Vec<usize> {
     (PIECE..2 * PIECE).chain([FRAGMENT.min(length)]).collect()
 }
 
-/// The whole value, a long run of it, or all of it in pieces found anywhere in the text.
 fn present(needle: &[char], seen: &HashSet<&[char]>) -> bool {
     if needle.len() < 2 * PIECE {
         return seen.contains(needle);
@@ -99,16 +96,12 @@ fn needles(secret: &str) -> Needles {
     Needles { exact, plain }
 }
 
-/// Parts of a URL, connection string or document that can be a secret on their own: both halves of
-/// URL user information, a field whose name says so, and any part mixing letters and digits.
-/// Other words (`database`, `readonly`) are left out, or ordinary text would be refused.
 fn components(value: &str) -> Vec<String> {
     let mut parts = Vec::new();
     for (at, mark) in value.match_indices("://") {
         let rest = &value[at + mark.len()..];
         let url = rest.split(char::is_whitespace).next().unwrap_or(rest);
         let authority = url.split(['/', '?', '#']).next().unwrap_or(url);
-        // A password written without encoding can itself hold a slash.
         let user = authority.rsplit_once('@').or_else(|| url.rsplit_once('@'));
         if let Some((user, _)) = user {
             parts.extend(user.splitn(2, ':'));
@@ -144,7 +137,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The characters that stay the same whatever surrounds the value, for each of the three offsets.
 fn base64_cores(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     (0..3).filter_map(|skip| {
         let rest = bytes.get(skip..)?;
@@ -152,7 +144,6 @@ fn base64_cores(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     })
 }
 
-/// The text itself and what each round of percent and backslash decoding makes of it.
 fn decoded(text: &str) -> Vec<String> {
     let mut views = vec![text.to_owned()];
     for _ in 0..DECODE_ROUNDS {

@@ -104,10 +104,7 @@ pub(in crate::workspace) fn mark(
     Ok((waiting, marked))
 }
 
-/// The least room a claim needs, enough to name a message too long to include. With less, the
-/// messages stay unclaimed for a later hook, since a claim records them as delivered.
 const LEAST_ROOM: u64 = 2_000;
-/// How much of an owed message a reminder quotes beside a block.
 const QUOTED: usize = 400;
 
 pub fn hand(root: &Path, actor: &str, provider: &str, room: Option<u64>) -> Result<Value> {
@@ -302,7 +299,6 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .as_deref()
             .or(response["commander_action"]["error"].as_str())
             .map(|error| format!("Commander action check skipped. {error}"));
-        // The block carries what this Stop would otherwise have delivered.
         let block = |reason: String, notice: Option<String>| {
             let used = reason.chars().count() + notice.as_deref().map_or(0, |n| n.chars().count());
             let waiting = agent.limit().and_then(|limit| {
@@ -385,7 +381,6 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             let reminder = remind.then(|| {
                 format!(
                     "Reply on the workspace page before ending the turn:\n{}\n{OVERDUE_REPLY_FORM}",
-                    // Beside a block, a long body would leave no room for the waiting messages.
                     lines(if act.is_some() { QUOTED } else { usize::MAX })
                 )
             });

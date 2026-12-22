@@ -119,7 +119,6 @@ impl Agent for Claude {
                 .or_else(|| row["logicalParentUuid"].as_str())
                 .and_then(|id| by_id.get(id).copied());
             if let Some(said) = stop_feedback(row) {
-                // The walk runs backwards, so the last pushed turn is the one that followed.
                 if let Some(turn) = turns.last_mut() {
                     turn.feedback.push_str(said);
                 }
@@ -153,7 +152,6 @@ impl Agent for Claude {
     }
 }
 
-/// The row the CLI writes when a Stop hook blocks. Older versions lack `hookFeedback`.
 fn stop_feedback(row: &Value) -> Option<&str> {
     let text = row["message"]["content"].as_str()?;
     let stop = match row["hookFeedback"]["event"].as_str() {

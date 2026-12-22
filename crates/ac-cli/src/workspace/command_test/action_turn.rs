@@ -2,7 +2,6 @@ use super::*;
 
 const ASK: &str = "Tailscale 접근 규칙에 한 줄을 추가해 주세요.";
 
-/// Rows as Claude Code 2.1.354 and Codex write them, cut to the fields the adapters read.
 struct Log<'a> {
     w: &'a Workspace,
     engine: &'a str,
@@ -11,7 +10,6 @@ struct Log<'a> {
 }
 
 impl Log<'_> {
-    /// A prompt sent while the turn runs: an attachment row in Claude, the same turn in Codex.
     fn queued(&mut self, text: &str) {
         if self.engine == "codex" {
             return self.codex("user", "input_text", json!({"type":"user"}), text);

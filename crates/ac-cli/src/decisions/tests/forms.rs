@@ -118,6 +118,7 @@ fn a_short_secret_inside_a_longer_value_is_not_sent() {
         ONLY='https://k7m2p9x4@host/repo'\n\
         QUERY='https://host/hook?id=1&token=dolphins'\n\
         DSN='host=db user=app password=lanterns'\n\
+        SLASH='amqp://app:pw/walrus9@host/v'\n\
         PAIR='app;b8n3v6c1;eu'\n\
         DOC='{\"client_secret\": \"meadowed\"}'\n";
     let inputs = [
@@ -128,6 +129,7 @@ fn a_short_secret_inside_a_longer_value_is_not_sent() {
         "reporter",
         "hun/ter3pw",
         "k7m2p9x4",
+        "pw/walrus9",
         "dolphins",
         "lanterns",
         "b8n3v6c1",
