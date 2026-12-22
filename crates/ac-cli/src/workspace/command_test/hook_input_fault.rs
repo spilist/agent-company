@@ -276,3 +276,6 @@ fn a_warning_nobody_read_is_told_by_the_next_hook() {
     assert!(told(&said(call())).is_some_and(|text| text.contains("HTTP 409")));
     assert_eq!(said(call()), "");
 }
+
+#[path = "hook_launcher.rs"]
+mod launched;
