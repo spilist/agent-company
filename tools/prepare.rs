@@ -4,87 +4,14 @@ use std::{
     os::unix::fs::symlink,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
 };
 
 use crate::{Result, git, together, web::npm};
 use std::io::Write;
-mod diagnostic {
-    use std::io::{Read, Write};
-    pub(crate) fn collect_diagnostic(
-        mut stream: impl Read,
-        mut output: impl Write,
-    ) -> (String, bool) {
-        let mut buffer = [0u8; 4096];
-        let mut line = Vec::new();
-        let mut selected = String::new();
-        let mut last = String::new();
-        while let Ok(n) = stream.read(&mut buffer) {
-            if n == 0 {
-                break;
-            }
-            let _ = output.write_all(&buffer[..n]);
-            for byte in &buffer[..n] {
-                if *byte == b'\n' {
-                    let text = String::from_utf8_lossy(&line).trim().to_owned();
-                    if !text.is_empty() {
-                        let lower = text.to_ascii_lowercase();
-                        if selected.is_empty()
-                            && ["error", "err!", "failed", "fatal", "enoent"]
-                                .iter()
-                                .any(|word| lower.contains(word))
-                        {
-                            selected = text.clone();
-                        }
-                        last = text;
-                    }
-                    line.clear();
-                } else if line.len() < 2048 {
-                    line.push(*byte);
-                }
-            }
-        }
-        if !line.is_empty() {
-            let text = String::from_utf8_lossy(&line).trim().to_owned();
-            let lower = text.to_ascii_lowercase();
-            if selected.is_empty()
-                && ["error", "err!", "failed", "fatal", "enoent"]
-                    .iter()
-                    .any(|word| lower.contains(word))
-            {
-                selected = text.clone();
-            }
-            if !text.is_empty() {
-                last = text;
-            }
-        }
-        if selected.is_empty() {
-            (last, false)
-        } else {
-            (selected, true)
-        }
-    }
-
-    #[cfg(test)]
-    mod diagnostic_tests {
-        use super::*;
-        use std::io::{self, Cursor};
-
-        #[test]
-        fn error_survives_warnings_and_later_parallel_output() {
-            let stderr = format!(
-                "{}npm ERR! network ECONNRESET\n",
-                "warning-warning-warning\n".repeat(100)
-            );
-            let stdout = "ok1\nok2\nok3\nok4\n";
-            assert_eq!(
-                collect_diagnostic(Cursor::new(stderr), io::sink()),
-                ("npm ERR! network ECONNRESET".into(), true)
-            );
-            assert!(!collect_diagnostic(Cursor::new(stdout), io::sink()).1);
-        }
-    }
-}
-use diagnostic::collect_diagnostic;
+#[path = "diagnostic.rs"]
+mod diagnostic;
+use diagnostic::{Collector, DRAIN};
 use std::process::{Command, Stdio};
 
 fn run(program: &str, args: &[&str]) -> Result {
@@ -161,11 +88,12 @@ fn diagnosed(cmd: &mut Command, step: &str, store: &Path) -> Result {
     })?;
     let stderr = child.stderr.take().ok_or("missing stderr")?;
     let stdout = child.stdout.take().ok_or("missing stdout")?;
-    let err_reader = std::thread::spawn(move || collect_diagnostic(stderr, io::stderr()));
-    let out_reader = std::thread::spawn(move || collect_diagnostic(stdout, io::stdout()));
+    let err_reader = Collector::start(stderr, io::stderr());
+    let out_reader = Collector::start(stdout, io::stdout());
     let status = child.wait()?;
-    let err = err_reader.join().map_err(|_| "stderr reader failed")?;
-    let out = out_reader.join().map_err(|_| "stdout reader failed")?;
+    let deadline = Instant::now() + DRAIN;
+    let err = err_reader.finish_by(deadline);
+    let out = out_reader.finish_by(deadline);
     if !status.success() {
         let detail = if err.1 || !out.1 && !err.0.is_empty() {
             &err.0

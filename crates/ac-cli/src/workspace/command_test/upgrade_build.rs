@@ -95,6 +95,30 @@ fn refreshes_pins_and_stages_locked_web_without_replacing_worker_modules() {
 }
 
 #[test]
+fn a_descendant_holding_the_output_pipe_does_not_hold_the_upgrade() {
+    let w = Workspace::new();
+    let mut install = fixture(w.directory.path());
+    let marker = w.directory.path().join("linger");
+    fs::write(&marker, "").unwrap();
+    let id = "d".repeat(32);
+    install.env("LINGER", &marker).env("INVOCATION_ID", &id);
+    for outcome in ["context-hook-build", "success"] {
+        let started = std::time::Instant::now();
+        let result = install.env("OUTCOME", outcome).output().unwrap();
+        assert!(started.elapsed().as_secs() < 45, "{outcome} waited");
+        assert_eq!(result.status.success(), outcome == "success", "{outcome}");
+    }
+    let summary = w
+        .store
+        .join(format!("runtime/landing-install-summary-{id}"));
+    assert_eq!(
+        fs::read_to_string(summary).unwrap(),
+        "cargo xtask context-hook-build\t1\tother\n"
+    );
+    fs::remove_file(marker).unwrap();
+}
+
+#[test]
 fn a_second_upgrade_stops_before_the_stage_while_one_runs() {
     let w = Workspace::new();
     let mut install = fixture(w.directory.path());

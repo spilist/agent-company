@@ -66,6 +66,15 @@ pub(super) fn build(program: &str, args: &[&str]) {
             if *target == "bootstrap-tools" {
                 fs::write(".tools/ready", "").unwrap();
             }
+            if *target == "context-hook-build"
+                && let Some(marker) = env::var_os("LINGER")
+            {
+                std::process::Command::new("/bin/sh")
+                    .args(["-c", "i=0; while [ -e \"$0\" ] && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done"])
+                    .arg(marker)
+                    .spawn()
+                    .unwrap();
+            }
             fail_after_output(target);
         }
         ("cargo", ["build", "--release", "--locked", "-p", "ac-cli"]) => {
