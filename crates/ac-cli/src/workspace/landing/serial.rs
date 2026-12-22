@@ -300,10 +300,8 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
             );
         }
         let reason = installer::reason(&status, sha);
-        return Ok(
-            json!({"hold_reason":format!("Queue report {} held. {reason}", work.report),
-            "install_notices":notices}),
-        );
+        let held = format!("Queue report {} held. {reason}", work.report);
+        return Ok(json!({"hold_reason":held, "install_notices":notices}));
     }
     let head = hold["head"].as_str().ok_or("Missing integration head")?;
     let receipt = super::absence::collect(
