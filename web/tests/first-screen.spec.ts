@@ -1623,3 +1623,25 @@ test('a goal read alone offers its files, names a conversation of another board 
     await expect(page.getByRole('dialog', { name: 'Project files', exact: true })).toBeVisible();
   } finally { await context.close(); await f.close(); }
 });
+
+for (const known of [true, false]) test(`an edit names the text it replaces ${known ? 'when the server can check it' : 'only to a server that can check it'}`, async ({ page, browser }) => {
+  const f = new Fixture();
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    await f.apply('commander', { operation: 'comment', thread: alpha.task, body: 'My words' });
+    if (!known) {
+      await page.route('**/api/state', async route => {
+        const response = await route.fetch(); if (response.status() !== 200) return route.fulfill({ response });
+        const board = await response.json(); delete board.comment_cursors; delete board.amendment_cursors;
+        await route.fulfill({ response, json: board });
+      });
+    }
+    await f.openAuthenticated(page, `${goalPath(alpha.mission)}/${alpha.task}`);
+    await pane(page).locator('article.message', { hasText: 'My words' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    await pane(page).getByRole('textbox', { name: 'Edit message' }).fill('My better words');
+    const [sent] = await Promise.all([page.waitForRequest(request => request.url().endsWith('/api/commands')), pane(page).getByRole('button', { name: 'Save edit' }).click()]);
+    expect('expected_digest' in sent.postDataJSON().command).toBe(known);
+    await expect(pane(page).locator('article.message', { hasText: 'My better words' })).toBeVisible();
+    await expect(pane(page).getByRole('textbox', { name: 'Edit message' })).toHaveCount(0);
+  } finally { await f.close(); }
+});
