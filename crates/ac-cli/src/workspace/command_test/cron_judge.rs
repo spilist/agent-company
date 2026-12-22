@@ -211,7 +211,7 @@ fn a_report_is_offered_only_to_its_live_independent_judge() {
     session(&w, "main-1");
     session(&w, "main-2");
     let id = reported(&w, "result", "worker-a", "judge");
-    assert_eq!(offered(&w, "judge"), [id.clone()]);
+    assert_eq!(offered(&w, "judge"), std::slice::from_ref(&id));
     grant(&w, "other-assess", "other", &id, json!(["assess"]));
     assert!(offered(&w, "other").is_empty(), "not the named judge");
     assert!(offered(&w, "worker-a").is_empty());
@@ -257,7 +257,7 @@ fn a_report_is_offered_only_to_its_live_independent_judge() {
     assert!(!offered(&w, "judge").contains(&id), "an open question");
 
     let second = reported(&w, "second", "worker-a", "judge");
-    assert_eq!(offered(&w, "judge"), [second.clone()]);
+    assert_eq!(offered(&w, "judge"), std::slice::from_ref(&second));
     let revoke = w.show()["grants"]
         .as_array()
         .unwrap()
