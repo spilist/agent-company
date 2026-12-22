@@ -232,6 +232,17 @@ fn valid_status(status: &Value, thread: &str) -> bool {
 }
 
 impl Bridge<'_> {
+    fn state(&self) -> Result<Value> {
+        let whole = || client::session_call(self.endpoint, self.credential, "state", None);
+        if crate::journal::store::validate_key(self.thread).is_err() {
+            return whole();
+        }
+        let route = format!("state?task={}", self.thread);
+        match client::session_call(self.endpoint, self.credential, &route, None) {
+            Err(error) if error.to_string().contains("No task") => whole(),
+            other => other,
+        }
+    }
     fn tools(&self) -> impl Iterator<Item = &'static Tool> {
         TOOLS
             .iter()
@@ -261,25 +272,22 @@ impl Bridge<'_> {
         if self.board && tool.name == "status" {
             return self.http_status(full);
         }
-        let route = if self.board && tool.reads() {
+        let state = if self.board && tool.reads() {
             crate::journal::store::validate_key(self.thread)?;
-            format!("state?status={}&read={}", self.thread, tool.name)
+            let route = format!("state?status={}&read={}", self.thread, tool.name);
+            let state = client::session_call(self.endpoint, self.credential, &route, None)?;
+            let rows = if tool.name == "evidence" {
+                "message_outcomes"
+            } else {
+                "questions"
+            };
+            if !state["comments"].is_array() || !state[rows].is_array() {
+                return Err("Connected read unavailable; upgrade the workspace controller".into());
+            }
+            state
         } else {
-            "state".into()
+            self.state()?
         };
-        let state = client::session_call(self.endpoint, self.credential, &route, None)?;
-        if self.board
-            && tool.reads()
-            && (!state["comments"].is_array()
-                || !state[if tool.name == "evidence" {
-                    "message_outcomes"
-                } else {
-                    "questions"
-                }]
-                .is_array())
-        {
-            return Err("Connected read unavailable; upgrade the workspace controller".into());
-        }
         let thread = state["threads"]
             .as_array()
             .and_then(|rows| rows.iter().find(|t| t["id"] == self.thread))

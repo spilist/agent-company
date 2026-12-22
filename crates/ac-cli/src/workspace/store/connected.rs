@@ -30,7 +30,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
         };
         let selected = std::slice::from_ref(&thread);
         let mut comments = super::read_comments(tx, selected)?;
-        task_view::drop_controller_notices(viewer, &mut comments);
+        task_view::drop_controller_notices(viewer, &mut comments, None);
         let frames: Vec<Frame> = journal::store::query(
             tx,
             "SELECT document FROM workspace_frames WHERE thread=?1 ORDER BY sequence",
@@ -135,6 +135,7 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
                 comments: &comments,
                 wiki: &wiki,
                 pending: &pending,
+                comment_facts: None,
             },
         )?;
         Ok(json!({"status":{

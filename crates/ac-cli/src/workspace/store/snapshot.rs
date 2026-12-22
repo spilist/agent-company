@@ -1,4 +1,4 @@
-use super::{load_session, read_comments, sessions, task_view};
+use super::{ScreenProgress, comments, load_session, read_comments, sessions, standing, task_view};
 use crate::workspace::{
     Result, authority, board, brief, conversation, delivery, drafts, duty, idle_offer, lifecycle,
     links,
@@ -7,37 +7,37 @@ use crate::workspace::{
     store::history,
     threads,
     types::*,
-    upgrade, wiki, wip, worker,
+    wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
 use serde_json::Value;
-use std::{fs, path::Path};
-/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
-pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(
-        root,
-        Selection {
-            session,
-            viewer,
-            task: None,
-            kind: SnapshotKind::Full,
-            detail: true,
-        },
-        &mut |_| {},
-    )
-}
+use std::path::Path;
+
+mod tag;
+use tag::tag;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
     Full,
     First,
     Look,
 }
+
+#[derive(Clone, Copy)]
+pub(in crate::workspace) struct Screen<'a> {
+    pub selected: Option<&'a str>,
+    pub after: Option<i64>,
+    pub amended_after: Option<u64>,
+    pub include_relays: bool,
+}
+
 pub(in crate::workspace) struct Selection<'a> {
     pub session: Option<&'a str>,
     pub viewer: Option<&'a str>,
     pub task: Option<&'a str>,
     pub kind: SnapshotKind,
+    pub screen: Option<Screen<'a>>,
     pub detail: bool,
 }
 pub(in crate::workspace) fn snapshot(
@@ -106,6 +106,7 @@ fn project(
         viewer,
         task,
         kind,
+        screen,
         detail,
     }: Selection<'_>,
     observed: Observation,
@@ -123,6 +124,8 @@ fn project(
     )?;
     let mut journal = if kind == SnapshotKind::Look {
         history::look_journal(tx, root)?
+    } else if screen.is_some() {
+        history::journal_current(tx, root)?
     } else {
         history::journal(tx, root)?
     };
@@ -144,10 +147,31 @@ fn project(
     let reviewers = task_view::reviewers(&grants, &commissions, &journal, &mains);
     let judged = task_view::judged_threads(&every, &interpretations, &journal, session, &reviewers);
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
-    let mut comments = read_comments(tx, &threads)?;
-    task_view::drop_controller_notices(viewer, &mut comments);
+    let comment_facts = if screen.is_some() {
+        Some(task_view::comment_facts(tx, &threads)?)
+    } else {
+        None
+    };
+    let mut screen_progress = None;
+    let mut comments = match screen {
+        Some(screen) => {
+            let preview = comments::preview(tx, &threads, screen)?;
+            screen_progress = Some(ScreenProgress {
+                selected: preview.selected,
+                comment_cursor: preview.comment_cursor,
+                amendment_cursor: preview.amendment_cursor,
+                pending: preview.pending,
+            });
+            preview.comments
+        }
+        None => read_comments(tx, &threads)?,
+    };
+    task_view::drop_controller_notices(viewer, &mut comments, comment_facts.as_ref());
     measured(Phase::Conversations);
-    let wiki = wiki::project(tx, root, &threads)?;
+    let wiki = match screen {
+        Some(screen) => wiki::preview(tx, root, &threads, screen.selected)?,
+        None => wiki::project(tx, root, &threads)?,
+    };
     measured(Phase::Wiki);
     let frames: Vec<Frame> = journal::store::query(
         tx,
@@ -161,12 +185,13 @@ fn project(
         .transpose()?;
     let all_asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = brief::possible_answers(tx, viewer, &journal, &every, all_asked)?;
+    let starts = worker::holdings::starts(root, &journal);
     let mut goals = board::goals(
         &journal,
         &every,
         all_asked,
         repositories::placement::current(tx)?,
-        worker::holdings::starts(root, &journal),
+        starts.clone(),
         &mains,
     );
     let wip = wip::view(tx, &goals)?;
@@ -210,6 +235,13 @@ fn project(
             }
         }
         SnapshotKind::Look => Some(history::look(tx, session)?),
+        SnapshotKind::Full if screen.is_some() => Some(history::preview(
+            tx,
+            session,
+            &threads,
+            &mut comments,
+            promises.clone(),
+        )?),
         SnapshotKind::Full => {
             let sources = task_view::history_sources(&interpretations, task);
             let mut history = history::read(
@@ -246,7 +278,7 @@ fn project(
     measured(Phase::Delivery);
     board::mark(&mut comments, &frames, &wiki);
     let look_receipts;
-    let changes = if kind == SnapshotKind::Look && !frames.is_empty() {
+    let changes = if (kind == SnapshotKind::Look || screen.is_some()) && !frames.is_empty() {
         look_receipts = history::frame_receipts(tx)?;
         look_receipts.iter().collect()
     } else {
@@ -267,6 +299,7 @@ fn project(
             comments: &comments,
             wiki: &wiki,
             pending: &delivery.pending,
+            comment_facts: comment_facts.as_ref(),
         },
     )?;
     if kind == SnapshotKind::Full
@@ -283,6 +316,8 @@ fn project(
             (&threads, &frames),
         )?;
     }
+    let uncovered =
+        worker::next::uncovered(tx, &journal, &goals, (&every, all_asked), &mains, viewer)?;
     if session.is_some() {
         journal.tasks.retain(|task| {
             threads
@@ -305,6 +340,9 @@ fn project(
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
+        None if screen.is_some() => {
+            brief::screen(tx, possible_answers, session, &delivery, &every, detail)?
+        }
         None => brief::project(
             tx,
             &journal,
@@ -316,6 +354,16 @@ fn project(
         )?,
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
+    let uncovered = uncovered.filter(|open| journal.missions.iter().any(|m| m.id == open.mission));
+    let next = worker::next::project(
+        tx,
+        &journal,
+        &goals,
+        (&every, all_asked),
+        &perf,
+        &reviewers,
+        uncovered.as_ref(),
+    )?;
     let repositories = observed.repositories.shown();
     let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
@@ -328,6 +376,15 @@ fn project(
     );
     let stats = if kind == SnapshotKind::Look {
         None
+    } else if screen.is_some() {
+        let asked = stats::asked(tx, &every, all_asked)?;
+        let events = stats::screen_events(tx)?;
+        Some(stats::project_events(
+            &journal,
+            &worker::seat::never_took(root),
+            &asked,
+            &events,
+        ))
     } else {
         Some(stats::project(
             &journal,
@@ -351,7 +408,7 @@ fn project(
         SnapshotKind::Look => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
     };
-    let home = board::home(
+    let mut home = board::home(
         &goals,
         &threads,
         &promises,
@@ -361,11 +418,23 @@ fn project(
         &wip,
         installed.as_ref(),
     );
+    if session.is_none() && viewer == Some("commander") {
+        let asked_all = conversation::questions(tx, &every, None)?;
+        schedule::goal_check::read(
+            tx,
+            &journal,
+            &mut home.goals,
+            (&every, &asked_all),
+            starts,
+            rev,
+        )?;
+    }
     let counts = observed
         .devices
         .as_ref()
         .map(|state| (state.registered, state.enabled));
     Ok(View {
+        screen_progress,
         task: task.map(str::to_owned),
         history,
         schema: "ac.workspace.v3",
@@ -385,11 +454,13 @@ fn project(
         decisions,
         interpretations,
         goals,
+        next,
+        uncovered,
         boards,
         links,
         repositories,
         stats,
-        schedules: schedule::project(tx)?,
+        schedules: schedule::project(tx, session.is_none() && viewer == Some("commander"))?,
         journal,
         sessions,
         threads,
@@ -413,53 +484,6 @@ fn project(
         perf,
         installed,
     })
-}
-
-fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
-    let mut conditions = readings::all(db)?;
-    for rows in conditions.chunk_by_mut(|a, b| a.session == b.session) {
-        let sequence = readings::report_sequence(db, &rows[0].session)?;
-        for row in rows {
-            row.report_sequence = sequence;
-        }
-    }
-    conditions.extend(upgrade::pending(root));
-    Ok(conditions)
-}
-
-fn tag(
-    tx: &Connection,
-    root: &Path,
-    view: &str,
-    revision: Option<i64>,
-    observed: &Observation,
-) -> Result<String> {
-    let conditions = serde_json::to_string(&observed.conditions)?;
-    let count = serde_json::to_string(&observed.occurrences)?;
-    let overdue = promises::overdue_tag(tx)?;
-    let perf = serde_json::to_string(&observed.performance)?;
-    let machines = worker::machines::tag(root);
-    let archive = history::terminal::stamps(root);
-    let devices = &observed.devices;
-    let catalogs = observed.repositories.catalog_stamp();
-    let files: Vec<_> = tx
-        .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .map(|path| {
-            Ok(fs::symlink_metadata(root.join(path?))
-                .map(|file| (file.len(), file.modified().ok()))
-                .ok())
-        })
-        .collect::<Result<_>>()?;
-    // Schedules and their samples change only with this journal revision.
-    let revision = revision.map_or_else(
-        || format!("{:?}", std::time::SystemTime::now()),
-        |revision| revision.to_string(),
-    );
-    Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{archive:?}{devices:?}{catalogs:?}{files:?}")
-            .as_bytes(),
-    ))
 }
 
 #[cfg(test)]

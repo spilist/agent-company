@@ -259,7 +259,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     };
     let key = super::seat::seat_credential(store, key, &main)
         .ok_or("Worker resume credential must belong to the currently bound main; mint it with ac workspace key STORE and run it again")?;
-    let view = client::json_call(endpoint, &key, "state", None)?;
+    let view = client::json_call(endpoint, &key, client::WORKERS, None)?;
     let tasks = view["journal"]["tasks"].as_array().ok_or("Missing tasks")?;
     let active = held()?;
     let mut problems = Vec::new();
