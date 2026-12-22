@@ -98,6 +98,24 @@ pub(crate) fn shared(directory: &Path) -> Result<String> {
     )
 }
 
+static MOVED: (std::sync::Mutex<u64>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+/// Tells a loop of this process that a slot, a worker's record or a peer reservation changed.
+pub(crate) fn moved() {
+    *MOVED.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+    MOVED.1.notify_all();
+}
+
+/// Sleeps, but no longer than until the next `moved`.
+pub(crate) fn wait_moved(longest: std::time::Duration) {
+    let count = MOVED.0.lock().unwrap_or_else(|e| e.into_inner());
+    let seen = *count;
+    let _ = MOVED
+        .1
+        .wait_timeout_while(count, longest, |count| *count == seen);
+}
+
 fn save(root: &Path, state: &State) -> Result<()> {
     use std::io::Write;
     let staged = root.join("state.json.new");
@@ -105,6 +123,7 @@ fn save(root: &Path, state: &State) -> Result<()> {
     file.write_all(&serde_json::to_vec_pretty(state)?)?;
     file.sync_all()?;
     fs::rename(staged, root.join("state.json"))?;
+    moved();
     Ok(())
 }
 fn new_inventory() -> Result<String> {

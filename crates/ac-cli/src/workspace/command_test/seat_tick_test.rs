@@ -97,9 +97,7 @@ fn pickup_through(
         "running",
         json!({"pid":123,"started":6,"cwd":cwd,"task":{"finished_at":null}}),
     )]);
-    until("worker registration", || {
-        w.credential(&entry_name).exists().then_some(())
-    });
+    super::delivery::worker_helpers::registered(&w, &entry_name);
     w.apply(
         "seat-take",
         &entry_name,

@@ -448,7 +448,16 @@ The task and look reads use two bounded attempts of 30 seconds, with a short jit
 `GET /api/state?workers=true` is the read of worker supervision: the resume tick and its sweep, `worker pass`, reclaim, the trust question, worker start, and host registration, trust and finish.
 A loop that repeats asks for its own rows beside `workers=true`: `rows=resume` for [the resume tick](worker/resume.rs) (work that waits or is reported, the sessions an automatic start can name or replace, and the readings about workers), `rows=readings` for the sweep, and `worker=NAME&work=ID` for `pass`, reclaim, free-limit recovery and the trust question (that worker's session, grants, conversations, sorties and readings, and the task or conversation asked about). [Each row](store/workers_view.rs) is the whole read's own row, the parts keep their names, and a part no such loop decides on is empty; a server that does not know these names answers with every row.
 Such an answer is [kept until the store changes](server/share.rs), and at most a minute, because the loops ask every two seconds and only `stale` moves by itself, while no loop trusts a reading past half its time.
-The resume tick itself rests until the store changes, a retry is due or a minute passes. It looks again after two seconds only while something outside the store can move the work on: a worker it follows, a held slot, a peer reservation, a reading about a worker, or a machine under load.
+The resume tick itself rests until something it decides on changes, and at most a minute:
+
+| What it decides on | What ends the rest |
+| --- | --- |
+| Main, tasks, messages, sessions and readings in the store | the store's data version, looked at every two seconds |
+| Held slots, each worker's record, start attempts and retries, peer reservations, the pickup policy, marks of readings still to be cleared | [their content](worker/holdings.rs), looked at every two seconds; a claim, release or worker start in the server itself is told [at once](../slots/mod.rs) |
+| A retry that waits for its time | that time |
+| Panes, the change in a followed worker's slot, a holder that blocks a restart, a task reserved for a peer, a reading about a worker, load that forbids starts | nothing tells of these, so while one of them matters the tick looks again after two seconds |
+| Main's credential file | a missing one is an error, and an error is tried again after two seconds |
+
 It is built from the store the way `seat=true` and the queue's decision view are, and never from the snapshot, so it reads no comment, wiki body, history or delivery row and its cost follows the tasks, conversations, sessions, grants and conditions, not the record count.
 It returns `view: "workers"`, `schema`, `actor`, `own_report_sequence`, `journal.tasks`, `journal.missions`, `sessions`, `grants`, `threads`, `questions`, `conditions` and `seat.automatic_queue`, each equal to the snapshot's own rows for the same viewer; a test compares them field by field and fixes the key set, so a field added or dropped is a decision.
 `pass` finds the limit notices of its task by reading the store for ids of the form `worker-limit-*` on that conversation.

@@ -65,11 +65,9 @@ fn ledger_tag(db: &rusqlite::Connection, now: i64) -> String {
     crate::storage::digest(&serde_json::to_vec(&(attempts, retries, cooldowns)).unwrap_or_default())
 }
 
-/// What a board's validator reads of the slots: the record, whose generations only grow, and each
-/// held slot's worker record, which names its task and start time.
-pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) {
+fn records() -> Vec<Option<String>> {
     let digest = |bytes: Vec<u8>| crate::storage::digest(&bytes);
-    let records = slots::peek().map_or_else(
+    slots::peek().map_or_else(
         |_| Vec::new(),
         |list| {
             let held = list["slots"].as_array().into_iter().flatten();
@@ -80,7 +78,34 @@ pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) 
                 })
                 .collect()
         },
-    );
+    )
+}
+
+/// Everything the resume tick decides on that the workspace store does not hold: the slot record,
+/// each held slot's worker record, start attempts with their retries, peer reservations, the peer
+/// pickup policy, and the marks of readings still to be cleared. The seat loop also writes its own
+/// state into the same ledger file every two seconds, so the file's time says nothing.
+pub(crate) fn beside_store(store: &Path) -> String {
+    let ledger = attempts_db(store).map(|db| {
+        [
+            "SELECT json_group_array(json_array(task,report,trigger,last,count)) FROM attempts",
+            "SELECT json_group_array(json_array(task,report,trigger,deadline)) FROM retry_after",
+            "SELECT json_group_array(json_array(name,task,host,generation,state)) FROM peer_starts",
+        ]
+        .map(|sql| db.query_row(sql, [], |r| r.get::<_, String>(0)).ok())
+    });
+    let mut marks = super::sweep::retained_names(store);
+    marks.sort();
+    let policy = fs::read(store.join(super::machines::pull::POLICY)).ok();
+    let seen = (slots::stamp(), records(), ledger, policy, marks);
+    crate::storage::digest(&serde_json::to_vec(&seen).unwrap_or_default())
+}
+
+/// What a board's validator reads of the slots: the record, whose generations only grow, and each
+/// held slot's worker record, which names its task and start time.
+pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) {
+    let digest = |bytes: Vec<u8>| crate::storage::digest(&bytes);
+    let records = records();
     let ledger = attempts_db(root).map_or_else(String::new, |db| {
         ledger_tag(&db, time::OffsetDateTime::now_utc().unix_timestamp())
     });

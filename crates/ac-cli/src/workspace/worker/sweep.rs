@@ -148,7 +148,7 @@ fn marker_path(store: &Path, name: &str) -> Option<PathBuf> {
     )
 }
 
-fn retained_names(store: &Path) -> Vec<String> {
+pub(super) fn retained_names(store: &Path) -> Vec<String> {
     let Some(dir) = credentials::path(store, Some("worker"))
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf))

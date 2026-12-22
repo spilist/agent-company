@@ -255,9 +255,7 @@ pub(super) fn released(
     let replacement = until("replacement worker entry", || replacements().pop_first());
     fs::write(tree.join(".worker/.ac/agent"), "123").unwrap();
     stand.set(vec![agent("replacement")]);
-    until("automatic assignment", || {
-        w.credential(&replacement).exists().then_some(())
-    });
+    super::super::super::worker_helpers::registered(w, &replacement);
     w.apply(
         "next-take",
         &replacement,
