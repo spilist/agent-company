@@ -58,9 +58,7 @@ pub(super) fn record_marker(
 
 pub(super) fn documents_pass(tree: &Option<String>, slot: bool, files: &[String]) -> Result {
     let start = Instant::now();
-    let before = tree
-        .as_ref()
-        .and_then(|_| super::reuse::fingerprint_for(slot, super::docscope::DOCS_SCOPE));
+    let before = super::reuse::begin(tree, slot, super::docscope::DOCS_SCOPE)?;
     super::docscope::verify_docs_only()?;
     if let Some(tree) = tree
         && clean_tree().as_ref() != Some(tree)

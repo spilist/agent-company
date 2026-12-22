@@ -13,6 +13,7 @@ const RECORDS: &str = "target/passed";
 pub struct Book {
     dir: PathBuf,
     forced: bool,
+    hosted: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -68,29 +69,35 @@ fn now() -> u64 {
 }
 
 impl Book {
-    pub fn open() -> Result<Option<Self>> {
+    pub fn open() -> Self {
         let forced = env::var_os("AC_VERIFY_NO_REUSE").is_some_and(|value| !value.is_empty());
         Self::at(Path::new(RECORDS), forced, hosted())
     }
 
-    pub fn at(dir: &Path, forced: bool, hosted: bool) -> Result<Option<Self>> {
-        if hosted {
-            return Ok(None);
-        }
-        fs::create_dir_all(dir)?;
+    pub fn at(dir: &Path, forced: bool, hosted: bool) -> Self {
         let dir = dir.to_owned();
-        Ok(Some(Self { dir, forced }))
+        Self {
+            dir,
+            forced,
+            hosted,
+        }
     }
 
     fn change<T>(&self, name: &str, work: impl FnOnce(&mut Value) -> T) -> Result<T> {
+        fs::create_dir_all(&self.dir)?;
         let lock = fs::File::create(self.dir.join("lock"))?;
         lock.lock()?;
         let file = self.dir.join(format!("{}.json", name.replace('/', "-")));
+        let empty = || json!({"passed": null, "failed": {}});
         let mut record = match fs::read(&file) {
-            Ok(text) => serde_json::from_slice(&text)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                json!({"passed": null, "failed": {}})
-            }
+            Ok(text) => serde_json::from_slice(&text)
+                .ok()
+                .filter(|record: &Value| record["failed"].is_object())
+                .unwrap_or_else(|| {
+                    eprintln!("The record of model {name} is damaged and counts as no pass");
+                    empty()
+                }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => empty(),
             Err(error) => return Err(error.into()),
         };
         let done = work(&mut record);
@@ -101,6 +108,9 @@ impl Book {
     }
 
     pub fn stands(&self, name: &str, inputs: &str) -> Result<bool> {
+        if self.hosted {
+            return Ok(false);
+        }
         let forced = self.forced;
         self.change(name, |record| {
             let passed = &record["passed"];
@@ -142,6 +152,13 @@ impl Book {
         inputs: impl Fn() -> Result<String>,
         work: impl FnOnce() -> Result,
     ) -> Result {
+        if self.hosted {
+            let done = work();
+            if done.is_err() {
+                self.failed(name, &[&inputs()?])?;
+            }
+            return done;
+        }
         let before = inputs()?;
         if reuse && self.stands(name, &before)? {
             COUNTS.lock().unwrap().reused += 1;
@@ -170,13 +187,12 @@ pub(super) fn cases() -> Result {
     let temp = tempfile::tempdir()?;
     let records = temp.path().join("records");
     let source = temp.path().join("model.tla");
-    let book =
-        |forced| -> Result<Book> { Ok(Book::at(&records, forced, false)?.expect("A local book")) };
+    let book = |forced| Book::at(&records, forced, false);
     let write = |text: &str| fs::write(&source, text);
     let inputs = || digest(std::slice::from_ref(&source), "bounds");
     let went = |forced, reuse, passes: bool| -> Result<(bool, bool)> {
         let mut ran = false;
-        let done = book(forced)?.check("a/b", reuse, inputs, || {
+        let done = book(forced).check("a/b", reuse, inputs, || {
             ran = true;
             passes
                 .then_some(())
@@ -186,22 +202,21 @@ pub(super) fn cases() -> Result {
     };
     let (ran, reused) = ((true, true), (false, true));
 
-    assert!(Book::at(&records, false, true)?.is_none(), "hosted");
     write("one")?;
     assert_eq!(went(false, true, true)?, ran);
     assert_eq!(went(false, true, true)?, reused);
     assert_eq!(went(false, false, true)?, ran, "without reuse");
     assert_eq!(went(true, true, true)?, ran, "forced");
     let settings = digest(std::slice::from_ref(&source), "wider bounds")?;
-    assert!(!book(false)?.stands("a/b", &settings)?);
-    assert!(book(false)?.stands("a/b", &inputs()?)?);
-    book(false)?.change("a/b", |record| {
+    assert!(!book(false).stands("a/b", &settings)?);
+    assert!(book(false).stands("a/b", &inputs()?)?);
+    book(false).change("a/b", |record| {
         record["passed"]["at"] = (now() - KEPT_SECONDS).into();
     })?;
     assert_eq!(went(false, true, true)?, ran, "a day old");
 
-    let seen = book(true)?.check("a/b", true, inputs, || {
-        assert!(!book(false)?.stands("a/b", &inputs()?)?);
+    let seen = book(true).check("a/b", true, inputs, || {
+        assert!(!book(false).stands("a/b", &inputs()?)?);
         Ok(())
     });
     assert!(seen.is_ok(), "a rerun first drops the kept pass");
@@ -216,16 +231,40 @@ pub(super) fn cases() -> Result {
     assert_eq!(went(false, true, true)?, ran);
     assert_eq!(went(false, true, true)?, ran, "the failure is remembered");
 
+    let hosted = Book::at(&records, false, true);
+    let run = |passes: bool| {
+        hosted.check("a/b", true, inputs, || {
+            passes
+                .then_some(())
+                .ok_or_else(|| "found a violation".into())
+        })
+    };
+    write("hosted")?;
+    run(true)?;
+    assert_eq!(went(false, true, true)?, ran, "a hosted pass is not kept");
+    assert_eq!(went(false, true, true)?, reused);
+    assert!(!hosted.stands("a/b", &inputs()?)?, "hosted reads no pass");
+    assert!(run(false).is_err());
+    assert_eq!(went(false, true, true)?, ran, "a hosted failure counts");
+
+    write("damaged")?;
+    for text in ["cut off", "[]", "3", "{}"] {
+        assert_eq!(went(false, true, true)?, ran, "{text}");
+        assert_eq!(went(false, true, true)?, reused, "{text}");
+        fs::write(records.join("a-b.json"), text)?;
+    }
+    assert_eq!(went(false, true, true)?, ran, "a damaged record");
+
     write("four")?;
-    book(false)?.check("a/b", true, inputs, || Ok(write("five")?))?;
+    book(false).check("a/b", true, inputs, || Ok(write("five")?))?;
     assert_eq!(went(false, true, true)?, ran, "inputs changed in the run");
     std::thread::scope(|scope| {
         for at in 0..8 {
             let book = book(false);
-            scope.spawn(move || book.unwrap().failed("many", &[&at.to_string()]).unwrap());
+            scope.spawn(move || book.failed("many", &[&at.to_string()]).unwrap());
         }
     });
-    let all = book(false)?.change("many", |record| record["failed"].as_object().unwrap().len())?;
+    let all = book(false).change("many", |record| record["failed"].as_object().unwrap().len())?;
     assert_eq!(all, 8, "no writer loses another's failure");
     *COUNTS.lock().unwrap() = Counts {
         ran: 0,

@@ -424,10 +424,6 @@ fn dispatch(args: &[&str]) -> Result {
             pins::tlc()?;
             formal::group(&model[6..])
         }
-        ["broken-models", specs @ ..] if !specs.is_empty() => {
-            pins::tlc()?;
-            formal::broken(specs)
-        }
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
         ["docs-verify"] => docs().map(drop),
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),

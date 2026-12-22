@@ -443,9 +443,7 @@ pub fn run() -> Result {
         return Ok(());
     }
     let start = Instant::now();
-    let before = tree
-        .as_ref()
-        .and_then(|_| super::reuse::fingerprint_for(slot, super::reuse::full_scope()));
+    let before = super::reuse::begin(&tree, slot, super::reuse::full_scope())?;
     phase("Local verification", verify_local)?;
     let elapsed = start.elapsed().as_millis();
     if let Some(tree) = &tree
