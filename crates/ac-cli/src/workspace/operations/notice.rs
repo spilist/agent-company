@@ -22,7 +22,7 @@ fn excerpt(text: &str, max_bytes: usize) -> String {
 
 // Bound the finished body in bytes, keeping the report id written by
 // `body` in its head so a final cut never loses it.
-fn bounded(body: String) -> String {
+fn clipped(body: String) -> String {
     if body.len() <= NOTICE_MAX_BYTES {
         return body;
     }
@@ -152,7 +152,7 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                 commit.as_deref().unwrap_or("none"),
                 excerpt(&go, 500)
             );
-            let _ = append_notice(tx, request, task, &bounded(body), "report_notice", at);
+            let _ = append_notice(tx, request, task, &clipped(body), "report_notice", at);
         }
         Command::Wait {
             worker_limit: None,
@@ -182,7 +182,7 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                 excerpt(resume_when, 1000),
                 commit.as_deref().unwrap_or("none")
             );
-            let _ = append_notice(tx, request, task, &bounded(body), "wait_notice", at);
+            let _ = append_notice(tx, request, task, &clipped(body), "wait_notice", at);
         }
         _ => {}
     }

@@ -22,81 +22,22 @@ fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
     exercise_queue(true, None);
 }
 
-fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
-    let macos_scope = include_str!("../../../../../tools/verification_scope.txt").trim();
-    let mut w = workspace();
-    let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    arrival::setup(&root, &repo);
-    let git = |args: &[&str]| run(&repo, args);
-    let mut reports = Vec::new();
-    w.apply(
-        "six-goals",
-        "commander",
-        json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
-    );
-    for &name in names {
-        git(&["switch", "-qc", name, "main"]);
-        let file = if name == "second" { "web/second" } else { name };
-        fs::write(repo.join(file), name).unwrap();
-        git(&["add", file]);
-        git(&["commit", "-qm", name]);
-        let commit = git(&["rev-parse", "HEAD"]);
-        let task = if name == "manual" {
-            "ws-request-task".to_owned()
-        } else {
-            w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}));
-            reports.push(commit.clone());
-            format!("ws-{name}-task")
-        };
-        w.apply(
-            &format!("{name}-take"),
-            "worker-a",
-            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
-        );
-        let marker = if name == "manual" {
-            "fixture"
-        } else {
-            "ac:queue"
-        };
-        let mode = if name.starts_with("decision") {
-            "decision"
-        } else {
-            "routine"
-        };
-        w.apply(
-            &format!("{name}-report"),
-            "worker-a",
-            json!({"operation":"report","task":task,"expected":w.basis_for(&task),
-            "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
-            "gate":{"status":"pass","observation":if name=="first" {macos_scope} else {"Verified locally"}},
-            "evidence":[{"reference":marker,"observation":mode}]}),
-        );
-    }
-    git(&["switch", "-q", "main"]);
-    w.stop();
-    fs::write(
-        root.join("repositories.json"),
-        json!({"ac":repo}).to_string(),
-    )
-    .unwrap();
-    fs::write(root.join("arrival-fixture"), "none").unwrap();
-    for file in ["serial-queue", "builtin-landing"] {
-        fs::write(root.join(file), "").unwrap();
-    }
-    w.start();
-    (w, reports)
-}
+#[path = "serial_queue/review_wait.rs"]
+mod review_wait;
+use review_wait::setup;
 
 fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
-    let (mut w, reports) = setup(&[
-        "manual",
-        "decision-a",
-        "decision-b",
-        "first",
-        "second",
-        "third",
-    ]);
+    let (mut w, reports) = setup(
+        &[
+            "manual",
+            "decision-a",
+            "decision-b",
+            "first",
+            "second",
+            "third",
+        ],
+        "none",
+    );
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let capture_failure = capture_case.map(|case| case != 3);
@@ -208,6 +149,10 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
         let name = ["decision-a", "decision-b", "first", "second", "third"][position];
         let task: &str = &format!("ws-{name}-task");
         let current: &str = &format!("ws-{name}-report");
+        if matches!(turn, 1 | 2) {
+            w.apply(&format!("undetermined-{turn}"),"worker-b",json!({"operation":"comment","landing_review":true,"thread":task,"report":current,
+                "body":json!({"review":{"reference":"pending","observation":"Awaiting exact discussion"},"verdict":"unknown"}).to_string()}));
+        }
         if turn == 2 {
             // An earlier review names another head: the receipt waits until the new one arrives.
             save(
