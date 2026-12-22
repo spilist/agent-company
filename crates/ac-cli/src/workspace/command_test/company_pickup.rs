@@ -144,10 +144,11 @@ fn cron_prompts_for_an_owned_sortie_and_retains_the_turn_log() {
     fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
     fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
     let state = root.join("wake-state");
+    let (endpoint, asked) = narrow::recorded(&w.endpoint, false);
     let child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "cron"])
         .arg(&state)
-        .arg(&w.endpoint)
+        .arg(&endpoint)
         .arg(w.credential("worker-a"))
         .arg(&repo)
         .arg("claude")
@@ -165,6 +166,17 @@ fn cron_prompts_for_an_owned_sortie_and_retains_the_turn_log() {
     }
     let prompt = fs::read_to_string(tree.join("seen")).unwrap();
     assert!(prompt.contains("ws-request-task") && prompt.contains("ws-pickup"));
+    let reads = asked.lock().unwrap().clone();
+    let whole = |head: &&String| {
+        let line = head.lines().next().unwrap_or_default();
+        line.starts_with("GET ") && line.contains("/api/state ") && !head.contains("ac-view: look")
+    };
+    assert!(reads.iter().any(|head| head.contains("ac-view: look")));
+    assert_eq!(
+        reads.iter().find(whole),
+        None,
+        "a wake read the whole workspace"
+    );
     assert_eq!(correction["body"], "updated correction");
     w.apply("continued-read", "worker-a", json!({"operation":"acknowledge","thread":"ws-request-task","comment":"correction","digest":correction["amended"]["digest"]}));
     w.apply("continued-report", "worker-a", json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-pickup","summary":"Applied updated correction","evidence":[{"reference":"correction","observation":"Fixture read the updated correction."}]}));
@@ -355,3 +367,6 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
     assert_eq!(result["held"].as_array().unwrap().len(), 1, "{result}");
     assert_eq!(fs::read_to_string(&held).unwrap(), "keep me");
 }
+
+#[path = "company_pickup_narrow.rs"]
+mod narrow;
