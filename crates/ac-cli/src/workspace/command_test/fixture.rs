@@ -42,6 +42,17 @@ impl Workspace {
         if let Some(mut child) = self.server.take() {
             child.kill().unwrap();
             child.wait().unwrap();
+            self.await_lock_kept_by_unexecuted_children();
+        }
+    }
+    fn await_lock_kept_by_unexecuted_children(&self) {
+        let lock = self.store.join("controller.lock");
+        if lock.exists() {
+            let _ = Command::new("flock")
+                .args(["--wait", "10"])
+                .arg(lock)
+                .arg("true")
+                .status();
         }
     }
     pub(super) fn credential(&self, actor: &str) -> PathBuf {
@@ -214,4 +225,21 @@ pub(super) fn current(
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+}
+
+#[test]
+fn a_stopped_server_leaves_its_store_free_after_its_last_child_lets_go() {
+    let mut w = Workspace::empty();
+    std::fs::create_dir_all(&w.store).unwrap();
+    let path = w.store.join("controller.lock");
+    let child_copy = std::fs::File::create(&path).unwrap();
+    child_copy.lock().unwrap();
+    w.server = Some(Command::new("sleep").arg("60").spawn().unwrap());
+    let child = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        drop(child_copy);
+    });
+    w.stop();
+    std::fs::File::open(&path).unwrap().try_lock().unwrap();
+    child.join().unwrap();
 }
