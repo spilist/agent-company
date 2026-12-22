@@ -183,7 +183,6 @@ fn premortem_follows_report_through_install_wait_delivery_and_assessment() {
     );
 }
 
-/// The narrow connected read judges a paused notice from the other threads, as the full status does.
 fn connected_read_matches_full_status(w: &Workspace) {
     let show = w.show();
     let main = show["main_conversation"].as_str().unwrap();

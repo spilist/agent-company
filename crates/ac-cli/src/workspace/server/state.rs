@@ -383,7 +383,6 @@ pub(super) async fn snapshot(
         (_, Some("stats")) => "stats",
         _ => "full",
     };
-    // A connected conversation's read needs one thread, so it skips the cached board views.
     if kind == "look"
         && let Some(id) = &selection.status
         && let Some(tool) = selection

@@ -73,8 +73,6 @@ fn coordination_reads_are_current_scoped_and_skip_other_comments() {
         .filter(|c| c["thread"] == main)
         .collect();
     assert_eq!(read("evidence", json!({})), json!(expected));
-    // Elapsed time depends on the machine, so this pins the work instead: with another
-    // conversation unreadable, a read that loads its comments, as a whole-store read does, fails.
     let other = w.apply(
         "other",
         "commander",
@@ -136,7 +134,6 @@ fn a_missing_connected_thread_is_named_and_does_not_blame_the_controller() {
     let path = w.directory.path().join("gone.token");
     let server = serve(&w, &path, &other, "read");
     let token = fs::read_to_string(path).unwrap();
-    // The entry refuses to start on an unknown thread, so the thread goes away under it.
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let gone = db
         .execute("DELETE FROM workspace_threads WHERE id=?1", [&other])

@@ -53,8 +53,6 @@ impl Waiting {
     }
 }
 
-/// Which notices are still live depends on `every` thread, so a caller after one conversation
-/// names it in `only` and never passes a shorter list.
 pub(in crate::workspace) fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
