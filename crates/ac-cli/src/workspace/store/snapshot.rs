@@ -14,7 +14,10 @@ use serde_json::Value;
 use std::path::Path;
 
 mod tag;
+mod task_reads;
 use tag::tag;
+use task_reads::Common;
+pub(in crate::workspace) use task_reads::{TaskReads, conditional_snapshot};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::workspace) enum SnapshotKind {
@@ -48,28 +51,7 @@ pub(in crate::workspace) fn snapshot(
         measured(Phase::Open);
         let observed = Observation::read(tx, root)?;
         measured(Phase::Inputs);
-        project(tx, root, selection, observed, measured)
-    })
-}
-pub(in crate::workspace) fn conditional_snapshot(
-    root: &Path,
-    selection: Selection<'_>,
-    view: &str,
-    revision: Option<i64>,
-    matches: impl FnOnce(&str) -> bool,
-) -> Result<(String, Option<View>)> {
-    read(root, |tx| {
-        let observed = Observation::read(tx, root)?;
-        let tag = format!(
-            "\"{}\"",
-            tag(tx, root, view, revision, &observed, &selection)?
-        );
-        let body = if matches(&tag) {
-            None
-        } else {
-            Some(project(tx, root, selection, observed, &mut |_| {})?)
-        };
-        Ok((tag, body))
+        project(tx, root, (selection, None), observed, measured)
     })
 }
 
@@ -103,14 +85,17 @@ fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Resul
 fn project(
     tx: &Connection,
     root: &Path,
-    Selection {
-        session,
-        viewer,
-        task,
-        kind,
-        screen,
-        detail,
-    }: Selection<'_>,
+    (
+        Selection {
+            session,
+            viewer,
+            task,
+            kind,
+            screen,
+            detail,
+        },
+        common,
+    ): (Selection<'_>, Option<&Common>),
     observed: Observation,
     measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
@@ -133,7 +118,10 @@ fn project(
     };
     measured(Phase::Journal);
     let sessions = sessions(tx)?;
-    let every = threads::all(tx)?;
+    let every = match common {
+        Some(common) => common.every.clone(),
+        None => threads::all(tx)?,
+    };
     if let Some(task) = task
         && !every
             .iter()
@@ -262,24 +250,38 @@ fn project(
         }
     };
     measured(Phase::History);
-    let mut delivery = delivery::project(tx, session, &every, detail)?;
+    let made = match common {
+        Some(_) => None,
+        None => Some(delivery::project(tx, None, &every, detail)?),
+    };
+    let whole = made
+        .as_ref()
+        .or(common.map(|common| &common.delivery))
+        .ok_or("Missing delivery projection")?;
+    let mut own = session
+        .map(|session| delivery::of_session(tx, whole, session))
+        .transpose()?;
     let task_brief = if task.is_some() {
-        let complete = delivery::project(tx, None, &every, detail)?;
         Some(brief::project(
             tx,
             &journal,
             possible_answers.clone(),
             session,
-            &complete,
+            whole,
             &every,
             detail,
         )?)
     } else {
         None
     };
-    if task.is_some() {
-        task_view::delivery(&mut delivery, task_threads.as_deref().unwrap());
+    if let (Some(own), Some(ids)) = (own.as_mut(), task_threads.as_deref()) {
+        task_view::delivery(own, ids);
     }
+    let delivery = own.as_ref().unwrap_or(whole);
+    let delays = worker::holdings::blockers(root, &journal);
+    board::stops(
+        tx, &mut goals, &every, &journal, all_asked, delivery, delays,
+    )?;
     measured(Phase::Delivery);
     let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
     board::mark(&mut comments, &frames, &wiki, told, progress);
@@ -304,7 +306,7 @@ fn project(
             questions: &questions,
             comments: &comments,
             wiki: &wiki,
-            delivery: &delivery,
+            delivery,
             comment_facts,
         },
     )?;
@@ -346,15 +348,13 @@ fn project(
     }
     let main_brief = match task_brief {
         Some(brief) => brief,
-        None if screen.is_some() => {
-            brief::screen(tx, possible_answers, session, &delivery, &every, detail)?
-        }
+        None if screen.is_some() => brief::screen(tx, possible_answers, session, whole, detail)?,
         None => brief::project(
             tx,
             &journal,
             possible_answers,
             session,
-            &delivery,
+            whole,
             &every,
             detail,
         )?,
@@ -395,18 +395,7 @@ fn project(
             &stats::asked(tx, &every, all_asked)?,
         ))
     };
-    let seat = {
-        let status = worker::seat::status(root, tx);
-        SeatStatus {
-            automatic_queue: crate::workspace::landing::serial::enabled(),
-            machines: worker::machines::project(root, &journal, &sessions, &status),
-            enabled: status.enabled,
-            skip: status.seat.entries().to_vec(),
-            unknown_skip: worker::machines::unknown_skip(root, &status.seat),
-            version: status.version,
-            reason: status.reason,
-        }
-    };
+    let seat = worker::machines::seat(root, tx, &journal, &sessions);
     let links = match kind {
         SnapshotKind::Look => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
@@ -420,7 +409,12 @@ fn project(
         &main_brief,
         &wip,
         installed.as_ref(),
+        &reviewers,
     );
+    if session.is_none() && task.is_none() {
+        let requests = board::requests(tx, &threads, &questions)?;
+        home.company(&goals, &journal, &seat.machines, requests);
+    }
     if session.is_none() && viewer == Some("commander") {
         let asked_all = conversation::questions(tx, &every, None)?;
         schedule::goal_check::read(
@@ -469,7 +463,7 @@ fn project(
         threads,
         comments,
         wiki,
-        delivery,
+        delivery: own.or(made).ok_or("Missing delivery projection")?,
         drafts: drafts::all(tx, viewer)?,
         conditions,
         own_report_sequence,

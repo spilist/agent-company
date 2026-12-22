@@ -18,9 +18,26 @@ impl super::GoalWork {
         }
         self
     }
+
+    pub(super) fn explain_wait(
+        &mut self,
+        next: super::generated::Next,
+        record: Option<&Task>,
+        records: &HashMap<&str, &Task>,
+    ) -> bool {
+        let prose = record.is_some_and(|task| prose(task, records));
+        self.why = if self.resumes_by.is_some() && !prose {
+            Some(self.standing.clone())
+        } else if next == super::generated::Next::Resume {
+            record.and_then(|task| task.reports.last()?.resume_when.clone())
+        } else {
+            None
+        };
+        prose
+    }
 }
 
-pub(super) fn prose(task: &Task, records: &HashMap<&str, &Task>) -> bool {
+fn prose(task: &Task, records: &HashMap<&str, &Task>) -> bool {
     prerequisites::current_wait(task)
         .is_some_and(|w| w.after.is_empty() && w.outcome == Outcome::Waiting)
         && prerequisites::unheld(task, |id| records.get(id).copied())

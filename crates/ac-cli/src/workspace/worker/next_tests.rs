@@ -145,8 +145,9 @@ fn regression_perf(stale: bool) -> perf::Perf {
         now - 10
     };
     let older = at - 10;
+    let build = r#"{"threads":0,"comments":0,"proposals":0,"wall_us":{},"thread_cpu_us":{},"confirmation":{"pairs":[],"fastest_ratio":10.0,"reproduced":true}}"#;
     let rows = format!(
-        "{{\"rev\":\"a\",\"at\":{older},\"ms\":100.0}}\n{{\"rev\":\"b\",\"at\":{at},\"ms\":1000.0}}\n"
+        "{{\"rev\":\"a\",\"at\":{older},\"ms\":100.0}}\n{{\"rev\":\"b\",\"at\":{at},\"ms\":1000.0,\"build\":{build}}}\n"
     );
     std::fs::write(dir.path().join("evidence/perf-series.jsonl"), rows).unwrap();
     perf::projection(dir.path()).0

@@ -190,30 +190,57 @@ pub fn retry_frozen(overflow: bool, replay: bool) -> bool {
     overflow && !replay
 }
 
-/// Only a measured install can supply recovery evidence.
+/// An open incident closes only when paired reads show the new release clearly faster. A good sample
+/// without that evidence is noted once and leaves it open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SampleAction {
     Skip,
     OpenWork,
     Evidence,
     Recover,
+    Unproven,
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sample_action(configured: bool, active: bool, measured: bool, slow: bool) -> SampleAction {
-    if !measured || (!configured && slow) {
+pub fn sample_action(configured: bool, active: bool, measured: bool, confirmed: bool, slow: bool, improved: bool, noted: bool) -> SampleAction {
+    if !measured {
         SampleAction::Skip
     } else if active {
         if slow {
-            SampleAction::Evidence
-        } else {
+            if confirmed && configured {
+                SampleAction::Evidence
+            } else {
+                SampleAction::Skip
+            }
+        } else if improved {
             SampleAction::Recover
+        } else if configured && !noted {
+            SampleAction::Unproven
+        } else {
+            SampleAction::Skip
         }
-    } else if slow {
+    } else if (confirmed && slow) && configured {
         SampleAction::OpenWork
     } else {
         SampleAction::Skip
+    }
+}
+
+/// A budget state is unknown (0), healthy (1), warning (2) or abnormal (3).
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn budget_step(level: u64, valid: bool, over: bool, warning: bool, healthy: bool) -> u64 {
+    if !valid {
+        level
+    } else if over {
+        3
+    } else if healthy {
+        1
+    } else if warning && !(level == 3) {
+        2
+    } else {
+        level
     }
 }
 
@@ -506,6 +533,7 @@ impl crate::test_lean::Case for SampleAction {
             "OpenWork" => Self::OpenWork,
             "Evidence" => Self::Evidence,
             "Recover" => Self::Recover,
+            "Unproven" => Self::Unproven,
             other => panic!("{other}"),
         }
     }
@@ -515,6 +543,7 @@ impl crate::test_lean::Case for SampleAction {
             Self::OpenWork => serde_json::json!(["OpenWork"]),
             Self::Evidence => serde_json::json!(["Evidence"]),
             Self::Recover => serde_json::json!(["Recover"]),
+            Self::Unproven => serde_json::json!(["Unproven"]),
         }
     }
 }
@@ -635,7 +664,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "sample_start" => sample_start(Case::read(&args[0])).show(),
         "retry_full" => retry_full(Case::read(&args[0])).show(),
         "retry_frozen" => retry_frozen(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "budget_step" => budget_step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
         "default_settle_seconds" => default_settle_seconds().show(),

@@ -35,7 +35,7 @@ fn serve_with(body: impl Fn(usize) -> Vec<u8> + Send + 'static) -> u16 {
             let Ok(mut stream) = stream else { continue };
             let mut seen = Vec::new();
             let mut byte = [0u8; 1];
-            while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
+            while !seen.ends_with(b"\r\n\r\n") && stream.read_exact(&mut byte).is_ok() {
                 seen.push(byte[0]);
             }
             let body = body(n);

@@ -64,7 +64,6 @@ pub struct HomeBlock {
     pub task: String,
     pub title: String,
     pub thread: Option<String>,
-    /// `on_hold`, `queued` or `waiting`.
     pub state: &'static str,
     pub reason: String,
     pub who: Option<String>,
@@ -95,6 +94,8 @@ pub struct HomeStalled {
     pub conditions_attention: u64,
     pub conditions_unknown: u64,
     pub conditions_board: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attention: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -113,6 +114,56 @@ pub struct Home {
     pub blocked: Vec<HomeBlock>,
     pub stalled: HomeStalled,
     pub installed: Option<HomeInstalled>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub machines: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<String>,
+    pub requests_more: usize,
+}
+
+impl Home {
+    pub(crate) fn company(
+        &mut self,
+        goals: &[Goal],
+        journal: &crate::journal::Journal,
+        machines: &[crate::workspace::worker::machines::Machine],
+        mut requests: Vec<String>,
+    ) {
+        let linux = journal.tasks.iter().filter(|t| {
+            let rev = t.requirements();
+            t.state.phase == Phase::Ready
+                && crate::workspace::worker::seat_policy::requires_linux(
+                    &serde_json::json!({"title":rev.title,"requirements":rev.requirements}),
+                )
+        });
+        let linux = linux.count();
+        let unplaced = goals
+            .iter()
+            .flat_map(|g| &g.work)
+            .filter(|w| w.phase == Phase::Running)
+            .filter(|w| !machines.iter().any(|m| m.names(&w.task)))
+            .count();
+        self.machines = machines.iter().map(|m| m.activity(linux)).collect();
+        if unplaced > 0 {
+            let tasks = if unplaced == 1 {
+                "task has"
+            } else {
+                "tasks have"
+            };
+            self.machines
+                .push(format!("{unplaced} running {tasks} no recorded machine"));
+        }
+        self.requests_more = requests.len().saturating_sub(12);
+        requests.truncate(12);
+        self.requests = requests;
+    }
+}
+
+fn shortened(reason: &str) -> String {
+    match reason.char_indices().nth(180) {
+        Some((cut, _)) => format!("{}…", reason[..cut].trim_end()),
+        None => reason.to_owned(),
+    }
 }
 
 fn result(mission: &str, last: &super::PulseResult) -> HomeResult {
@@ -136,21 +187,13 @@ pub fn home(
     brief: &Brief,
     wip: &Wip,
     installed: Option<&Installed>,
+    reviewers: &std::collections::HashMap<String, String>,
 ) -> Home {
-    let task_thread: std::collections::HashMap<&str, &str> = threads
+    let task_thread: std::collections::HashMap<&str, _> = threads
         .iter()
         .filter_map(|view| match &view.thread.target {
             crate::workspace::types::Target::Task { id } if id == &view.thread.id => {
-                Some((id.as_str(), view.thread.id.as_str()))
-            }
-            _ => None,
-        })
-        .collect();
-    let task_session: std::collections::HashMap<&str, &str> = threads
-        .iter()
-        .filter_map(|view| match &view.thread.target {
-            crate::workspace::types::Target::Task { id } if id == &view.thread.id => {
-                Some((id.as_str(), view.thread.session.as_deref()?))
+                Some((id.as_str(), &view.thread))
             }
             _ => None,
         })
@@ -211,47 +254,46 @@ pub fn home(
                     _ => working += 1,
                 }
             }
-            let gate_failed = work.phase == Phase::Reported
-                && (work.standing.starts_with("Gate failed ·")
-                    || work.standing.starts_with("Gate not run ·")
-                    || work.standing.starts_with("Queue blocked ·"));
-            if work.undecided
-                || work.resumes_by == Some(By::Member)
-                || !(work.held || work.queued || work.phase == Phase::Waiting || gate_failed)
-            {
+            if work.undecided || work.resumes_by == Some(By::Member) {
                 continue;
             }
-            let turn = turns.get(work.task.as_str());
-            let state = if gate_failed {
-                if work.standing.starts_with("Queue blocked") {
-                    "queue_blocked"
-                } else {
-                    "verify_failed"
-                }
-            } else if work.held {
+            let reported = work.phase == Phase::Reported;
+            let starts = |prefix: &str| reported && work.standing.starts_with(prefix);
+            let mut reason = work.why.as_deref().unwrap_or(&work.standing);
+            let state = if starts("Gate failed ·") || starts("Gate not run ·") {
+                "verify_failed"
+            } else if starts("Queue blocked ·") || starts("Not in the landing queue ·") {
+                "queue_blocked"
+            } else if work.held || work.start.is_some() {
                 "on_hold"
             } else if work.queued {
                 "queued"
-            } else {
+            } else if work.phase == Phase::Waiting {
                 "waiting"
+            } else if reported && !reviewers.contains_key(&work.task) {
+                reason = super::stops::NO_REVIEWER;
+                "waiting"
+            } else if let Some(unread) = reason.strip_prefix(super::stops::UNKNOWN) {
+                reason = unread;
+                "unknown"
+            } else if work.why.is_some() {
+                "stopped"
+            } else {
+                continue;
             };
-            // Rows beyond the four pulse turns still name a holder when a record does: a queued
-            // publication or held report awaits its judge, and a waiting task its conversation's
-            // worker. Held ready work has no named holder and reads as waiting for a worker.
-            let fallback = match state {
-                "waiting" => work.resumer.clone().unwrap_or_else(|| {
-                    task_session
-                        .get(work.task.as_str())
-                        .map(|s| (*s).to_owned())
-                }),
-                "queued" => Some(work.judge.clone()),
-                "on_hold" if work.phase == Phase::Reported => Some(work.judge.clone()),
-                "verify_failed" | "queue_blocked" => Some(work.judge.clone()),
-                _ => None,
+            let turn = turns.get(work.task.as_str());
+            let thread = task_thread.get(work.task.as_str());
+            let holder = match work.phase {
+                Phase::Reported => reviewers.get(&work.task).cloned(),
+                Phase::Ready => None,
+                _ => work
+                    .resumer
+                    .clone()
+                    .unwrap_or_else(|| thread.and_then(|t| t.session.clone())),
             };
             let who = turn
                 .and_then(|t| t.who.clone())
-                .or(fallback)
+                .or(holder)
                 .filter(|w| !w.is_empty());
             let main = turn.map_or_else(
                 || {
@@ -267,13 +309,9 @@ pub fn home(
                 title: work.title.clone(),
                 thread: turn
                     .and_then(|t| t.thread.clone())
-                    .or_else(|| task_thread.get(work.task.as_str()).map(|s| (*s).to_owned())),
+                    .or_else(|| thread.map(|t| t.id.clone())),
                 state,
-                reason: if gate_failed || work.resumes_by.is_some() {
-                    work.standing.clone()
-                } else {
-                    String::new()
-                },
+                reason: shortened(reason),
                 who,
                 main,
                 former: turn.is_some_and(|t| t.former),
@@ -369,11 +407,20 @@ pub fn home(
             conditions_attention: attention,
             conditions_unknown: unknown,
             conditions_board,
+            attention: conditions
+                .iter()
+                .filter(|c| c.level == Level::Attention)
+                .take(3)
+                .map(|c| format!("{} · {}", c.subject, c.summary))
+                .collect(),
         },
         installed: installed.map(|i| HomeInstalled {
             rev: i.rev.clone(),
             confirmed: i.confirmed,
         }),
+        machines: vec![],
+        requests: vec![],
+        requests_more: 0,
     }
 }
 

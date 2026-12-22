@@ -142,6 +142,8 @@ pub(super) struct Work {
 
 #[derive(Clone, Default)]
 pub(super) struct Records {
+    pub running: Vec<String>,
+    pub unmatched: Vec<String>,
     pub last: Option<Work>,
     pub test: Option<Work>,
     pub automatic_work: bool,
@@ -207,6 +209,28 @@ pub(super) fn collect(
     let starts = confirmed(root);
     let mut out = History::new();
     let engines: HashMap<_, _> = sessions.iter().map(|s| (&s.id, &s.engine)).collect();
+    for task in &journal.tasks {
+        if task.state.phase == crate::journal::generated::Phase::Running
+            && let Some(sortie) = task
+                .sorties
+                .iter()
+                .find(|s| Some(&s.id) == task.current_sortie.as_ref())
+            && let Some(run) = runs.get(&(sortie.owner.clone(), task.id.clone()))
+            && (run.host == here || peers.contains_key(&run.host))
+        {
+            let row = out
+                .entry((run.host.clone(), run.agent.clone()))
+                .or_default();
+            let matched =
+                !conflicts.contains(&run.session) && engines.get(&run.session) == Some(&&run.agent);
+            let tasks = if matched {
+                &mut row.running
+            } else {
+                &mut row.unmatched
+            };
+            tasks.push(task.id.clone());
+        }
+    }
     let mut reports = journal
         .tasks
         .iter()

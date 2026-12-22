@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
+mod activity;
 mod credit;
 mod facts;
 mod lane;
@@ -33,7 +34,8 @@ use own::step;
 pub(crate) mod limits;
 pub(super) mod network;
 mod settings;
-pub(crate) use settings::{settings, unknown_skip};
+use settings::readings;
+pub(crate) use settings::{seat, settings};
 pub(super) mod peer;
 pub(super) mod pull;
 pub(super) use history::registered;
@@ -259,6 +261,8 @@ fn load<T: serde::de::DeserializeOwned>(root: &Path, file: &str) -> Option<T> {
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Machine {
+    #[serde(skip)]
+    peer_state: Option<&'static str>,
     host: String,
     local: bool,
     checked_at: Option<u64>,
@@ -278,6 +282,10 @@ struct Observed {
 
 #[derive(Debug, Serialize)]
 struct Agent {
+    #[serde(skip)]
+    running: Vec<String>,
+    #[serde(skip)]
+    unmatched: Vec<String>,
     name: &'static str,
     label: &'static str,
     profile: Option<Profile>,
@@ -291,32 +299,6 @@ struct Agent {
     pickup: rules::Pickup,
     last: Option<history::Work>,
     test: Option<history::Work>,
-}
-
-fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
-    let local = load::<(Survey, Vec<String>)>(root, LOCAL);
-    let mut remote = BTreeMap::new();
-    if let Some((here, peers)) = &local {
-        for name in peers {
-            if !name.is_empty() && name != &here.host {
-                remote.insert(name.clone(), None);
-            }
-        }
-    }
-    let here = local
-        .as_ref()
-        .map_or("This machine", |(s, _)| s.host.as_str());
-    let imported: BTreeMap<String, serde_json::Value> = load(root, PEERS).unwrap_or_default();
-    for (name, raw) in imported {
-        if name.is_empty() || name == here {
-            continue;
-        }
-        let survey = serde_json::from_value::<Survey>(raw)
-            .ok()
-            .filter(|s| s.host == name);
-        remote.insert(name, survey);
-    }
-    (local.map(|v| v.0), remote)
 }
 
 pub(crate) fn tag(root: &Path) -> String {
@@ -338,6 +320,7 @@ pub(crate) fn tag(root: &Path) -> String {
                         )
                     })
                     .collect::<Vec<_>>(),
+                s.overloaded(time),
                 s.machine
                     .as_ref()
                     .is_some_and(|m| rules::reading_fresh(m.observed_at, time, None)),
@@ -350,6 +333,10 @@ pub(crate) fn tag(root: &Path) -> String {
         .collect();
     storage::digest(
         &serde_json::to_vec(&(
+            remote
+                .keys()
+                .map(|host| settings::peer_state(root, host, time))
+                .collect::<Vec<_>>(),
             local,
             remote,
             validity,
@@ -357,8 +344,9 @@ pub(crate) fn tag(root: &Path) -> String {
             history::inputs(root),
             // A board names start holds and the seat's reason; every claim and release
             // changes the slot record, and a start writes its worker record.
-            super::holdings::tag(),
+            super::holdings::tag(root),
             seat::read_state(root, "reason"),
+            seat::read_state(root, "failing"),
         ))
         .unwrap_or_default(),
     )
@@ -430,6 +418,8 @@ pub(crate) fn project(
                         records.automatic_test,
                     );
                     Agent {
+                        running: records.running,
+                        unmatched: records.unmatched,
                         name,
                         label: spec.label,
                         profile: read.filter(|_| fresh).map(|r| r.profile),
@@ -445,6 +435,11 @@ pub(crate) fn project(
                 .collect();
             let members = members::views(journal, survey.as_ref(), fresh, time);
             Machine {
+                peer_state: if local {
+                    None
+                } else {
+                    settings::peer_state(root, &host, time)
+                },
                 host,
                 local,
                 checked_at,
@@ -457,5 +452,7 @@ pub(crate) fn project(
         .collect()
 }
 
+#[cfg(test)]
+mod readings_test;
 #[cfg(test)]
 mod tests;

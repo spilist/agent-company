@@ -18,6 +18,11 @@ pub fn among<'a>(tasks: &'a [Task]) -> impl Fn(&str) -> Option<&'a Task> {
     |id| tasks.iter().find(|t| t.id == id)
 }
 
+pub fn decoded(tasks: &[serde_json::Value]) -> Vec<Task> {
+    let read = |t: &serde_json::Value| serde_json::from_value(t.clone()).ok();
+    tasks.iter().filter_map(read).collect()
+}
+
 pub fn named(db: &rusqlite::Connection, task: &Task) -> Result<Vec<Task>> {
     let ids: Vec<&str> = holds(task)
         .flat_map(|w| &w.after)

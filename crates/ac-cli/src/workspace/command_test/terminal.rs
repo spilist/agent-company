@@ -41,7 +41,13 @@ impl Fake {
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                         let mut request = Vec::new();
                         let mut chunk = [0; 4096];
-                        while let Ok(n) = stream.read(&mut chunk) {
+                        loop {
+                            let n = match stream.read(&mut chunk) {
+                                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {
+                                    continue;
+                                }
+                                read => read.unwrap_or(0),
+                            };
                             if n == 0 {
                                 break;
                             }
@@ -422,9 +428,7 @@ fn terminals_list_every_overlord_host_and_a_silent_one_holds_back_no_other() {
     );
     for (listener, _, _) in &silent {
         let (mut peer, _) = listener.accept().unwrap();
-        let mut head = [0u8; 2048];
-        let read = peer.read(&mut head).unwrap();
-        let head = String::from_utf8_lossy(&head[..read]).to_ascii_lowercase();
+        let (head, _) = super::delivery::whole_request(&mut peer).unwrap();
         assert!(head.starts_with("get /api/sessions?watcher=1 "), "{head}");
         assert!(
             !head.contains("authorization") && !head.contains(commander.trim()),

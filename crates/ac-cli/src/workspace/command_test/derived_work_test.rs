@@ -84,7 +84,9 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     );
     // A sibling of the same goal made from another conversation is not this conversation's work.
     let other = w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"A separate investigation."}))["result"]["thread"].as_str().unwrap().to_owned();
+    assert!(flagged(&w, &other));
     let sibling = made(&w, "sibling", (&other, &mission), "Separate investigation");
+    assert!(!flagged(&w, &other));
     let before = derived(&read_as(&w, "worker-c", &main));
     assert_eq!(before.len(), 2, "{before:?}");
     assert!(before.iter().all(|r| r["task"] != sibling));
@@ -252,4 +254,27 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     // the participant's own correction of its message.
     assert_eq!(messages(&w, &main), spoken);
     assert_eq!(here(&w), pending);
+}
+
+fn flagged(w: &Workspace, thread: &str) -> bool {
+    let home = &w.show()["home"];
+    let requests = home["requests"].as_array();
+    requests.is_some_and(|rows| rows.contains(&json!(thread)))
+}
+
+#[test]
+fn an_edited_request_with_no_new_comment_returns_to_the_threads_to_check() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let other = w.apply("request","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"Show why work stalls."}))["result"]["thread"].as_str().unwrap().to_owned();
+    assert!(flagged(&w, &other), "unworked request");
+    made(&w, "first", (&other, &mission), "Show why work stalls");
+    assert!(!flagged(&w, &other), "worked request");
+    let before = messages(&w, &other);
+    w.apply("edit","commander",json!({"operation":"amend","thread":other,"comment":"request","body":"Show why work stalls and who is idle."}));
+    assert_eq!(messages(&w, &other), before);
+    assert!(flagged(&w, &other), "edited after the work");
+    made(&w, "second", (&other, &mission), "Show who is idle");
+    assert!(!flagged(&w, &other), "re-read after the edit");
 }

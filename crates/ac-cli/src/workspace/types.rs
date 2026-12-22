@@ -383,6 +383,8 @@ pub struct SeatStatus {
     pub unknown_skip: Vec<String>,
     pub version: u64,
     pub reason: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub failing: bool,
 }
 
 /// The open-goal WIP limit and how many goals are now open.
@@ -428,7 +430,6 @@ pub struct View {
     pub waiting: Vec<super::board::Wait>,
     pub interpretations: Vec<serde_json::Value>,
     pub threads: Vec<super::board::ThreadView>,
-    /// Each mission as a goal, closed once all of its work is finished.
     pub goals: Vec<super::board::Goal>,
     /// The whiteboards of level 0 and which conversation is on which.
     pub boards: super::board::Boards,

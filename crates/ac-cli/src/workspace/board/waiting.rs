@@ -243,6 +243,14 @@ pub(in crate::workspace) fn queue_steps(
             row.standing = format!("Queue blocked · {reason}");
             continue;
         }
+        if enabled && !eligible && !row.undecided && (pass || report.gate.is_none()) {
+            let missing = if pass {
+                "valid queue request"
+            } else {
+                "passing check"
+            };
+            row.standing = format!("Not in the landing queue · the report has no {missing}");
+        }
         let base = check["base"].as_str().filter(|s| landing::oid(s));
         if let (Some(hints), Some(status)) = (evidence.as_deref_mut(), status.as_deref()) {
             let mut hint = serde_json::json!({"status":status});
@@ -385,13 +393,7 @@ pub fn pulse(
                 turn,
                 work.phase,
             );
-            work.why = (next == generated::Next::Resume)
-                .then(|| record.and_then(|task| task.reports.last()?.resume_when.clone()))
-                .flatten();
-            let prose = record.is_some_and(|task| super::resumer::prose(task, &records));
-            if work.resumes_by.is_some() && !prose {
-                work.why = Some(work.standing.clone());
-            }
+            let prose = work.explain_wait(next, record.copied(), &records);
             if turn == Turn::None {
                 continue;
             }
@@ -418,10 +420,7 @@ pub fn pulse(
                 who,
                 next,
                 step: if unavailable {
-                    Some(
-                        "Waiting for a designated reviewer with current assessment authority"
-                            .into(),
-                    )
+                    Some(super::stops::NO_REVIEWER.into())
                 } else {
                     work.step().filter(|_| !prose).map(str::to_owned)
                 },
