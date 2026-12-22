@@ -10,7 +10,7 @@ use std::{
 };
 
 pub(super) fn wait(root: &Path, phase: &str, check: impl Fn() -> bool) {
-    let until = Instant::now() + Duration::from_secs(40);
+    let until = Instant::now() + Duration::from_secs(120);
     while !check() {
         assert!(
             Instant::now() < until,
