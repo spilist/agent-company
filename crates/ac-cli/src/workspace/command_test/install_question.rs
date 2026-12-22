@@ -25,7 +25,7 @@ fn main_install_decision_keeps_write_time_authorship_and_the_commanders_question
         q
     };
     w.apply("own", "worker-a", install("worker-a"));
-    let shown = found(&w.show(), "questions", "id", "own")["rule_changes"].to_string();
+    let shown = found(&w.show(), "questions", "id", "own")["rule_changes_html"].to_string();
     assert!(
         shown.contains("No rule comparison for this install"),
         "{shown}"

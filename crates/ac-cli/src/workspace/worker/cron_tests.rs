@@ -61,6 +61,7 @@ fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
         handoff: format!("h-{id}"),
         fresh: false,
         unread: vec![],
+        report: None,
     });
     let turn = |stopped| {
         prompt(&Turn {

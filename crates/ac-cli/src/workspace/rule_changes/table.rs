@@ -156,7 +156,11 @@ impl Section<'_> {
         let more = (more > 0).then(|| format!("※ 여기에 못 넣은 규칙 {more}개 더"));
         let files = self.generated.len();
         let files = (files > 0).then(|| format!("※ 표에서 비교하지 않은 생성 파일 {files}개"));
-        let parts: Vec<String> = [table, more, files].into_iter().flatten().collect();
+        let results = |change: &Change| change.kind == Kind::ResultsChanged;
+        let quiet = self.compared > 0 && !self.changes.iter().any(results);
+        let compared = self.compared;
+        let quiet = quiet.then(|| format!("※ 비교한 규칙 {compared}개에서 바뀐 결과 없음"));
+        let parts: Vec<String> = [quiet, table, more, files].into_iter().flatten().collect();
         format!("{}\n", parts.join("\n\n"))
     }
 

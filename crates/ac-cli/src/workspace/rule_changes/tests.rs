@@ -1,5 +1,5 @@
 use super::{
-    super::rule_decision::{TABLE_HEADER, WHOLE_TABLE, fits_phone},
+    super::rule_decision::{WHOLE_TABLE, fits_phone},
     *,
 };
 use serde_json::json;
@@ -364,30 +364,41 @@ fn markdown_in_a_sample_stays_text() {
 }
 
 #[test]
-fn a_change_too_large_for_the_phone_still_shows_rows_and_keeps_the_whole_table() {
-    let rules = |odd: bool| -> Vec<Value> {
-        (0..30)
-            .map(|at| {
-                grid(&format!("journal::rule_{at}"), 2, |row| {
-                    (row % 2 == 0) == odd
-                })
-            })
-            .chain((0..30).map(|at| grid(&format!("journal::gone_{at}_{odd}"), 1, |_| true)))
+fn notices_that_overflow_the_phone_give_a_short_form_that_keeps_the_compared_count() {
+    let kept: Vec<Value> = (0..407)
+        .map(|at| grid(&format!("journal::same_{at}"), 1, |_| true))
+        .collect();
+    let added = |side: &str| -> Vec<Value> {
+        (0..40)
+            .map(|at| grid(&format!("journal::{side}_rule_number_{at}"), 1, |_| true))
+            .chain(kept.clone())
             .collect()
     };
-    let generated: Vec<String> = (0..30).map(|at| format!("a/generated/{at}.rs")).collect();
-    let generated: Vec<&str> = generated.iter().map(String::as_str).collect();
+    let long = format!("Command{} \"{}\" → \"b\"", "Descriptions", "a".repeat(2000));
     let text = table::changed(
-        &sampled(&rules(false)),
-        &sampled(&rules(true)),
-        &generated,
-        &[],
+        &sampled(&added("gone")),
+        &sampled(&added("new")),
+        &["a/generated.rs"],
+        &[long],
     )
     .unwrap();
-    let (phone, whole) = text.split_once(WHOLE_TABLE).expect(&text);
-    assert!(fits_phone(phone), "{phone}");
-    assert!(phone.contains(TABLE_HEADER), "{phone}");
-    assert!(phone.contains("개"), "{phone}");
-    assert!(whole.matches("\n| ").count() >= 30, "{whole}");
-    assert!(whole.contains("gone\\_29\\_true"), "{whole}");
+    let (short, whole) = text.split_once(WHOLE_TABLE).expect(&text);
+    assert!(fits_phone(short), "{short}");
+    let fact = short
+        .find("비교한 규칙 407개에서 바뀐 결과 없음")
+        .expect(short);
+    assert!(
+        fact < short.find("비교하지 않은 생성 파일 1개").unwrap(),
+        "{short}"
+    );
+    assert!(short.contains("규칙 80개 더"), "{short}");
+    assert!(whole.contains("CommandDescriptions"), "{whole}");
+}
+
+#[test]
+fn a_long_generated_constant_is_named_without_its_value() {
+    let value = "a".repeat(200);
+    let diff =
+        format!("-const COMMANDS: &str = \"{value}\";\n+const COMMANDS: &str = \"{value}b\";\n");
+    assert_eq!(constants(&diff), ["COMMANDS(긴 값 생략)"]);
 }

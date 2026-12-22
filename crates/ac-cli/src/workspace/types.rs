@@ -1,6 +1,6 @@
 pub use super::generated::{Capability, Command};
 
-mod question;
+pub(crate) mod question;
 use crate::journal::{Journal, Source};
 use serde::{Deserialize, Serialize};
 
@@ -229,8 +229,8 @@ pub struct QuestionView {
     pub body_html: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds_html: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub rule_changes_html: String,
+    #[serde(flatten)]
+    pub rules: question::RuleView,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub evidence_present: bool,
 }

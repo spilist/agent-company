@@ -13,6 +13,7 @@ mod words;
 type Result<T> = std::result::Result<T, String>;
 type Samples = BTreeMap<String, Box<RawValue>>;
 
+const LONG_VALUE: usize = 80;
 const SHARED: &str = "crates/ac-cli/spec";
 const SUITES: &[(&str, &str)] = &[
     ("crates/ac-cli/src/company/spec", "companyspec"),
@@ -62,8 +63,10 @@ pub(super) fn evidence(repo: &Path, base: &str, commit: &str) -> super::Result<V
         _ => constants(&git(&repo, &diff)?),
     };
     let table = table::changed(&before, &after, &generated, &constants)?;
+    let commit = git(&repo, &["rev-parse", &format!("{commit}^{{commit}}")])?;
+    let commit = commit.trim();
     Ok(json!({
-        "reference": format!("ac:rule-changes:{base}:{head}"),
+        "reference": format!("ac:rule-changes:{base}:{head}:{commit}"),
         "observation": table,
     }))
 }
@@ -111,6 +114,9 @@ fn constants(diff: &str) -> Vec<String> {
         .into_values()
         .filter_map(
             |(name, [was, now])| match (was.as_slice(), now.as_slice()) {
+                ([was], [now]) if was != now && was.len().max(now.len()) > LONG_VALUE => {
+                    Some(format!("{name}(긴 값 생략)"))
+                }
                 ([was], [now]) if was != now => Some(format!("{name} {was} → {now}")),
                 _ => None,
             },

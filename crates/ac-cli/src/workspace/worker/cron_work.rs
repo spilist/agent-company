@@ -109,6 +109,7 @@ pub(super) struct Stopped {
     pub(super) handoff: String,
     pub(super) fresh: bool,
     pub(super) unread: Vec<String>,
+    pub(super) report: Option<String>,
 }
 
 const OFFERS: usize = 3;
@@ -132,16 +133,30 @@ pub(super) fn unoffered(state: &Path, stopped: Vec<Stopped>) -> Vec<Stopped> {
         .collect()
 }
 
-pub(super) fn offered(state: &Path, handed: Option<&Stopped>, ended: &Result<Ended>) -> Result<()> {
+pub(super) fn offered(
+    state: &Path,
+    handed: Option<&Stopped>,
+    ended: &Result<Ended>,
+    after: Option<&Value>,
+) -> Result<()> {
+    let answered = handed.is_some_and(|handed| {
+        let tasks = after.and_then(|board| board["journal"]["tasks"].as_array());
+        let now = tasks.and_then(|tasks| tasks.iter().find(|t| t["id"] == handed.task.as_str()));
+        now.is_some_and(|now| now["latest_report"].as_str() != handed.report.as_deref())
+    });
     if let (Some(handed), Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled)) = (handed, ended)
         && !handed.unread.is_empty()
     {
         let path = offered_path(state, &handed.task);
         let seen = std::fs::read_to_string(&path).unwrap_or_default();
-        let kept = handed
-            .unread
-            .iter()
-            .flat_map(|id| std::iter::repeat_n(id.as_str(), (times(&seen, id) + 1).min(OFFERS)));
+        let kept = handed.unread.iter().flat_map(|id| {
+            let next = if answered {
+                OFFERS
+            } else {
+                times(&seen, id) + 1
+            };
+            std::iter::repeat_n(id.as_str(), next.min(OFFERS))
+        });
         std::fs::write(path, kept.collect::<Vec<_>>().join("\n"))?;
     }
     Ok(())
@@ -189,6 +204,7 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
                 handoff: super::super::report_commit::handoff_branch(actor, id),
                 fresh: fresh(&taken["recorded_at"], time::OffsetDateTime::now_utc()),
                 unread,
+                report: task["latest_report"].as_str().map(str::to_owned),
             })
         })
         .collect()
@@ -296,11 +312,12 @@ mod tests {
             handoff: "h".into(),
             fresh: false,
             unread: unread.iter().map(|id| (*id).into()).collect(),
+            report: Some("before".into()),
         };
         let left = |unread: &[&str]| unoffered(state.path(), vec![waiting(unread)]).len();
         for ended in [Ended::Exit(Some(0)), Ended::Wall, Ended::Stalled] {
             assert_eq!(left(&["m1"]), 1, "offered again while unacknowledged");
-            offered(state.path(), Some(&waiting(&["m1"])), &Ok(ended)).unwrap();
+            offered(state.path(), Some(&waiting(&["m1"])), &Ok(ended), None).unwrap();
         }
         assert_eq!(
             left(&["m1"]),
@@ -308,6 +325,16 @@ mod tests {
             "the bound stops a message nobody acknowledges"
         );
         assert_eq!(left(&["m1", "m2"]), 1);
+        let rewaited = json!({"journal": {"tasks": [{"id": "w", "latest_report": "after"}]}});
+        let ended = Ok(Ended::Exit(Some(0)));
+        offered(
+            state.path(),
+            Some(&waiting(&["m2"])),
+            &ended,
+            Some(&rewaited),
+        )
+        .unwrap();
+        assert_eq!(left(&["m2"]), 0, "a turn that posted a new wait handled it");
     }
 
     #[test]

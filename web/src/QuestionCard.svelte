@@ -50,6 +50,8 @@
       message.scrollIntoView({ block: 'start' });
     });
   });
+  let table = $state(''), tableFailed = $state(false);
+  function fetchTable() { if (table) return; tableFailed = false; loadEvidence(`${question.id}/table`).then(html => { table = html; }).catch(() => { tableFailed = true; }); }
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
@@ -108,7 +110,7 @@
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
   <DecisionSubject {root} {data} {question} />
-  {#if question.rule_changes_html}<section class="rule-changes" aria-label="Changed rule rows">{#if question.rule_changes_html.includes('<table')}<h3>Rule changes reported by the worker</h3>{/if}<div class="rule-changes-html">{@html question.rule_changes_html}</div></section>{/if}
+  {#if question.rule_changes_html}<section class="rule-changes" aria-label="Changed rule rows">{#if question.rule_changes_html.includes('<table')}<h3>Rule changes reported by the worker</h3>{/if}<div class="rule-changes-html">{@html question.rule_changes_html}{#if question.rule_table}<details ontoggle={event => { if (event.currentTarget.open) fetchTable(); }}><summary>Whole table</summary>{#if tableFailed}<Notice id="question-evidence-unavailable" class="muted">Evidence unavailable. <button type="button" onclick={fetchTable}>Retry</button></Notice>{:else}{@html table}{/if}</details>{/if}</div></section>{/if}
   {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}

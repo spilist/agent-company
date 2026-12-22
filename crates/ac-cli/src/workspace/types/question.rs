@@ -40,3 +40,11 @@ impl Question {
         }
     }
 }
+
+#[derive(Debug, serde::Serialize)]
+pub struct RuleView {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub rule_changes_html: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rule_table: bool,
+}

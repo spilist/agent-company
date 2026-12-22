@@ -59,6 +59,13 @@ fn wrapped(text: &str, column: usize) -> usize {
     lines
 }
 
+pub(super) fn split_rule_changes(text: &str) -> (&str, Option<&str>) {
+    match text.split_once(WHOLE_TABLE) {
+        Some((short, whole)) => (short, Some(whole)),
+        None => (text, None),
+    }
+}
+
 fn missing(what: &str) -> String {
     format!("No rule comparison for this install: {what}.")
 }
@@ -122,6 +129,11 @@ fn bound(task: &Value, check: Option<&Value>, head: &str) -> String {
     let (Some((pair, table)), None) = (rows.next(), rows.next()) else {
         return missing("the latest report does not carry one `ac:rule-changes` row");
     };
+    let mut pair = pair.split(':');
+    let (was, now, made) = (pair.next(), pair.next(), pair.next());
+    if made.is_none() || made != report["commit"].as_str() {
+        return missing("the `ac:rule-changes` row does not name the report's commit");
+    }
     if table.trim() == NO_RULES {
         return String::new();
     }
@@ -133,9 +145,9 @@ fn bound(task: &Value, check: Option<&Value>, head: &str) -> String {
         return missing("the report's `ac:rule-changes` row is not a phone-size table");
     }
     let base = check["base"].as_str().unwrap_or_default();
-    match pair.split_once(':') {
-        Some((was, now)) if was == base && now == head => table.to_owned(),
-        Some((was, _)) if valid_commit(was) && valid_commit(base) && was != base => format!(
+    match (was, now) {
+        (Some(was), Some(now)) if was == base && now == head => table.to_owned(),
+        (Some(was), Some(_)) if valid_commit(was) && valid_commit(base) && was != base => format!(
             "Compared on base `{}`; this install is on base `{}`, so rules changed on main between them are not shown.\n\n{table}",
             &was[..8],
             &base[..8]
@@ -154,10 +166,11 @@ mod tests {
         let base = "b".repeat(40);
         let check = json!({"head":head,"base":base,"ready":false});
         let table = include_str!("../../../../web/tests/fixtures/judge-rule-changes.txt");
-        let evidence =
-            json!({"reference":format!("ac:rule-changes:{base}:{head}"),"observation":table});
+        let commit = "d".repeat(40);
+        let evidence = json!({"reference":format!("ac:rule-changes:{base}:{head}:{commit}"),
+            "observation":table});
         let mut task = json!({"state":{"phase":"reported"},"latest_report":"r",
-            "reports":[{"id":"r","outcome":"delivered","evidence":[evidence]}]});
+            "reports":[{"id":"r","outcome":"delivered","commit":commit,"evidence":[evidence]}]});
         assert_eq!(bound(&task, Some(&check), &head), table);
         let says = |shown: String, what: &str| {
             assert!(shown.starts_with("No rule comparison"), "{shown}");
@@ -175,6 +188,12 @@ mod tests {
         let set = |task: &mut Value, text: &str| {
             task["reports"][0]["evidence"][0]["observation"] = json!(text);
         };
+        let mut carried = task.clone();
+        carried["reports"][0]["commit"] = json!("e".repeat(40));
+        for text in [NO_RULES, table] {
+            set(&mut carried, text);
+            says(bound(&carried, Some(&check), &head), "report's commit");
+        }
         set(&mut task, &format!("{NO_RULES}\n"));
         assert_eq!(bound(&task, None, &head), "");
         let unchanged = "※ 비교한 규칙 3개에서 바뀐 결과 없음\n";

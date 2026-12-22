@@ -345,15 +345,15 @@ pub(super) fn tick(
         ),
     );
     guard.take();
-    let offered = super::cron_work::offered(state, handed, &ended);
     let limit = match &ended {
         Ok(Ended::Exit(Some(0))) => None,
         _ => super::cron_limit::record(state, cli, &log),
     };
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = crate::workspace::next_work::cron_call(endpoint, &key)
-        .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
+    let after = crate::workspace::next_work::cron_call(endpoint, &key);
+    let offered = super::cron_work::offered(state, handed, &ended, after.as_ref().ok());
+    let returned = after.and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
         "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
