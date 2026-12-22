@@ -28,7 +28,7 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { relay?: { conversation: string; event: string; revision: string; text: string }; sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered'; preview?: boolean }
+export interface Comment { relay?: { conversation: string; event: string; revision: string; text: string }; sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string; sequence?: number }; mark: 'uncovered' | 'recent' | 'covered'; preview?: boolean }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -124,6 +124,7 @@ export interface Workspace {
   amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
   screen_pending?: boolean;
+  message_state?: { thread: string; readers: { session: string; comments: string[] }[]; uncovered: string[]; recent: string[] };
   partial?: boolean;
   scope?: string;
   home?: Home;
@@ -222,7 +223,9 @@ const commentDigest = (row: Record<string, unknown>) => {
   const source = row.source as { snapshot?: string } | undefined;
   return amended?.digest ?? source?.snapshot ?? '';
 };
+const correction = (row: Record<string, unknown>) => (row.amended as { sequence?: number } | undefined)?.sequence ?? 0;
 const mergeComment = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
+  if (correction(incoming) < correction(before)) return before;
   const preview = incoming.preview === true, beforePreview = before.preview === true, same = commentDigest(before) === commentDigest(incoming);
   const out = { ...before, ...row };
   if (!preview) { delete out.preview; return out; }
@@ -266,6 +269,12 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   if (Array.isArray(update.comments)) {
     merged.comments = rowsById(current.comments as unknown as Record<string, unknown>[], update.comments as Record<string, unknown>[], 'id', mergeComment)
       .sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  }
+  delete merged.message_state;
+  if (next.message_state) {
+    const { thread, readers, ...marks } = next.message_state, by = new Map<string, string[]>(), uncovered = new Set(marks.uncovered), recent = new Set(marks.recent);
+    for (const { session, comments } of readers) for (const id of comments) by.set(id, [...by.get(id) ?? [], session]);
+    merged.comments = (merged.comments as Workspace['comments']).map(row => row.thread === thread ? { ...row, acknowledged_by: by.get(row.id) ?? [], mark: uncovered.has(row.id) ? 'uncovered' : recent.has(row.id) ? 'recent' : 'covered' } : row);
   }
   if (Array.isArray(update.owed_replies)) {
     const oldOwed = new Map(((current.owed_replies ?? []) as unknown as Record<string, unknown>[]).map(row => [JSON.stringify(row.comment), row]));

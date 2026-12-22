@@ -36,6 +36,7 @@ mod push;
 mod readings;
 mod reply_config;
 mod report_commit;
+mod report_handoff;
 mod repository_rules;
 mod work_index;
 pub(crate) use repository_rules::return_rules;
@@ -64,7 +65,6 @@ mod wiki;
 mod wip;
 mod work_sources;
 pub mod worker;
-
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare(
@@ -273,7 +273,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ),
         ["apply", endpoint, credential, file, acting @ ..] if acting.len() <= 1 => {
             let request: types::ClientRequest = serde_json::from_slice(&fs::read(file)?)?;
-            let request = serde_json::to_value(request)?;
+            let request = worker::noted(serde_json::to_value(request)?)?;
             print(&client::acting_call(
                 endpoint,
                 Path::new(credential),

@@ -157,6 +157,12 @@ fn project(
         Some(screen) => {
             let preview = comments::preview(tx, &threads, screen)?;
             screen_progress = Some(ScreenProgress {
+                uncovered: Vec::new(),
+                recent: Vec::new(),
+                readers: match &preview.selected {
+                    Some(thread) => history::readers(tx, thread)?,
+                    None => Vec::new(),
+                },
                 selected: preview.selected,
                 comment_cursor: preview.comment_cursor,
                 amendment_cursor: preview.amendment_cursor,
@@ -277,6 +283,7 @@ fn project(
     }
     measured(Phase::Delivery);
     board::mark(&mut comments, &frames, &wiki);
+    board::mark_open(tx, &mut comments, &frames, &wiki, screen_progress.as_mut())?;
     let look_receipts;
     let changes = if (kind == SnapshotKind::Look || screen.is_some()) && !frames.is_empty() {
         look_receipts = history::frame_receipts(tx)?;
@@ -395,6 +402,7 @@ fn project(
     let seat = {
         let status = worker::seat::status(root, tx);
         SeatStatus {
+            automatic_queue: crate::workspace::landing::serial::enabled(),
             machines: worker::machines::project(root, &journal, &sessions, &status),
             enabled: status.enabled,
             skip: status.seat.entries().to_vec(),

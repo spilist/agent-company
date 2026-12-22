@@ -7,7 +7,7 @@ mod fold;
 mod home;
 pub use home::*;
 mod mark;
-pub use mark::mark;
+pub use mark::{mark, mark_open};
 mod row;
 pub(in crate::workspace) use row::{asks, work_row};
 mod view;

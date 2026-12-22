@@ -437,3 +437,55 @@ fn historical_answer_rows_do_not_bypass_the_selected_budget() {
     let len = serde_json::to_vec(&screen).unwrap().len();
     assert!(len < 300_000, "response {len}");
 }
+
+#[test]
+fn a_receipt_for_an_older_message_reaches_an_open_conversation_without_its_body() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let say = |id: &str, actor: &str, body: &str| {
+        w.apply(
+            id,
+            actor,
+            json!({"operation":"comment","thread":thread,"body":body}),
+        );
+    };
+    say("early", "commander", "Read this first.");
+    say("long-1", "worker-a", &"x".repeat(40_000));
+    say("long-2", "worker-a", &"x".repeat(40_000));
+    let (mut after, mut amended) = (None, None);
+    let mut poll = || {
+        let screen = screen_poll(&w, &thread, after.clone(), amended.clone());
+        let (next, edits) = cursors(&screen, &thread);
+        after = next.or(after.take());
+        amended = edits.or(amended.take());
+        screen
+    };
+    while poll()["screen_pending"] == true {}
+    let readers = |screen: &Value| -> Vec<Value> {
+        assert_eq!(screen["message_state"]["thread"], thread);
+        let rows = screen["comments"].as_array().unwrap();
+        assert!(!rows.iter().any(|row| row["id"] == "early"));
+        screen["message_state"]["readers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row["comments"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("early"))
+            })
+            .map(|row| row["session"].clone())
+            .collect()
+    };
+    assert!(readers(&poll()).is_empty());
+    w.read_message("worker-a", "early", "Read this first.");
+    assert_eq!(readers(&poll()), [json!("worker-a")]);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "DELETE FROM workspace_acknowledgements WHERE comment='early'",
+        [],
+    )
+    .unwrap();
+    assert!(readers(&poll()).is_empty(), "a withdrawn receipt stayed");
+}
