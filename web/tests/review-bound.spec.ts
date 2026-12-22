@@ -115,6 +115,7 @@ const receipt = { reference, observation: `Reviewed head: ${head}, Base: ${'b'.r
 test('landing review records fold apart from replies and say nothing in previews', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const data = fixture();
+  data.comment_cursors = {};
   data.comments = [
     said(1, 'owner', 'Looks right at this commit.', { report: 'report', report_commit: head }),
     said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true, main_at_write: true, images: [{ id: 'record-image', mime: 'image/png', size: 68 }], amended: { id: 'amend-2', at: '2026-12-09T00:06:00.000Z', digest: 'amended-2', original: 'first draft of the decision' } }),
