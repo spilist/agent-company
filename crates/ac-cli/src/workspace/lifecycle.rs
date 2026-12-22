@@ -232,6 +232,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Enrollment must not repeat a session".into());
                 }
             }
+            super::authority::refuse_stand_in(capabilities)?;
             super::authority::validate_scope(db, scope)?;
             journal::intent::preserved(db, root, source)?;
             let c = Commission {

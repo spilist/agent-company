@@ -327,6 +327,9 @@ async fn authenticate(
             "The browser origin must match the configured workspace origin.",
         );
     }
+    if !matches!(super::authority::shut(&app.root, &actor), Ok(false)) {
+        return refused(StatusCode::FORBIDDEN, super::authority::SHUT);
+    }
     let writes = !request.method().is_safe();
     request.extensions_mut().insert(Actor(actor.clone()));
     if writes {
