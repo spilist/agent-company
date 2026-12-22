@@ -175,7 +175,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await expect(turn(reported)).toHaveAttribute('data-who', 'fixture-claude');
     await expect(turn(reported)).toContainText(/to assess the report · Reported repair task · reported \d+m ago/);
     await expect(turn(waiting)).toHaveAttribute('data-who', 'fixture-codex');
-    await expect(turn(waiting)).toContainText(/main \(Codex\) · waiting on a condition · Waiting repair task · waiting \d+m/);
+    await expect(turn(waiting)).toContainText(/main · waiting on a condition · Waiting repair task · waiting \d+m/);
     await expect(turn(waiting)).not.toContainText('The other service needs a new reading');
     // The two genuine waits are drawn once, on the goal, so Waiting does not draw them again.
     await expect(waits.locator('[data-kind="work"]')).toHaveCount(0);
@@ -317,7 +317,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     for (const p of pages) {
       await p.goto(`${f.origin}/agent-company/`);
       const link = p.locator(`main [data-pulse="${small}"] [data-respondent="fixture-codex"] a`);
-      await expect(link).toHaveText('Waiting for Codex worker to answer ↗');
+      await expect(link).toHaveText('Waiting for main to answer ↗');
       await expect(link).toHaveAttribute('href', new RegExp(`/${own}$`));
     }
     await f.apply('fixture-codex', { operation: 'answer', thread: own, question: other.key, basis: other.result.response_basis, body: 'Checked.' });
@@ -425,7 +425,7 @@ test('a tall waiting list does not push Goals off the first screen of the full b
     const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const owed = page.locator('main').getByRole('region', { name: 'Messages waiting for a reply', exact: true });
-    await expect(owed.locator('[data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('fixture-claude → fixture-codex');
+    await expect(owed.locator('[data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('Claude worker → main');
     await expect(owed.locator('[data-owed]').filter({ hasText: 'Tall waiting message' })).toHaveCount(5);
     await expect(goals).toContainText('First use works');
     expect(await order(page), 'sections follow the work order').toBe(true);
@@ -569,7 +569,7 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const row = goals.locator(`[data-turn="${judged}"]`);
     await expect(row).toBeInViewport();
     await expect(row).toHaveAttribute('data-former', 'true');
-    await expect(row).toContainText(`(former main) · on hold awaiting judgment · ${long} · reported`);
+    await expect(row).toContainText(`former main · on hold awaiting judgment · ${long} · reported`);
     await expect(goals.locator(`[data-goal="${quiet}"] [data-turn="${fresh}"]`)).toContainText('Nobody yet · not taken yet · Nobody has taken this · ready for pickup');
     await expectState(views, 'first');
     // The long title wraps inside the phone width.
@@ -947,7 +947,7 @@ test('a goal whose checked work changed shows both states and the sampled hold r
       await card.locator('details summary').first().click();
       const item = card.locator(`[data-check-item="${task}"]`);
       await expect(item).toContainText('last check: paused');
-      await expect(item).toContainText('held by Codex worker: Awaiting finance approval');
+      await expect(item).toContainText('held by main: Awaiting finance approval');
       await expect(item).toContainText('advice then: Respect the recorded wait and check its release');
       await expect(item.locator('[data-check-changed]')).toHaveText('changed since this check');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -1051,7 +1051,7 @@ test('the last check keeps every hold accessible without calling a progress chec
         await expect(card(running).locator('[data-check]')).toContainText('1 past 3h');
         await expect(card(busy).locator('[data-check]')).toContainText('6 paused on a recorded wait');
         await card(running).locator('[data-work-details] > summary').click();
-        await expect(card(running).locator('[data-work-details]')).toContainText('main (Codex) · working · Carry the parcel');
+        await expect(card(running).locator('[data-work-details]')).toContainText('main · working · Carry the parcel');
         await card(busy).locator('[data-work-details] > summary').click();
         const extra = card(busy).locator('[data-other-checks]');
         await expect(card(busy).locator('[data-check-item]')).toHaveCount(4);
@@ -1059,7 +1059,7 @@ test('the last check keeps every hold accessible without calling a progress chec
         await expect(card(busy).locator('[data-check-item]')).toHaveCount(6);
         const row = extra.locator('p').first();
         const number = (await row.innerText()).match(/Parcel (\d+)/)![1];
-        await expect(row).toContainText('held by Codex worker: Waiting for approval ' + number);
+        await expect(row).toContainText('held by main: Waiting for approval ' + number);
         await expect(row).toContainText('next: Respect the recorded wait and check its release');
         await expect(row.locator('[data-check-changed]')).toHaveCount(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

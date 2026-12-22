@@ -42,7 +42,7 @@
   const asks = asksOf(); let first = $state.raw<First | null>(null), asked = $state(false), firstTag = '', takeFirst = (next: First | null, known = '"changed"') => { first = next; firstTag = next ? known : ''; }, rooted = false, queued: { actor: string; run: () => void; from?: string; need?: string } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; a control used outside them (not a notice), Back, Write, Send or another identity drops them
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   let unsure = $state(0); const shown = $derived<First | Workspace | null>(data ?? first);
-  let receipt = $state(false), restoring = $state(false);
+  let receipt = $state<{ said: string; thread: string } | null>(null), restoring = $state(false);
   const needsRecovery = (seen: First) => recover(!!loadPending(seen.actor), composing(seen.actor), first?.actor === seen.actor);
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && needsRecovery(seen), asked);
   let token = $state(''), accessKey = $state('');
@@ -130,7 +130,7 @@
     if (sending || blocked) return; carried = [];
     const epoch = connection, from = boardPage(); sending = true;
     // The draft exists briefly between PUT and POST. A poll spanning that interval cannot tell it from an older draft.
-    if (first) { receipt = false; observation?.abort(); }
+    if (first) { receipt = null; observation?.abort(); }
     try {
       if (prepare && !await prepare()) return;
       for (const save of holds) if (epoch !== connection || !await save()) return;
@@ -175,7 +175,7 @@
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
-        if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = false; pending = null; written = []; failures = {}; }
+        if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = null; pending = null; written = []; failures = {}; }
         const drawn = asks.drawn(answer, response.headers.get('AC-Stale') !== '1'); takeFirst(drawn, drawn === answer ? response.headers.get('ETag') ?? '' : undefined); unsure = staleReads ? unsure || Date.now() : 0; restoring = false; connected = true; needsLogin = entering = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
@@ -185,7 +185,7 @@
       const fresh = scoped && (!data || scope !== scoping || answer.actor !== data.actor);
       const read = unchanged ? data! : screen && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch, latest = response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch, snapshot = scoped && latest ? read : asks.drawn(read, latest);
       const changedActor = snapshot.actor !== shown?.actor, draftsCurrent = current && response.headers.get('AC-Stale') !== '1';
-      if (changedActor) { written = []; takeFirst(null); carried = []; queued = undefined; receipt = false; reason = ''; }
+      if (changedActor) { written = []; takeFirst(null); carried = []; queued = undefined; receipt = null; reason = ''; }
       if (needsLogin || changedActor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
@@ -266,9 +266,9 @@
       if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
       if (data && current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
       submission.committed = true; forgetHeld(submission.input.key); if (submission.draft) spend(submission.draft, submission.actor); if (submission.input.command.operation === 'answer') { asks.settled(String(submission.input.command.question)); if (first) takeFirst(asks.drawn(first, false)); }
-      if (received(!!first, current(), submission.input.command.operation === 'discuss')) {
-        forget(submission); pending = null; receipt = true; return true;
-      }
+      const { operation, body, question } = submission.input.command, chosen = operation === 'answer' && !selected;
+      if (received(!!first, current(), operation === 'discuss' || chosen)) {
+        forget(submission); pending = null; receipt = { said: chosen ? `Answer recorded: “${body}”` : 'Request received.', thread: result.result.thread }; if (chosen) { carried = carried.filter(c => c.id !== question); scrollToStart(); } return true; }
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
       if (current()) {
         if (submission.input.command.operation === 'comment' && !data?.comments.some(c => c.id === submission.input.key)) saved.push(submission.input);
@@ -325,7 +325,7 @@
   const zoomThere = (key: string) => need(() => zoomTo(key), false, key ? scopeFor(key) : ''), visitThere = (destination: Target) => need(() => visit(destination), false, shown ? scopeFor(keyOfTarget(shown, destination)) : '');
   function leaveScope() { const waited = intent?.kind === 'scope'; drop(); if (!scope) { if (waited) supersede(); return; } if (first) { unsure = Date.now(); staleReads = 0; } data = null; scope = ''; tag = ''; intent = null; screenApplied = false; rooted = true; if (location.pathname !== root || location.search) history.pushState(history.state, '', root); supersede(); }
   const loadedBoard = $derived(!!data); function wholeNow() { if ((!data || scope) && (data ? intent?.kind !== 'whole' : !asked || !refreshing || !!intent)) need(); } let spans = 0; const spanning = () => { wholeNow(); spans++; return () => { spans--; }; }; $effect(() => { if ((readingPage ? token : view !== 'boards') && loadedBoard) return untrack(spanning); }); $effect(() => { if (readingPage && readerNav.at) untrack(() => void refresh()); });
-  const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
+  const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args)); async function answerHere(command: Record<string, unknown>) { if (sending || blocked) return false; sending = true; receipt = null; observation?.abort(); try { return await send(command); } finally { sending = false; void refresh('confirm'); } }
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state<RailPanel>(); $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord && shown?.actor !== 'commander') || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
@@ -450,7 +450,7 @@
   {#if keying}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">{needsLogin ? 'Enter your access key to open the shared workspace.' : 'The workspace has not answered yet. It still opens by itself once it recognizes you.'}</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
-  {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} disabled visit={visitThere} {loadImage} {loadEvidence} answer={() => { openThere(question.thread, question.id); if (queued) queued.from = question.id; }} />{/snippet}
+  {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} disabled={blocked} choose={body => answerHere({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body })} visit={visitThere} {loadImage} {loadEvidence} answer={() => { openThere(question.thread, question.id); if (queued) queued.from = question.id; }} />{/snippet}
   {#if opening || (targetLoading && !readingPage && !keying)}{@render targetSkeleton()}{/if}
   {#if readingPage}
     {#if token && !keying}
@@ -465,7 +465,7 @@
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
       {/if}<div class="board-content">
       {#if lost}<Notice id="workspace-not-found" tag="p" class="scope">Not found: this address names no conversation or board here. <button onclick={() => { lost = false; if (scope) company(); }}>Go to the boards</button></Notice>{/if}
-      {#if !data || !home}{#if first}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button>{#if unsure && clockNow - unsure >= 1000 && !asked}<span class="updating" aria-live="off">Updating…</span>{/if}</Notice>
+      {#if !data || !home}{#if first}<Notice id="workspace-first-read" tag="p" class="scope first-read">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span class="receipt"><span>{receipt.said}</span> <button type="button" onclick={() => openThere(receipt!.thread)}>Open it ↗</button></span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button>{#if unsure && clockNow - unsure >= 1000 && !asked}<span class="updating" aria-live="off">Updating…</span>{/if}</Notice>
         <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={first} {root} open={openThere} visit={visitThere} enter={gate(enter)} push={connected && !showCompany && first.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) drop(); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={first} {root} open={openThere} zoom={zoomThere} />{/if}
       {:else if view === 'links'}
         <Links read={readerNav.open} {data} {root} {endpoint} {token} zoom={zoomTo} />

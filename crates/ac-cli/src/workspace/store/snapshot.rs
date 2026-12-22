@@ -465,7 +465,7 @@ fn project(
         stats,
         schedules: schedule::project(tx, session.is_none() && viewer == Some("commander"))?,
         journal,
-        sessions,
+        sessions: mains.named(sessions),
         threads,
         comments,
         wiki,

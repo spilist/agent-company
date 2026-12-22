@@ -233,7 +233,7 @@ test('a shared question exposes every affected identity and context from the ove
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /^Open conversation: One shared deployment rule/ }).click();
     await page.getByText('Delivery', { exact: true }).click();
-    await expect(page.getByText(/message waits for fixture-codex/)).toBeVisible();
+    await expect(page.getByText(/message waits for main/)).toBeVisible();
     await expect(page.getByLabel('Input delivery', { exact: true }).getByText('Not delivered: AC_OVERLORD is not set')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 1000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expectState, Fixture, pauseClock, recordState } from './workspace-fixture.ts';
+import { expectState, Fixture, pauseClock, recordState, workspaceTest } from './workspace-fixture.ts';
 import { mergeScreen, type Workspace } from '../src/workspace.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
@@ -386,7 +386,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await card.getByRole('link', { name: 'Read grounds' }).tap();
     await expect(card.getByText('The last line of the question body.')).toBeVisible();
     await expect(card.getByText('The last sentence of the grounds is here.')).toBeVisible();
-    await expect(card.getByRole('list', { name: 'Choices' })).toContainText('Whole first use');
+    await expect(card.getByRole('group', { name: 'Choices' })).toContainText('Whole first use');
     await touch.screenshot({ path: info.outputPath('first-grounds-390x844.png'), fullPage: true });
 
     await touch.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
@@ -847,4 +847,102 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       await context.close();
     }
   } finally { await f.close(); }
+});
+
+test.describe('answering where the grounds are open', () => {
+  const test = workspaceTest;
+  async function asked(f: Fixture, grounds?: string) {
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: '설치 안내를 정리해 주세요.', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const ask = async (body: string, supersedes: string | null = null) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['오늘 밤 켠다', '내일 켠다'], respondent: 'commander', affects: [], supersedes, ...(grounds ? { grounds } : {}) })).key as string;
+    return { thread, ask, question: await ask('두 번째 기기를 오늘 밤 바로 쓸까요?') };
+  }
+  const card = (page: Page, id: string) => page.locator(`[data-decision="${id}"]`);
+  const choice = (page: Page, id: string, name: string) => card(page, id).getByRole('group', { name: 'Choices' }).getByRole('button', { name, exact: true });
+
+  test.use({ workspaceSessions: ['fixture-codex', 'fixture-claude'], viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a phone answers where the grounds are open, without the full board, and says where the answer went', async ({ page, workspace: f }) => {
+    const { thread, question } = await asked(f, '두 번째 기기는 어제부터 준비되어 있습니다.\n\n오늘 켜면 밀린 일 세 건이 바로 시작됩니다.');
+    const reads = recordState(page), sent: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.postDataJSON().command.operation); });
+    await f.openAuthenticated(page);
+    await expect(card(page, question).getByRole('link', { name: 'Read grounds' })).toBeVisible();
+    // The second tap of a double tap finds the choice there, and nothing is sent.
+    expect(await page.evaluate(async id => {
+      const card = document.querySelector(`[data-decision="${id}"]`)!;
+      const drawn = new Promise<HTMLButtonElement>(resolve => new MutationObserver((_, observer) => { const found = card.querySelector<HTMLButtonElement>('[aria-label="Choices"] button'); if (found) { observer.disconnect(); resolve(found); } }).observe(card, { childList: true, subtree: true }));
+      [...card.querySelectorAll('a')].find(a => a.textContent?.includes('Read grounds'))!.click();
+      const button = await drawn; button.click(); return button.disabled;
+    }, question)).toBe(true);
+    expect(sent).toEqual([]);
+    await expect(card(page, question)).toContainText('밀린 일 세 건이 바로 시작됩니다.');
+    await expect(choice(page, question, '내일 켠다')).toBeEnabled();
+    for (const box of await Promise.all(['오늘 밤 켠다', '내일 켠다'].map(name => choice(page, question, name).boundingBox()))) expect(box!.height).toBeGreaterThanOrEqual(44);
+    // A poll that starts while the answer is on its way finds nothing to recover.
+    await page.route('**/api/commands', async route => {
+      const response = await route.fetch();
+      await page.evaluate(() => window.dispatchEvent(new Event('online'))); await page.waitForTimeout(1000);
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await choice(page, question, '내일 켠다').tap();
+    const receipt = page.getByRole('status').filter({ hasText: 'Answer recorded: “내일 켠다”' });
+    await expect(receipt).toBeInViewport({ ratio: 1 });
+    await expect(card(page, question)).toHaveCount(0);
+    await expect(page.getByText('No decision is waiting for you.')).toBeVisible();
+    expect(sent).toEqual(['answer']);
+    const state = await f.state();
+    expect(state.comments.find(c => c.id === state.questions.find(q => q.id === question)!.answer)?.body).toBe('내일 켠다');
+    expect(new Set(reads.map(r => r.view))).toEqual(new Set(['first']));
+    // A reload finds nothing to recover: the answer was already confirmed here.
+    await page.reload();
+    await expect(page.getByText('No decision is waiting for you.')).toBeVisible();
+    expect(new Set(reads.map(r => r.view))).toEqual(new Set(['first']));
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('ac.pending')))).toEqual([]);
+    expect((await f.state()).comments.filter(c => c.actor === 'commander' && c.thread === thread)).toHaveLength(2);
+  });
+
+  test('the recorded answer opens in its conversation, and another decision stays open to answer', async ({ page, workspace: f }) => {
+    const { question } = await asked(f, Array.from({ length: 40 }, (_, n) => `근거 ${n + 1}. 두 번째 기기는 어제부터 준비되어 있습니다.`).join('\n\n'));
+    await f.openAuthenticated(page);
+    await card(page, question).getByRole('link', { name: 'Read grounds' }).tap();
+    // Grounds longer than the screen keep the choices on it, and one control folds the card.
+    await expect(card(page, question)).toContainText('근거 40.');
+    await expect(choice(page, question, '오늘 밤 켠다')).toBeInViewport({ ratio: 1 });
+    await expect(card(page, question).getByRole('button', { name: /grounds/ })).toHaveCount(0);
+    await choice(page, question, '오늘 밤 켠다').tap();
+    await page.getByRole('button', { name: 'Open it ↗', exact: true }).tap();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    await expect(pane).toContainText('Response recorded');
+    await expect(pane.locator('.message.human').last()).toContainText('오늘 밤 켠다');
+  });
+
+  test('a choice on a question that was replaced meanwhile records nothing and says so', async ({ page, workspace: f }) => {
+    const { question, ask } = await asked(f);
+    await f.openAuthenticated(page);
+    await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
+    await expect(choice(page, question, '오늘 밤 켠다')).toBeEnabled();
+    let release: () => void = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/state', async route => { await held; await route.fallback(); });
+    const next = await ask('두 번째 기기를 다음 주에 쓸까요?', question);
+    const refused = page.waitForResponse(r => r.url().endsWith('/api/commands') && r.status() === 409);
+    await choice(page, question, '오늘 밤 켠다').tap();
+    await refused; release();
+    await expect(card(page, next)).toBeVisible();
+    await expect(card(page, question)).toHaveCount(0);
+    await expect(page.locator('.notice')).toBeVisible();
+    await expect(page.getByText('Answer recorded')).toHaveCount(0);
+    expect((await f.state()).questions.find(q => q.id === question)?.answer ?? null).toBeNull();
+  });
+
+  test('words saved for a decision are read in its conversation before anything is chosen', async ({ page, workspace: f }) => {
+    const { question } = await asked(f);
+    await f.openAuthenticated(page, '/agent-company/', { [`ac.answer.${question}`]: '전력부터 확인하고' });
+    await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
+    await expect(card(page, question).getByRole('list', { name: 'Choices' })).toContainText('오늘 밤 켠다');
+    await expect(card(page, question).getByRole('button', { name: '오늘 밤 켠다', exact: true })).toHaveCount(0);
+    await card(page, question).getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).tap();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('textbox', { name: 'Your answer', exact: true })).toHaveValue('전력부터 확인하고');
+  });
 });

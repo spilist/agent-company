@@ -7,7 +7,7 @@ import type { GoalOutcome } from './outcome.ts';
 
 export const workspaceAccessKey = 'ac.workspace.access';
 
-export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
+export interface Session { id: string; engine: string; provider_session: string; label: string; name?: string; registered_at: string }
 export interface ImageRef { id: string; mime: string; size: number; client_release?: string }
 export type OutcomeLabel = 'Answered' | 'Work' | 'Declined' | 'Resolved' | 'No outcome yet';
 export function outcomeLabel(kind: string): OutcomeLabel {
@@ -170,7 +170,7 @@ export interface Listing {
   owed_replies?: OwedReply[];
   actor: string; overlord?: string | null;
   home?: Home;
-  sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
+  sessions: Pick<Session, 'id' | 'label' | 'name'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
   /** Every goal by name; a goal still on the goal overview also carries its pulse. */
   goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed' | 'outcome' | 'awaiting_outcome' | 'work_key'> & { pulse?: Pulse })[];
@@ -409,7 +409,7 @@ export function threadTitle(data: Listing, thread: Thread): string {
   if (label) return label;
   const target = thread.target;
   if (target.kind === 'task' || target.kind === 'mission') return parentTitle(data, target);
-  if (target.kind === 'session') return data.sessions.find(s => s.id === target.id)?.label ?? target.id;
+  if (target.kind === 'session') return actorName(data, target.id);
   return target.kind === 'main' ? 'Main role' : target.id;
 }
 export type Sent = { key: string; body: string; images: ImageRef[] };
@@ -454,7 +454,11 @@ export function reviewLine(data: Workspace, report: { id: string; commit: string
   return `Review: pass · ${found.receipt}`;
 }
 export function frameOf<D extends Listing>(data: D, thread: Thread): D['frames'][number] | undefined { return data.frames.find(f => f.id === thread.interpretation?.frame); }
-export function actorName(data: Listing, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
+export function actorName(data: Pick<Listing, 'sessions'>, actor: string | null): string { const session = data.sessions.find(s => s.id === actor); return actor === 'commander' ? 'You' : session?.name ?? session?.label ?? actor ?? 'No owner'; }
+export function holderName(data: Pick<Listing, 'sessions'>, turn: { who: string | null; main: boolean; former: boolean }): string {
+  const name = actorName(data, turn.who);
+  return turn.main ? 'main' : turn.former && name !== 'former main' ? `${name} (former main)` : name;
+}
 export function parentTitle(data: Listing, target: Target): string {
   if (target.kind === 'main') return 'Main';
   if (target.kind === 'mission') return data.goals.find(g => g.mission === target.id)?.title ?? target.id;
