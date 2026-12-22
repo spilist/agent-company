@@ -1,6 +1,6 @@
 use super::{
     Mark,
-    fault::{Faults, remember, reply_file, stop_limit, with_notice},
+    fault::{Faults, Limit, remember, reply_file, with_notice},
     generated, store as attempts,
     types::Channel,
 };
@@ -214,15 +214,16 @@ fn safe_command(event: &Value) -> bool {
     })
 }
 
-pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
+pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> (String, Box<dyn FnOnce()>) {
     let warning = |reason: &str| agent.hook_warning(hook, event, reason);
     if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
-        return String::new();
+        return (String::new(), Box::new(|| {}));
     }
     let heard_at_stop = hook.moment == Moment::Stop && event["stop_hook_active"] != true;
     let silent_stop = hook.moment == Moment::Stop && !heard_at_stop;
     let marker_path = || folder("pending").map(|dir| dir.join(&hook.session));
-    let faults = Faults::observe(&hook.session, heard_at_stop);
+    let faults = Faults::observe(&hook.session, heard_at_stop, silent_stop);
+    let limited = std::cell::Cell::new(false);
     let run = || {
         let marker = fs::read_to_string(marker_path()?).ok()?;
         let mut marker_lines = marker.lines();
@@ -233,7 +234,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         if is_main && generated::debt_gate(true, escape_available()) {
             faults.settle("path", &[]);
         } else if is_main {
-            if silent_stop || faults.settle("path", &[String::new()]).is_empty() {
+            if faults.settle("path", &[String::new()]).is_empty() {
                 return Some(String::new());
             }
             return Some(warning(
@@ -281,16 +282,16 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 r
             }
             Err(reason) if is_main => {
-                if silent_stop {
-                    return Some(String::new());
-                }
                 let told = !faults
                     .settle("outage", std::slice::from_ref(&reason))
                     .is_empty();
-                return Some(if told {
-                    warning(&format!("Reply check skipped. {reason}"))
-                } else {
+                let text = format!("Reply check skipped. {reason}");
+                return Some(if !told {
                     String::new()
+                } else if hook.moment == Moment::Stop && reason == client::TIMED_OUT {
+                    agent.render(hook.moment, Some(&text), None)
+                } else {
+                    warning(&text)
                 });
             }
             Err(_) => return Some(String::new()),
@@ -315,7 +316,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             .collect();
         held.sort();
         held.dedup();
-        let fresh = faults.settle_held(&held, !silent_stop);
+        let fresh = faults.settle_held(&held);
         let notice = (!fresh.is_empty()).then(|| {
             format!(
                 "Workspace reply gate disabled for {}: a reply route is missing, ambiguous, or points elsewhere. Those messages are held, not answered from here; other replies are unaffected.",
@@ -357,19 +358,24 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             };
             if hook.moment == Moment::Stop {
                 let identity = identity()?;
-                if owed.is_empty() {
-                    let _ = stop_limit(&hook.session, &identity);
-                } else if !stop_limit(&hook.session, &identity) {
-                    return Some(agent.render(
-                        hook.moment,
-                        Some("Workspace replies remain on the dashboard; Stop limit reached."),
-                        None,
-                    ));
-                } else {
-                    return Some(format!(
-                        "{}\n",
-                        json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}\n{OVERDUE_REPLY_FORM}", lines())})
-                    ));
+                let unanswered: Vec<String> = owed
+                    .iter()
+                    .map(|item| format!("{} {}", item["comment"], item["digest"]))
+                    .collect();
+                let limit = faults.stop_limit(&hook.session, &identity, &unanswered);
+                if !owed.is_empty() {
+                    let text = "Workspace replies remain on the dashboard; Stop limit reached.";
+                    return Some(match limit {
+                        Limit::Tell => agent.render(hook.moment, Some(text), None),
+                        Limit::Quiet => {
+                            limited.set(true);
+                            String::new()
+                        }
+                        Limit::Block => format!(
+                            "{}\n",
+                            json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}\n{OVERDUE_REPLY_FORM}", lines())})
+                        ),
+                    });
                 }
             }
             if hook.moment == Moment::PreTool {
@@ -387,7 +393,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 if let Some(file) = hint
                     && generated::reply_hint(
                         !owed.is_empty(),
-                        remember(file, &identity()?).unwrap_or(false),
+                        faults.hint(file, &identity()?, !owed.is_empty()),
                     )
                 {
                     let hint = if owed
@@ -411,10 +417,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     r
                 }
                 Err(reason) => {
-                    if silent_stop
-                        || faults
-                            .settle("input", std::slice::from_ref(&reason))
-                            .is_empty()
+                    if faults
+                        .settle("input", std::slice::from_ref(&reason))
+                        .is_empty()
                     {
                         return Some(String::new());
                     }
@@ -433,14 +438,14 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         let output = gate()?;
         Some(match notice {
             None => output,
+            Some(text) if limited.get() && output.is_empty() => {
+                agent.render(hook.moment, Some(&text), None)
+            }
             Some(text) if output.is_empty() => warning(&text),
             Some(text) => with_notice(&output, &text),
         })
     };
-    run().unwrap_or_else(|| {
-        if silent_stop {
-            return String::new();
-        }
+    let output = run().unwrap_or_else(|| {
         if marker_path().is_some_and(|path| path.exists()) {
             if faults.settle("marker", &[String::new()]).is_empty() {
                 return String::new();
@@ -448,7 +453,8 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");
         }
         String::new()
-    })
+    });
+    (output, Box::new(move || faults.delivered()))
 }
 
 #[cfg(test)]

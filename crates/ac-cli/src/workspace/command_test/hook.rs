@@ -432,7 +432,7 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         "a held route stays remembered across outage recovery"
     );
     std::fs::write(pending.join(OWN), alternate).unwrap();
-    check_warning(read(), "HTTP 401");
+    assert_eq!(said(read()), "", "the same refusal after one success");
     let denied: Value = serde_json::from_str(&said(hook(
         &w,
         "PreToolUse",
@@ -446,7 +446,12 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         assert_eq!(response["decision"], "block");
     }
     warned(&w, "Stop", json!({}), "Stop limit reached");
-    warned(&w, "Stop", json!({}), "Stop limit reached");
+    quiet(
+        &w,
+        "Stop",
+        json!({}),
+        "the same unanswered set is told once",
+    );
     let shells = reply_shell::installed_sh_bash_and_zsh_if_present();
     let output = reply_shell::incident_reply_passes_the_gate_and_runs(&w, &thread, &shells[0]);
     assert!(
