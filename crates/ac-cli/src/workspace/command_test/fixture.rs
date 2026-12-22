@@ -91,13 +91,14 @@ impl Workspace {
         self.show_in_view(actor, "full")
     }
     pub(super) fn show_in_view(&self, actor: &str, view: &str) -> Value {
-        let response = self
-            .http
-            .get(format!("{}/api/state", self.endpoint))
-            .header("Authorization", self.authorization(actor))
-            .header("AC-View", view)
-            .call()
-            .unwrap();
+        let response = current(|| {
+            self.http
+                .get(format!("{}/api/state", self.endpoint))
+                .header("Authorization", self.authorization(actor))
+                .header("AC-View", view)
+                .call()
+                .unwrap()
+        });
         workspace_json(response, actor)
     }
     pub(super) fn stored_proposal(&self, id: &str) -> Value {
@@ -195,5 +196,22 @@ fn http_fixture_and_cli_observe_the_same_receipt_and_actor_state() {
             assert_eq!(cli[field], http[field], "{actor} {field}");
         }
         assert_eq!(http["actor"], actor);
+    }
+}
+
+pub(super) fn current(
+    mut read: impl FnMut() -> ureq::http::Response<ureq::Body>,
+) -> ureq::http::Response<ureq::Body> {
+    let started = std::time::Instant::now();
+    loop {
+        let response = read();
+        if !response.headers().contains_key("ac-stale") {
+            return response;
+        }
+        assert!(
+            started.elapsed().as_secs() < 30,
+            "the view stayed on an earlier build"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }

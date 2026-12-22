@@ -229,6 +229,17 @@ fn valid_status(status: &Value, thread: &str) -> bool {
 }
 
 impl Bridge<'_> {
+    fn state(&self) -> Result<Value> {
+        let whole = || client::session_call(self.endpoint, self.credential, "state", None);
+        if crate::journal::store::validate_key(self.thread).is_err() {
+            return whole();
+        }
+        let route = format!("state?task={}", self.thread);
+        match client::session_call(self.endpoint, self.credential, &route, None) {
+            Err(error) if error.to_string().contains("No task") => whole(),
+            other => other,
+        }
+    }
     fn tools(&self) -> impl Iterator<Item = &'static Tool> {
         TOOLS
             .iter()
@@ -280,7 +291,7 @@ impl Bridge<'_> {
             }
             return Ok(status);
         }
-        let state = client::session_call(self.endpoint, self.credential, "state", None)?;
+        let state = self.state()?;
         let thread = state["threads"]
             .as_array()
             .and_then(|rows| rows.iter().find(|t| t["id"] == self.thread))

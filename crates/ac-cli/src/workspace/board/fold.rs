@@ -58,6 +58,7 @@ impl Seen {
         share: bool,
         task: Option<&Task>,
         comments: &[Comment],
+        facts: Option<&crate::workspace::store::CommentFacts>,
     ) -> Option<bool> {
         if !commander {
             return None;
@@ -82,7 +83,10 @@ impl Seen {
                             "report_notice" | "wait_notice" | "landing_review"
                         )
                 });
-                let last = ordinary.map(|c| c.recorded_at.as_str()).max();
+                let last = match facts {
+                    Some(facts) => facts.said_at.as_deref(),
+                    None => ordinary.map(|c| c.recorded_at.as_str()).max(),
+                };
                 let changed = self
                     .amended
                     .get(thread)

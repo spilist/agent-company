@@ -9,12 +9,49 @@ use serde::Deserialize;
 pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
+    workers: Option<bool>,
+    omit: Option<String>,
     task: Option<String>,
     status: Option<String>,
 }
 
+#[derive(Clone, Default)]
+pub(super) struct ScreenHeaders {
+    pub(super) refresh: bool,
+    pub(super) selected: Option<String>,
+    after: Option<i64>,
+    amended_after: Option<u64>,
+    pub scope: Option<String>,
+    pub bounded: bool,
+}
+
+impl ScreenHeaders {
+    fn read(headers: &axum::http::HeaderMap) -> Self {
+        let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+        Self {
+            refresh: text("ac-refresh") == Some("1"),
+            selected: text("ac-thread").map(str::to_owned),
+            after: text("ac-after").and_then(|value| value.parse().ok()),
+            amended_after: text("ac-after-amendment").and_then(|value| value.parse().ok()),
+            scope: text("ac-scope")
+                .filter(|scope| !scope.is_empty() && scope.len() <= 512)
+                .map(str::to_owned),
+            bounded: text("ac-wait") == Some("bounded"),
+        }
+    }
+
+    pub(super) fn key(&self) -> String {
+        format!(
+            "{:?}{:?}{:?}{:?}",
+            self.scope, self.selected, self.after, self.amended_after
+        )
+    }
+}
+
 /// How long the stats view keeps one answer: the waits are shown to the minute.
 const STATS_REFRESH_SECONDS: u64 = 60;
+pub(super) const VARY: &str =
+    "AC-View, AC-Refresh, AC-Thread, AC-After, AC-After-Amendment, AC-Scope";
 
 fn stats_refresh_seconds() -> u64 {
     std::env::var("AC_STATS_REFRESH_SECONDS")
@@ -30,8 +67,18 @@ pub(super) fn build(
     selection: &Selection,
     kind: &str,
     known: Option<&str>,
+    screen: &ScreenHeaders,
 ) -> crate::workspace::Result<(String, Option<Value>)> {
     let board = kind != "full";
+    let omit = selection.omit.clone();
+    let ScreenHeaders {
+        refresh: screen_refresh,
+        selected,
+        after,
+        amended_after,
+        scope,
+        bounded: _,
+    } = screen.clone();
     // The board's statistics follow the clock: this view's tag changes once per refresh
     // interval and with nothing else, so an unchanged interval answers 304 without reading
     // the store, and a store change still reaches the page through the board's own tag.
@@ -47,6 +94,7 @@ pub(super) fn build(
         return Ok((tag, Some(json!({"stats": stats}))));
     }
     if known.is_some()
+        && scope.is_none()
         && matches!(kind, "full" | "board")
         && actor.0 == "commander"
         && selection.task.is_none()
@@ -69,11 +117,18 @@ pub(super) fn build(
     };
     let chosen = delivery::chosen(&app.root, &panes)?;
     let view = format!(
-        "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}",
+        "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}{:?}{omit:?}{}{:?}{after:?}{amended_after:?}{scope:?}",
         app.started,
         actor.0,
-        (&selection.task, &selection.status)
+        (&selection.task, &selection.status),
+        if screen_refresh { "screen" } else { "" },
+        selected
     );
+    let use_screen = screen_refresh
+        && kind == "board"
+        && selection.task.is_none()
+        && selection.session.is_none()
+        && omit.is_none();
     let (tag, shown) = store::conditional_snapshot(
         &app.root,
         store::Selection {
@@ -86,6 +141,12 @@ pub(super) fn build(
                 "look" => store::SnapshotKind::Look,
                 _ => store::SnapshotKind::Full,
             },
+            screen: use_screen.then_some(store::Screen {
+                include_relays: scope.is_none(),
+                selected: selected.as_deref(),
+                after,
+                amended_after,
+            }),
         },
         &view,
         app.revision(),
@@ -94,7 +155,6 @@ pub(super) fn build(
     let Some(mut shown) = shown else {
         return Ok((tag, None));
     };
-    let first = kind == "first";
     if board {
         for pending in &mut shown.delivery.pending {
             pending.messages.clear();
@@ -105,6 +165,35 @@ pub(super) fn build(
             }
         }
     }
+    if use_screen {
+        let mut value = store::screen_value(shown, selected.as_deref())?;
+        if let Some(scope) = scope.as_deref() {
+            store::scope_value(&mut value, scope, selected.as_deref());
+        }
+        if let Some(((_, page), host)) = overlord {
+            value["files"] = json!(format!("{page}/f/{host}"));
+            value["overlord"] = json!(page);
+            let mut panes = serde_json::Map::new();
+            for thread in value["threads"].as_array().into_iter().flatten() {
+                if let Some(id) = thread["id"].as_str()
+                    && let Some(pane) = chosen.get(id)
+                {
+                    panes.insert(id.to_owned(), json!({"host":host,"pane":pane}));
+                }
+            }
+            value["panes"] = Value::Object(panes);
+        }
+        let ids: Vec<String> = value["threads"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|thread| thread["id"].as_str().map(str::to_owned))
+            .collect();
+        value["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
+        value["terminal_openings"] = terminal::all_for(&app.root, &ids)?;
+        return Ok((tag, Some(value)));
+    }
+    let first = kind == "first";
     if kind == "look" {
         let mut home = serde_json::to_value(&shown.home)?;
         for promise in home["promises"].as_array_mut().into_iter().flatten() {
@@ -148,17 +237,13 @@ pub(super) fn build(
             }
         }
         view["terminal_openings"] = json!(terminal::all(&app.root, &shown.threads)?);
-        if let Some(id) = &selection.status {
-            let thread = shown.threads.iter().find(|row| row.thread.id == *id);
-            let frames: Vec<_> = shown
-                .frames
-                .iter()
-                .filter(|row| row.thread == *id)
-                .collect();
+        if let Some(id) = selection.status.clone() {
+            let thread = shown.threads.iter().find(|row| row.thread.id == id);
+            let frames: Vec<_> = shown.frames.iter().filter(|row| row.thread == id).collect();
             let interpretations: Vec<_> = shown
                 .interpretations
                 .iter()
-                .filter(|row| row["thread"] == *id)
+                .filter(|row| row["thread"] == id)
                 .collect();
             let board =
                 crate::workspace::board_text::board_lines(&view, "ENDPOINT", "SESSION_CREDENTIAL");
@@ -185,6 +270,10 @@ pub(super) fn build(
         std::mem::take(&mut shown.journal.missions)
     });
     let mut view = serde_json::to_value(&shown)?;
+    if kind == "board" {
+        view["amendment_cursors"] = store::amendment_cursors(&shown.comments, None, 0);
+        view["comment_cursors"] = store::comment_cursors(&shown.comments, None);
+    }
     if let Some(missions) = missions {
         let journal = view["journal"].as_object_mut().ok_or("Missing journal")?;
         journal.remove("entries");
@@ -219,6 +308,19 @@ pub(super) fn build(
     }
     view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
     view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
+    if let Some(omit) = &omit {
+        let object = view.as_object_mut().ok_or("Missing snapshot")?;
+        for name in omit.split(',') {
+            if object.remove(name).is_some() {
+                object
+                    .entry("omitted")
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .ok_or("Missing omitted list")?
+                    .push(json!(name));
+            }
+        }
+    }
     Ok((tag, Some(view)))
 }
 
@@ -228,8 +330,32 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    if let Some(omit) = &selection.omit {
+        let whole = selection.seat != Some(true)
+            && selection.workers != Some(true)
+            && selection.task.is_none()
+            && !headers.contains_key("ac-view");
+        let named = |name: &str| {
+            (1..=40).contains(&name.len())
+                && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                && !matches!(name, "schema" | "actor" | "journal" | "omitted")
+        };
+        if !whole || !omit.split(',').all(named) {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(
+                    json!({"error":"omit names top-level sections of the whole snapshot other than schema, actor and journal, and takes no other selection"}),
+                ),
+            ));
+        }
+    }
     if selection.seat == Some(true) {
         return blocking(move || store::seat_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    }
+    if selection.workers == Some(true) {
+        return blocking(move || store::workers_view(&app.root, &actor.0))
             .await
             .map(IntoResponse::into_response);
     }
@@ -246,11 +372,30 @@ pub(super) async fn snapshot(
         _ => "full",
     };
     let known = headers.get("if-none-match").and_then(|v| v.to_str().ok());
-    let kept =
-        selection.task.is_none() && selection.session.is_none() && selection.status.is_none();
-    if kept && matches!(kind, "first" | "board") {
-        let read = views::read(&app, &actor, kind, known, views::Wait::Held).await;
-        let (ready, stale) = read.map_err(views::refuse)?;
+    let screen = ScreenHeaders::read(&headers);
+    let plain = selection.task.is_none()
+        && selection.session.is_none()
+        && selection.status.is_none()
+        && selection.omit.is_none();
+    if plain && matches!(kind, "first" | "board") {
+        let patience = if screen.bounded {
+            views::Wait::Bounded
+        } else {
+            views::Wait::Held
+        };
+        let screen = if kind == "board" && screen.refresh {
+            screen
+        } else {
+            Default::default()
+        };
+        let (ready, stale) = match views::read(&app, &actor, kind, known, screen, patience).await {
+            Ok(read) => read,
+            Err((status, body)) if views::building(status, &body) => {
+                let later = [("retry-after", "1"), ("cache-control", "no-store")];
+                return Ok((status, later, Json(body)).into_response());
+            }
+            Err(failure) => return Err(views::refuse(failure)),
+        };
         let answer = views::respond(ready, known, &headers).await;
         let mut response = answer.map_err(views::refuse)?;
         if stale {
@@ -261,8 +406,9 @@ pub(super) async fn snapshot(
     }
     let known = known.map(str::to_owned);
     let (tag, view) =
-        blocking_value(move || build(&app, &actor, &selection, kind, known.as_deref())).await?;
-    let tag = [("etag", tag), ("vary", "AC-View".into())];
+        blocking_value(move || build(&app, &actor, &selection, kind, known.as_deref(), &screen))
+            .await?;
+    let tag = [("etag", tag), ("vary", VARY.into())];
     Ok(match view {
         Some(view) => (tag, Json(view)).into_response(),
         None => (StatusCode::NOT_MODIFIED, tag).into_response(),

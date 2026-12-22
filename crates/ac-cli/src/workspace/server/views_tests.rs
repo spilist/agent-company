@@ -6,18 +6,18 @@ use std::sync::{
 
 const LONG: Duration = Duration::from_secs(60);
 
-struct Fake {
-    views: Arc<Views>,
-    state: Arc<AtomicI64>,
-    builds: Arc<AtomicUsize>,
-    source: Arc<Source>,
+pub(super) struct Fake {
+    pub(super) views: Arc<Views>,
+    pub(super) state: Arc<AtomicI64>,
+    pub(super) builds: Arc<AtomicUsize>,
+    pub(super) source: Arc<Source>,
     release: mpsc::Sender<()>,
 }
 
 type Answer = Result<(i64, bool), Failure>;
 
 impl Fake {
-    fn new(views: Views, held: bool, size: usize) -> Self {
+    pub(super) fn new(views: Views, held: bool, size: usize) -> Self {
         let (release, gate) = mpsc::channel::<()>();
         let gate = Mutex::new(gate);
         let (state, builds) = (Arc::new(AtomicI64::new(1)), Arc::new(AtomicUsize::new(0)));
@@ -62,7 +62,7 @@ impl Fake {
         Self::new(limits(wait, MAX_STALE), true, 0)
     }
 
-    fn ask(
+    pub(super) fn ask(
         &self,
         key: &str,
         known: Option<&str>,
@@ -76,6 +76,7 @@ impl Fake {
                 known: known.as_deref(),
                 after: (key == "board").then_some("first"),
                 patience,
+                ahead: true,
             };
             let (ready, stale) = views.read(&key, reader, source).await?;
             let value: Value = serde_json::from_slice(&ready.raw().unwrap()).unwrap();
@@ -87,7 +88,7 @@ impl Fake {
         self.ask(key, None, Wait::Held).await.unwrap()
     }
 
-    async fn built(&self, count: usize) {
+    pub(super) async fn built(&self, count: usize) {
         until(|| self.builds.load(SeqCst) == count).await;
     }
 
@@ -95,7 +96,7 @@ impl Fake {
         until(|| lock(&self.views.0)["k"].finished >= ticket).await;
     }
 
-    fn free(&self) {
+    pub(super) fn free(&self) {
         self.release.send(()).unwrap();
     }
 }
@@ -114,11 +115,11 @@ async fn until(mut done: impl FnMut() -> bool) {
     panic!("the condition did not hold within ten seconds");
 }
 
-async fn pause() {
+pub(super) async fn pause() {
     tokio::time::sleep(Duration::from_millis(50)).await;
 }
 
-fn run_test(test: impl Future<Output = ()>) {
+pub(super) fn run_test(test: impl Future<Output = ()>) {
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
     runtime.enable_time().build().unwrap().block_on(test);
 }
@@ -294,6 +295,7 @@ fn an_older_build_that_ends_last_does_not_replace_the_newer() {
             known: None,
             after: None,
             patience: Wait::Held,
+            ahead: true,
         };
         let (older, build) = (views.clone(), source.clone());
         let older = tokio::spawn(async move { older.read("k", reader(), build).await });
