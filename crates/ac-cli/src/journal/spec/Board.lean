@@ -400,6 +400,9 @@ rust_module rules where
   emit_fn wipRoom
   emit_fn retroInterval
   emit_fn retroDue
+  emit_type Effect "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn effectSeen
+  emit_fn effectOpen
   emit_fn retroAction
   emit_fn earlier
   emit_fn frameCurrent
