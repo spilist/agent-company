@@ -61,10 +61,11 @@ fn running_stop(
                 .as_ref()
                 .is_none_or(|due| *due <= journal.observed_at)
     });
+    let started = crate::workspace::delivery::started(db)?;
     let receiver = delivery
         .receivers
         .iter()
-        .find(|r| observed_now && &r.session == owner);
+        .find(|r| observed_now && &r.session == owner && r.observed_at.as_str() >= started);
     let stop = receiver.and_then(|r| match r.receiver {
         Receiver::Question => Some("its terminal has a question open".to_owned()),
         Receiver::Unanswered => Some(format!(

@@ -32,6 +32,7 @@ pub(in crate::workspace) mod hosts;
 use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
 pub(in crate::workspace) mod main_history;
 mod observation;
+pub use observation::started;
 mod undo;
 pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
     db
