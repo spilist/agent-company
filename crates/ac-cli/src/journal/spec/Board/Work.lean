@@ -15,11 +15,26 @@ theorem membership_matches_finished (p : Phase) :
     p ∈ finishedPhases ↔ finished p = true := by
   cases p <;> decide
 
-/-- A goal is closed once it has work and all of it is finished. -/
-def goalClosed (work : List Phase) : Bool := !work.isEmpty && work.all finished
-theorem a_goal_closes_exactly_when_it_has_work_and_all_of_it_is_finished (work : List Phase) :
-    goalClosed work = true ↔ work ≠ [] ∧ ∀ phase ∈ work, finished phase = true := by
-  cases work <;> simp [goalClosed]
+inductive GoalOutcome where
+  | achieved | stopped | legacy
+  deriving Repr, DecidableEq, BEq
+
+def workFinished (work : List Phase) : Bool := work.all finished
+def goalClosed (outcome : Option GoalOutcome) (work : List Phase) : Bool :=
+  outcome.isSome && workFinished work
+theorem a_goal_closes_exactly_when_an_outcome_is_recorded_and_all_work_is_finished
+    (outcome : Option GoalOutcome) (work : List Phase) :
+    goalClosed outcome work = true ↔
+      outcome.isSome = true ∧ ∀ phase ∈ work, finished phase = true := by
+  cases outcome <;> simp [goalClosed, workFinished]
+theorem finished_work_without_an_outcome_never_closes (work : List Phase) :
+    goalClosed none work = false := by simp [goalClosed]
+example : goalClosed none [] = false := by decide
+example : goalClosed none [.accepted] = false := by decide
+example : goalClosed none [.cancelled] = false := by decide
+example : goalClosed none [.accepted, .cancelled] = false := by decide
+example : goalClosed (some .stopped) [] = true := by decide
+example : goalClosed (some .achieved) [.accepted, .cancelled] = true := by decide
 /-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
 below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
 def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
