@@ -99,7 +99,7 @@ Recording it alone would still repeat, because a slow controller answers some cl
 A timeout now ends only at a success with no recorded timeout in the preceding ten minutes. Other failures then still ended at the next success, until the one forgetting rule below.
 At Stop this failure no longer asks for the continuation described above. The claim may have taken effect, the hook does not send it again, and an extra turn cannot settle it.
 The [process test](../../../crates/ac-cli/src/workspace/command_test/hook_input_fault.rs) alternates timeouts and answers, then checks recovery, recurrence, one request per hook and an uninterrupted Stop.
-A recurrence stays hidden when the only successes came within ten minutes of the last sighting. The slow read itself is outside this repair.
+A success within ten minutes of the last sighting is remembered, so a later recurrence after that time is told. The slow read itself is outside this repair.
 
 ## One forgetting rule
 

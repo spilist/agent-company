@@ -17,8 +17,10 @@ pub(super) fn age(runtime: &std::path::Path) {
         .map(|line| {
             let mut words = line.splitn(4, ' ');
             let [channel, kind, seen, detail] = [(); 4].map(|()| words.next().unwrap());
-            let seen = seen.parse::<u64>().unwrap() - 600;
-            format!("{channel} {kind} {seen} {detail}\n")
+            let quiet = seen.trim_end_matches('+');
+            let mark = &seen[quiet.len()..];
+            let seen = quiet.parse::<u64>().unwrap() - 600;
+            format!("{channel} {kind} {seen}{mark} {detail}\n")
         })
         .collect();
     std::fs::write(memory, aged).unwrap();
