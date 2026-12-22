@@ -1244,3 +1244,102 @@ test('a tap that waits for a read says so at once, on the first view and inside 
     await expect(loading(page)).toHaveCount(0);
   } finally { await context.close(); await f.close(); }
 });
+
+async function hold(page: Page, matches: (headers: Record<string, string>) => boolean) {
+  let release: () => void = () => {}, asked = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/state', async route => { if (matches(route.request().headers())) { asked++; await held; } await route.fallback().catch(() => {}); });
+  return { release, asked: () => asked };
+}
+const goalPath = (mission: string) => `/agent-company/ac/${encodeURIComponent(`mission:${mission}`)}`;
+
+test('Back while Home is still opening returns to the goal', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page, goalPath(alpha.mission));
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    const home = await hold(page, headers => headers['ac-view'] === 'first');
+    await views(page).getByRole('button', { name: 'Home', exact: true }).tap();
+    await expect.poll(home.asked).toBeGreaterThan(0);
+    await page.goBack();
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    home.release();
+    await expect(loading(page)).toHaveCount(0);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Back while a reloaded goal is still opening shows the goal before it', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    const { alpha } = await twoGoals(f, browser);
+    const page = await context.newPage();
+    await f.openAuthenticated(page);
+    await menuTo(page, /Beta works$/);
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await menuTo(page, /Alpha works$/);
+    await expect(heading(page, 'Alpha works')).toBeVisible();
+    const read = await hold(page, headers => headers['ac-scope'] === `mission:${alpha.mission}`);
+    await page.reload();
+    await expect.poll(read.asked).toBeGreaterThan(0);
+    await page.goBack();
+    read.release();
+    await expect(heading(page, 'Beta works')).toBeVisible();
+    await expect(loading(page)).toHaveCount(0);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Back to a conversation that moved to a goal opens it there', async ({ browser }) => {
+  test.setTimeout(60000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    await twoGoals(f, browser);
+    const thread = (await f.apply('commander', { operation: 'open', title: 'Observe Gamma', body: 'A matter that moved.', requirements: 'Retain the failed caller.', consumer: 'commander', session: null })).result.object as string;
+    const page = await context.newPage();
+    await f.openAuthenticated(page, '/agent-company/other');
+    await expect(heading(page, 'Everything else')).toBeVisible();
+    await expect(page.locator(`article[data-thread="${thread}"]`)).toHaveCount(0);
+    await page.evaluate(thread => { history.pushState({}, '', `/agent-company/other/${thread}`); history.pushState({}, '', '/agent-company/other'); }, thread);
+    const scopes: string[] = [];
+    page.on('request', request => { if (request.url().endsWith('/api/state')) scopes.push(request.headers()['ac-scope'] ?? ''); });
+    const lost = await watch(page, '[data-notice="workspace-not-found"]');
+    await page.goBack();
+    await expect(pane(page)).toContainText('A matter that moved.');
+    expect(await lost()).toBe(false);
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    await expect(heading(page, 'Observe Gamma')).toBeVisible();
+    await expect(page.locator(`article[data-thread="${thread}"]`)).toBeVisible();
+    expect(scopes.at(-1)).not.toBe('other');
+  } finally { await context.close(); await f.close(); }
+});
+
+test('Boards tapped after Links, Recent or Settings is the tap that counts', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture(), context = await browser.newContext(handset);
+  try {
+    await twoGoals(f, browser);
+    for (const name of ['Links', 'Recent', 'Settings']) {
+      const page = await context.newPage();
+      await f.openAuthenticated(page);
+      await expect(firstView(page)).toBeVisible();
+      const read = await hold(page, headers => headers['ac-view'] === 'board');
+      const tab = (label: string) => views(page).getByRole('button', { name: label, exact: true });
+      await tab(name).tap();
+      await expect.poll(read.asked).toBeGreaterThan(0);
+      const boards = page.getByRole('button', { name: 'Boards and decisions', exact: true });
+      await boards.tap();
+      if (await boards.getAttribute('aria-pressed') !== 'true') await boards.tap();
+      read.release();
+      await expect(page.locator('[data-notice="workspace-first-read"]')).toHaveCount(0);
+      await page.waitForTimeout(300);
+      await expect(boards, name).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('section.links')).toHaveCount(0);
+      await expect(page.locator('.company-settings')).toHaveCount(0);
+      await page.close();
+    }
+  } finally { await context.close(); await f.close(); }
+});

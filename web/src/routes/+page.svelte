@@ -159,7 +159,7 @@
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
-      const active = readingPage && data ? publication(data, new URLSearchParams(location.search).get('wiki') ?? '')?.thread ?? selected : selected;
+      const active = wanted?.kind === 'scope' && wanted.thread ? wanted.thread : readingPage && data ? publication(data, new URLSearchParams(location.search).get('wiki') ?? '')?.thread ?? selected : selected;
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? scopeHeaders(scoping, data, scope, active, wanted) : !firstOnly && data && !scope && !nextFull && !whole ? screenHeaders(data, active) : {}) }; nextFull = false;
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
@@ -314,8 +314,8 @@
     observation?.abort(); refreshing = false; void refresh('speculative');
   }
   /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false, target = '', thread?: string) {
-    if (action) landing = null; if (data && (!scope || (!!target && scope === target && (!thread || data.threads.some(t => t.id === thread))))) { if (intent && intent.kind !== 'whole') { intent = null; queued = undefined; if (refreshing) { observation?.abort(); refreshing = false; } } return action?.(); } if (!first && !data) return; const actor = (data ?? first)!.actor; if (!target) asked = true; if (!keep) carried = [];
-    if (action) queued = { actor, run: action, need: target || undefined }; else if (queued?.need !== (target || undefined)) queued = undefined; if (landing && !landing.length) landing = null;
+    if (action) landing = null; if (data && (!scope || (!!target && scope === target && (!thread || data.threads.some(t => t.id === thread))))) { if (intent && intent.kind !== 'whole') { intent = null; queued = undefined; if (refreshing) { observation?.abort(); refreshing = false; } } return action?.(); } const actor = (data ?? first)?.actor; if (action && !actor) return; if (!target) asked = true; if (!keep) carried = [];
+    if (action && actor) queued = { actor, run: action, need: target || undefined }; else if (queued?.need !== (target || undefined)) queued = undefined; if (landing && !landing.length) landing = null;
     intent = target ? { kind: 'scope', key: target, thread } : data ? { kind: 'whole' } : null; supersede();
   }
   function drop() { landing = null; queued = undefined; if (intent?.kind !== 'scope') return; intent = null; if (refreshing) { observation?.abort(); refreshing = false; } }
@@ -383,7 +383,7 @@
     return () => { stopTiming(); observation?.abort(); clearTimeout(again503); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
-  $effect(() => { if (data && landing && lands(landing)) { const at = landing; landing = null; arrive(at); } });
+  $effect(() => { if (data && landing && lands(landing)) { const at = landing; landing = null; arrive(at); } else if (scope && zoomed && zoomed !== scope && !intent) need(undefined, false, zoomed, selected || undefined); });
   $effect(() => {
     if (readingPage || !data || landing || address === location.pathname || (lost && !place.length)) return;
     lost = false; history[terminals.left() || (place[1] && here().at(-1) === place[1]) ? 'replaceState' : 'pushState']({ ...history.state, terminal: undefined }, '', address);
@@ -459,7 +459,7 @@
   {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
     <div hidden={needsLogin || readingPage || targetLoading} inert={targetLoading} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || shown.actor === 'commander' || !!shown.seat?.machines}>
-    {#key sideKey}<Sidebar whole={() => { if (!data?.partial || scope) need(); else if (intent?.kind !== 'whole') { intent = { kind: 'whole' }; supersede(); } }} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} {send} disabled={blocked} visit={visitThere} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
+    {#key sideKey}<Sidebar whole={() => { if (!data?.partial || scope) need(); else if (intent?.kind !== 'whole') { intent = { kind: 'whole' }; supersede(); } }} disclosure={{ active: inlinePanel, toggle: togglePanel }} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { if (v === 'boards') drop(); dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={zoomThere} open={openThere} {send} disabled={blocked} visit={visitThere} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
