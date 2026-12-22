@@ -53,6 +53,12 @@
     "where": "routes/+page.svelte: compact fixed progress while an already-drawn view refreshes for a matching notification",
     "disappears": "Cause: the in-place refresh finishes or fails, or the page is replaced"
   },
+  "workspace-tap-loading": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "routes/+page.svelte: compact fixed progress while a tap or Back waits for the board it opens",
+    "disappears": "Cause: the board arrives, a later tap replaces it, or the connection notice takes over"
+  },
   "workspace-not-found": {
     "role": "status",
     "lifetime": { "kind": "cause" },
@@ -329,6 +335,12 @@
     "where": "WikiArticle.svelte: earlier publication status/warning",
     "disappears": "Cause: the publication becomes current or the page changes"
   },
+  "proposal-load-error": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "ProposalRow.svelte: proposal body fetch failed",
+    "disappears": "Cause: retry succeeds, the proposal changes, or it closes"
+  },
   "wiki-panel-warning": {
     "role": "status",
     "lifetime": { "kind": "cause" },
@@ -376,6 +388,12 @@
     "lifetime": { "kind": "cause" },
     "where": "ThreadPane.svelte: commit preview failed",
     "disappears": "Cause: files become available or the commit changes"
+  },
+  "thread-filling": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "ThreadPane.svelte: the conversation shows shortened messages until its own read arrives",
+    "disappears": "Cause: the whole messages arrive"
   },
   "thread-jump": {
     "role": "status",

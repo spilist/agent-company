@@ -1,0 +1,120 @@
+use super::*;
+
+#[test]
+fn a_scoped_board_read_carries_that_board_alone_under_its_own_tag() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (mission, task) = create_work(&w, &main);
+    let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    let goal = format!("mission:{mission}");
+    let _held = w.hold_revision();
+    let read = |scope: &str, tag: &str| {
+        let mut response = with_headers(
+            &w,
+            "commander",
+            "state",
+            &[
+                ("ac-view", "board"),
+                ("ac-refresh", "1"),
+                ("ac-scope", scope),
+                ("if-none-match", tag),
+            ],
+        );
+        let status = response.status().as_u16();
+        let etag = response.headers()["etag"].to_str().unwrap().to_owned();
+        let vary = response.headers()["vary"].to_str().unwrap().to_owned();
+        let body = response.body_mut().read_to_vec().unwrap();
+        let value = if body.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&body).unwrap()
+        };
+        (status, etag, vary, value)
+    };
+    let threads = |value: &Value, list: &str| -> Vec<String> {
+        value[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                row[if list == "threads" { "id" } else { "thread" }]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    };
+    let (status, goal_tag, vary, on_goal) = read(&goal, "none");
+    assert_eq!(status, 200);
+    assert_eq!(on_goal["scope"], goal.as_str());
+    assert!(vary.contains("AC-Scope"), "{vary}");
+    assert!(
+        threads(&on_goal, "threads").contains(&task),
+        "{:?}",
+        threads(&on_goal, "threads")
+    );
+    assert!(!threads(&on_goal, "comments").contains(&other));
+    assert!(on_goal.get("stats").is_none());
+    let (status, other_tag, _, on_other) = read("other", "none");
+    assert_eq!(status, 200);
+    assert_eq!(on_other["scope"], "other");
+    assert!(threads(&on_other, "comments").contains(&other));
+    assert!(!threads(&on_other, "comments").contains(&task));
+    assert_ne!(goal_tag, other_tag);
+    assert_eq!(read("other", &goal_tag).0, 200);
+    assert_eq!(read(&goal, &goal_tag).0, 304);
+}
+
+#[test]
+fn an_open_conversation_keeps_what_was_read_of_every_message_it_holds() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let say = |id: &str, body: &str| {
+        w.apply(
+            id,
+            "worker-a",
+            json!({"operation":"comment","thread":main,"body":body}),
+        );
+    };
+    for n in 0..4 {
+        say(&format!("before-{n}"), "Read by the interpretation.");
+    }
+    w.apply(
+        "frame",
+        "worker-a",
+        json!({"operation":"frame","thread":main,"basis":thread(&w,&main)["basis"],"title":"First use","summary":"An agent interpretation, not the user's original words.","next":"Observe the actual journey and repair its cause.","attention":"owner","links":[],"evidence":[]}),
+    );
+    for n in 0..3 {
+        say(&format!("after-{n}"), &"x".repeat(40_000));
+    }
+    let after = w.show()["comments"].as_array().unwrap().last().unwrap()["sequence"].to_string();
+    let (status, wire) = read_headers(
+        &w,
+        "commander",
+        "state",
+        &[
+            ("ac-view", "board"),
+            ("ac-refresh", "1"),
+            ("ac-thread", &main),
+            ("ac-after", &after),
+        ],
+    );
+    assert_eq!(status, 200);
+    let screen: Value = serde_json::from_slice(&wire).unwrap();
+    let whole = w.show();
+    let marked = |mark: &str| -> Vec<Value> {
+        let rows = whole["comments"].as_array().unwrap().iter();
+        rows.filter(|row| row["thread"] == main && row["mark"] == mark)
+            .map(|row| row["id"].clone())
+            .collect()
+    };
+    assert_eq!(marked("recent").len(), 3);
+    let rows = screen["comments"].as_array().unwrap();
+    let sent = rows.iter().find(|row| row["id"] == "after-2").unwrap();
+    assert_eq!(sent["mark"], "recent");
+    assert_eq!(screen["message_state"]["recent"], json!(marked("recent")));
+    assert_eq!(
+        screen["message_state"]["uncovered"],
+        json!(marked("uncovered"))
+    );
+}

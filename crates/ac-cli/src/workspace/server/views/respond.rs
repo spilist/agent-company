@@ -1,4 +1,13 @@
-use super::{Arc, Failure, IntoResponse, Ready, Response, StatusCode, broken};
+use super::{Arc, Failure, IntoResponse, Ready, Response, StatusCode, Value, broken, json};
+
+pub(super) fn still_building() -> Failure {
+    let body = json!({"building": true, "error": "The board is still being prepared; it is read again shortly."});
+    (StatusCode::SERVICE_UNAVAILABLE, body)
+}
+
+pub(in crate::workspace::server) fn building(status: StatusCode, body: &Value) -> bool {
+    status == StatusCode::SERVICE_UNAVAILABLE && body["building"] == true
+}
 
 pub(super) fn takes_gzip(headers: &axum::http::HeaderMap) -> bool {
     headers
@@ -22,7 +31,10 @@ pub(in crate::workspace::server) async fn respond(
     known: Option<&str>,
     headers: &axum::http::HeaderMap,
 ) -> Result<Response, Failure> {
-    let tag = [("etag", ready.tag.clone()), ("vary", "AC-View".into())];
+    let tag = [
+        ("etag", ready.tag.clone()),
+        ("vary", super::super::state::VARY.into()),
+    ];
     if known.is_some_and(|known| known.contains(&ready.tag)) {
         return Ok((StatusCode::NOT_MODIFIED, tag).into_response());
     }

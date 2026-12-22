@@ -74,7 +74,8 @@ pub struct Brief {
     pub open_promises: Vec<OpenPromise>,
     pub waiting_delivery: Vec<serde_json::Value>,
     pub waiting_tasks: Vec<String>,
-    pub officer: super::officer::Officer,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub officer: Option<super::officer::Officer>,
     pub main_receiver: Option<MainReceiver>,
 }
 
@@ -220,83 +221,80 @@ pub fn project(
     let main_session = lifecycle::main_session(db)?;
     let mut instructions = Vec::new();
     let mut superseded_texts = Vec::new();
-    {
-        let main = main_session.as_deref();
-        for thread in every {
-            if !is_main_thread(thread, main) {
-                continue;
-            }
-            let rows = commander_rows(db, &thread.id)?;
-            let last_sequence = rows.last().map(|row| row.sequence);
-            // Every instruction sees the same ordered rows and the coverage
-            // already computed by threads::all in this read transaction.
-            let ordered = rows
-                .windows(2)
-                .all(|pair| pair[0].sequence < pair[1].sequence);
-            let covered = !thread.context.coverage.digest.is_empty();
-            for row in &rows {
-                let (id, original_body, original_digest, recorded_at, sequence) = (
-                    &row.id,
-                    &row.body,
-                    &row.digest,
-                    &row.recorded_at,
-                    row.sequence,
-                );
-                let (body, digest) = latest_text(db, id, (original_body, original_digest))?;
-                let later = last_sequence.is_some_and(|last| sequence < last);
-                let outcome = outcome_id(db, &thread.id, id)?;
-                let superseded = outcome.is_some();
-                let standing =
-                    super::delivery::generated::standing(ordered, covered, superseded, later);
-                debug_assert_eq!(
-                    super::delivery::generated::delivered(standing),
-                    standing == Standing::Valid
-                );
-                let reason = match &standing {
-                    Standing::Valid => "latest commander message in its conversation".to_owned(),
-                    Standing::Superseded => {
-                        format!("superseded by outcome {}", outcome.as_deref().unwrap_or(""))
-                    }
-                    Standing::Uncertain if later => {
-                        "later commander message exists without an explicit link".to_owned()
-                    }
-                    Standing::Uncertain => "ordering or coverage unknown; not guessed".to_owned(),
-                };
-                instructions.push(Instruction {
+    let main = main_session.as_deref();
+    for thread in every {
+        if !is_main_thread(thread, main) {
+            continue;
+        }
+        let rows = commander_rows(db, &thread.id)?;
+        let last_sequence = rows.last().map(|row| row.sequence);
+        // Every instruction sees the same ordered rows and the coverage
+        // already computed by threads::all in this read transaction.
+        let ordered = rows
+            .windows(2)
+            .all(|pair| pair[0].sequence < pair[1].sequence);
+        let covered = !thread.context.coverage.digest.is_empty();
+        for row in &rows {
+            let (id, original_body, original_digest, recorded_at, sequence) = (
+                &row.id,
+                &row.body,
+                &row.digest,
+                &row.recorded_at,
+                row.sequence,
+            );
+            let (body, digest) = latest_text(db, id, (original_body, original_digest))?;
+            let later = last_sequence.is_some_and(|last| sequence < last);
+            let outcome = outcome_id(db, &thread.id, id)?;
+            let superseded = outcome.is_some();
+            let standing =
+                super::delivery::generated::standing(ordered, covered, superseded, later);
+            debug_assert_eq!(
+                super::delivery::generated::delivered(standing),
+                standing == Standing::Valid
+            );
+            let reason = match &standing {
+                Standing::Valid => "latest commander message in its conversation".to_owned(),
+                Standing::Superseded => {
+                    format!("superseded by outcome {}", outcome.as_deref().unwrap_or(""))
+                }
+                Standing::Uncertain if later => {
+                    "later commander message exists without an explicit link".to_owned()
+                }
+                Standing::Uncertain => "ordering or coverage unknown; not guessed".to_owned(),
+            };
+            instructions.push(Instruction {
+                id: id.clone(),
+                thread: thread.id.clone(),
+                body,
+                standing,
+                reason,
+                digest,
+                recorded_at: recorded_at.clone(),
+            });
+            // Old text versions superseded by an amendment are never
+            // delivered as current; the delivery rule already sends only
+            // the latest text, so list them here distinctly.
+            let amends = amendments(db, id)?;
+            if !amends.is_empty() {
+                // Original text is superseded by the latest amendment.
+                let latest_id = amends.last().map(|(aid, _, _)| aid.as_str()).unwrap_or("");
+                superseded_texts.push(SupersededText {
                     id: id.clone(),
                     thread: thread.id.clone(),
-                    body,
-                    standing,
-                    reason,
-                    digest,
-                    recorded_at: recorded_at.clone(),
+                    body: original_body.clone(),
+                    digest: original_digest.clone(),
+                    reason: format!("superseded by amendment {latest_id}"),
                 });
-                // Old text versions superseded by an amendment are never
-                // delivered as current; the delivery rule already sends only
-                // the latest text, so list them here distinctly.
-                let amends = amendments(db, id)?;
-                if !amends.is_empty() {
-                    // Original text is superseded by the latest amendment.
-                    let latest_id = amends.last().map(|(aid, _, _)| aid.as_str()).unwrap_or("");
+                // Intermediate amendments except the latest are also superseded.
+                for (aid, abody, adigest) in amends.iter().take(amends.len().saturating_sub(1)) {
                     superseded_texts.push(SupersededText {
                         id: id.clone(),
                         thread: thread.id.clone(),
-                        body: original_body.clone(),
-                        digest: original_digest.clone(),
+                        body: abody.clone(),
+                        digest: adigest.clone(),
                         reason: format!("superseded by amendment {latest_id}"),
                     });
-                    // Intermediate amendments except the latest are also superseded.
-                    for (aid, abody, adigest) in amends.iter().take(amends.len().saturating_sub(1))
-                    {
-                        superseded_texts.push(SupersededText {
-                            id: id.clone(),
-                            thread: thread.id.clone(),
-                            body: abody.clone(),
-                            digest: adigest.clone(),
-                            reason: format!("superseded by amendment {latest_id}"),
-                        });
-                        let _ = aid;
-                    }
+                    let _ = aid;
                 }
             }
         }
@@ -343,11 +341,75 @@ pub fn project(
             deadline,
         });
     }
-    let show_main = session.is_none_or(|id| main_session.as_deref() == Some(id));
+    let (main_receiver, waiting_delivery) = main_reach(
+        db,
+        main_session.as_deref(),
+        session,
+        delivery,
+        every,
+        detailed,
+    )?;
+    Ok(Brief {
+        officer: Some(super::officer::project(
+            db,
+            journal,
+            main_session.as_deref(),
+        )?),
+        possible_answers,
+        main_session,
+        instructions,
+        superseded_texts,
+        open_work,
+        open_promises,
+        waiting_delivery,
+        waiting_tasks,
+        main_receiver,
+    })
+}
+
+pub fn screen(
+    db: &Connection,
+    possible_answers: Vec<PossibleAnswer>,
+    session: Option<&str>,
+    delivery: &delivery::Projection,
+    every: &[Thread],
+    detailed: bool,
+) -> Result<Brief> {
+    let main_session = lifecycle::main_session(db)?;
+    let (main_receiver, waiting_delivery) = main_reach(
+        db,
+        main_session.as_deref(),
+        session,
+        delivery,
+        every,
+        detailed,
+    )?;
+    Ok(Brief {
+        officer: None,
+        possible_answers,
+        main_session,
+        instructions: vec![],
+        superseded_texts: vec![],
+        open_work: vec![],
+        open_promises: vec![],
+        waiting_delivery,
+        waiting_tasks: vec![],
+        main_receiver,
+    })
+}
+
+fn main_reach(
+    db: &Connection,
+    main_session: Option<&str>,
+    session: Option<&str>,
+    delivery: &delivery::Projection,
+    every: &[Thread],
+    detailed: bool,
+) -> Result<(Option<MainReceiver>, Vec<serde_json::Value>)> {
+    let show_main = session.is_none_or(|id| main_session == Some(id));
     let detail = detailed && show_main;
     let main_receiver = if show_main {
         main_session
-            .as_deref()
             .and_then(|main| delivery.receivers.iter().find(|r| r.session == main))
             .map(|r| MainReceiver {
                 session: r.session.clone(),
@@ -361,7 +423,7 @@ pub fn project(
     } else {
         None
     };
-    let waiting_delivery = if let Some(main) = main_session.as_deref() {
+    let waiting_delivery = if let Some(main) = main_session {
         // Only another session's inbox lacks the main receiver's pending rows.
         let main_only = session
             .filter(|id| *id != main)
@@ -385,19 +447,7 @@ pub fn project(
     } else {
         Vec::new()
     };
-    let officer = super::officer::project(db, journal, main_session.as_deref())?;
-    Ok(Brief {
-        officer,
-        possible_answers,
-        main_session,
-        instructions,
-        superseded_texts,
-        open_work,
-        open_promises,
-        waiting_delivery,
-        waiting_tasks,
-        main_receiver,
-    })
+    Ok((main_receiver, waiting_delivery))
 }
 
 pub(super) fn waits(view: &serde_json::Value) -> Result<serde_json::Value> {

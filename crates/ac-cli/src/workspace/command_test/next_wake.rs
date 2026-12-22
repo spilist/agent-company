@@ -171,6 +171,11 @@ fn a_wake_with_nothing_to_take_opens_one_uncovered_goal_condition_and_a_member_t
     assert_eq!(shown["uncovered"]["condition"], condition);
     assert_eq!(shown["uncovered"]["revision"], 1);
     assert_eq!(shown["uncovered"]["thread"], thread);
+    let text = super::look(&w);
+    assert!(
+        text.contains(&format!("uncovered {mission} revision 1 ")),
+        "{text}"
+    );
     assert_eq!(shown["next"]["action"], "create", "{}", shown["next"]);
     let digest: String = sha2::Sha256::digest(format!("{mission}:1:1:{condition}").as_bytes())
         .iter()

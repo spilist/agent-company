@@ -1,4 +1,4 @@
-use super::state::{Selection, build};
+use super::state::{ScreenHeaders, Selection, build};
 use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
 use axum::body::Bytes;
 use std::{
@@ -11,17 +11,18 @@ use std::{
 mod keep;
 mod respond;
 pub(super) use keep::{follow, keep_open};
-pub(super) use respond::respond;
+use respond::still_building;
+pub(super) use respond::{building, respond};
 
 const MAX_STALE: Duration = Duration::from_secs(600);
 const REBUILD_WAIT: Duration = Duration::from_millis(100);
 const DRAWN_WAIT: Duration = Duration::from_secs(8);
+const COLD_WAIT: Duration = Duration::from_secs(3);
 const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
 const MAX_BODY_AGE: Duration = Duration::from_secs(60);
 const MAX_FLIGHTS: usize = 4;
 const UNFINISHED: Duration = Duration::from_secs(10);
-const FOLLOWED: Duration = Duration::from_secs(15);
 
 type Failure = (StatusCode, Value);
 
@@ -33,6 +34,7 @@ fn broken(error: impl std::fmt::Display) -> Failure {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Wait {
     Held,
+    Bounded,
     Fresh,
 }
 
@@ -152,6 +154,7 @@ struct Inner {
     wake: tokio::sync::Notify,
     wait: Duration,
     drawn: Duration,
+    cold: Duration,
     expiry: Duration,
     entries: usize,
     bytes: usize,
@@ -302,29 +305,11 @@ impl Views {
             wake: Default::default(),
             wait,
             drawn: wait.max(DRAWN_WAIT),
+            cold: COLD_WAIT,
             expiry,
             entries,
             bytes,
         }))
-    }
-
-    fn follow(&self) {
-        let inner = &self.0;
-        for (key, slot) in lock(inner).iter_mut() {
-            let Some((_, source)) = slot
-                .page
-                .as_ref()
-                .filter(|(read, _)| read.elapsed() < FOLLOWED)
-            else {
-                continue;
-            };
-            let source = source.clone();
-            if slot.flights.is_empty() {
-                slot.requested += 1;
-                let ticket = slot.requested;
-                start(inner, key, &source, slot, ticket);
-            }
-        }
     }
 
     pub(super) fn wrote(&self, actor: &str) {
@@ -342,14 +327,6 @@ impl Views {
     pub(super) fn announce(&self, actor: &str) {
         self.wrote(actor);
         self.0.wake.notify_one();
-    }
-
-    pub(super) fn opened(&self) {
-        for (key, slot) in lock(&self.0).iter_mut() {
-            if key.starts_with("board ") {
-                slot.opened = Some(Instant::now());
-            }
-        }
     }
 
     async fn read(
@@ -370,7 +347,7 @@ impl Views {
             writes.get(actor).copied()
         };
         let seen = (source.revision)();
-        let drawn = known.is_some() && patience == Wait::Held;
+        let drawn = known.is_some() && patience != Wait::Fresh;
         let (ticket, floor, mut changed) = {
             let mut slots = lock(inner);
             let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
@@ -378,7 +355,7 @@ impl Views {
             let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
             let floor = floor.max(slot.opened.max(shown).filter(|_| !drawn));
             let covering = slot.flights.iter().find(|flight| {
-                patience == Wait::Held
+                patience != Wait::Fresh
                     && seen.is_some()
                     && flight.revision >= seen
                     && Some(flight.began) >= floor
@@ -400,14 +377,16 @@ impl Views {
                     start(inner, key, &source, slot, ticket);
                 }
             }
-            if drawn {
+            if drawn && patience == Wait::Held {
                 slot.page = Some((Instant::now(), source.clone()));
             }
             slot.waiters += 1;
             (ticket, floor, slot.done.subscribe())
         };
         let _waiting = Waiting { inner, key };
-        let deadline = Instant::now() + if drawn { inner.drawn } else { inner.wait };
+        let asked = Instant::now();
+        let deadline = asked + if drawn { inner.drawn } else { inner.wait };
+        let cold = (patience == Wait::Bounded).then(|| deadline.max(asked + inner.cold));
         loop {
             let late = Instant::now() >= deadline;
             {
@@ -417,19 +396,22 @@ impl Views {
                         return slot.outcome(ticket).map(|answer| (answer, false));
                     }
                     if let Some(held) = slot.usable(floor, inner.expiry)
-                        && patience == Wait::Held
+                        && patience != Wait::Fresh
                         && late
                     {
                         return Ok((held.clone(), true));
                     }
                 }
             }
-            let ended = if late {
-                changed.changed().await
-            } else {
-                match tokio::time::timeout_at(deadline.into(), changed.changed()).await {
-                    Ok(ended) => ended,
-                    Err(_) => continue,
+            let ended = match (late, cold) {
+                (true, Some(cold)) if Instant::now() >= cold => return Err(still_building()),
+                (true, None) => changed.changed().await,
+                (_, cold) => {
+                    let until = cold.filter(|_| late).unwrap_or(deadline);
+                    match tokio::time::timeout_at(until.into(), changed.changed()).await {
+                        Ok(ended) => ended,
+                        Err(_) => continue,
+                    }
                 }
             };
             ended.map_err(|_| broken("the view entry was dropped"))?;
@@ -442,16 +424,28 @@ pub(super) async fn read(
     actor: &Actor,
     kind: &'static str,
     known: Option<&str>,
+    screen: ScreenHeaders,
     patience: Wait,
 ) -> Result<(Arc<Ready>, bool), Failure> {
     let revision = app.clone();
     let (builder, viewer) = (app.clone(), actor.clone());
+    let key = match &screen.scope {
+        Some(_) => format!("{kind} {}{}", actor.0, screen.key()),
+        None => format!("{kind} {}", actor.0),
+    };
     let source = Arc::new(Source {
         revision: Box::new(move || revision.revision()),
         build: Box::new(move |known| {
-            build(&builder, &viewer, &Selection::default(), kind, known)
-                .and_then(|(tag, view)| view.map(|view| Ready::new(tag, &view)).transpose())
-                .map_err(|e| super::failure(e.as_ref()))
+            build(
+                &builder,
+                &viewer,
+                &Selection::default(),
+                kind,
+                known,
+                &screen,
+            )
+            .and_then(|(tag, view)| view.map(|view| Ready::new(tag, &view)).transpose())
+            .map_err(|e| super::failure(e.as_ref()))
         }),
     });
     let first = format!("first {}", actor.0);
@@ -461,9 +455,7 @@ pub(super) async fn read(
         after: (kind == "board").then_some(&first),
         patience,
     };
-    app.views
-        .read(&format!("{kind} {}", actor.0), reader, source)
-        .await
+    app.views.read(&key, reader, source).await
 }
 
 pub(super) fn refuse((status, body): Failure) -> (StatusCode, Json<Value>) {
@@ -473,3 +465,7 @@ pub(super) fn refuse((status, body): Failure) -> (StatusCode, Json<Value>) {
 #[cfg(test)]
 #[path = "views_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "views_bounded_tests.rs"]
+mod bounded_tests;

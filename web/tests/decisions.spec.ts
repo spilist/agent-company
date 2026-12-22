@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expectState, Fixture, recordState } from './workspace-fixture.ts';
+import { expectState, Fixture, pauseClock, recordState } from './workspace-fixture.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
@@ -346,9 +346,10 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await touch.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect.poll(() => reads.length).toBeGreaterThan(1);
     await expectState(reads, 'first');
-    const cumulative = reads.reduce((sum, read) => sum + read.bytes, 0);
+    const cumulative = reads.filter(read => !read.stale).reduce((sum, read) => sum + read.bytes, 0);
     info.attachments.push({ name: 'first-reads.json', contentType: 'application/json', body: Buffer.from(JSON.stringify({ reads, cumulative })) });
     expect(cumulative).toBeLessThan(23000);
+    expect(reads.reduce((sum, read) => sum + read.bytes, 0)).toBeLessThan(46000);
 
     // Answering opens the conversation on the full board, at the decision, with the answer form.
     const beforeAnswer = reads.length;
@@ -430,6 +431,7 @@ test('a long decision list keeps the goals one open away from the phone first re
       const page = await context.newPage();
       const reads: string[] = [];
       page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
+      await pauseClock(page);
       await login(page, f);
       await expect(cards(page)).toHaveCount(10);
       await expect(noShortcut(page)).toHaveCount(0);
@@ -441,19 +443,27 @@ test('a long decision list keeps the goals one open away from the phone first re
       await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
       await expect(first).toBeInViewport({ ratio: 1 });
       await expect(goals.getByText('0 of 11 accepted', { exact: false }).first()).toBeInViewport({ ratio: 1 });
-      if (context === phone) expect(reads).toEqual(['first']);
+      if (context === phone) {
+        const deferredWorkBeforeNextPollMs = 1000;
+        await page.clock.runFor(deferredWorkBeforeNextPollMs);
+        expect(reads).toEqual(['first']);
+      }
       const goalHref = await first.getAttribute('href');
       await first.click();
       await expect(page).toHaveURL(new RegExp(`${goalHref}$`));
       await page.goBack();
       await expect(cards(page).first()).toBeInViewport({ ratio: 1 });
       await cards(page).first().getByRole('link', { name: 'Open decision', exact: true }).click();
+      // Back from a goal a phone draws its first view again, where a card opens in place and answering opens the conversation.
+      if (context === phone) await cards(page).first().getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).click();
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Decision 1:');
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
       const request = page.getByRole('form', { name: 'New request composer', exact: true });
       await request.getByRole('textbox', { name: 'New request', exact: true }).fill('Request after returning from goals');
       await request.getByRole('button', { name: 'Send', exact: true }).click();
-      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Request after returning from goals');
+      // Closed, the phone's conversation returns to its first view, which keeps a request as received.
+      if (context === phone) await expect(page.getByText('Request received.', { exact: true })).toBeVisible();
+      else await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Request after returning from goals');
       if (context === phone) {
         await page.goto('about:blank');
         await page.goto(`${f.origin}/agent-company/`);
@@ -462,13 +472,20 @@ test('a long decision list keeps the goals one open away from the phone first re
         let release: () => void = () => {};
         const held = new Promise<void>(resolve => { release = resolve; });
         const before = reads.length;
+        let boardHeld!: () => void;
+        const boardIntercepted = new Promise<void>(resolve => { boardHeld = resolve; });
         await page.route('**/api/state', async route => {
-          if (route.request().headers()['ac-view'] === 'board') await held;
+          if (route.request().headers()['ac-view'] === 'board') {
+            boardHeld();
+            await held;
+          }
           await route.continue();
         });
+        const boardRequest = page.waitForRequest(r => r.url().endsWith('/api/state') && r.headers()['ac-view'] === 'board');
         await oldDriver.click();
         await expect(page.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
-        expect(reads.slice(before)).toEqual(['board']);
+        await Promise.all([boardRequest, boardIntercepted]);
+        await expect.poll(() => reads.slice(before)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
         await page.goto('about:blank');

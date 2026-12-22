@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::look::rules::{SCREEN_PAGES, SCREEN_SIZES};
 
 fn github(executable: &Path) -> GitHub<'_> {
     GitHub {
@@ -132,6 +133,228 @@ fn identical_release_reload_captures_land_once_and_bind_the_recovered_tree() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("Merge tree differs"), "{error}");
+}
+
+#[test]
+fn unavailable_capture_is_bound_recorded_and_does_not_block_a_routine_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    files(dir, &["web/src/reading.ts"]);
+    let pair = screens::Pair {
+        base: BASE,
+        head: HEAD,
+        merge: TRIAL,
+        tree: TREE,
+    };
+    let evidence =
+        screens::unavailable_for(dir, &pair, "Screen browser failed. Missing Playwright").unwrap();
+    assert_eq!(evidence["outcome"], "capture unavailable");
+    assert_eq!(
+        evidence["reason"],
+        "Screen browser failed. Missing Playwright"
+    );
+    let blocked = run(dir, &workspace()).unwrap_err().to_string();
+    assert!(blocked.contains("decision clear=false"), "{blocked}");
+    assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
+    let mut view = workspace();
+    approve(&mut view);
+    let result = run(dir, &view).unwrap();
+    assert_eq!(result["merged"], MERGED);
+    assert_eq!(result["screens"], evidence);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("hold")).unwrap()).unwrap();
+    assert_eq!(saved["screens"], evidence);
+}
+
+#[test]
+fn unavailable_capture_requires_its_reason_and_exact_integration() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    files(dir, &["web/src/reading.ts"]);
+    let pair = screens::Pair {
+        base: BASE,
+        head: HEAD,
+        merge: TRIAL,
+        tree: TREE,
+    };
+    assert!(
+        screens::unavailable_for(dir, &pair, "  ")
+            .unwrap_err()
+            .to_string()
+            .contains("has no reason")
+    );
+    let evidence = screens::unavailable_for(dir, &pair, "browser unavailable").unwrap();
+    let root = dir.join("ac-screens").join(TRIAL);
+    let mut damaged = evidence.clone();
+    damaged["reason"] = json!(" ");
+    store(&root, "screens.json", damaged);
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("Incomplete or mixed")
+    );
+    let mut mixed = evidence.clone();
+    mixed["images"] = json!([]);
+    store(&root, "screens.json", mixed.clone());
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("Incomplete or mixed")
+    );
+    assert!(screens::requires_decision(&mixed));
+    let mut stale = evidence;
+    stale["tree"] = json!(MERGED);
+    store(&root, "screens.json", stale);
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("no longer matches")
+    );
+    fs::remove_dir_all(&root).unwrap();
+    photos(dir, false);
+    let unavailable = json!({
+        "base":BASE,
+        "head":HEAD,
+        "merge":TRIAL,
+        "tree":TREE,
+        "outcome":"capture unavailable",
+        "reason":"browser unavailable",
+    });
+    store(&root, "screens.json", unavailable.clone());
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("have no matching obligation")
+    );
+    fs::remove_dir_all(root.join("before")).unwrap();
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("unrelated evidence: after")
+    );
+    fs::remove_dir_all(&root).unwrap();
+    photos(dir, false);
+    let mut retained = unavailable;
+    retained["retained"] = json!("before");
+    store(&root, "screens.json", retained);
+    fs::remove_dir_all(root.join("after")).unwrap();
+    assert!(run(dir, &workspace()).is_err());
+    let screens = SCREEN_PAGES
+        .iter()
+        .flat_map(|page| {
+            SCREEN_SIZES.iter().map(move |(size, _, _)| {
+                json!({
+                    "screen":page,
+                    "size":size,
+                    "file":format!("{page}-{size}.png"),
+                    "rules":[{"rule":"arbitrary","pass":true,"actual":"x"}]
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    fs::write(
+        root.join("before/rules.json"),
+        json!({"origin":"http://o","screens":screens}).to_string(),
+    )
+    .unwrap();
+    fs::write(root.join("before/rules.md"), "# Look rules").unwrap();
+    assert!(
+        run(dir, &workspace())
+            .unwrap_err()
+            .to_string()
+            .contains("does not match")
+    );
+}
+
+#[test]
+fn a_later_capture_failure_never_replaces_completed_pixels() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let pair = screens::Pair {
+        base: BASE,
+        head: HEAD,
+        merge: TRIAL,
+        tree: TREE,
+    };
+    let expected = photos(dir, true);
+    let preserved = screens::unavailable_for(dir, &pair, "browser unavailable").unwrap();
+    assert_eq!(preserved, expected);
+}
+
+#[test]
+fn retained_photographs_are_bound_to_their_original_side() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    files(dir, &["web/src/reading.ts"]);
+    let root = dir.join("ac-screens").join(TRIAL);
+    let unavailable = json!({
+        "base":BASE,
+        "head":HEAD,
+        "merge":TRIAL,
+        "tree":TREE,
+        "outcome":"capture unavailable",
+        "reason":"browser unavailable",
+        "retained":"before",
+    });
+    photos(dir, true);
+    assert!(root.join("before/binding.json").is_file());
+    store(&root, "screens.json", unavailable.clone());
+    let original = fs::read(root.join("before/postit-390x844-touch.png")).unwrap();
+    let changed = fs::read(root.join("after/postit-390x844-touch.png")).unwrap();
+    assert_ne!(original, changed);
+    fs::write(root.join("before/postit-390x844-touch.png"), changed).unwrap();
+    fs::remove_dir_all(root.join("after")).unwrap();
+    fs::remove_file(root.join("difference-postit.png")).unwrap();
+    let binding: Value =
+        serde_json::from_slice(&fs::read(root.join("before/binding.json")).unwrap()).unwrap();
+    assert_ne!(
+        binding["photos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|photo| photo["file"] == "postit-390x844-touch.png")
+            .unwrap()["digest"],
+        crate::storage::digest(&fs::read(root.join("before/postit-390x844-touch.png")).unwrap())
+    );
+    let error = run(dir, &workspace()).unwrap_err().to_string();
+    assert!(
+        error.contains("no longer matches its integration and photographs"),
+        "{error}"
+    );
+
+    fs::remove_dir_all(&root).unwrap();
+    photos(dir, false);
+    store(&root, "screens.json", unavailable);
+    fs::remove_dir_all(root.join("after")).unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let foreign = "f".repeat(40);
+    screens::fixture(
+        other.path(),
+        &screens::Pair {
+            base: &foreign,
+            head: HEAD,
+            merge: TRIAL,
+            tree: TREE,
+        },
+        false,
+    )
+    .unwrap();
+    let foreign_before = other.path().join("ac-screens").join(TRIAL).join("before");
+    for entry in fs::read_dir(&foreign_before).unwrap().flatten() {
+        fs::copy(entry.path(), root.join("before").join(entry.file_name())).unwrap();
+    }
+    let error = run(dir, &workspace()).unwrap_err().to_string();
+    assert!(
+        error.contains("no longer matches its integration and photographs"),
+        "{error}"
+    );
 }
 
 #[test]

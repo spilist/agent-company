@@ -68,7 +68,7 @@ export function readerLinks(data: Workspace | null, root: string) {
     exact.set(page.id, link);
     if (page.head) index(page.title, link);
   }
-  const threads = new Set(data?.threads.map(t => t.id));
+  const threads = new Set([...data?.threads ?? [], ...data?.labels?.threads ?? [], ...data?.labels?.tasks.filter(t => t.open) ?? []].map(t => t.id));
   const questions = new Map(data?.questions.map(q => [q.id, q]));
   function record(id: string) {
     if (threads.has(id)) return { href: readThread(root, id), title: 'Conversation · ' + id };
