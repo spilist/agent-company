@@ -106,7 +106,6 @@ enum Memory {
     Unsaved,
 }
 
-/// The launcher owns the last write, so under it the hook only says what it would record.
 pub(crate) const RECEIPT: &str = "AC_HOOK_RECEIPT";
 
 #[derive(Serialize, Deserialize)]
@@ -222,7 +221,6 @@ impl Faults {
         stop_limit(session, identity, unanswered, &mut self.limit.borrow_mut())
     }
 
-    /// Whether this reminder is new. It counts as given only once delivered.
     pub(super) fn hint(&self, mut file: fs::File, identity: &str) -> bool {
         let mut previous = String::new();
         if file.read_to_string(&mut previous).is_err() || previous == identity {
