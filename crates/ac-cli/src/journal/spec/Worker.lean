@@ -105,12 +105,6 @@ theorem an_enabled_loop_with_slot_and_work_starts (enabled freeSlot hasWork : Bo
     (h : enabled = true) (f : freeSlot = true) (w : hasWork = true) :
     seatAct enabled false freeSlot hasWork = .start := by simp [seatAct, h, f, w]
 
-def loadAdmits (loadPerMille : Nat) : Bool := loadPerMille ≤ 2000
-theorem load_admits_iff (loadPerMille : Nat) :
-    loadAdmits loadPerMille = true ↔ loadPerMille ≤ 2000 := by simp [loadAdmits]
-def loadFresh (ageMs aheadMs : Nat) : Bool := ageMs ≤ 60000 && aheadMs ≤ 120000
-theorem load_fresh_iff (ageMs aheadMs : Nat) :
-    loadFresh ageMs aheadMs = true ↔ ageMs ≤ 60000 ∧ aheadMs ≤ 120000 := by simp [loadFresh]
 def gateRetryAllowed (attempts : Nat) : Bool := attempts < 1
 theorem gate_retry_allowed_iff (attempts : Nat) :
     gateRetryAllowed attempts = true ↔ attempts = 0 := by simp [gateRetryAllowed]
@@ -441,6 +435,11 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
 rust_module rules where
   emit_fn cronQuiet
   emit_fn cronCovers
+  emit_fn cronHold
+  emit_fn cronAdmit
+  emit_fn cronRelease
+  emit_fn cronReturn
+  emit_fn cronResume
   emit_fn trustAdd
   emit_fn trustRemove
   emit_fn resume

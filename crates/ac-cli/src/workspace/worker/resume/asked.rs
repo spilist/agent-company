@@ -1,4 +1,5 @@
 use super::{Result, repair_key};
+use crate::journal::{prerequisites, types::Task};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
@@ -36,7 +37,7 @@ pub(crate) fn valid_trigger(
     };
     let repair = trigger == repair_key(task, report);
     let operation = if repair { "report" } else { "wait" };
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main, operation], |r| r.get(0))?)
+    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence AND (?5='report' OR json_array_length(w.request,'$.command.after') IS NULL OR json_array_length(w.request,'$.command.after')=0))", params![key, trigger, task, main, operation], |r| r.get(0))?)
 }
 
 pub(in crate::workspace::worker) fn waiting_owner(
@@ -69,6 +70,7 @@ pub(in crate::workspace::worker) struct Asked<'a> {
 pub(in crate::workspace::worker) fn asked<'a>(
     db: &rusqlite::Connection,
     task: &'a Value,
+    tasks: &[Task],
     main: &str,
 ) -> Result<Option<Asked<'a>>> {
     let (Some(id), Some(report), Some(generation)) = (
@@ -78,7 +80,8 @@ pub(in crate::workspace::worker) fn asked<'a>(
     ) else {
         return Ok(None);
     };
-    let waiting = task["state"]["phase"] == "waiting";
+    let current = prerequisites::among(tasks);
+    let waiting = current(id).is_some_and(|t| prerequisites::message_continues(t, &current));
     let repair = task["state"]["phase"] == "reported";
     let commit = task["reports"]
         .as_array()

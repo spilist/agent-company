@@ -218,6 +218,25 @@ impl Recovery {
         };
         super::generated::cron_quiet(covered(false), covered(true))
     }
+
+    pub(super) fn free(&self, board: &Value) -> Value {
+        let mut free = board.clone();
+        let actor = board["actor"].as_str().unwrap_or_default();
+        for row in free["selection"].as_array_mut().into_iter().flatten() {
+            let task = row["task"].as_str().unwrap_or_default();
+            let branch = super::super::report_commit::handoff_branch(actor, task);
+            let waits = row["phase"] == "waiting" && row["route"] == "mine";
+            let held = self.covers.iter().any(|c| match c.tracked {
+                true => c.named.contains(task) || c.branch == branch,
+                false => waits,
+            });
+            if held && row["candidate"] == true {
+                row["candidate"] = false.into();
+                row["blocked"] = json!([{"code": "start_held"}]);
+            }
+        }
+        free
+    }
 }
 
 const PENDING: std::time::Duration = std::time::Duration::from_secs(300);
@@ -316,16 +335,14 @@ fn busy(
     group: Option<i32>,
 ) -> Result<(bool, bool)> {
     let same_boot = boot == observe.boot()?;
-    if let Some(group) = group
-        && same_boot
-        && observe.group_live(group)?
-    {
-        return Ok((true, false));
-    }
-    let gone = !same_boot || group.is_some();
+    let group_busy = match group {
+        Some(group) if same_boot => observe.group_live(group)?,
+        _ => false,
+    };
+    let tree_busy = !group_busy && observe.tree_busy(tree, if same_boot { start } else { 0 })?;
     Ok((
-        observe.tree_busy(tree, if same_boot { start } else { 0 })?,
-        gone,
+        !super::generated::cron_release(group_busy, tree_busy),
+        !group_busy && (!same_boot || group.is_some()),
     ))
 }
 

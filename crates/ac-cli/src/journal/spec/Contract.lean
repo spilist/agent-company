@@ -5,11 +5,11 @@ inductive Phase where
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Action where
-  | claim | report | wait | accept | reject | cancel | revise
+  | claim | report | wait | accept | reject | cancel | revise | resume
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Guard where
-  | mission | owner | consumer | report | evidence | counterexample
+  | mission | owner | consumer | report | evidence | counterexample | released | unheld
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 def addressed (observed : List String) (wrong : String) : Bool :=
@@ -23,6 +23,31 @@ theorem each_counterexample_is_addressed (required observed : List String)
     observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by
   simpa [counterexamplesCovered, addressed, List.all_eq_true] using covered
 
+/-- A wait names the tasks it depends on. It is released exactly when it names at least one and each
+named task is accepted now with the requirements, consumer and mission revision it had when named: a
+later change of any, a rejection or a cancellation withdraws the release. -/
+def prerequisitesMet (accepted : List Bool) : Bool :=
+  !accepted.isEmpty && !accepted.contains false
+
+theorem prerequisites_met_iff (accepted : List Bool) :
+    prerequisitesMet accepted = true ↔ accepted ≠ [] ∧ ∀ a ∈ accepted, a = true := by
+  cases accepted with
+  | nil => simp [prerequisitesMet]
+  | cons head tail =>
+    simp only [prerequisitesMet, List.isEmpty_cons, ne_eq, reduceCtorEq, not_false_eq_true,
+      true_and, Bool.not_eq_true', Bool.not_false, Bool.true_and]
+    constructor
+    · intro h a ha
+      cases a
+      · simp_all
+      · rfl
+    · intro h
+      cases hc : (head :: tail).contains false
+      · rfl
+      · exfalso
+        simp at hc
+        simp_all
+
 structure Rule where
   action : Action
   phases : List Phase
@@ -34,14 +59,15 @@ structure Rule where
 
 def Action.rule : Action → Rule
   | .claim => ⟨.claim, [.ready], .running, [.mission], false, true, false⟩
-  | .report => ⟨.report, [.running, .waiting, .reported], .reported, [.mission, .owner, .evidence], false, false, false⟩
+  | .report => ⟨.report, [.running, .waiting, .reported], .reported, [.mission, .owner, .unheld, .evidence], false, false, false⟩
   | .wait => ⟨.wait, [.running, .waiting, .reported], .waiting, [.mission, .owner], false, false, false⟩
   | .accept => ⟨.accept, [.reported], .accepted, [.mission, .consumer, .report, .evidence, .counterexample], false, false, false⟩
   | .reject => ⟨.reject, [.reported], .ready, [.mission, .consumer, .report, .evidence], false, false, true⟩
   | .cancel => ⟨.cancel, [.ready, .running, .waiting, .reported], .cancelled, [.mission], false, false, true⟩
   | .revise => ⟨.revise, [.ready, .running, .waiting, .reported, .accepted, .cancelled], .ready, [.mission], true, false, true⟩
+  | .resume => ⟨.resume, [.waiting], .running, [.mission, .released], false, true, false⟩
 
-def actions : List Action := [.claim, .report, .wait, .accept, .reject, .cancel, .revise]
+def actions : List Action := [.claim, .report, .wait, .accept, .reject, .cancel, .revise, .resume]
 def phases : List Phase := [.ready, .running, .waiting, .reported, .accepted, .cancelled]
 def rules := actions.map Action.rule
 
@@ -141,6 +167,33 @@ theorem two_claims_cannot_share_a_generation (revision generation : Nat) (facts 
     (step ⟨.ready, revision, generation⟩ ⟨.claim, revision, generation, facts⟩).bind
       (fun s => step s ⟨.claim, revision, generation, facts⟩) = none := by
   rw [claim_progress _ _ _ mission room]
+  simp [step, allowed, tokensMatch]
+
+theorem a_held_wait_cannot_report (s : State) (facts : Guard → Bool) (held : facts .unheld = false) :
+    step s ⟨.report, s.revision, s.generation, facts⟩ = none := by
+  simp [step, allowed, Action.rule, held]
+
+theorem resume_needs_release (revision generation : Nat) (facts : Guard → Bool)
+    (unreleased : facts .released = false) :
+    step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ = none := by
+  simp [step, allowed, Action.rule, unreleased]
+
+theorem only_waiting_work_resumes (s : State) (facts : Guard → Bool) (h : s.phase ≠ .waiting) :
+    step s ⟨.resume, s.revision, s.generation, facts⟩ = none := by
+  cases s with
+  | mk phase revision generation => cases phase <;> simp_all [step, allowed, Action.rule]
+
+theorem resume_progress (revision generation : Nat) (facts : Guard → Bool)
+    (mission : facts .mission = true) (released : facts .released = true) (room : generation < limit) :
+    step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩ =
+      some ⟨.running, revision, generation + 1⟩ := by
+  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, released, room]
+
+theorem two_resumes_cannot_share_a_generation (revision generation : Nat) (facts : Guard → Bool)
+    (mission : facts .mission = true) (released : facts .released = true) (room : generation < limit) :
+    (step ⟨.waiting, revision, generation⟩ ⟨.resume, revision, generation, facts⟩).bind
+      (fun s => step s ⟨.resume, revision, generation, facts⟩) = none := by
+  rw [resume_progress _ _ _ mission released room]
   simp [step, allowed, tokensMatch]
 
 theorem revision_reopens (s : State) (facts : Guard → Bool) (mission : facts .mission = true)

@@ -1,8 +1,7 @@
 import Board
 import Emit
 import Workspace
-import Delivery.Recipient
-import Delivery.Hold
+import Delivery
 import Landing
 import Worker.Observation
 import Lean
@@ -21,8 +20,6 @@ inductive Evidence where
   | lean (name : Lean.Name)
   | code (path : String)
   | design (path : String)
-  /-- A file that awiki does not index, cited by path only. -/
-  | file (path : String)
   | unverified
 
 structure Part where
@@ -63,6 +60,7 @@ def phaseSays : Phase → String
 
 def actionSays : Action → String
   | .claim => "A worker takes a ready task; the sortie generation advances."
+  | .resume => "A worker takes a waiting task once all recorded prerequisites are accepted with the requirements, consumer and mission revision they had when named. The sortie generation advances."
   | .report => "The owner delivers evidence, asked for each condition."
   | .wait => "The owner records what blocks it and what permits resuming."
   | .accept => "The consumer accepts, naming a ruled-out counterexample."
@@ -78,20 +76,26 @@ def taskState : List Part :=
 
 def taskActions : List Part := actions.map fun a => ⟨a.name, actionSays a⟩
 
-def continuationCondition : String :=
-  let cases := [(false, false, "no live or unknown cron slot may be on the task"),
-                (true, false, "a live slot may be on it and no unknown one"),
-                (false, true, "an unknown slot may be on it and no live one"),
-                (true, true, "both a live and an unknown slot may be on it")]
-  let allowed := cases.filterMap fun (live, unknown, label) =>
-    if AcWorker.cronQuiet live unknown then some label else none
-  String.intercalate " or " allowed
+def listed (names : List String) : String := if names.isEmpty then "none" else String.intercalate ", " names
+
+def phaseNames (chosen : List Phase) : String := listed (chosen.map (·.name.toLower))
+
+def phasesWhere (rule : Bool → Bool → Bool) : String :=
+  phaseNames (phases.filter fun p => rule (p == .running) (p == .waiting))
+
+def choices (cases : List (Bool × String)) : String :=
+  String.intercalate " or " (cases.filterMap fun (allowed, label) => if allowed then some label else none)
+
+/-- Which findings of `a` and `b` the rule allows. -/
+def allowing (rule : Bool → Bool → Bool) (a b : String) : String :=
+  choices [(rule false false, "neither " ++ a ++ " nor " ++ b), (rule true false, "only " ++ a),
+    (rule false true, "only " ++ b), (rule true true, "both " ++ a ++ " and " ++ b)]
 
 def missionClosure : String :=
   let status := fun outcome work => if AcBoard.goalClosed outcome work then "closed" else "open"
   "Finished work alone leaves the mission " ++ status none [.accepted, .cancelled] ++ ". It is " ++ status (some .achieved) [.accepted, .cancelled] ++
     " while a recorded outcome applies and every task is in one of these phases: " ++
-    String.intercalate ", " (AcBoard.finishedPhases.map fun p => p.name.toLower) ++
+    phaseNames AcBoard.finishedPhases ++
     ". A mission without tasks is " ++ status (some .stopped) [] ++ " once it is recorded as stopped."
 
 def areaExample : String :=
@@ -101,12 +105,9 @@ def areaExample : String :=
 
 /-- Evaluate local amendment numbers, independent of opaque source revisions. -/
 def deliveryExamples : String :=
-  let cases : List (Option Nat × String) :=
-    [(none, "Nothing"), (some 0, "the original"), (some 1, "the latest text")]
-  String.intercalate ", " (cases.map fun (held, label) =>
-    let result := if !AcDelivery.outstanding held 1 then "nothing due"
-      else if AcDelivery.correction held 1 then "correction" else "first delivery"
-    label ++ " → " ++ result)
+  listed ([(none, "Nothing"), (some 0, "the original"), (some 1, "the latest text")].map fun (held, label) =>
+    label ++ " → " ++ if !AcDelivery.outstanding held 1 then "nothing due"
+      else if AcDelivery.correction held 1 then "correction" else "first delivery")
 
 def concepts : List Concept := [
   { id := "mission", name := "Mission", alias := "goal, mission", vocabulary := some "goal",
@@ -179,17 +180,24 @@ def concepts : List Concept := [
     purpose := "Advance the team without a controller assigning work: a timer checks for work."
     needs := [⟨"task", "A wake looks for tasks that can move."⟩,
       ⟨"session", "The CLI it starts works as the machine’s registered standing session."⟩]
-    state := [⟨"wake lock", "Serializes slot checks, task choice and launch on one machine. Started turns can overlap."⟩,
+    state := [⟨"wake lock", "Serializes slot checks, task choice, launch and settlement on one machine. Started turns can overlap."⟩,
       ⟨"slot", "A claimed work copy. Even after process exit, dirty or unreachable work can keep it held."⟩,
-      ⟨"task choice", "Eligible stopped work owned by the session takes priority over ready work."⟩,
+      ⟨"task choice", "Eligible stopped work owned by the session takes priority. Ready tasks and released waits follow, in the order the board also uses."⟩,
       ⟨"CLI rotation", "Which installed CLI without a recorded usage limit runs next."⟩]
     actions := [⟨"reconcile", "Check abandoned slots and record why any stay held."⟩,
-      ⟨"select", "Look for eligible work. With none left that a live turn does not cover, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
+      ⟨"select", "Look for eligible work. With none left that a live turn does not cover, and no ready work withheld except an installation incident, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
       ⟨"run", "Run the next CLI non-interactively in one slot."⟩,
       ⟨"release", "Attempt safe slot cleanup and return eligible conversation routes."⟩]
-    principle := "After checking slots, a wake can resume owned stopped work only when " ++
-      continuationCondition ++ ". Otherwise it considers only ready work. With no eligible work and no condition it may open, it starts nothing. A wake can start at most one CLI."
-    evidence := [.lean ``AcWorker.cronQuiet, .lean ``AcWorker.cronCovers, .code "crates/ac-cli/src/workspace/worker/cron.rs",
+    principle :=
+      "A wake can continue owned stopped work only when it finds " ++ allowing AcWorker.cronQuiet "a live slot" "an unknown slot" ++
+      " that may be on the task. It may launch when " ++
+      choices [(AcWorker.cronAdmit 1 0 1, "such work exists"), (AcWorker.cronAdmit 0 2 1, "takeable tasks outnumber pending launches"),
+        (AcWorker.cronAdmit 0 1 1, "pending launches match the takeable tasks")] ++
+      ", and starts at most one CLI. After launch it keeps the lock while it finds " ++
+      allowing AcWorker.cronHold "a registered process group" "a passed deadline" ++ ". It tries to release a slot when it finds " ++
+      allowing AcWorker.cronRelease "a busy process group" "a busy work tree" ++ "; a failed observation keeps the slot held."
+    evidence := [.lean ``AcWorker.cronQuiet, .lean ``AcWorker.cronCovers, .lean ``AcWorker.cronAdmit,
+      .lean ``AcWorker.cronHold, .lean ``AcWorker.cronRelease, .lean ``AcBoard.selectionRank, .code "crates/ac-cli/src/workspace/worker/cron.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_recovery.rs",
       .code "crates/ac-cli/src/workspace/worker/cron_work.rs",
       .design "docs/design/Cron Wake.md"] },
@@ -280,7 +288,7 @@ def syncs : List Sync := [
     .lean ``AcWorkspace.commissioned⟩,
   ⟨"main-route-follows", "relief.bind", "conversation.assign",
     "Binding reroutes every conversation that follows main to the new holder and advances its route generation. Existing sorties keep their owners.",
-    .file "crates/ac-cli/src/workspace/lifecycle.rs"⟩,
+    .code "crates/ac-cli/src/workspace/lifecycle.rs"⟩,
   ⟨"reply-survives", "conversation.comment", "relief.inherit",
     "On a main route a valid reply still counts after relief because the author held main when writing it.",
     .lean ``AcDelivery.responder_exactly⟩,
@@ -306,20 +314,20 @@ def syncs : List Sync := [
     "A change that needs a choice is not clear to install until the commander or main has chosen on the conversation.",
     .lean ``AcLanding.installClear⟩,
   ⟨"wake-claims", "wake.run", "task.claim",
-    "For new work the woken CLI claims through the journal, which allows a claim only from ready, so a second claim of a taken task is refused.",
+    "For new work the woken CLI takes a task through the journal, which allows a claim only from ready and a resume only from a wait whose prerequisites are accepted, so a second take of the same work is refused.",
     .lean ``AcJournal.Action.rule⟩,
   ⟨"merge-never-completes", "landing.merge", "verdict.accept",
     "A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task.",
     .lean ``AcJournal.Action.rule⟩,
   ⟨"wake-returns-route", "wake.release", "conversation.return",
-    "After a turn the wake tries to return each task conversation still routed to the standing session, unless its task is running or waiting.",
-    .design "docs/design/Cron Wake.md"⟩,
+    "Before choosing work and after a turn, the wake tries to return each task conversation the session still holds whose task is " ++
+      phasesWhere AcWorker.cronReturn ++ ".", .lean ``AcWorker.cronReturn⟩,
   ⟨"message-wakes", "conversation.comment", "wake.select",
-    "A new or amended unread message lets a waiting task be considered when the wake permits continuation.",
-    .design "docs/design/Cron Wake.md"⟩,
+    "An unread message from anyone but the session, written or amended after the take, lets the wake continue the session’s own task in these phases: " ++ phasesWhere (AcWorker.cronResume · · true) ++
+      ". A message offered in three resumed turns wakes a waiting task no more. Open prerequisites that a wait names still hold it. Without such a message the phases are: " ++ phasesWhere (AcWorker.cronResume · · false) ++ ".", .lean ``AcWorker.cronResume⟩,
   ⟨"relay-enters-thread", "memory.relay", "conversation.comment",
     "A new dedicated relay posts a reply request. AC includes requested peer replies in main’s obligations.",
-    .file "crates/ac-cli/src/workspace/owed_messages.rs"⟩,
+    .code "crates/ac-cli/src/workspace/owed_messages.rs"⟩,
   ⟨"web-follow-up", "memory.correct", "conversation.comment",
     "A different author posts a new message because only the author can amend the original.",
     .lean ``AcWorkspace.only_its_author_amends_a_message⟩,
@@ -331,7 +339,7 @@ def syncs : List Sync := [
     .lean ``AcDelivery.a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text⟩,
   ⟨"retry-after-loss", "memory.relay", "replay.retry",
     "After a lost reply, identical input under the same key returns the receipt without another post.",
-    .file "crates/ac-cli/src/workspace/store/replay.rs"⟩,
+    .code "crates/ac-cli/src/workspace/store/replay.rs"⟩,
   ⟨"correction-changes-result", "memory.correct", "report.report",
     "Even if main was busy, the member should check the corrected request and report the remaining difference.",
     .unverified⟩,
@@ -339,162 +347,10 @@ def syncs : List Sync := [
     "The web board and Grok Bot should point to one request and one authorized effect with the original evidence.",
     .unverified⟩,
   ⟨"ack-before-report", "conversation.acknowledge", "report.report",
-    "The workspace refuses a report until each selected main or commander text is acknowledged, as the member skill states.",
-    .file ".agents/skills/member/SKILL.md"⟩]
-
-def Evidence.text : Evidence → String
-  | .lean n => "Lean `" ++ n.toString ++ "`"
-  | .code p => "Code [" ++ p ++ "](<../" ++ p ++ ">)"
-  | .design p => "Design [" ++ p ++ "](<../" ++ p ++ ">)"
-  | .file p => "File `" ++ p ++ "`"
-  | .unverified => "Intended, not verified"
-
-/-- Whether the concept cites any Lean name, which the map shades. -/
-def Concept.leanNamed (c : Concept) : Bool :=
-  c.evidence.any fun | .lean _ => true | _ => false
-
-/-- A reference `concept.action` names a declared concept and one of its actions. -/
-def resolves (ref : String) : Bool :=
-  match ref.splitOn "." with
-  | [c, a] => concepts.any fun k => k.id == c && k.actions.any fun p => p.name.toLower == a
-  | _ => false
-
-#guard syncs.all fun s => resolves s.source && resolves s.target
-/-- Everything reached from `ids` by needs, in at most `steps` steps. -/
-def within : Nat → List String → List String
-  | 0, ids => ids
-  | n + 1, ids => within n (ids ++ (concepts.filter (ids.contains ·.id)).flatMap (·.needs.map (·.name))).eraseDups
-
-/-- All a concept needs, directly or through another concept; it includes the concept itself only on a cycle. -/
-def Concept.reach (c : Concept) : List String := within concepts.length (c.needs.map (·.name))
-
-def reachOf (id : String) : List String := ((concepts.find? (·.id == id)).map (·.reach)).getD []
--- Ids are unique, and needs name declared concepts, form no cycle and repeat nothing stated or implied.
-#guard (concepts.map (·.id)).eraseDups.length == concepts.length
-#guard concepts.all fun c => c.needs.all fun n => !n.says.isEmpty && concepts.any (·.id == n.name)
-#guard concepts.all fun c => !c.reach.contains c.id
-#guard concepts.all fun c => (c.needs.map (·.name)).eraseDups.length == c.needs.length &&
-  c.needs.all fun n => !c.needs.any fun m => (reachOf m.name).contains n.name
-
-/-- The smallest set that carries work to a judged end: Verdict, chosen by hand, and all it needs. -/
-def smallest : List Concept := concepts.filter fun c => c.id == "verdict" || (reachOf "verdict").contains c.id
-
-#guard concepts.all fun c => !c.state.isEmpty && !c.actions.isEmpty && !c.purpose.isEmpty && !c.principle.isEmpty
-
-def node (ref : String) : String := (ref.splitOn ".").headD ref
-
-def mermaid : String :=
-  "flowchart TD\n" ++
-  String.join (concepts.map fun c =>
-    "    " ++ c.id ++ "[\"" ++ c.name ++ "\"]:::" ++ (if c.leanNamed then "named" else "prose") ++ "\n") ++
-  String.join (syncs.map fun s =>
-    "    " ++ node s.source ++ " -->|\"" ++ s.id ++ "\"| " ++ node s.target ++ "\n") ++
-  "    classDef named fill:#d8f0dc,stroke:#2f7d3f\n" ++
-  "    classDef prose fill:#eeeeee,stroke:#777777\n"
-
-def named (ids : List String) : String :=
-  let found := (concepts.filter (ids.contains ·.id)).map (·.name)
-  if found.isEmpty then "none" else String.intercalate ", " found
-
-/-- An arrow points at what is needed. To stay clear on a phone, a concept with no arrow is declared last. -/
-def needsMermaid : String :=
-  let alone (c : Concept) := c.needs.isEmpty && !concepts.any (·.needs.any (·.name == c.id))
-  let draw (c : Concept) := let label := "[\"" ++ c.name.replace " " "<br/>" ++ "\"]"
-    "    " ++ c.id ++ (if c.needs.isEmpty then "(" ++ label ++ ")" else label) ++ "\n"
-  "%%{init: {\"flowchart\": {\"rankSpacing\": 50}}}%%\nflowchart TD\n" ++ String.join ((concepts.reverse.filter (!alone ·)).map draw) ++
-  String.join (concepts.flatMap fun c => c.needs.map fun n => "    " ++ c.id ++ " --> " ++ n.name ++ "\n") ++ String.join ((concepts.filter alone).map draw) ++
-  "    classDef smallest fill:#d8e6f7,stroke:#2f5d8d,stroke-width:3px\n" ++ "    class " ++ String.intercalate "," (smallest.map (·.id)) ++ " smallest\n"
-
-def needsText : String :=
-  "An arrow points from a concept to one it cannot do without in this product, after the dependency diagram in Daniel Jackson’s *The Essence of Software*.\n" ++
-  "Rounded concepts need no other: " ++ named ((concepts.filter (·.needs.isEmpty)).map (·.id)) ++ ". That does not make them enough alone; a mission closes only once it has work.\n" ++
-  "Thick blue concepts are the smallest set that carries work to a judged end: " ++ named (smallest.map (·.id)) ++ ".\n" ++
-  "People judged the needs, their reasons and the choice of Verdict. Lean checks their form: names exist, no need is circular and none is repeated or already implied.\n\n" ++
-  "```mermaid\n" ++ needsMermaid ++ "```\n\n" ++
-  "The synchronization map below answers a different question: what follows or is constrained when an action happens.\n" ++
-  "Two concepts can move together without a need: a retry after a lost reply synchronizes Correction across channels with Request replay, yet neither needs the other.\n" ++
-  "A need can also have no synchronization, as Session needs Conversation.\n\n" ++
-  String.join (concepts.map fun c =>
-    let direct := c.needs.map (·.name)
-    let rest := c.reach.filter (!direct.contains ·)
-    "- " ++ c.name ++ (if direct.isEmpty then " needs no other concept." else " needs " ++ named direct ++
-      (if rest.isEmpty then "" else " (indirectly " ++ named rest ++ ")") ++ ". " ++ String.intercalate " " (c.needs.map (·.says))) ++ "\n") ++ "\n"
-
-/-- Rules open to this many phases or more are listed under the diagram instead of drawn. -/
-def broad : Nat := 4
-
-/-- The phase changes the journal allows, read from its rules rather than retyped. -/
-def phaseMermaid : String :=
-  "stateDiagram-v2\n    [*] --> ready\n" ++
-  String.join ((rules.filter (·.phases.length < broad)).map fun r =>
-    String.join (r.phases.map fun p =>
-      "    " ++ p.name.toLower ++ " --> " ++ r.into.name.toLower ++ " : " ++ r.action.name.toLower ++ "\n"))
-
-/-- The broad rules, said in words so the diagram stays readable. -/
-def broadText : String :=
-  String.join ((rules.filter (·.phases.length ≥ broad)).map fun r =>
-    "- " ++ r.action.name ++ " moves a task from " ++ String.intercalate ", " (r.phases.map fun p => p.name.toLower) ++
-    " to " ++ r.into.name.toLower ++ ".\n")
-
-def parts (items : List Part) : String :=
-  String.join (items.map fun p => "- " ++ p.name ++ ": " ++ p.says ++ "\n")
-
-def conceptText (c : Concept) : String :=
-  "## " ++ c.name ++ "\n\n" ++
-  "Purpose: " ++ c.purpose ++ "\n" ++
-  "Code names: " ++ c.alias ++ ".\n" ++
-  (match c.vocabulary with
-    | some v => "Vocabulary entry: `" ++ v ++ "` in the [company vocabulary](<Company Vocabulary.yaml>).\n"
-    | none => "Vocabulary entry: none yet.\n") ++
-  (if c.leanNamed then "Status: cites Lean names that resolve.\n" else "Status: described; cites no Lean definition.\n") ++
-  "\n### State\n\n" ++ parts c.state ++
-  "\n### Actions\n\n" ++ parts c.actions ++
-  "\n### Operational principle\n\n" ++ c.principle ++ "\n" ++
-  "\n### Evidence\n\n" ++ String.join (c.evidence.map fun e => "- " ++ e.text ++ "\n") ++ "\n"
-
-/-- Only a Lean name is resolved by the compiler, and even then it need not state the sync. -/
-def Evidence.status : Evidence → String
-  | .lean _ => "Lean name resolves"
-  | .unverified => "intended, unverified"
-  | _ => "cited, unchecked"
-
-def syncText (s : Sync) : String :=
-  "| " ++ s.id ++ " | " ++ s.source ++ " | " ++ s.target ++ " | " ++ s.why ++ " | " ++ s.evidence.text ++ " | " ++ s.evidence.status ++ " |\n"
-
-def mapSource : String :=
-  "The concept map shows what the company's core concepts are, what each one owns, which ones it needs and how they act on each other.\n" ++
-  "It is generated from [Concepts.lean](../crates/ac-cli/src/journal/spec/Concepts.lean), so edit that file and run `cargo xtask generate`; a hand edit fails the generated-file check.\n" ++
-  "In the synchronization map, green concepts cite Lean definitions whose names the compiler resolves, which shows the names exist and does not prove the described behavior; grey concepts cite no Lean definition.\n" ++
-  "An arrow there is a synchronization: when its source action happens, its target is constrained or follows.\n" ++
-  "The last column of the synchronization table says how far each arrow is checked.\n\n" ++
-  "Computed from Lean: the task phases, actions and transitions, which come from Contract.lean, the mission closure examples and terminal phases from Board/Work.lean, the area lookup examples from Board.lean, the Cron wake continuation condition from Worker/Observation.lean, the receiver examples from Delivery/Hold.lean, the smallest set and indirect needs, and the list of cited names.\n" ++
-  "Written by hand: the needs and their reasons, the remaining principle text, purposes and synchronization sentences, and the remaining state and action descriptions, which are not checked against code.\n" ++
-  "Not covered yet: the product apps, and vocabulary entries for " ++
-    named ((concepts.filter (·.vocabulary.isNone)).map (·.id)) ++ ".\n\n" ++
-  "## Dependencies\n\n" ++ needsText ++
-  "## Map\n\n```mermaid\n" ++ mermaid ++ "```\n\n" ++
-  "## Task phases\n\nThe transitions are read from [Contract.lean](../crates/ac-cli/src/journal/spec/Contract.lean), not retyped.\n\n```mermaid\n" ++ phaseMermaid ++ "```\n\n" ++
-  "Rules open from many phases are not drawn:\n\n" ++ broadText ++ "\n" ++
-  "## Synchronizations\n\n| Name | When | Then | Meaning | Evidence | Status |\n|---|---|---|---|---|---|\n" ++
-  String.join (syncs.map syncText) ++ "\n" ++
-  String.join (concepts.map conceptText)
-
-def files : List (String × String) :=
-  concepts.flatMap (fun c => c.evidence.filterMap fun
-    | .code p => some (c.id, p)
-    | .design p => some (c.id, p)
-    | _ => none) ++
-  syncs.filterMap fun s => match s.evidence with
-    | .design p => some (s.id, p)
-    | .file p => some (s.id, p)
-    | _ => none
-
-def conceptsRust : String :=
-  "// Generated from journal/spec/Concepts.lean.\n#[rustfmt::skip]\n" ++
-  "pub const VOCABULARY: &[(&str, &str)] = &[" ++
-  String.intercalate ", " (concepts.filterMap fun c => c.vocabulary.map fun v => "(\"" ++ c.id ++ "\", \"" ++ v ++ "\")") ++ "];\n" ++
-  "#[rustfmt::skip]\n" ++
-  "pub const FILES: &[(&str, &str)] = &[" ++
-  String.intercalate ", " (files.map fun (k, p) => "(\"" ++ k ++ "\", \"" ++ p ++ "\")") ++ "];\n"
+    let required := fun engine written => choices ([("main", true), ("commander", false), ("peer", false)].map
+      fun (actor, main) => (AcDelivery.needsReadReceipt engine actor main 1 written, actor))
+    "The workspace refuses a report until its member acknowledges the selected messages written or amended after its take by " ++ required "other" 2 ++
+      ". OpenCode must acknowledge every selected message, including earlier ones by " ++ required "opencode" 0 ++ ".",
+    .lean ``AcDelivery.needsReadReceipt⟩]
 
 end AcConcepts
