@@ -61,7 +61,15 @@ pub(in crate::workspace) fn conditional_snapshot(
 ) -> Result<(String, Option<View>)> {
     read(root, |tx| {
         let observed = Observation::read(tx, root)?;
-        let tag = format!("\"{}\"", tag(tx, root, view, revision, &observed)?);
+        let terminal = selection.kind == SnapshotKind::Full
+            && selection
+                .screen
+                .as_ref()
+                .is_none_or(|screen| screen.include_relays);
+        let tag = format!(
+            "\"{}\"",
+            tag(tx, root, view, revision, &observed, terminal)?
+        );
         let body = if matches(&tag) {
             None
         } else {

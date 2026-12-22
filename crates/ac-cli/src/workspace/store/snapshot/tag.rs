@@ -10,6 +10,7 @@ pub(super) fn tag(
     view: &str,
     revision: Option<i64>,
     observed: &Observation,
+    terminal: bool,
 ) -> Result<String> {
     let conditions = serde_json::to_string(&observed.conditions)?;
     let count = serde_json::to_string(&observed.occurrences)?;
@@ -17,7 +18,7 @@ pub(super) fn tag(
     let late = schedule::goal_check::reading_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
-    let archive = history::terminal::stamps(root);
+    let archive = terminal.then(|| history::terminal::stamps(root));
     let devices = &observed.devices;
     let catalogs = observed.repositories.catalog_stamp();
     let files: Vec<_> = tx

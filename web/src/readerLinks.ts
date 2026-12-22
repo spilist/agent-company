@@ -6,6 +6,7 @@ import type { Question, Workspace } from './workspace.ts';
 export const readThread = (root: string, id: string) => root + '?read=thread&id=' + encodeURIComponent(id);
 export const readDecision = (root: string, id: string) => root + '?read=decision&id=' + encodeURIComponent(id);
 type Link = { href: string; title: string };
+const target = (href = '') => href.split(/&(?:source|section)=/)[0];
 type File = { repo: string; path: string };
 const documentPath = /\.(?:md|markdown|ya?ml)$/i;
 
@@ -33,6 +34,7 @@ export function readerLinks(data: Workspace | null, root: string) {
   const repositories = data?.actor === 'commander' ? data.repositories.filter(r => r.checkout) : [];
   const files = new Map<string, Link>();
   const titles = new Map<string, Link | null>();
+  const paths = new Map<string, Link | null>();
   const exact = new Map<string, Link>();
   const pages = data?.wiki.publications.filter(p => p.state === 'published') ?? [];
   function index(key: string, link: Link) {
@@ -57,6 +59,7 @@ export function readerLinks(data: Workspace | null, root: string) {
     index(row.title, link);
     index(path, link);
     index(path.split('/').at(-1)!, link);
+    paths.set(path, paths.has(path) && paths.get(path)?.href !== link.href ? null : link);
     exact.set(row.path, link);
   }
   for (const page of pages) {
@@ -79,13 +82,19 @@ export function readerLinks(data: Workspace | null, root: string) {
   }
   function documentLink(path: string, base?: File) {
     if (base) return file(base.repo, path);
-    const link = named(path);
-    return link && files.get(link.href);
+    return paths.get(path) ?? undefined;
+  }
+  function located(link: Link | undefined, query: URLSearchParams, cited = false): Link | undefined {
+    if (!link) return;
+    const source = cited ? query.get('source') : null;
+    const citation = source && destination(source, undefined, false)?.href === link.href + '&source=' + encodeURIComponent(source) ? '&source=' + encodeURIComponent(source) : '';
+    const section = query.get('section');
+    return { ...link, href: link.href + citation + (section ? '&section=' + encodeURIComponent(section) : '') };
   }
   function resolve(value: string, base?: File, explicit = false): Link | undefined {
     const link = destination(value, base, explicit);
     const fragment = decoded(value.split('#')[1] ?? '');
-    return link && fragment ? { ...link, href: link.href + '&section=' + encodeURIComponent(fragment) } : link;
+    return link && fragment && !link.href.includes('&section=') ? { ...link, href: link.href + '&section=' + encodeURIComponent(fragment) } : link;
   }
   function destination(value: string, base: File | undefined, explicit: boolean): Link | undefined {
     if (!value) return;
@@ -103,10 +112,10 @@ export function readerLinks(data: Workspace | null, root: string) {
     if (url.pathname.startsWith(root)) {
       const query = url.searchParams;
       const page = query.get('wiki');
-      if (page) return exact.get(page) ?? named(page);
+      if (page) return located(exact.get(page) ?? named(page), query);
       const decision = query.get('decision');
       if (decision) return record(decision);
-      if (query.get('read') === 'file') return file(query.get('repo') ?? '', query.get('path') ?? '');
+      if (query.get('read') === 'file') return located(file(query.get('repo') ?? '', query.get('path') ?? ''), query, true);
       const id = query.get('id');
       if (query.has('read') && id) return record(id);
       const last = decoded(url.pathname.split('/').at(-1) ?? '');
@@ -130,14 +139,14 @@ export function readerLinks(data: Workspace | null, root: string) {
 
   const names = [...titles.keys(), ...exact.keys()].sort((a, b) => b.length - a.length).map(RegExp.escape);
   const known = names.length ? names.join('|') : '(?!)';
-  const reference = String.raw`https?://[^\s<>"']+|(?<![\p{L}\p{N}_/])(?:\?wiki=[\w-]+|docs/[\p{L}\p{N} _./()-]+?\.(?:md|yaml)`;
+  const reference = String.raw`https?://[^\s<>"']+|(?<![\p{L}\p{N}_/])(?:\?(?:wiki=[\w-]+|read=file)(?:&[^\s<>"']*)?|docs/[\p{L}\p{N} _./()-]+?\.(?:md|yaml)`;
   const pattern = new RegExp(String.raw`${reference}|${known}|(?:ws-|ask-|publish-)[\w-]+)(?![\p{L}\p{N}_])`, 'gu');
   const explicitPattern = new RegExp(String.raw`${reference})(?![A-Za-z0-9_])`, 'gu');
   function parts(text: string, base?: File, explicit = false) {
     const result: { title: string; link?: Link }[] = [];
     let start = 0;
     for (const match of text.matchAll(explicit ? explicitPattern : pattern)) {
-      const title = /^https?:/.test(match[0]) ? match[0].replace(/[)\]}.,;:!?]+$/, '') : match[0];
+      const title = /^(?:https?:|\?)/.test(match[0]) ? match[0].replace(/[)\]}.,;:!?]+$/, '') : match[0];
       const link = title.startsWith('docs/') ? documentLink(title, base)
         : record(title) ?? (titles.has(title) ? named(title) : resolve(title, base));
       if (!link && !explicit) continue;
@@ -169,7 +178,7 @@ export function readerLinks(data: Workspace | null, root: string) {
       a.href = link.href;
       a.title = link.title;
       a.dataset.reader = '';
-      targets.add(link.href.split(/&(?:source|section)=/)[0]);
+      targets.add(target(link.href));
     }
     for (const a of template.content.querySelectorAll('a')) {
       const link = resolve(a.getAttribute('href') ?? a.dataset.reference ?? '', base, explicit);
@@ -228,12 +237,12 @@ export function readerLinks(data: Workspace | null, root: string) {
     const page = pages.find(p => wikiAddress(root, p.id) === address);
     if (data && page) {
       for (const q of questions.values()) {
-        if (decisionLinks(q).some(link => link.href === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + q.body);
+        if (decisionLinks(q).some(link => target(link.href) === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + q.body);
       }
       for (const message of data.comments) {
         if (questions.has(message.id) || (!message.body.includes(page.title) && !message.body.includes(page.id))) continue;
         const href = readThread(root, message.thread);
-        if (incoming.has(href) || !parts(message.body).some(part => part.link?.href === address)) continue;
+        if (incoming.has(href) || !parts(message.body).some(part => part.link && target(part.link.href) === address)) continue;
         const source = conversation(data, root, message.thread);
         if (source) incoming.set(href, 'Conversation · ' + source.title);
       }

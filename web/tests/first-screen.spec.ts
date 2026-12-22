@@ -1439,12 +1439,12 @@ test('a message sent while its conversation closes never returns as unsent text'
     await f.openAuthenticated(page, address);
     await expect(pane(page)).toContainText('Which day for Alpha?');
     let release = () => {}; const gate = new Promise<void>(done => { release = done; });
-    let posted = 0;
-    await page.route('**/api/commands', async route => { posted++; await gate; await route.continue(); });
+    let saving = 0;
+    await page.route('**/api/drafts**', async route => { if (route.request().method() === 'PUT') { saving++; await gate; } await route.continue(); });
     const editor = pane(page).getByRole('textbox').last();
     await editor.fill('Send this once.');
     await pane(page).getByRole('button', { name: 'Send', exact: true }).last().tap();
-    await expect.poll(() => posted).toBe(1);
+    await expect.poll(() => saving).toBe(1);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
     release();
     await expect.poll(async () => (await f.state()).comments.filter((c: { body: string }) => c.body === 'Send this once.').length).toBe(1);
