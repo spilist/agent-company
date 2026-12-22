@@ -1,5 +1,4 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
@@ -92,8 +91,7 @@ fn a_wake_chooses_the_same_work_from_the_wake_read_as_from_the_whole_one() {
         let bin = root.join("bin");
         fs::create_dir(&bin).unwrap();
         let cli = bin.join("claude");
-        fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
-        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::fixture::executable::script(&cli, crate::delivery::worker::AGENT);
         let (endpoint, reads) = recorded(&w.endpoint, whole);
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["worker", "cron"])

@@ -1,5 +1,8 @@
 #![cfg(target_os = "linux")]
 
+#[path = "../../testing/executable.rs"]
+pub mod executable;
+
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -119,19 +122,18 @@ fn wakes_run_members_at_once_until_ready_work_is_covered_and_a_busy_member_hides
         );
     }
     let fake = bin.join("codex");
-    fs::write(
+    executable::script(
         &fake,
         format!(
-            concat!("#!", "/bin/sh\n", "echo \"start $(pwd)\" >> {0}\nwhile [ ! -e {1} ]; do sleep 0.1; done\necho \"end $(pwd)\" >> {0}\n"),
+            concat!(
+                "#!",
+                "/bin/sh\n",
+                "echo \"start $(pwd)\" >> {0}\nwhile [ ! -e {1} ]; do sleep 0.1; done\necho \"end $(pwd)\" >> {0}\n"
+            ),
             events.display(),
             root.join("go").display()
         ),
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    );
     let ready = Arc::new(AtomicUsize::new(2));
     let port = serve(ready.clone());
     let (first, second) = (wake(root, port), wake(root, port));

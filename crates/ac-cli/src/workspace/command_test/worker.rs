@@ -1,7 +1,6 @@
 use super::{Overlord, Workspace, pane, until};
 use serde_json::{Value, json};
 use std::{
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -104,8 +103,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     git(&project, &["init", "--quiet"]);
     let first = ["commit", "--quiet", "--allow-empty", "--message", "First"];
     git(&project, &first);
-    std::fs::write(bin.join("codex"), AGENT).unwrap();
-    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(bin.join("codex"), AGENT);
     w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
     w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion", "session":null}));
     register_starter(&w);
@@ -418,8 +416,7 @@ fn product(w: &Workspace, root: &Path, engine: &str) -> (PathBuf, PathBuf, PathB
         git(folder, &["init", "--quiet"]);
         git(folder, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
     }
-    std::fs::write(bin.join(engine), AGENT).unwrap();
-    std::fs::set_permissions(bin.join(engine), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(bin.join(engine), AGENT);
     w.apply(
         "repository",
         "commander",

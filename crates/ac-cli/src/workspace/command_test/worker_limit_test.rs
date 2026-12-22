@@ -29,7 +29,7 @@ fn quota(id: &str, provider: &str, updated: u64, remaining: f64, reset: Option<u
 
 fn wait_script(root: &Path) {
     let path = root.join("bin/opencode");
-    fs::write(
+    crate::fixture::executable::script(
         &path,
         concat!(
             "#!", "/bin/sh\n",
@@ -39,9 +39,7 @@ fn wait_script(root: &Path) {
             "while [ ! -e \"$HOME/stop-opencode\" ]; do sleep 0.05; done\n",
             "exit 0\n",
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+    );
 }
 
 struct Fixture {
