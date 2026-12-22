@@ -103,9 +103,10 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
         .recv(&mut signal)
         .expect("first post-expiry poll did not admit the retry");
     assert_eq!(&signal[..len], b"fixture-worker-a");
-    let (_, retried) = settled(
+    let (_, retried) = poll_until(
         &w,
         Some(etag),
+        false,
         |body| behind(&body["terminal"], &["a-1"]) || current(&body["terminal"], &["a-1", "a-2"]),
         |body| events(&body["terminal"]) == ["a-1", "a-2"],
     );
@@ -210,9 +211,10 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
         .expect("first post-expiry poll did not admit the retry");
     assert_eq!(&signal[..len], b"fixture-worker-a");
     let shown = |body: &Value| events(body) == ["a-1", "a-2", "a-3"];
-    let (_, retried) = settled(
+    let (_, retried) = poll_until(
         &w,
         Some(mid),
+        false,
         |body| {
             behind(&body["terminal"], &["a-1", "a-2"])
                 || current(&body["terminal"], &["a-1", "a-2", "a-3"])

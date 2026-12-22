@@ -43,9 +43,22 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
     (status, tag, body)
 }
 
+/// Polls until a wanted board stops changing. With a tag, the caller has just written to a log, so
+/// the first conditional answer must already differ, whether or not the import has finished.
 fn settled(
     w: &Workspace,
+    tag: Option<String>,
+    counted: impl Fn(&Value) -> bool,
+    want: impl Fn(&Value) -> bool,
+) -> (String, Value) {
+    let written = tag.is_some();
+    poll_until(w, tag, written, counted, want)
+}
+
+fn poll_until(
+    w: &Workspace,
     mut tag: Option<String>,
+    written: bool,
     counted: impl Fn(&Value) -> bool,
     want: impl Fn(&Value) -> bool,
 ) -> (String, Value) {
@@ -55,11 +68,18 @@ fn settled(
         let (status, next, body) = state(w, tag.as_deref());
         match status {
             200 => {
-                assert!(counted(&body), "unexpected board on the way: {body}");
+                let went_back = last.as_ref().is_some_and(&want) && !want(&body);
+                assert!(
+                    counted(&body) && !went_back,
+                    "unexpected board on the way: {body}"
+                );
                 (tag, last) = (next, Some(body));
             }
             304 if last.as_ref().is_some_and(&want) => return (tag.unwrap(), last.unwrap()),
-            304 => {}
+            304 => assert!(
+                !written || last.is_some(),
+                "the write did not change the board tag"
+            ),
             other => panic!("unexpected {other}: {body}"),
         }
         assert!(

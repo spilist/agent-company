@@ -179,7 +179,13 @@ fn positive_hook_survives_a_partial_last_line_until_the_line_ends() {
     let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
     write!(file, "{}", typed(A, "last", 6, "Last terminal word.")).unwrap();
     hook(&home, &[(A, &path, at(6))]);
-    let (tag, body) = settle(&w, |body| one(body) && events(body) == ["first"]);
+    let (tag, body) = settle(&w, |body| {
+        let reach = reach_of(&body["terminal"], A);
+        one(body)
+            && events(body) == ["first"]
+            && reach["captured_later"] == 1
+            && reach["log"] == "matches"
+    });
     assert_eq!(events(&body), ["first"], "{body}");
     assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
     assert_eq!(
@@ -193,7 +199,9 @@ fn positive_hook_survives_a_partial_last_line_until_the_line_ends() {
         &w,
         Some(tag),
         |body| {
-            behind(&body["terminal"], &["first"]) || current(&body["terminal"], &["first", "last"])
+            behind(&body["terminal"], &["first"])
+                || current(&body["terminal"], &["first", "last"])
+                    && reach_of(&body["terminal"], A)["captured_later"] == 0
         },
         |body| events(body) == ["first", "last"],
     );
@@ -226,7 +234,9 @@ fn completed_row_before_a_partial_last_line_is_shown_without_hiding_the_partial_
         None,
         |body| {
             behind(&body["terminal"], &["first"])
-                || (one(body) && events(body) == ["first", "second"])
+                || (one(body)
+                    && events(body) == ["first", "second"]
+                    && reach_of(&body["terminal"], A)["captured_later"] == 1)
         },
         |body| events(body) == ["first", "second"],
     );
@@ -309,7 +319,7 @@ fn completing_a_partial_marked_line_clears_confirmed_pending_on_a_conditional_po
     let (_, body) = settled(
         &w,
         Some(tag),
-        |body| events(body) == ["first"],
+        |body| current(&body["terminal"], &["first"]),
         |body| body["terminal"]["captured_later"] == 0,
     );
     assert_eq!(events(&body), ["first"], "{body}");
