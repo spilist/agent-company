@@ -1,5 +1,42 @@
 use super::*;
 
+pub(super) fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
+    append_with_validation(
+        store,
+        revision,
+        ms,
+        origin,
+        false,
+        false,
+        Some(timing::Build::fixture(true)),
+    )
+}
+
+pub(super) fn append_with_validation(
+    store: &Path,
+    revision: &str,
+    ms: f64,
+    origin: Option<&str>,
+    invalid: bool,
+    transient: bool,
+    build: Option<timing::Build>,
+) -> Result<()> {
+    append_sample(
+        store,
+        revision,
+        ms,
+        origin,
+        invalid,
+        transient,
+        build.map(|b| (ms, b)),
+    )
+}
+
+fn unreproduced(store: &Path, revision: &str, ms: f64) {
+    let build = Some(timing::Build::fixture(false));
+    append_with_validation(store, revision, ms, None, false, false, build).unwrap();
+}
+
 #[test]
 fn first_sample_is_unknown_and_regression_is_attention() {
     let dir = tempfile::tempdir().unwrap();
@@ -9,7 +46,7 @@ fn first_sample_is_unknown_and_regression_is_attention() {
     let one = status(store);
     assert_eq!(one.level, Level::Unknown, "{one:?}");
     assert_eq!(one.ms, Some(640.0));
-    append(store, "b", 640.0, None).unwrap();
+    unreproduced(store, "b", 640.0);
     let calm = status(store);
     assert_eq!(calm.level, Level::Ok, "{calm:?}");
     assert_eq!(calm.ratio, Some(1.0));
@@ -39,7 +76,31 @@ fn old_revision_is_unknown_not_current() {
     fs::write(file, format!("{first}\n{current}\n")).unwrap();
     let now = status(store);
     assert!(now.history[0].ci.is_none());
-    assert_eq!(now.level, Level::Attention, "{now:?}");
+    assert_eq!(now.level, Level::Unknown, "{now:?}");
+    assert!(now.summary.contains("unconfirmed slowdown"), "{now:?}");
+}
+
+#[test]
+fn unconfirmed_slowdown_is_unknown_and_opens_no_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path();
+    append(store, "a", 640.0, None).unwrap();
+    append_with_validation(
+        store,
+        "b",
+        7700.0,
+        None,
+        false,
+        false,
+        Some(timing::Build::fixture(false)),
+    )
+    .unwrap();
+    let result = status(store);
+    assert_eq!(result.level, Level::Unknown, "{result:?}");
+    assert!(
+        result.summary.contains("unconfirmed slowdown"),
+        "{result:?}"
+    );
 }
 
 #[test]
@@ -48,8 +109,8 @@ fn repeat_same_revision_pending_is_unknown() {
     let store = dir.path();
     fs::create_dir_all(store.join("runtime/current")).unwrap();
     fs::write(store.join("runtime/current/revision"), "r1\n").unwrap();
-    append(store, "r1", 640.0, None).unwrap();
-    append(store, "r1", 640.0, None).unwrap();
+    unreproduced(store, "r1", 640.0);
+    unreproduced(store, "r1", 640.0);
     assert_eq!(status(store).level, Level::Ok);
     // Repeat install of the same revision: pending marks unmeasured until its sample arrives.
     mark_pending(store, "r1").unwrap();
@@ -60,7 +121,7 @@ fn repeat_same_revision_pending_is_unknown() {
         "{}",
         pending.summary
     );
-    append(store, "r1", 660.0, None).unwrap();
+    unreproduced(store, "r1", 660.0);
     let now = status(store);
     assert_eq!(now.level, Level::Ok, "{now:?}");
 }

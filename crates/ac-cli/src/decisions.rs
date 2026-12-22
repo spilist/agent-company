@@ -232,7 +232,10 @@ mod tests {
         let mut buffer = Vec::new();
         let mut chunk = [0u8; 1024];
         let split = loop {
-            let read = stream.read(&mut chunk).ok()?;
+            let read = match stream.read(&mut chunk) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                read => read.ok()?,
+            };
             if read == 0 {
                 return None;
             }
@@ -254,7 +257,10 @@ mod tests {
         let authorization = header("authorization").unwrap_or_default();
         let start = split + 4;
         while buffer.len() < start + length {
-            let read = stream.read(&mut chunk).ok()?;
+            let read = match stream.read(&mut chunk) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                read => read.ok()?,
+            };
             if read == 0 {
                 return None;
             }

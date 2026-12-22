@@ -19,9 +19,26 @@ fn state_get(store: &Path, key: &str) -> Option<String> {
 
 /// The deadline and ` after: ` the first line of the failure that set it, so a board never shows
 /// only a wait.
-pub(super) fn seat_cooldown(store: &Path, task: &str, basis: &str) -> Option<(i64, String)> {
-    let value: Value =
-        serde_json::from_str(state_get(store, &format!("backoff:{task}")).as_deref()?).ok()?;
+pub(super) fn seat_cooldown(
+    db: &rusqlite::Connection,
+    task: &str,
+    basis: &str,
+) -> super::Result<Option<(i64, String)>> {
+    if !db.table_exists(None, "seat_state")? {
+        return Ok(None);
+    }
+    let value: Option<String> = db
+        .query_row(
+            "SELECT value FROM seat_state WHERE key=?1",
+            [format!("backoff:{task}")],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(value.and_then(|text| cooldown(&text, basis)))
+}
+
+fn cooldown(text: &str, basis: &str) -> Option<(i64, String)> {
+    let value: Value = serde_json::from_str(text).ok()?;
     let deadline = value["deadline"].as_i64()?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -36,6 +53,24 @@ pub(super) fn seat_cooldown(store: &Path, task: &str, basis: &str) -> Option<(i6
             cause.map(|c| format!(" after: {c}")).unwrap_or_default(),
         )
     })
+}
+
+pub(super) fn delay(
+    db: &rusqlite::Connection,
+    task: &str,
+    basis: &str,
+    pending: Option<i64>,
+) -> super::Result<Option<String>> {
+    let wait = match pending {
+        Some(deadline) => Some(("backoff", deadline, String::new())),
+        None => seat_cooldown(db, task, basis)?.map(|(t, c)| ("cooldown", t, c)),
+    };
+    Ok(wait.map(|(kind, deadline, cause)| {
+        format!(
+            "{kind} until {} UTC · {task}{cause}",
+            super::resume::until_text(deadline)
+        )
+    }))
 }
 
 pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str, error: &str) {

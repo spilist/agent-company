@@ -406,9 +406,24 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 return Some(String::new());
             }
             let answer = match query("hook-claims", json!({"session":hook.session})) {
-                Ok(r) => r,
+                Ok(r) => {
+                    faults.settle("input", &[]);
+                    r
+                }
                 Err(reason) => {
-                    return Some(warning(&format!("Workspace input check failed. {reason}")));
+                    if silent_stop
+                        || faults
+                            .settle("input", std::slice::from_ref(&reason))
+                            .is_empty()
+                    {
+                        return Some(String::new());
+                    }
+                    let text = format!("Workspace input check failed. {reason}");
+                    return Some(if hook.moment == Moment::Stop {
+                        agent.render(hook.moment, Some(&text), None)
+                    } else {
+                        warning(&text)
+                    });
                 }
             };
             Some(answer["text"].as_str().map_or_else(String::new, |text| {

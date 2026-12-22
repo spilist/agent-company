@@ -221,6 +221,8 @@ This includes a matched pending event whose context hook is missing, unverified,
 A continuation carries the failure stage and a request to check delivery without resending uncertain work.
 The reply limit itself never asks for another continuation.
 Each hook fault has per-session change memory, so a persisting fault is told once per channel and a changed or recurring fault is told again. The tool and Stop channels are remembered separately because an agent may hear only one of them.
+A failed input claim is such a fault too. At Stop it reaches only the operator and asks for no continuation, because the claim's outcome is unknown and is never sent again by that hook.
+A slow controller alternates answers and timeouts, so a success ends a timeout only when none was recorded in the [last ten minutes](fault.rs#QUIET_SECONDS); until then further timeouts are the same fault. Any other failure ends at the next success.
 Each check sees the whole held list, so a held thread found routed or no longer owed on either channel, including during a Stop continuation that tells nothing, is cleared from both and its next hold is told again.
 A hook holds that memory's lock from before its first check until it ends, so overlapping hooks read and update it in the order they checked; a hook that finds it held still checks and gates replies but neither tells nor records a fault, and a later hook tells what is still faulty.
 A Claude main usually receives a reply-check failure first at PreToolUse, which carries no context, so its model learns of it at the next first Stop.

@@ -1,22 +1,24 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, first, json, reading, store, terminal, views,
+    blocking, blocking_value, first, json, reading, response_perf::BuildTime, share, store,
+    terminal, views,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
 
-#[derive(Deserialize, Default)]
+#[derive(Clone, Debug, Deserialize, Default)]
 pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
     workers: Option<bool>,
+    wake: Option<bool>,
     omit: Option<String>,
-    task: Option<String>,
+    pub task: Option<String>,
     status: Option<String>,
     read: Option<String>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct ScreenHeaders {
     pub(super) refresh: bool,
     pub(super) selected: Option<String>,
@@ -62,6 +64,13 @@ fn stats_refresh_seconds() -> u64 {
         .unwrap_or(STATS_REFRESH_SECONDS)
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Under<'a> {
+    Alone,
+    Turn(#[allow(dead_code)] &'a views::Turn),
+    Tasks(&'a store::TaskReads),
+}
+
 pub(super) fn build(
     app: &App,
     actor: &Actor,
@@ -69,9 +78,9 @@ pub(super) fn build(
     kind: &str,
     known: Option<&str>,
     screen: &ScreenHeaders,
-    turn: Option<&views::Turn>,
+    under: Under<'_>,
 ) -> crate::workspace::Result<(String, Option<Value>)> {
-    if matches!(kind, "first" | "board") && turn.is_none() {
+    if matches!(kind, "first" | "board") && !matches!(under, Under::Turn(_)) {
         return Err("a board is built only in its turn".into());
     }
     let board = kind != "full";
@@ -134,29 +143,30 @@ pub(super) fn build(
         && selection.task.is_none()
         && selection.session.is_none()
         && omit.is_none();
-    let (tag, shown) = store::conditional_snapshot(
-        &app.root,
-        store::Selection {
-            session,
-            viewer: Some(&actor.0),
-            task: selection.task.as_deref(),
-            detail: kind == "full" && selection.task.is_none(),
-            kind: match kind {
-                "first" => store::SnapshotKind::First,
-                "look" => store::SnapshotKind::Look,
-                _ => store::SnapshotKind::Full,
-            },
-            screen: use_screen.then_some(store::Screen {
-                include_relays: scope.is_none(),
-                selected: selected.as_deref(),
-                after,
-                amended_after,
-            }),
+    let selected_view = store::Selection {
+        session,
+        viewer: Some(&actor.0),
+        task: selection.task.as_deref(),
+        detail: kind == "full" && selection.task.is_none(),
+        kind: match kind {
+            "first" => store::SnapshotKind::First,
+            "look" => store::SnapshotKind::Look,
+            _ => store::SnapshotKind::Full,
         },
-        &view,
-        app.revision(),
-        |tag| known.is_some_and(|known| known.contains(tag)),
-    )?;
+        screen: use_screen.then_some(store::Screen {
+            include_relays: scope.is_none(),
+            selected: selected.as_deref(),
+            after,
+            amended_after,
+        }),
+    };
+    let (tag, shown) = match under {
+        Under::Tasks(tasks) => tasks.read(&app.root, selected_view, &view)?,
+        _ => {
+            let same = |tag: &str| known.is_some_and(|known| known == "*" || known.contains(tag));
+            store::conditional_snapshot(&app.root, selected_view, &view, app.revision(), same)?
+        }
+    };
     let Some(mut shown) = shown else {
         return Ok((tag, None));
     };
@@ -338,9 +348,11 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    let started = std::time::Instant::now();
     if let Some(omit) = &selection.omit {
         let whole = selection.seat != Some(true)
             && selection.workers != Some(true)
+            && selection.wake != Some(true)
             && selection.task.is_none()
             && !headers.contains_key("ac-view");
         let named = |name: &str| {
@@ -366,6 +378,9 @@ pub(super) async fn snapshot(
         return blocking(move || store::workers_view(&app.root, &actor.0))
             .await
             .map(IntoResponse::into_response);
+    }
+    if selection.wake == Some(true) {
+        return share::wake(app, actor, &headers).await;
     }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match (
@@ -412,7 +427,8 @@ pub(super) async fn snapshot(
             Ok(read) => read,
             Err((status, body)) if views::building(status, &body) => {
                 let later = [("retry-after", "1"), ("cache-control", "no-store")];
-                return Ok((status, later, Json(body)).into_response());
+                let spent = BuildTime::since(started);
+                return Ok((status, later, Extension(spent), Json(body)).into_response());
             }
             Err(failure) => return Err(views::refuse(failure)),
         };
@@ -422,16 +438,21 @@ pub(super) async fn snapshot(
             let one = axum::http::HeaderValue::from_static("1");
             response.headers_mut().insert("ac-stale", one);
         }
+        response.extensions_mut().insert(BuildTime::since(started));
         return Ok(response);
     }
     let known = known.map(str::to_owned);
+    if matches!(kind, "full" | "look") {
+        return share::read(app, actor, selection, kind, known, screen, &headers).await;
+    }
     let turn = match kind {
         "first" | "board" => Some(app.views.turn(kind).await),
         _ => None,
     };
     let (tag, view) = blocking_value(move || {
-        let (known, turn) = (known.as_deref(), turn.as_ref());
-        build(&app, &actor, &selection, kind, known, &screen, turn)
+        let under = turn.as_ref().map_or(Under::Alone, Under::Turn);
+        let known = known.as_deref();
+        build(&app, &actor, &selection, kind, known, &screen, under)
     })
     .await?;
     let tag = [("etag", tag), ("vary", VARY.into())];

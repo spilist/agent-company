@@ -580,7 +580,7 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const deskRow = wide.locator(`main [data-turn="${judged}"]`);
     await expect(deskRow).toHaveCount(1);
     expect((await deskRow.innerText()).replace(/\d+m/g, 'N')).toBe(phoneText);
-    await expect(wide.locator('main').getByRole('link').filter({ hasText: long })).toHaveCount(1);
+    await expect(wide.locator('main a:not([data-work-summary] a)').filter({ hasText: long })).toHaveCount(1);
     // Opening the row reaches the original conversation of the work.
     await deskRow.getByRole('link').click();
     await expect(wide.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Ready for the judge.');
@@ -619,7 +619,7 @@ async function homeFixture(f: Fixture, page: Page) {
   await f.apply('fixture-codex', { operation: 'hold', thread: tasks[2]!, seconds: 60, reason: 'Wait for the gate' });
   const waiting = tasks[3]!;
   const waitingSortie = await take(waiting);
-  await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The private resume reason never shown on Home.', uncertain: false, commit: null });
+  await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: (await f.thread(waiting)).basis.task!.expected, sortie: waitingSortie, reason: 'Need a reading.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'Keep the dashboard readable on a phone.', deadline: '2026-12-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread: notes, source: notesSource.event, body: 'Refresh the meeting notes after the next merge.', deadline: '2099-01-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
   await f.apply('fixture-codex', { operation: 'promise', thread, source: source.event, body: 'A withdrawn promise that Home must not show.', deadline: '2099-02-01T00:00:00Z', outcome_kind: null, outcome_reference: null, outcome_phase: null });
@@ -651,6 +651,19 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     const blocked = main.getByRole('region', { name: 'Blocked and waiting', exact: true });
     await expect(blocked.locator('[data-blocked]')).toHaveCount(2);
     await expect(blocked.locator(`[data-blocked="${waiting}"]`)).toContainText('Waiting');
+    await expect(blocked.locator(`[data-blocked="${waiting}"]`)).toContainText('The other service needs a new reading.');
+    await expect(blocked).not.toContainText('Need a reading.');
+    await expect(blocked).toContainText('Wait for the gate');
+    await expect(main.locator('[data-decision]')).toBeInViewport();
+    await main.locator('[data-workers] summary').click();
+    await expect(main.locator('[data-workers]')).toContainText('Last check');
+    await main.locator('[data-workers] summary').click();
+    const requests = main.locator('[data-requests]');
+    await expect(requests).toHaveCount(0); // main has promised it
+    await f.apply('commander', { operation: 'comment', thread: notes, body: 'Also the March notes.' });
+    await requests.locator('summary').click();
+    await expect(requests.locator('a', { hasText: 'Refresh the meeting notes' })).toBeVisible();
+    await requests.locator('summary').click();
     await expect(blocked.locator('[data-blocked]').filter({ hasText: 'On hold' })).toBeVisible();
     // Every home row links to its own conversation, including one that no decision, question or
     // machine selection would otherwise bring into the first read.
@@ -683,7 +696,7 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     await expect(main.locator('[data-work-details]').first()).not.toHaveAttribute('open');
     const text = await main.innerText();
     expect(text).not.toContain('A withdrawn promise that Home must not show.');
-    expect(text).not.toContain('The private resume reason never shown on Home.');
+    expect((await main.locator('[data-goal]').allInnerTexts()).join(' ')).not.toContain('The other service needs a new reading.');
     const waitingMission = (await f.state()).goals.find(g => g.work.some(w => w.task === waiting))!.mission;
     await main.locator(`[data-goal="${waitingMission}"] [data-work-details] summary`).click();
     await expect(main.locator(`[data-goal="${waitingMission}"] [data-turn="${waiting}"]`)).toBeVisible();
@@ -700,7 +713,8 @@ test('phone home shows decisions, promises, blocked work, recent change and goal
     expect(look).toContain('blocked 2');
     expect(look).toContain('blocked on_hold');
     expect(look).toContain(home.recent!.title);
-    expect(look).not.toContain('The private resume reason never shown on Home.');
+    expect(look).toContain('The other service needs a new reading.');
+    expect(look).not.toContain('Need a reading.');
     expect(look).not.toContain('Accepted does not mean installed');
     await page.getByRole('button', { name: 'Open goals and conversations', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
@@ -730,7 +744,7 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
     comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] },
     wip: { max_open_goals: 5, open_goals: 5, full: true }, retro: { time_kst: '09:00', period_hours: 24, latest: null },
     journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: at, missions: [], tasks: [] },
-    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company' }, installed: { rev: 'a'.repeat(40), confirmed: true } },
+    home: { promises: [], recent: null, goals: [], blocked: [], stalled: { main_missing: true, wip_full: true, wip_open: 5, wip_limit: 5, conditions_attention: 2, conditions_unknown: 1, conditions_board: 'area:ac:company', attention: ['red main · merges frozen', `mutation report · ${'one check says much more than a phone line can hold '.repeat(4)}`] }, installed: { rev: 'a'.repeat(40), confirmed: true } },
   };
   await page.route('**/api/state', route => route.request().headers()['ac-view'] === 'first' ? route.fulfill({ json: { view: 'first', written: 0, ...state } }) : route.fulfill({ json: state }));
   await page.route('**/api/identity', route => route.fulfill({ status: 404 }));
@@ -748,6 +762,11 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await expect(main.locator('[data-stall="main"]')).toContainText('No company lead is connected. Your message stays on the board until an owner connects.');
   await expect(main.locator('[data-stall="wip"]')).toContainText('Goal limit reached (5 of 5).');
   await expect(main.locator('[data-stall="conditions"]')).toContainText('2 checks need attention · 1 checks unknown');
+  await expect(main.locator('[data-stall="conditions"]')).toContainText('red main · merges frozen');
+  const checks = main.locator('[data-stall="conditions"] .check');
+  await expect(checks).toHaveCount(2);
+  for (const check of await checks.all()) expect((await check.boundingBox())!.height).toBeLessThan(30);
+  expect(await checks.nth(1).evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow)).toBe('ellipsis');
   await expect(main.locator('[data-stall="conditions"] a')).toHaveAttribute('href', /area%3Aac%3Acompany|area:ac:company/);
   await expect(main.locator('[data-build-details]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });
