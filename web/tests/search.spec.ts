@@ -222,15 +222,55 @@ test('Knowledge says when a proposal is not all here, and never draws it empty',
   } finally { await context.close(); await f.close(); }
 });
 
-test('an open conversation says when its rest could not be loaded', async ({ browser }) => {
+test('Knowledge never shows the reviews read before as all of them', async ({ browser }) => {
   test.setTimeout(120000);
-  const { f, near, at } = await company(), context = await browser.newContext(handset);
+  const { f, codex, task, near, at } = await company(), context = await browser.newContext(handset);
   try {
-    const page = await context.newPage();
+    const { key } = await codex({ operation: 'propose', thread: near, basis: (await f.thread(near)).basis, title: 'Handbook', markdown: 'The door sticks on Sunday.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+    const { digest, basis } = (await f.state()).wiki.proposals.find(p => p.id === key)!, evidence = [{ reference: 'fixture', observation: 'Read it.' }];
+    const review = (verdict: 'pass' | 'block') => codex({ operation: 'review', thread: near, proposal: key, review: { digest, basis, context: verdict, lens: 'Doors', evidence, verdict, complete: true, available: true, unread: 'None.', findings: verdict === 'block' ? [{ id: 'F1', description: 'There is no door.', evidence }] : [] } });
+    await review('pass');
+    const page = await context.newPage(), note = (name: RegExp) => page.locator('.note-content').filter({ hasText: name }).first(), close = page.getByRole('button', { name: 'Close conversation', exact: true });
+    await f.openAuthenticated(page, at);
+    await note(/Second Alpha/).tap();
+    await pane(page).getByRole('button', { name: 'Knowledge', exact: true }).tap();
+    const proposal = pane(page).locator('details.proposal').first();
+    await proposal.locator('summary').first().tap();
+    await expect(proposal).toContainText('delivered pass');
+    await close.tap(); await note(/Observe Alpha/).tap();
+    await expect(pane(page).getByRole('heading', { name: 'Observe Alpha' })).toBeVisible();
+    await review('block'); await codex({ operation: 'comment', thread: task, body: 'The block is recorded.' });
+    await expect(pane(page)).toContainText('The block is recorded.', { timeout: 15000 });
+    const read = await hold(page, headers => headers['ac-thread'] === near);
+    await close.tap(); await note(/Second Alpha/).tap(); await proposal.locator('summary').first().tap();
+    await says(proposal, read, ['Exact Markdown & provenance'], ['delivered pass', 'delivered block']);
+  } finally { await context.close(); await f.close(); }
+});
+
+test('an open conversation says when its rest could not be loaded, whatever is being sent, and covers no message', async ({ browser }) => {
+  test.setTimeout(120000);
+  const { f, near, at } = await company(), context = await browser.newContext({ ...handset, viewport: { width: 390, height: 500 } });
+  try {
+    const page = await context.newPage(), body = page.locator('.pane-body'), notice = pane(page).locator('.jump');
     await f.openAuthenticated(page, at);
     const read = await hold(page, headers => headers['ac-thread'] === near);
+    await page.route('**/api/commands', () => {});
     await page.getByRole('button', { name: /Second Alpha/ }).first().tap();
-    await says(pane(page), read, [], ['Step 0', 'Ever.']);
+    await pane(page).getByRole('textbox', { name: 'Message', exact: true }).fill('My words');
+    await pane(page).getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect(body).toContainText('My words');
+    await body.evaluate(el => el.scrollTo(0, 0));
+    for (const words of [loading, failed]) {
+      await expect(notice.getByText(words)).toBeInViewport({ ratio: 1, timeout: 20000 });
+      await expect(notice).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      read.fail();
+    }
+    await body.evaluate(el => el.scrollTo(0, el.scrollHeight));
+    const last = (await body.getByText('My words').boundingBox())!, over = (await notice.boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(over.y);
+    read.arrive();
+    await expect(body).toContainText('Step 0', { timeout: 20000 });
+    for (const words of [loading, failed]) await expect(pane(page).getByText(words)).toHaveCount(0);
   } finally { await context.close(); await f.close(); }
 });
 

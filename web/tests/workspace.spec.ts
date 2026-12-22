@@ -694,11 +694,12 @@ test('a whole text that replaces a shortened one drops its mark', () => {
   expect(merged.wiki.decisions_made[0]).toEqual({ question: 'q', answer_body: whole });
 });
 
-test('reviews held for a proposal are not whole once its review status changed', () => {
+test('reviews held for a proposal are not whole once its reviews changed', () => {
   const board = (proposal: object) => ({ screen: true, comments: [], journal: { tasks: [], missions: [] }, questions: [], wiki: { proposals: [{ id: 'p', digest: 'd', ...proposal }], publications: [], owed: [], decisions_made: [] } }) as unknown as Workspace & { screen: true };
-  const held = board({ critique_status: '0 of 1', reviews: [] });
-  expect(mergeScreen(held, board({ critique_status: '0 of 1' })).wiki.proposals[0]!.reviews).toEqual([]);
-  expect(mergeScreen(held, board({ critique_status: '1 of 1' })).wiki.proposals[0]!.reviews).toBeUndefined();
+  const held = board({ reviews_digest: 'one', reviews: [] }), reviews = (digest: object) => mergeScreen(held, board(digest)).wiki.proposals[0]!.reviews;
+  expect(reviews({ reviews_digest: 'one' })).toEqual([]);
+  expect(reviews({ reviews_digest: 'two' })).toBeUndefined();
+  expect(reviews({}), 'a server that sends no digest').toEqual([]);
 });
 
 test('a conversation whose corrections are still arriving is not all here, though its coverage did not change', () => {

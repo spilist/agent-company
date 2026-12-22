@@ -49,7 +49,7 @@ export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string
       delete out.html_omitted;
     }
   }
-  if (!('reviews' in incoming) && before.critique_status !== incoming.critique_status) delete out.reviews;
+  if (!('reviews' in incoming) && incoming.reviews_digest && before.reviews_digest !== incoming.reviews_digest) delete out.reviews;
   if (!('html' in incoming) && out.html === null && out.observation === 'matching' && out.state === 'published') delete out.html;
   if (Array.isArray(incoming.decisions)) out.decisions = mergeDecisions(before.decisions, incoming.decisions);
   return out;
