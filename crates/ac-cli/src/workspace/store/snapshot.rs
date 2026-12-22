@@ -151,7 +151,7 @@ fn project(
     let judged = task_view::judged_threads(&every, &interpretations, &journal, session, &reviewers);
     let threads = task_view::visible_threads(&every, session, task_threads.as_deref(), &judged);
     let said = screen
-        .map(|_| task_view::comment_facts(tx, &threads))
+        .map(|_| task_view::comment_facts(tx, &threads, viewer))
         .transpose()?;
     let comment_facts = said.as_ref().map(|said| &said.facts);
     let mut screen_progress = None;
@@ -284,8 +284,8 @@ fn project(
         task_view::delivery(&mut delivery, task_threads.as_deref().unwrap());
     }
     measured(Phase::Delivery);
-    board::mark(&mut comments, &frames, &wiki);
-    board::mark_open(tx, &mut comments, &frames, &wiki, screen_progress.as_mut())?;
+    let (told, progress) = (said.as_ref().map(|s| &s.messages), screen_progress.as_mut());
+    board::mark(&mut comments, &frames, &wiki, told, progress);
     let look_receipts;
     let changes = if (kind == SnapshotKind::Look || screen.is_some()) && !frames.is_empty() {
         look_receipts = history::frame_receipts(tx)?;

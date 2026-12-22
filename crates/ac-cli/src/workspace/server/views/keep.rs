@@ -1,4 +1,6 @@
-use super::{Actor, App, Arc, Duration, Instant, Views, Wait, lock, read, start};
+use super::{
+    Actor, App, Arc, Duration, Flight, Inner, Instant, Slot, Source, Views, Wait, lock, read, run,
+};
 
 const WARM_EVERY: Duration = Duration::from_secs(60);
 const FOLLOWED: Duration = Duration::from_secs(15);
@@ -67,4 +69,43 @@ impl Views {
             }
         }
     }
+}
+
+pub(super) fn start(
+    inner: &Arc<Inner>,
+    key: &str,
+    source: &Arc<Source>,
+    slot: &mut Slot,
+    covers: u64,
+) {
+    let turn = inner.builds.clone().try_acquire_owned().ok();
+    slot.flights.push(Flight {
+        queued: turn.is_none(),
+        covers,
+        began: Instant::now(),
+        revision: (source.revision)(),
+    });
+    let began = Instant::now();
+    let (inner, key, source) = (inner.clone(), key.to_owned(), source.clone());
+    tokio::spawn(async move {
+        let waited = turn.is_none();
+        let turn = match turn {
+            Some(turn) => Ok(turn),
+            None => inner.builds.clone().acquire_owned().await,
+        };
+        tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            let mut began = began;
+            if waited {
+                let revision = (source.revision)();
+                began = Instant::now();
+                let mut slots = lock(&inner);
+                let flights = slots.get_mut(&key).map(|slot| &mut slot.flights);
+                for flight in flights.into_iter().flatten().filter(|f| f.covers == covers) {
+                    (flight.queued, flight.began, flight.revision) = (false, began, revision);
+                }
+            }
+            run(&inner, &key, &source, covers, began);
+        });
+    });
 }

@@ -28,6 +28,38 @@ fn builds_that_hang_do_not_stop_the_next_up_to_a_small_limit() {
 }
 
 #[test]
+fn different_views_share_one_small_limit_of_builds_and_a_waiting_build_is_joined() {
+    run_test(async {
+        let fake = Fake::new(limits(LONG, MAX_STALE), true, 0);
+        let most = fake.views.0.builds.available_permits();
+        let ask = |n: usize| fake.ask(&format!("cold {n}"), None, Wait::Held);
+        let mut readers: Vec<_> = (0..most + 4).map(ask).collect();
+        until(|| lock(&fake.views.0).len() == most + 4).await;
+        let queued = |slot: &&Slot| slot.flights[0].queued;
+        let waiting = {
+            let slots = lock(&fake.views.0);
+            let mut rows = slots.iter().filter(|(_, slot)| queued(slot));
+            rows.next().unwrap().0.clone()
+        };
+        fake.state.store(2, SeqCst);
+        readers.push(fake.ask(&waiting, None, Wait::Held));
+        until(|| lock(&fake.views.0)[&waiting].waiters == 2).await;
+        {
+            let slots = lock(&fake.views.0);
+            assert!(slots.values().all(|slot| slot.requested == 1));
+            assert_eq!(slots.values().filter(queued).count(), 4);
+        }
+        for _ in 0..most + 4 {
+            fake.free();
+        }
+        for reader in readers {
+            reader.await.unwrap().unwrap();
+        }
+        assert_eq!(fake.builds.load(SeqCst), most + 4);
+    });
+}
+
+#[test]
 fn a_build_that_hangs_does_not_hide_behind_the_held_answer() {
     run_test(async {
         let fake = Fake::new(limits(Duration::ZERO, Duration::from_secs(20)), true, 0);

@@ -87,6 +87,7 @@ pub(super) struct SelectedPreview {
 }
 
 const SELECTED_BUDGET: i64 = 64 * 1024;
+const UNSENT_BUDGET: i64 = 2 * SELECTED_BUDGET;
 
 pub(super) fn preview(
     tx: &Connection,
@@ -183,6 +184,15 @@ pub(super) fn preview(
             delivered.insert(id.clone());
             used += *bytes;
         }
+        if screen.after.is_none() {
+            for (id, _, bytes, _) in selected_rows.iter().rev().skip(1) {
+                if used + *bytes > UNSENT_BUDGET / 2 {
+                    break;
+                }
+                delivered.insert(id.clone());
+                used += *bytes;
+            }
+        }
         let originals: Vec<_> = selected_rows
             .iter()
             .filter(|(_, sequence, _, _)| *sequence > after)
@@ -199,7 +209,7 @@ pub(super) fn preview(
                 progressed = true;
                 continue;
             }
-            if !progressed || used + *bytes <= SELECTED_BUDGET {
+            if !progressed || used + *bytes <= UNSENT_BUDGET {
                 delivered.insert(id.clone());
                 used += *bytes;
                 progressed = true;
@@ -213,7 +223,7 @@ pub(super) fn preview(
                 progressed = true;
                 continue;
             }
-            if !progressed || used + *bytes <= SELECTED_BUDGET {
+            if !progressed || used + *bytes <= UNSENT_BUDGET {
                 delivered.insert(id.clone());
                 used += *bytes;
                 progressed = true;

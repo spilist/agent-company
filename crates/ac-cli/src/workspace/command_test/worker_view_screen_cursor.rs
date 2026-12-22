@@ -71,8 +71,8 @@ fn post_sample(w: &Workspace, thread: &str) {
     for (n, len) in [
         (0, 30usize),
         (1, 40),
-        (2, 40_000),
-        (3, 40_000),
+        (2, 65_500),
+        (3, 65_500),
         (4, 50),
         (5, 60),
     ] {
@@ -90,7 +90,7 @@ fn the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections() {
     let w = Workspace::new();
     let thread = start(&w);
     post_sample(&w, &thread);
-    let original = "y".repeat(40_000);
+    let original = "y".repeat(65_500);
     w.apply(
         "correct-middle",
         "worker-a",
@@ -111,14 +111,14 @@ fn the_first_refresh_without_a_cursor_delivers_full_messages_and_corrections() {
                 .iter()
                 .find(|row| row["id"] == "sample-2")
                 .expect("first long correction in first refresh");
-            assert_eq!(first_long["body"].as_str().unwrap().chars().count(), 40_000);
+            assert_eq!(first_long["body"].as_str().unwrap().chars().count(), 65_500);
             assert_eq!(
                 first_long["amended"]["original"]
                     .as_str()
                     .unwrap()
                     .chars()
                     .count(),
-                40_000
+                65_500
             );
             assert!(!rows.iter().any(|row| row["id"] == "sample-3"));
             assert_eq!(
@@ -162,7 +162,7 @@ fn an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skip
         .find(|row| row["id"] == "sample-2")
         .unwrap();
     let original = old["body"].as_str().unwrap().to_owned();
-    let corrected = format!("corrected-sample-2 {}", "z".repeat(40_000));
+    let corrected = format!("corrected-sample-2 {}", "z".repeat(65_500));
     w.apply(
         "correct-sample-2",
         "worker-a",

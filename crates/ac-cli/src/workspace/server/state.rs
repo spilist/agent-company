@@ -17,7 +17,7 @@ pub(super) struct Selection {
 
 #[derive(Clone, Default)]
 pub(super) struct ScreenHeaders {
-    refresh: bool,
+    pub(super) refresh: bool,
     pub(super) selected: Option<String>,
     after: Option<i64>,
     amended_after: Option<u64>,
@@ -377,14 +377,17 @@ pub(super) async fn snapshot(
         && selection.session.is_none()
         && selection.status.is_none()
         && selection.omit.is_none();
-    let scoped = kind == "board" && screen.refresh && screen.scope.is_some();
-    if plain && (scoped || kind == "first" || (kind == "board" && !screen.refresh)) {
+    if plain && matches!(kind, "first" | "board") {
         let patience = if screen.bounded {
             views::Wait::Bounded
         } else {
             views::Wait::Held
         };
-        let screen = if scoped { screen } else { Default::default() };
+        let screen = if kind == "board" && screen.refresh {
+            screen
+        } else {
+            Default::default()
+        };
         let (ready, stale) = match views::read(&app, &actor, kind, known, screen, patience).await {
             Ok(read) => read,
             Err((status, body)) if views::building(status, &body) => {

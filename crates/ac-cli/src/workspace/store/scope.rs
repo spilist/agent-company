@@ -33,8 +33,17 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
         .into_iter()
         .flatten()
         .filter(|row| unanswered(row))
+        .chain(value["owed_replies"].as_array().into_iter().flatten())
         .filter_map(|row| row["thread"].as_str().map(str::to_owned))
         .collect();
+    let mut replaced = BTreeSet::new();
+    for row in value["questions"].as_array().into_iter().flatten().rev() {
+        if (unanswered(row) || row["id"].as_str().is_some_and(|id| replaced.contains(id)))
+            && let Some(id) = row["supersedes"].as_str()
+        {
+            replaced.insert(id.to_owned());
+        }
+    }
     let attention = |thread: &Value| {
         thread["status"]["needs_me"] == true
             || thread["status"]["also_needs_me"] == true
@@ -70,7 +79,9 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
             });
         }
     }
-    keep(&mut value["comments"], &|row| within(row, "thread"));
+    let held = |row: &Value| row["thread"].as_str().is_some_and(|id| rows.contains(id));
+    keep(&mut value["comments"], &held);
+    keep(&mut value["frames"], &held);
     keep(&mut value["delivery"]["attempts"], &|row| {
         within(row, "thread")
     });
@@ -78,7 +89,9 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
         within(row, "thread")
     });
     keep(&mut value["questions"], &|row| {
-        within(row, "thread") || unanswered(row)
+        within(row, "thread")
+            || unanswered(row)
+            || row["id"].as_str().is_some_and(|id| replaced.contains(id))
     });
     for section in ["proposals", "owed", "decisions_made"] {
         keep(&mut value["wiki"][section], &|row| within(row, "thread"));
@@ -88,8 +101,6 @@ pub(in crate::workspace) fn scope_value(value: &mut Value, scope: &str, selected
             .as_str()
             .is_some_and(|task| tasks.contains(task))
     });
-    keep(&mut value["owed_replies"], &|row| within(row, "thread"));
-    keep(&mut value["frames"], &|row| within(row, "thread"));
     keep(&mut value["interpretations"], &|row| {
         within(row, "thread") || within(row, "object")
     });
@@ -195,16 +206,12 @@ fn elsewhere(mut labels: Value, value: &Value) -> Value {
             .collect()
     };
     let (threads, tasks) = (held(&value["threads"]), held(&value["journal"]["tasks"]));
-    let said = |id: &str| {
-        let mut rows = value["comments"].as_array().into_iter().flatten();
-        rows.any(|row| row["thread"] == id)
-    };
     for list in ["threads", "tasks"] {
         if let Some(rows) = labels[list].as_array_mut() {
             rows.retain(|row| {
                 let id = row["id"].as_str().unwrap_or_default();
                 match list {
-                    "threads" => !threads.contains(id) || !said(id),
+                    "threads" => !threads.contains(id),
                     _ => !tasks.contains(id) || (row["open"] == true && !threads.contains(id)),
                 }
             });

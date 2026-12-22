@@ -39,7 +39,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    for n in 0..6 {
+    for n in 0..12 {
         let body = format!("record-{n} {}", "x".repeat(40_000));
         w.apply(
             &format!("record-{n}"),
@@ -127,9 +127,9 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         "board {full_len} bytes in {full_time:?}; screen {screen_len} bytes in {screen_time:?}"
     );
     w.apply(
-        "record-6",
+        "record-12",
         "commander",
-        json!({"operation":"comment","thread":thread,"body":format!("record-6 {}", "x".repeat(40_000))}),
+        json!({"operation":"comment","thread":thread,"body":format!("record-12 {}", "x".repeat(40_000))}),
     );
     let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
     let (_, screen_after) = read_headers(

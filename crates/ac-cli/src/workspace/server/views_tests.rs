@@ -76,6 +76,7 @@ impl Fake {
                 known: known.as_deref(),
                 after: (key == "board").then_some("first"),
                 patience,
+                ahead: true,
             };
             let (ready, stale) = views.read(&key, reader, source).await?;
             let value: Value = serde_json::from_slice(&ready.raw().unwrap()).unwrap();
@@ -294,6 +295,7 @@ fn an_older_build_that_ends_last_does_not_replace_the_newer() {
             known: None,
             after: None,
             patience: Wait::Held,
+            ahead: true,
         };
         let (older, build) = (views.clone(), source.clone());
         let older = tokio::spawn(async move { older.read("k", reader(), build).await });

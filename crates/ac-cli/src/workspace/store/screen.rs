@@ -114,6 +114,9 @@ pub(in crate::workspace) fn screen_value(shown: View, selected: Option<&str>) ->
             );
         }
     }
+    if let Some(row) = value.as_object_mut() {
+        row.remove("work_sources");
+    }
     trim(&mut value, selected);
     Ok(value)
 }

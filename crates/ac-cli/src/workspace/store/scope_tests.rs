@@ -40,7 +40,8 @@ fn board(threads: usize, history: usize, elsewhere: usize) -> Value {
         "comments": comments,
         "delivery": {"attempts": attempts, "pending": [], "prior_main": {}},
         "questions": [
-            {"id": "q-open", "thread": "o0", "state": "yours", "basis": "b"},
+            {"id": "q-old", "thread": "o1", "state": "superseded"},
+            {"id": "q-open", "thread": "o0", "state": "yours", "basis": "b", "supersedes": "q-old"},
             {"id": "q-done", "thread": "t1", "state": "answered", "basis": "b", "response_basis": "r"},
         ],
         "wiki": {"proposals": proposals, "owed": [], "decisions_made": [], "report_reviews": []},
@@ -83,13 +84,14 @@ fn a_scoped_screen_holds_its_board_and_keeps_what_a_card_or_a_decision_draws() {
         ["t1-c0000", "t1-c0005"]
     );
     assert!(
-        shown.iter().all(|id| id.starts_with('t')),
+        shown.iter().all(|id| !id.starts_with("o1")),
         "another board's messages leaked: {shown:?}"
     );
-    assert_eq!(ids(&value, "/questions"), ["q-open", "q-done"]);
+    assert_eq!(ids(&value, "/questions"), ["q-old", "q-open", "q-done"]);
     assert!(ids(&value, "/threads").contains(&"o0".to_owned()));
-    assert!(value["questions"][1].get("basis").is_none());
-    assert_eq!(value["questions"][0]["basis"], "b");
+    assert!(shown.contains(&"o0-c0005".to_owned()));
+    assert!(value["questions"][2].get("basis").is_none());
+    assert_eq!(value["questions"][1]["basis"], "b");
     let work = &value["goals"][0]["work"];
     assert_eq!(
         work[0]["conditions"][0]["text"].as_str().unwrap().len(),

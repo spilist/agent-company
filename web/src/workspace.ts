@@ -262,11 +262,6 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   const update: Record<string, unknown> = { ...next };
   delete update.screen;
   const merged: Record<string, unknown> = { ...current, ...update };
-  for (const key of ['message_outcomes', 'message_partitions', 'work_sources']) {
-    if (Array.isArray(update[key]) && (update[key] as unknown[]).length === 0 && current[key as keyof Workspace] !== undefined) {
-      merged[key] = current[key as keyof Workspace];
-    }
-  }
   if (next.amendment_cursors) merged.amendment_cursors = maxCursors(current.amendment_cursors, next.amendment_cursors);
   if (next.comment_cursors) merged.comment_cursors = maxCursors(current.comment_cursors, next.comment_cursors);
   merged.screen_pending = next.screen_pending === true;
