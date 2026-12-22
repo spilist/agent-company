@@ -319,7 +319,7 @@ impl GitHub<'_> {
         }
     }
 
-    /// Last on-main push conclusion, its head and run for the red freeze.
+    /// Last on-main push conclusion, its head and run for the red-main wait.
     pub fn main_state(&self) -> Result<(Option<String>, Option<String>, Option<String>)> {
         let runs = self.list(&[
             "run",

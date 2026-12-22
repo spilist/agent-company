@@ -1,10 +1,10 @@
-//! Repair instructions, resume rounds and the red-main board reading.
+//! Repair instructions and resume rounds.
 use super::{Result, Work};
 use crate::{
     storage,
     workspace::{
         drafts, operations,
-        types::{Command, Level, Reading, Request},
+        types::{Command, Request},
     },
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -275,49 +275,6 @@ pub(super) fn bump(db: &Connection, table: &str, task: &str) -> Result<u64> {
     let next = rounds(db, table, task)? + 1;
     db.execute(&format!("INSERT INTO {table}(task,rounds) VALUES(?1,?2) ON CONFLICT(task) DO UPDATE SET rounds=excluded.rounds"), params![task, next as i64])?;
     Ok(next)
-}
-pub(super) fn freeze(db: &Connection, root: &Path, main: &str, observed: &Value) -> Result<()> {
-    let main_ci = observed["main_ci"].as_str().map(str::to_owned);
-    let red = super::generated::main_red(&main_ci);
-    let head = observed["main_head"].as_str().unwrap_or("unknown");
-    let want: Option<String> = if red {
-        Some(format!("merges frozen: main red at {head}"))
-    } else {
-        None
-    };
-    let have: Option<String> = db
-        .query_row(
-            "SELECT summary FROM workspace_readings WHERE source=?1 AND subject='red main'",
-            [main],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if have == want {
-        return Ok(());
-    }
-    let readings = want
-        .map(|summary| {
-            vec![Reading {
-                subject: "red main".into(),
-                level: Level::Attention,
-                summary,
-            }]
-        })
-        .unwrap_or_default();
-    let digest = storage::digest(format!("landing-freeze:{head}:{}", red).as_bytes());
-    let request = Request {
-        key: format!("landing-freeze-{}", &digest[..24]),
-        actor: main.into(),
-        acting: None,
-        command: Command::Observe {
-            edit_reading: None,
-            valid_seconds: 3600,
-            unknown_seconds: None,
-            settle_seconds: None,
-            readings,
-        },
-    };
-    submit(db, root, &request)
 }
 pub(super) fn retry_body(
     work: &Work,
