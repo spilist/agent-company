@@ -49,6 +49,8 @@
       message.scrollIntoView({ block: 'start' });
     });
   });
+  let table = $state(''), tableFailed = $state(false);
+  function fetchTable() { if (table) return; tableFailed = false; loadEvidence(`${question.id}/table`).then(html => { table = html; }).catch(() => { tableFailed = true; }); }
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
   const kept = $derived.by(() => { void looked; return !!adding || saved(); });
@@ -75,6 +77,7 @@
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
   <DecisionSubject {root} {data} {question} />
+  {#if question.rule_changes_html}<section class="rule-changes" aria-label="Changed rule rows">{#if question.rule_changes_html.includes('<table')}<h3>Rule changes reported by the worker</h3>{/if}<div class="rule-changes-html">{@html question.rule_changes_html}{#if question.rule_table}<details ontoggle={event => { if (event.currentTarget.open) fetchTable(); }}><summary>Whole table</summary>{#if tableFailed}<Notice id="question-evidence-unavailable" class="muted">Evidence unavailable. <button type="button" onclick={fetchTable}>Retry</button></Notice>{:else}{@html table}{/if}</details>{/if}</div></section>{/if}
   {#if hasGrounds(question)}
     {#if !elsewhere}<button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>{/if}
     {#if showGrounds || elsewhere}
@@ -121,6 +124,17 @@
   .grounds-html :global(table) { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
   .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
   .grounds-html :global(pre) { max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
+  .rule-changes { margin-block: var(--g5); overflow-wrap: anywhere; }
+  .rule-changes-html :global(strong) { background: var(--row); }
+  .rule-changes h3 { margin: 0 0 var(--g3); font-size: var(--fs-body); }
+  .rule-changes-html { max-width: 100%; min-width: 0; }
+  .rule-changes-html :global(p) { margin: var(--g2) 0 0; font-size: var(--fs-ui); line-height: 1.35; }
+  .rule-changes-html :global(table) { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-ui); line-height: 1.35; }
+  .rule-changes-html :global(th), .rule-changes-html :global(td) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g2); text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+  .rule-changes-html :global(th):first-child, .rule-changes-html :global(td):first-child { width: var(--width-rule-name); }
+  .rule-changes-html :global(th):nth-child(2), .rule-changes-html :global(td):nth-child(2) { width: var(--width-rule-case); }
+  .rule-changes-html :global(th):nth-child(3), .rule-changes-html :global(td):nth-child(3),
+  .rule-changes-html :global(th):nth-child(4), .rule-changes-html :global(td):nth-child(4) { width: var(--width-rule-name); }
   .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
   @media (max-width: 650px), (pointer: coarse) {

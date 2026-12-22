@@ -148,6 +148,11 @@ pub(super) fn worktree(root: &Path) -> std::path::PathBuf {
 fn recent_reads_pre_label_history_without_upgrading_or_claiming_gap_coverage() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    let init = Command::new("git")
+        .current_dir(root)
+        .args(["init", "--quiet"])
+        .status();
+    assert!(init.unwrap().success());
     fs::create_dir(root.join("agent-company")).unwrap();
     let db = rusqlite::Connection::open(root.join("agent-company/codex-inputs.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE input_event(id INTEGER PRIMARY KEY,session TEXT,turn TEXT,text TEXT,provider TEXT,checkout TEXT,source TEXT,at INTEGER);").unwrap();

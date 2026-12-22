@@ -9,12 +9,12 @@
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const board = $derived(`mission:${mission}`);
   const named = (session: string) => actorName(data, session);
-  const holder = (t: Pulse['turns'][number]) => t.who === null ? 'Nobody yet' : holderName(data, t);
+  const holder = (t: Pulse['turns'][number]) => t.pickup ? 'Any member' : t.who === null ? 'Nobody yet' : holderName(data, t);
   type Turn = Pulse['turns'][number];
   const next = (t: Turn) => {
     if (t.next === 'hold') return t.turn === 'judge' ? 'on hold awaiting judgment' : 'no worker named';
     if (t.next === 'queue') return 'in the publication queue';
-    if (t.next === 'resume') return 'waiting on a condition';
+    if (t.next === 'resume') return t.step ?? 'waiting on a condition';
     return t.next === 'assess' ? 'to assess the report' : t.next === 'work' ? 'working' : 'not taken yet';
   };
   const whoLabel = (t: Turn) => t.next === 'hold' ? (t.turn === 'judge' ? holder(t) : 'On hold') : t.next === 'queue' ? (t.turn === 'judge' ? holder(t) : 'Queue') : holder(t);

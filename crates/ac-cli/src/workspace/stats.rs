@@ -351,7 +351,7 @@ mod tests {
                     evidence: vec![],
                     commit: None,
                     gate: None,
-                    after: vec![],
+                    after: Vec::new(),
                     recorded_at: stamp(minute),
                 })
                 .collect(),

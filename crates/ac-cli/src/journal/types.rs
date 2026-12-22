@@ -368,6 +368,15 @@ impl Task {
         self.revisions.last().expect("task has an initial revision")
     }
 
+    pub fn unchanged_since(&self, revision: u64) -> bool {
+        let now = self.requirements();
+        self.revisions.iter().any(|then| {
+            then.revision == revision
+                && then.requirements == now.requirements
+                && then.consumer == now.consumer
+        })
+    }
+
     pub fn basis(&self, mission_revision: u64) -> Expected {
         Expected {
             mission_revision,

@@ -287,7 +287,7 @@
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
   }
   const loadImage = cachedRead(id => `${endpoint}/images/${encodeURIComponent(id)}`, () => token, 'Attached image unavailable', async response => { const url = URL.createObjectURL(await response.blob()); imageUrls.add(url); return url; });
-  const loadEvidence = cachedRead(id => `${endpoint}/evidence/${encodeURIComponent(id)}`, () => token, 'Evidence unavailable', async response => { const html = (await response.json()).evidence_html; if (typeof html !== 'string') throw new Error('Evidence unavailable'); return html as string; });
+  const loadEvidence = cachedRead(id => `${endpoint}/evidence/${id.split('/').map(encodeURIComponent).join('/')}`, () => token, 'Evidence unavailable', async response => { const html = (await response.json()).evidence_html; if (typeof html !== 'string') throw new Error('Evidence unavailable'); return html as string; });
   const upload = (file: File) => release.upload(file, endpoint, token);
   function open(id: string, decision?: string, again = false) {
     if (scope && data && !data.threads.some(t => t.id === id)) { if (again) return; const key = boardKeyOf(data, id) || (first && boardKeyOf(first, id)) || 'other';

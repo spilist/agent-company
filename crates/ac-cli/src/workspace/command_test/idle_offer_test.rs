@@ -357,10 +357,10 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         let text = look(&w, dir, cap);
         assert!(text.contains(&format!("empty slots {count}")), "{text}");
         let mut offered = text.lines().filter(|l| l.starts_with("candidate "));
-        let line = offered.next().unwrap();
+        let line = offered.next().unwrap_or_else(|| panic!("{text}"));
         assert!(
             line.starts_with(&format!("candidate {free} Independent work{note} idle ")),
-            "{line}"
+            "{text}"
         );
         assert!(offered.next().is_none());
     }
