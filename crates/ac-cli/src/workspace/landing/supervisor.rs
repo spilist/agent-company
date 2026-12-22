@@ -426,7 +426,7 @@ fn tick(
         }
     }
     tx.commit()?;
-    checks::stop_withdrawn(&db, withdrawn, &mut pass)?;
+    checks::stop_withdrawn(&db, root, withdrawn, &mut pass)?;
     for (_, work) in candidates {
         let result = step(root, provider, key, &actor, &work, serial, &mut pass);
         if let Err(error) = result {

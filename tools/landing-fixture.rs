@@ -103,6 +103,9 @@ fn github(dir: &Path, args: &[&str]) {
                 .split('&')
                 .next()
                 .unwrap();
+            if dir.join("fail-lookup").exists() {
+                exit(1);
+            }
             landing_cases::gate(dir, "gate-lookup", branch);
             if let Ok(pr) = fs::read_to_string(dir.join(branch)) {
                 print!("[{pr}]");

@@ -29,13 +29,19 @@ pub(in crate::workspace::landing) fn orphaned(
         return Ok(false);
     }
     candidates.retain(|(_, work)| work.task != task);
-    if !stale_unresolved(db, &prior)? {
+    if check["claim_version"] == 1 {
         withdrawn.push((prior, check["binding"].clone()));
     }
     Ok(true)
 }
 
-fn withdraw(db: &Connection, gh: &GitHub, work: &Work, binding: &Value) -> Result<()> {
+fn withdraw(
+    db: &Connection,
+    store: &Path,
+    gh: &GitHub,
+    work: &Work,
+    binding: &Value,
+) -> Result<()> {
     let revision = |key: &str| binding[key].as_str().ok_or("Missing publication binding");
     let (base, head) = (revision("base")?, revision("head")?);
     let identity = crate::storage::digest(format!("{}:{base}", work.report).as_bytes());
@@ -43,10 +49,22 @@ fn withdraw(db: &Connection, gh: &GitHub, work: &Work, binding: &Value) -> Resul
     let found = github_publish::lookup(manual::REPO, &identity, head, &repo, gh.executable);
     let closed = match found {
         Err(error) if error.is::<github_publish::ClosedUnmerged>() => true,
-        found => {
-            found?.ok_or("Its confirmed PR is not listed")?;
-            false
-        }
+        found => match found? {
+            Some(pr) => {
+                github_publish::confirm_observed(store, manual::REPO, &identity, head, &pr)?;
+                false
+            }
+            None if !stale_unresolved(db, work)? => {
+                return Err("Its confirmed PR is not listed".into());
+            }
+            None => {
+                let asked = github_publish::creation_age(store, &identity)?;
+                if asked.is_some_and(|age| generated::rerun_waits(0, 0, age)) {
+                    return Err("Its requested PR is not listed yet".into());
+                }
+                return Ok(());
+            }
+        },
     };
     match manual::stop(gh, &stale::branch(&work.report, base)?, head)? {
         manual::Stop::Unlisted if closed => Ok(()),
@@ -60,6 +78,7 @@ fn withdraw(db: &Connection, gh: &GitHub, work: &Work, binding: &Value) -> Resul
 
 pub(in crate::workspace::landing) fn stop_withdrawn(
     db: &Connection,
+    store: &Path,
     withdrawn: Vec<(Work, Value)>,
     pass: &mut Pass,
 ) -> Result<()> {
@@ -68,7 +87,7 @@ pub(in crate::workspace::landing) fn stop_withdrawn(
         executable: Path::new("gh"),
     };
     for (work, binding) in withdrawn {
-        if let Err(error) = withdraw(db, &gh, &work, &binding) {
+        if let Err(error) = withdraw(db, store, &gh, &work, &binding) {
             pass.reasons
                 .push(format!("Withdrawn report {} held. {error}", work.report));
             continue;

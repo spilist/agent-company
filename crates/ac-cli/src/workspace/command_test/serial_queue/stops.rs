@@ -1,5 +1,30 @@
 use super::*;
 
+impl Queue {
+    fn markers(&self) -> Vec<std::path::PathBuf> {
+        fs::read_dir(&self.w.store)
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                let name = entry.file_name();
+                name.to_string_lossy()
+                    .starts_with("landing-github-pr-create-")
+            })
+            .map(|entry| entry.path())
+            .collect()
+    }
+
+    fn withdraw(&mut self, name: &str) {
+        let task = format!("ws-{name}-task");
+        let expected = self.w.basis_for(&task);
+        self.w.apply(
+            &format!("withdraw-{name}"),
+            "commander",
+            json!({"operation":"cancel","task":task,"expected":expected,"reason":"Withdraw this report"}),
+        );
+    }
+}
+
 #[test]
 fn a_blocker_waits_for_the_rerun_the_queue_already_asked_for() {
     let (q, commits) = Queue::start(&["first", "second", "third"]);
@@ -108,17 +133,7 @@ fn a_ready_sibling_losing_its_review_does_not_strand_a_lost_creation() {
         }
         fs::remove_file(&gated).unwrap();
     }
-    let markers = || {
-        fs::read_dir(&q.w.store)
-            .unwrap()
-            .flatten()
-            .filter(|entry| {
-                let name = entry.file_name();
-                name.to_string_lossy()
-                    .starts_with("landing-github-pr-create-")
-            })
-            .count()
-    };
+    let markers = || q.markers().len();
     assert_eq!(markers(), 1);
     let mut comments: Value =
         serde_json::from_slice(&fs::read(q.root.join("lanes/comments-8")).unwrap()).unwrap();
@@ -158,4 +173,52 @@ fn a_ready_sibling_losing_its_review_does_not_strand_a_lost_creation() {
     q.repaired(&first, "검토가 막았습니다");
     q.publish("third", &commits[2], 9);
     assert!(q.sent().is_none() && q.lines("merges").is_empty());
+}
+
+#[test]
+fn two_reports_withdrawn_before_github_answered_return_both_lanes() {
+    let (mut q, commits) = Queue::start(&["first", "second", "third", "fourth"]);
+    fs::write(q.root.join("fail-lookup"), "").unwrap();
+    q.wait("two bound publications", || {
+        q.exists("SELECT 1 FROM sqlite_master WHERE name='landing_checks'")
+            && q.exists("SELECT 1 FROM (SELECT count(*) n FROM landing_checks WHERE json_extract(snapshot,'$.binding.head') IS NOT NULL) WHERE n=2")
+    });
+    q.withdraw("first");
+    q.withdraw("second");
+    q.restart();
+    for name in ["first", "second"] {
+        q.logged(&format!("Withdrawn report ws-{name}-report keeps"));
+    }
+    assert_eq!((q.posts().len(), q.markers().len(), q.holders()), (0, 0, 2));
+    fs::remove_file(q.root.join("fail-lookup")).unwrap();
+    q.publish("third", &commits[2], 7);
+    q.publish("fourth", &commits[3], 8);
+    assert_eq!((q.posts().len(), q.holders()), (2, 2));
+}
+
+#[test]
+fn withdrawn_lost_creations_return_their_lanes_once_listed_or_expired() {
+    let (mut q, commits) = Queue::start(&["first", "second", "third", "fourth"]);
+    q.wait("creations without a reply", || q.markers().len() == 2);
+    q.withdraw("first");
+    q.withdraw("second");
+    q.restart();
+    for name in ["first", "second"] {
+        q.logged(&format!("Withdrawn report ws-{name}-report keeps"));
+    }
+    assert_eq!((q.posts().len(), q.holders()), (2, 2));
+    let first = q.publish("first", &commits[0], 7);
+    q.publish("third", &commits[2], 9);
+    assert_eq!(q.lines("cancelled"), [first.run().to_string()]);
+    let (_, head) = q.created(&commits[1]).unwrap();
+    let lost = q
+        .markers()
+        .into_iter()
+        .find(|marker| fs::read_to_string(marker).is_ok_and(|text| text.contains(&head)))
+        .unwrap();
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(1800);
+    let marker = fs::File::options().write(true).open(lost).unwrap();
+    marker.set_modified(past).unwrap();
+    q.publish("fourth", &commits[3], 10);
+    assert_eq!((q.posts().len(), q.holders()), (4, 2));
 }

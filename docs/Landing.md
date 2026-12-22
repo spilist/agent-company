@@ -165,6 +165,7 @@ One that fails frees only its own lane, after the single rerun of its failed job
 Once that installation finishes, the other report is integrated, checked and reviewed again on the new main. No earlier approval carries over.
 When main records a blocker, or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane without waiting for the run or its external review. The lane stays held while GitHub refuses the request, has not listed the run yet, or has not shown a rerun the queue asked for. The hold log names which.
 The same applies to a report withdrawn during Verify.
+A report withdrawn before its PR was seen is checked against GitHub on every pass. If its PR is listed, its run is stopped first. If no PR was ever requested, the lane is free at once. If a requested PR is still not listed after half an hour, the lane is freed and its `landing-github-pr-create-*` file stays for inspection.
 Set `AC_LANDING_LANES=1` in the service settings to claim one lane at a time. Do this and let the queue drain to one before installing a version older than the two-lane queue, which stops on a second lane.
 After a changed check, a completed screen capture, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
 The follow-up selects work again under a new lock. Pending CI and uncertain results keep the usual polling interval.
