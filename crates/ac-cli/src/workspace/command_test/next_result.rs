@@ -263,7 +263,7 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
     assert!(
         after["next"]["reason"]
             .as_str()
-            .is_some_and(|r| r.starts_with("achieved:")),
+            .is_some_and(|r| r.starts_with("awaiting_outcome:")),
         "{}",
         after["next"]
     );
@@ -321,7 +321,7 @@ fn a_reported_condition_names_its_independent_consumer_to_assess() {
     assert!(
         after["next"]["reason"]
             .as_str()
-            .is_some_and(|r| r.starts_with("achieved:")),
+            .is_some_and(|r| r.starts_with("awaiting_outcome:")),
         "{}",
         after["next"]
     );

@@ -11,6 +11,7 @@ fn journal(current: &str, owner: &str) -> Journal {
         store: String::new(),
         observed_at: String::new(),
         missions: vec![],
+        outcomes: Vec::new(),
         entries: vec![],
         tasks: vec![
             serde_json::from_value(json!({

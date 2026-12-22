@@ -1,6 +1,7 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
   import { addressOf, isSettled, placeOf, repositoryAddress, stamp, type Workspace } from './workspace.ts';
+  import { goalOutcomeLabel } from './outcome.ts';
   import { latestShown, moreShown, productDetail } from './board.generated.ts';
   import { products, type Placed, type Product } from './products.ts';
   let { data, root, open, zoom, enter, repo = '' }: { repo?: string; data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void } = $props();
@@ -38,7 +39,7 @@
             {#if data.boards.list.some(b => b.key === key)}
               <a href={addressOf(data, root, key)} onclick={e => inside(e, () => zoom(key))}>{goal.title}</a>
             {:else}{goal.title} <Notice id="product-board-missing" tag="span">Board unavailable</Notice>{/if}
-            <span class="fact">{area?.title ?? (areasKnown ? 'No area' : 'Areas unknown')} · {goal.met} accepted · {goal.dropped} cancelled</span>
+            <span class="fact">{goalOutcomeLabel(goal.outcome)} · {area?.title ?? (areasKnown ? 'No area' : 'Areas unknown')} · {goal.met} accepted · {goal.dropped} cancelled</span>
             {#if goal.pulse?.last}
               {goal.pulse.latest_known ? ' · Last accepted' : ' · Accepted'}
               {#if goal.pulse.last.at}<time datetime={goal.pulse.last.at}>{stamp(goal.pulse.last.at)}</time>{:else} · time not recorded{/if}
@@ -80,7 +81,7 @@
     {:else}
       <section class="product plot" data-repository={product.slug} aria-label={name}>
         {#if !repo}<h2><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></h2>{/if}
-        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed awaiting a decision` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{:else}{' · Areas unknown'}{/if}</p>
+        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed with open questions` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{:else}{' · Areas unknown'}{/if}</p>
         {#if !repository.checkout}<p class="line">No checkout on this server.</p>{/if}
         {#if product.owners.length && productDetail(product.open.length > 0)}<p class="next" data-next>Waiting on {product.owners.map(o => `${o.who} ${o.count}`).join(' · ')}</p>{/if}
         {#if product.held}<p class="next">On hold {product.held}</p>{/if}

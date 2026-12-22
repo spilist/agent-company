@@ -502,6 +502,9 @@ async function skewed(f: Fixture) {
   await accept(contrast); await accept(upstream); for (const task of kit) await accept(task);
   // A goal closed with its question still open stays in the overview.
   await ask(board, 'Keep the old board address?'); await accept(board);
+  const boardMission = (await f.state()).journal.tasks.find(t => t.id === board)!.mission;
+  const boardGoal = (await f.state()).goals.find(g => g.mission === boardMission)!;
+  await f.apply('commander', { operation: 'conclude_goal', mission: boardMission, mission_revision: 1, work_key: boardGoal.work_key!, outcome: 'achieved', reason: 'The board is readable.', evidence: [{ reference: 'browser fixture', observation: 'Checked the board.' }] });
   for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(title, 'ac'));
   await report(lag);
   // This conversation needs the viewer's attention while a different session judges it.
@@ -576,7 +579,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
       await expect(overlord.locator(`[data-accepted] [data-task="${t.contrast}"]`)).toContainText(/accepted .* by You · for Find my turn on the phone in ac/);
       // ac counts its goals, the closed one still awaiting a decision, and its own acceptances only.
-      await expect(ac).toContainText('1 open goal · 1 closed awaiting a decision');
+      await expect(ac).toContainText('1 open goal · 1 closed with open questions');
       // ac's own open goal is drawn above with its pulse (Lean `productDetail`): no waits line and no accepted rows until asked.
       await expect(ac.locator('[data-next]')).toHaveCount(0);
       await expect(ac.locator('[data-accepted]')).toHaveCount(0);
@@ -1049,7 +1052,11 @@ test('cancelled work stays with its product when the company and product exchang
     await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Unreadable areas' });
     for (const repository of ['slides', 'overlord', 'ac']) {
       const task = (await f.apply('commander', { operation: 'open', title: 'Restore draft', body: 'Restore a draft.', requirements: '1. Keep edits.', session: null, consumer: 'commander', repository })).result.object;
-      if (repository !== 'ac') await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'Deferred.' });
+      if (repository === 'ac') continue;
+      await f.apply('commander', { operation: 'cancel', task, expected: (await f.thread(task)).basis.task!.expected, reason: 'Deferred.' });
+      const goal = (await f.state()).goals.find(g => g.repository === repository)!;
+      expect(goal.closed).toBe(false);
+      await f.apply('commander', { operation: 'conclude_goal', mission: goal.mission, mission_revision: 1, work_key: goal.work_key!, outcome: 'stopped', reason: 'Deferred.', evidence: [{ reference: 'browser fixture', observation: 'Its only task was cancelled.' }] });
     }
     const mission = (await f.state()).goals.find(g => g.repository === 'slides')!.mission;
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1057,14 +1064,14 @@ test('cancelled work stays with its product when the company and product exchang
     const malformed = page.getByRole('region', { name: 'overlord repository' });
     await expect(malformed).toContainText('Areas unknown');
     await malformed.locator('summary').click();
-    await expect(malformed.locator('[data-history]')).toContainText('Areas unknown · 0 accepted · 1 cancelled');
+    await expect(malformed.locator('[data-history]')).toContainText('Stopped · Areas unknown · 0 accepted · 1 cancelled');
     const slides = page.getByRole('region', { name: 'slides repository' });
     await expect(slides).toContainText('Areas unknown');
     await expect(slides.locator('summary')).toContainText('1 closed goal');
     await slides.getByRole('link', { name: 'slides', exact: true }).click();
     await slides.locator('summary').click();
     const history = slides.locator(`[data-history="${mission}"]`);
-    await expect(history).toContainText('Areas unknown · 0 accepted · 1 cancelled');
+    await expect(history).toContainText('Stopped · Areas unknown · 0 accepted · 1 cancelled');
     await expect(page.locator('[data-goal]')).toHaveCount(0);
     await page.getByRole('link', { name: 'Company', exact: true }).click();
     await expect(page.locator('[data-goal]')).toHaveCount(1);

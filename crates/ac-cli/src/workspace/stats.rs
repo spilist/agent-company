@@ -351,6 +351,7 @@ mod tests {
             observed_at: stamp(59),
             missions: vec![],
             tasks: vec![task(vec![("take-1", 0)], vec![])],
+            outcomes: vec![],
             entries: vec![],
         };
         let stats = project(&journal, &[], &[]);
@@ -374,6 +375,7 @@ mod tests {
                 vec![("take-1", 0), ("take-2", 10)],
                 vec![("wait-1", "take-1", Outcome::Waiting, "Need the answer.", 5)],
             )],
+            outcomes: vec![],
             entries: vec![],
         };
         let stats = project(&journal, &[], &[]);
@@ -406,6 +408,7 @@ mod tests {
                     ("report-2", "take-1", Outcome::Delivered, "All done.", 6),
                 ],
             )],
+            outcomes: vec![],
             entries: vec![],
         };
         let stats = project(&journal, &[], &[]);
@@ -429,6 +432,7 @@ mod tests {
                 vec![("take-1", 0), ("take-2", 10)],
                 vec![("report-2", "take-2", Outcome::Delivered, "Done.", 12)],
             )],
+            outcomes: vec![],
             entries: vec![],
         };
         let starts = vec![
@@ -455,6 +459,7 @@ mod tests {
             observed_at: stamp(59),
             missions: vec![],
             tasks: vec![ended],
+            outcomes: vec![],
             entries: vec![],
         };
         let stats = project(&journal, &[], &[]);
