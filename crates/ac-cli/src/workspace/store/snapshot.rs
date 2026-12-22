@@ -1,8 +1,8 @@
 use super::{comments, load_session, reach, read_comments, sessions, task_view};
 use crate::workspace::{
-    Result, authority, board, brief, conversation, delivery, drafts, duty, idle_offer, lifecycle,
-    links, perf::Phase, promises, push, readings, repositories, retro, schedule, stats,
-    store::history, threads, types::*, wiki, wip, worker,
+    Result, authority, board, brief, conversation, delivery, drafts, duty, lifecycle, links,
+    perf::Phase, promises, push, readings, repositories, retro, schedule, stats, store::history,
+    threads, types::*, wiki, wip, worker,
 };
 use crate::{journal, storage};
 use rusqlite::Connection;
@@ -377,14 +377,11 @@ fn project(
     };
     goals.retain(|goal| journal.missions.iter().any(|m| m.id == goal.mission));
     let uncovered = uncovered.filter(|open| journal.missions.iter().any(|m| m.id == open.mission));
-    let next = worker::next::project(
+    let offered = super::selection_view::board(
         tx,
-        &journal,
-        &goals,
-        (&every, all_asked),
-        &perf,
-        &reviewers,
-        uncovered.as_ref(),
+        (&journal, &goals, &sessions),
+        (&every, &visible, all_asked),
+        (&perf, &reviewers, uncovered.as_ref()),
     )?;
     let repositories = observed.repositories.shown();
     let goal_of = reach::goals_of(&journal, &every);
@@ -400,7 +397,6 @@ fn project(
         .then(|| stats::shown(tx, root, &journal, (&every, all_asked), screen.is_some()))
         .transpose()?;
     let seat = worker::machines::seat(root, tx, &journal, &sessions);
-    let idle_offer = idle_offer::project(tx, &journal, visible.iter(), &goals)?;
     let links = match kind {
         SnapshotKind::Look | SnapshotKind::First => Vec::new(),
         _ => links::all(&boards, &wiki, &repositories),
@@ -457,7 +453,7 @@ fn project(
         decisions,
         interpretations,
         goals,
-        next,
+        next: offered.next,
         uncovered,
         boards,
         links,
@@ -477,7 +473,12 @@ fn project(
         main_conversation: duty::main_conversation(tx)?,
         wip,
         home,
-        idle_offer,
+        idle_offer: offered.idle_offer,
+        selection: if session.or(task).is_some() {
+            Vec::new()
+        } else {
+            offered.selection
+        },
         retro: retro::view(tx)?,
         seat,
         main_brief,

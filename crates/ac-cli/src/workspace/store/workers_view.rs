@@ -55,7 +55,10 @@ pub(in crate::workspace) fn worker_rows(
         WorkerRows::Resume => journal::store::query(
             &tx,
             "SELECT document FROM tasks
-             WHERE json_extract(document,'$.state.phase') IN ('waiting','reported') ORDER BY id",
+             WHERE json_extract(document,'$.state.phase') IN ('waiting','reported') OR id IN (
+                 SELECT json_extract(p.value,'$.task') FROM tasks w,
+                 json_each(w.document,'$.reports') r, json_each(r.value,'$.after') p
+                 WHERE json_extract(w.document,'$.state.phase')='waiting') ORDER BY id",
             [],
         )?,
         WorkerRows::Readings => Vec::new(),

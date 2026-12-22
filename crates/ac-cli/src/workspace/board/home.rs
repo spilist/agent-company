@@ -1,5 +1,5 @@
 use super::{Boards, Goal, generated};
-use crate::journal::generated::Phase;
+use crate::journal::{generated::Phase, prerequisites::By};
 use crate::workspace::{
     brief::Brief,
     delivery::generated::Receiver,
@@ -247,18 +247,27 @@ pub fn home(
                 queued += 1;
             } else {
                 match work.phase {
+                    Phase::Waiting
+                        if work.resumes_by == Some(By::Member) && work.start.is_none() =>
+                    {
+                        ready += 1
+                    }
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
                     Phase::Ready => ready += 1,
                     _ => working += 1,
                 }
             }
-            if work.undecided {
+            let offered = work.resumes_by == Some(By::Member) && work.start.is_none();
+            if work.undecided || offered {
                 continue;
             }
             let reported = work.phase == Phase::Reported;
             let starts = |prefix: &str| reported && work.standing.starts_with(prefix);
-            let mut reason = work.why.as_deref().unwrap_or(&work.standing);
+            let mut reason = match (&work.start, &work.resumes_by) {
+                (Some(start), Some(By::Member)) => start.grounds.as_str(),
+                _ => work.why.as_deref().unwrap_or(&work.standing),
+            };
             let state = if starts("Gate failed ·") || starts("Gate not run ·") {
                 "verify_failed"
             } else if starts("Queue blocked ·") || starts("Not in the landing queue ·") {
@@ -285,7 +294,12 @@ pub fn home(
             let holder = match work.phase {
                 Phase::Reported => reviewers.get(&work.task).cloned(),
                 Phase::Ready => None,
-                _ => thread.and_then(|t| t.session.clone()),
+                _ => match (&work.resumer, &work.resumes_by) {
+                    (Some(None), Some(By::Main)) | (None, _) => {
+                        thread.and_then(|t| t.session.clone())
+                    }
+                    (Some(resumer), _) => resumer.clone(),
+                },
             };
             let who = turn
                 .and_then(|t| t.who.clone())

@@ -70,15 +70,7 @@ pub fn subject_same(db: &Connection, thread: &str, basis: &wiki::Basis) -> Resul
         return Ok(false);
     };
     let task: Task = journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
-    let Some(then) = task
-        .revisions
-        .iter()
-        .find(|r| r.revision == asked.expected.revision)
-    else {
-        return Ok(false);
-    };
-    let now = task.requirements();
-    Ok(then.requirements == now.requirements && then.consumer == now.consumer)
+    Ok(task.unchanged_since(asked.expected.revision))
 }
 
 pub fn basis(db: &Connection, thread: &str) -> Result<wiki::Basis> {
