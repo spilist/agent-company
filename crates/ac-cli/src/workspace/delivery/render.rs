@@ -32,16 +32,15 @@ pub fn heading(id: &str, kind: &str, thread: &str, earlier: i64) -> String {
 }
 
 pub fn reply(thread: &str, commander: bool, owed: bool) -> String {
-    let answer = if owed {
+    let mut reply = if owed {
         format!(
-            "Reply on the page with the exact comment and digest in owed_replies: ac workspace reply --to {thread} COMMENT DIGEST 'TEXT'"
+            "\nReply on the page with the exact comment and digest in owed_replies: ac workspace reply --to {thread} COMMENT DIGEST 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' --to COMMENT DIGEST (ask needs manage)\n"
         )
     } else {
-        format!("Reply on the page: ac workspace reply {thread} 'TEXT'")
+        format!(
+            "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
+        )
     };
-    let mut reply = format!(
-        "\n{answer}\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
-    );
     if commander {
         reply.push_str(&format!("For unfinished work link the task with in_reply_to. For a deferred check use ac workspace reply --promise {thread} COMMENT DIGEST YYYY-MM-DDTHH:MM:SSZ 'TEXT'.\n"));
     }

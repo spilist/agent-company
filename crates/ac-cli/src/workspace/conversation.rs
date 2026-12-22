@@ -141,6 +141,8 @@ pub fn execute(
             respondent,
             affects,
             supersedes,
+            in_reply_to,
+            reply_digest,
             about,
             grounds,
             images,
@@ -148,6 +150,15 @@ pub fn execute(
             tailscale,
         } => {
             nonblank(body, "Question")?;
+            let answers = |question: &str| {
+                super::promises::link_question(
+                    db,
+                    request,
+                    thread,
+                    (in_reply_to.as_deref(), reply_digest.as_deref()),
+                    question,
+                )
+            };
             operations::validate_consumer(db, respondent)?;
             if options.len() > 8 {
                 return Err("Keep a question to at most eight alternatives; written answers are always available".into());
@@ -201,7 +212,7 @@ pub fn execute(
                     && stored.grounds == grounds_text
                     && stored.images == image_ids
                     && stored.evidence_html == evidence_text
-                    && stored.tailscale == *tailscale;
+                    && stored.tailscale.as_ref() == tailscale.as_deref();
                 let replacement = board::replacement(
                     supersedes.is_some(),
                     supersedes.as_ref() == Some(&id),
@@ -221,7 +232,10 @@ pub fn execute(
                             "Replace only the last eligible question in this conversation".into(),
                         );
                     }
-                    Replacement::Reuse => return Ok(serde_json::to_value(stored)?),
+                    Replacement::Reuse => {
+                        answers(&id)?;
+                        return Ok(serde_json::to_value(stored)?);
+                    }
                     Replacement::Replace => replaces = Some(id),
                     Replacement::Fresh => (),
                 }
@@ -246,7 +260,7 @@ pub fn execute(
             q.grounds = grounds_text;
             q.images = image_ids;
             q.evidence_html = evidence_text;
-            q.tailscale = tailscale.clone();
+            q.tailscale = tailscale.as_deref().cloned();
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
             if let Some(QuestionSubject::Issue(url)) = &about {
@@ -264,7 +278,8 @@ pub fn execute(
                     params![request.key, reference.repository, i64::try_from(reference.number)?, super::issue_watch::baseline_from_document(&baseline), stopped, reason],
                 )?;
             }
-            super::tailscale::record_plan(db, &request.key, tailscale.as_ref())?;
+            super::tailscale::record_plan(db, &request.key, tailscale.as_deref())?;
+            answers(&request.key)?;
             Ok(doc)
         }
         Command::Answer {
@@ -407,7 +422,6 @@ pub fn execute(
                 super::promises::link_outcome(
                     db,
                     &request.key,
-                    &request.actor,
                     thread,
                     source,
                     "work",

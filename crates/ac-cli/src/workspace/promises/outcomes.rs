@@ -1,5 +1,8 @@
-use super::super::{Result, types::Thread};
-use rusqlite::Connection;
+use super::super::{
+    Result,
+    types::{Request, Thread},
+};
+use rusqlite::{Connection, params};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -49,4 +52,75 @@ pub fn outcomes(db: &Connection, threads: &[Thread]) -> Result<Vec<MessageOutcom
         threads,
         |p| &p.thread,
     ))
+}
+
+pub fn invalidating_outcome(
+    db: &Connection,
+    thread: &str,
+    source: &str,
+    current_digest: &str,
+) -> Result<Option<String>> {
+    let mut stmt = db.prepare(
+        "SELECT o.id,o.kind,r.sequence,
+                COALESCE(json_extract(r.request,'$.command.reply_digest'),
+                         json_extract(r.request,'$.command.digest'),
+                         (SELECT p.source_digest FROM workspace_promises p WHERE p.id=o.id)),
+                COALESCE((SELECT MAX(edit.sequence)
+                    FROM workspace_amendments a JOIN workspace_requests edit ON edit.key=a.id
+                    WHERE a.comment=?2),0)
+         FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+         WHERE o.thread=?1 AND o.source=?2 ORDER BY o.id",
+    )?;
+    let mut rows = stmt.query(params![thread, source])?;
+    while let Some(row) = rows.next()? {
+        let digest: Option<String> = row.get(3)?;
+        let latest_edit: i64 = row.get(4)?;
+        let current = match digest {
+            Some(answered) => crate::workspace::generated::reply_matches(
+                source,
+                current_digest,
+                source,
+                &answered,
+            ),
+            None => latest_edit == 0,
+        };
+        if crate::workspace::delivery::generated::invalidates(&row.get::<_, String>(1)?, current) {
+            return Ok(Some(row.get(0)?));
+        }
+    }
+    Ok(None)
+}
+
+pub(super) fn assigned(db: &Connection, request: &Request, thread: &str) -> Result<()> {
+    let assigned: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1 AND session=?2)",
+        params![thread, request.actor],
+        |r| r.get(0),
+    )?;
+    if !assigned {
+        return Err(
+            "Only the conversation's assigned session may answer or decline its commander message"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+pub fn link_question(
+    db: &Connection,
+    request: &Request,
+    thread: &str,
+    read: (Option<&str>, Option<&str>),
+    question: &str,
+) -> Result<()> {
+    match read {
+        (None, None) => Ok(()),
+        (Some(source), Some(digest)) => {
+            crate::workspace::owed::validate_commander_reply(db, request, thread, source, digest)?;
+            super::link_outcome(db, &request.key, thread, source, "answered", question, None)
+        }
+        _ => Err(
+            "A question that answers a message needs both its comment and its exact digest".into(),
+        ),
+    }
 }

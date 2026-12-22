@@ -1,4 +1,3 @@
-//! Which commander messages an answer, question or resolution has settled.
 use super::{
     Result, generated,
     messages::{EVENTS, ROUTES},
@@ -9,13 +8,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Default)]
 pub struct Settlements {
-    /// The request orders of the last reply and the last resolution of a settled message.
-    pub orders: HashMap<String, (u64, u64)>,
-    /// Messages whose debt one plain reply written now would settle.
-    pub plain: HashSet<String>,
+    pub reply_and_resolution: HashMap<String, (u64, u64)>,
+    pub by_plain_reply: HashSet<String>,
 }
 
-/// The author of a comment and what its record says about them at write time.
 struct Author {
     actor: String,
     receiver: Option<bool>,
@@ -47,17 +43,14 @@ impl Pending {
     }
     fn close(&mut self, settled: &mut Settlements) {
         if self.plain_settles(false) {
-            settled.plain.extend(self.messages.keys().cloned());
+            settled.by_plain_reply.extend(self.messages.keys().cloned());
         }
         self.messages.clear();
     }
 }
 
-/// A new commander message starts its conversation's debt again, so only the requests from
-/// each last commander message on are read. A route is rebuilt only for a comment recorded
-/// before `receiver` that would settle something.
 pub fn read(db: &Connection, only: Option<&str>) -> Result<Settlements> {
-    let mut events = db.prepare(&EVENTS.replace("{message}", MESSAGE))?;
+    let mut events = db.prepare(&EVENTS.replace("{is_message}", MESSAGE))?;
     let mut rows = events.query([only])?;
     let mut settled = Settlements::default();
     let mut routes = HashMap::new();
@@ -82,13 +75,13 @@ pub fn read(db: &Connection, only: Option<&str>) -> Result<Settlements> {
                 main: row.get("main")?,
                 sequence: row.get("written")?,
             };
-            received(db, &mut routes, &pending.thread, &author)
+            received_when_written(db, &mut routes, &pending.thread, &author)
         };
         if kind == "note" {
             let legacy = row.get::<_, Option<bool>>("receiver")?.is_none();
             if pending.plain_settles(legacy) && answered()? {
                 for id in std::mem::take(&mut pending.messages).into_keys() {
-                    settled.orders.insert(id, (order, 0));
+                    settled.reply_and_resolution.insert(id, (order, 0));
                 }
             }
             continue;
@@ -112,15 +105,14 @@ pub fn read(db: &Connection, only: Option<&str>) -> Result<Settlements> {
             } else {
                 (order, 0)
             };
-            settled.orders.insert(id, orders);
+            settled.reply_and_resolution.insert(id, orders);
         }
     }
     pending.close(&mut settled);
     Ok(settled)
 }
 
-/// Whether the author was the one the conversation's messages were for when it was written.
-fn received(
+fn received_when_written(
     db: &Connection,
     routes: &mut HashMap<String, Vec<(i64, Route)>>,
     thread: &str,
@@ -164,8 +156,6 @@ fn bound(db: &Connection, session: &str, sequence: i64) -> Result<bool> {
         .query_row(params![session, sequence], |r| r.get(0))?)
 }
 
-/// Who a conversation's messages were for after each request that moved it. A take by the
-/// bound main leaves a conversation that follows main where it was.
 fn route_history(db: &Connection, thread: &str) -> Result<Vec<(i64, Route)>> {
     let mut statement = db.prepare_cached(ROUTES)?;
     let mut rows = statement.query([thread])?;

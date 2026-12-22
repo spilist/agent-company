@@ -46,7 +46,6 @@ fn a_closed_preview_keeps_which_text_each_reply_answers() {
 fn a_closed_preview_shows_that_the_commander_wrote_more_than_once() {
     let w = Workspace::new();
     start(&w);
-    // The opening pair and closing pair come from sessions, with both requests between them.
     w.apply("own", "worker-a", json!({"operation":"discuss","target":{"kind":"main"},"body":"Opened by a session.","session":null}));
     let thread = "ws-own-thread";
     let say = |key: &str, actor: &str| {

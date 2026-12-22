@@ -104,7 +104,6 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             link_outcome(
                 db,
                 &request.key,
-                &request.actor,
                 thread,
                 source,
                 "answered",
@@ -198,10 +197,12 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             reference,
             reason,
         } => {
+            if kind != "work" {
+                outcomes::assigned(db, request, thread)?;
+            }
             link_outcome(
                 db,
                 &request.key,
-                &request.actor,
                 thread,
                 source,
                 kind,
@@ -285,14 +286,12 @@ fn visible<T>(rows: Vec<T>, threads: &[Thread], thread: impl Fn(&T) -> &String) 
 }
 
 mod outcomes;
-pub use outcomes::{MessageOutcome, outcomes};
+pub use outcomes::{MessageOutcome, invalidating_outcome, link_question, outcomes};
 
 /// Link an explicit human source to a response already appended in this transaction.
-#[allow(clippy::too_many_arguments)]
 pub fn link_outcome(
     db: &Connection,
     id: &str,
-    actor: &str,
     thread: &str,
     source: &str,
     kind: &str,
@@ -305,17 +304,6 @@ pub fn link_outcome(
     {
         return Err(
             "An outcome needs a commander message in this conversation and a valid outcome kind"
-                .into(),
-        );
-    }
-    let assigned: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_threads WHERE id=?1 AND session=?2)",
-        params![thread, actor],
-        |r| r.get(0),
-    )?;
-    if !assigned {
-        return Err(
-            "Only the conversation's assigned session may link an outcome to a commander message"
                 .into(),
         );
     }
@@ -450,7 +438,6 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
                 link_outcome(
                     db,
                     &request.key,
-                    &request.actor,
                     thread,
                     source,
                     kind,
@@ -466,10 +453,10 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             super::owed::answer(db, request, thread, source, digest)?;
         }
     } else if let Some(source) = in_reply_to {
+        outcomes::assigned(db, request, thread)?;
         link_outcome(
             db,
             &request.key,
-            &request.actor,
             thread,
             source,
             outcome.as_deref().unwrap_or("answered"),

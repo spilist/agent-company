@@ -49,7 +49,6 @@ pub fn latest(db: &Connection, comment: &str) -> Result<Option<Amended>> {
     statement.query([comment])?.next()?.map_or(Ok(None), read)
 }
 
-/// The digest of the text a promise answers. Only an uncorrected message has one text to mean.
 pub fn named(db: &Connection, comment: &str, digest: Option<&str>) -> Result<String> {
     if let Some(digest) = digest {
         version(db, comment, digest)?;

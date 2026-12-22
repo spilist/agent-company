@@ -88,7 +88,6 @@ pub fn initialize(root: &Path) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS workspace_request_operation
          ON workspace_requests(json_extract(request,'$.command.operation'))",
     )?;
-    // A reply recorded before its receiver was is judged by its conversation's own route.
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_request_routes
          ON workspace_requests(COALESCE(json_extract(request,'$.command.thread'),json_extract(request,'$.command.task')),sequence)

@@ -279,3 +279,44 @@ fn main_claims_a_commander_message_committed_while_markers_were_refreshed() {
         "main's hook claims on every call: {claimed}"
     );
 }
+
+#[test]
+fn settling_reads_only_what_follows_each_last_commander_message() {
+    let w = Workspace::new();
+    start(&w);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch(include_str!("../delivery/main_history.sql"))
+        .unwrap();
+    let plan = |sql: &str, bound: &dyn rusqlite::ToSql| -> Vec<String> {
+        let mut plan = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = plan.query_map([bound], |r| r.get(3)).unwrap();
+        rows.collect::<rusqlite::Result<_>>().unwrap()
+    };
+    let events = plan(&messages::EVENTS.replace("{is_message}", "1"), &"worker-a");
+    let routes = plan(messages::ROUTES, &"ws-request-task");
+    let wide = |line: &&String| {
+        line.contains("workspace_request_operation")
+            || [
+                "SCAN r",
+                "SCAN c",
+                "SCAN workspace_requests",
+                "SCAN workspace_comments",
+            ]
+            .iter()
+            .any(|scan| line.starts_with(scan))
+    };
+    let found: Vec<_> = events.iter().chain(&routes).filter(wide).collect();
+    assert!(found.is_empty(), "{found:?} in {events:?} {routes:?}");
+    assert!(
+        events
+            .iter()
+            .any(|line| line.contains("workspace_task_comments (thread=? AND sequence>?)")),
+        "{events:?}"
+    );
+    assert!(
+        routes
+            .iter()
+            .any(|line| line.contains("workspace_request_routes")),
+        "{routes:?}"
+    );
+}

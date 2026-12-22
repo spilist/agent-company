@@ -5,7 +5,7 @@ use super::{
     types::{QuestionView, Target, Thread},
 };
 use crate::journal::{self, generated::Phase};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
 use super::delivery::generated::Standing;
@@ -120,40 +120,6 @@ fn latest_text(
     Ok(row.unwrap_or((original.0.clone(), original.1.clone())))
 }
 
-fn outcome_id(
-    db: &Connection,
-    thread: &str,
-    source: &str,
-    current_digest: &str,
-) -> Result<Option<String>> {
-    let mut stmt = db.prepare(
-        "SELECT o.id,o.kind,r.sequence,
-                COALESCE(json_extract(r.request,'$.command.reply_digest'),
-                         json_extract(r.request,'$.command.digest'),
-                         (SELECT p.source_digest FROM workspace_promises p WHERE p.id=o.id)),
-                COALESCE((SELECT MAX(edit.sequence)
-                    FROM workspace_amendments a JOIN workspace_requests edit ON edit.key=a.id
-                    WHERE a.comment=?2),0)
-         FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
-         WHERE o.thread=?1 AND o.source=?2 ORDER BY o.id",
-    )?;
-    let mut rows = stmt.query(params![thread, source])?;
-    while let Some(row) = rows.next()? {
-        let digest: Option<String> = row.get(3)?;
-        let latest_edit: i64 = row.get(4)?;
-        let current = match digest {
-            Some(answered) => {
-                super::generated::reply_matches(source, current_digest, source, &answered)
-            }
-            None => latest_edit == 0,
-        };
-        if delivery::generated::invalidates(&row.get::<_, String>(1)?, current) {
-            return Ok(Some(row.get(0)?));
-        }
-    }
-    Ok(None)
-}
-
 fn amendments(db: &Connection, id: &str) -> Result<Vec<(String, String, String)>> {
     let mut stmt = db.prepare(
         "SELECT id,body,digest FROM workspace_amendments WHERE comment=?1 ORDER BY sequence",
@@ -257,7 +223,7 @@ pub fn project(
                 );
                 let (body, digest) = latest_text(db, id, (original_body, original_digest))?;
                 let later = last_sequence.is_some_and(|last| sequence < last);
-                let outcome = outcome_id(db, &thread.id, id, &digest)?;
+                let outcome = super::promises::invalidating_outcome(db, &thread.id, id, &digest)?;
                 let superseded = outcome.is_some();
                 let standing =
                     super::delivery::generated::standing(ordered, covered, superseded, later);

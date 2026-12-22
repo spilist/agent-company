@@ -8,7 +8,8 @@
   import Notice from './Notice.svelte';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, currentOutcomes, isControllerNotice, isLandingRecord, messageOutcomes, outcomeApplies, outcomeText, outcomeSummary, pressed, threadReplies, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  import { currentOutcomes, messageOutcomes, outcomeApplies, outcomeText, outcomeSummary, threadReplies } from './replies.ts';
+  import { actorName, isControllerNotice, isLandingRecord, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
   let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.

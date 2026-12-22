@@ -213,6 +213,7 @@ Answers without that evidence remain under **All** with their respondent. Histor
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
 On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the replacement note takes its own row.
 At 650px and narrower the words Repository, Goal and Board are left to screen readers; a shortened name stays whole in its link text and title, and a repository's also in its address.
+Add `--to COMMENT DIGEST` when the question is your answer to an owed commander message.
 Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID`, `--about thread:THREAD_ID` or `--about issue:https://github.com/OWNER/REPO/issues/NUMBER` to name the subject.
 A linked ordinary GitHub issue question watches the issue while it is current: new or edited comments are recorded once as `controller` issue-comment observations in the question conversation, for its owner and for main when main asked in another conversation, and stop on answer, withdrawal, replacement, staleness, finished work or a closed issue.
 Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
@@ -376,7 +377,7 @@ The commander changes the schedule in the company panel (gear button) or with `{
 
 ## Promises and outcomes
 
-When main or a worker tells the commander they will do something, send the promise as the comment itself: prepare `promise.json` with a unique `key`, `operation: "promise"`, `thread`, `body` (the words said), `source` (the commander's comment ID in that conversation), and `deadline` in UTC `YYYY-MM-DDTHH:MM:SSZ`. The authenticated session is the owner. Send it in one line:
+When main or a worker tells the commander they will do something, send the promise as the comment itself: prepare `promise.json` with a unique `key`, `operation: "promise"`, `thread`, `body` (the words said), `source` (the commander's comment ID in that conversation), `reply_digest` (the digest of the text you read, required once the message was corrected), and `deadline` in UTC `YYYY-MM-DDTHH:MM:SSZ`. The authenticated session is the owner. Send it in one line:
 
 ```sh
 ac workspace apply "$ENDPOINT" "$CREDENTIAL_FILE" promise.json

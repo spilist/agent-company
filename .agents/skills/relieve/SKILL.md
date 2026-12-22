@@ -107,7 +107,7 @@ Preserve an existing positive hold and verify the result.
   Changing only the title cannot qualify a default launch.
   While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read `delivery.pending[].messages` (each pending ID, actor, latest original text, latest digest and `amended_at`) and `main_brief`; the board's home status and `ac workspace look` repeat the main receiver reason and action for a person.
   For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, the row's `id` and latest `digest` from that same `delivery.pending[].messages` row (a stale digest leaves the latest correction pending).
-  Recheck for corrections and handle owed replies with `in_reply_to`.
+  Recheck for corrections and handle owed replies with `in_reply_to` and `reply_digest`.
   Never bulk-acknowledge history or discard messages by age.
   Do not post a test comment.
 - Read every machine with `ac workspace reach ENDPOINT KEY` before acting on one or reporting that it cannot be reached, and quote its line for that machine.
@@ -194,7 +194,7 @@ For an authorized live terminal handoff use the [worker shortcuts](<../../../cra
 A queued message is still waiting. Track it until the receiver acknowledges the ID. Never rely on the commander to submit it.
 Keep one publisher per destination and hold conflicting actions until acknowledgement. Record the method and verified result in ac.
 
-When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID and deadline in the same request.
+When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID, the `reply_digest` of the text you read and the deadline in the same request.
 Use `in_reply_to` and the exact `reply_digest` on a reply to record how that text version was handled (a stale commander digest links only that read version and leaves the current text owed; a stale peer digest is refused and leaves the current text owed), and `outcome: "declined"` with a nonblank `reason` on that reply when it will not be done.
 [Workspace usage](../../../web/Workspace.md#promises-and-outcomes) gives the command.
 

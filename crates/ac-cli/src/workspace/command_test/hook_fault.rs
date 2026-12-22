@@ -64,7 +64,7 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
         reason.contains(&format!("ac workspace reply --to {good} ")),
         "{reason}"
     );
-    assert!(!reason.contains(&format!("reply {held} ")), "{reason}");
+    assert!(!reason.contains(&format!("reply --to {held} ")), "{reason}");
     assert!(
         told(&first).is_some_and(|m| m.contains(&held) && m.contains("reply route")),
         "{first}"
@@ -87,7 +87,7 @@ fn one_unroutable_reply_is_held_and_told_once_while_the_others_stay_gated() {
         !output["reason"]
             .as_str()
             .unwrap()
-            .contains(&format!("reply {held} "))
+            .contains(&format!("reply --to {held} "))
     );
     assert!(told(&call("Stop", json!({}))).is_none());
     copy_dir(

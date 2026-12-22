@@ -1,6 +1,7 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, currentOutcomes, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadReplies, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
+  import { currentOutcomes, messageOutcomes, outcomeSummary, threadReplies } from './replies.ts';
+  import { actorName, addressOf, isControllerNotice, isLandingRecord, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };

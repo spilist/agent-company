@@ -55,7 +55,7 @@ pub(crate) fn question_reuse(db: &Connection, request: &Request) -> Result<bool>
         && stored.grounds == grounds_text
         && stored.images == image_ids
         && stored.evidence_html == evidence_text
-        && stored.tailscale == *tailscale;
+        && stored.tailscale.as_ref() == tailscale.as_deref();
     let existing = question(db, &id, None)?;
     Ok(board::replacement(false, false, same, existing.state) == Replacement::Reuse)
 }

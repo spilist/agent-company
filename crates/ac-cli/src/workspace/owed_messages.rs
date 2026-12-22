@@ -36,9 +36,6 @@ pub const MESSAGES: &str = "WITH commanders AS (
         WHERE i.actor!='commander' OR i.original_sequence=i.newest_original OR i.sequence>i.newest_original
         ORDER BY i.position,i.sequence";
 
-/// `{message}` stands for `threads::MESSAGE`. Everything that can open or settle a commander message, from each conversation's last
-/// commander message on, in request order. An answer without a digest names the original text,
-/// and a promise the text stored with it.
 pub const EVENTS: &str = "WITH scope AS MATERIALIZED (
             SELECT c.thread,MAX(c.sequence) AS start,MAX(r.sequence) AS opened,COUNT(*) AS posts
             FROM workspace_threads t CROSS JOIN workspace_comments c ON c.thread=t.id AND c.actor='commander'
@@ -54,7 +51,7 @@ pub const EVENTS: &str = "WITH scope AS MATERIALIZED (
             json_extract(r.request,'$.command.operation') IN ('comment','question')
             AND json_extract(r.request,'$.command.reply_digest') IS NULL
             AND json_extract(r.request,'$.command.request_reply') IS NOT 1
-            AND {message}
+            AND {is_message}
             AND NOT EXISTS(SELECT 1 FROM workspace_message_outcomes o WHERE o.id=c.id AND o.reference=c.id))
         UNION ALL
         SELECT s.thread,s.posts,r.sequence,'edit',c.id,a.digest,NULL,NULL,NULL,NULL
@@ -74,7 +71,6 @@ pub const EVENTS: &str = "WITH scope AS MATERIALIZED (
         WHERE o.kind IN ('answered','declined') OR (o.kind='resolved' AND length(trim(o.reason))>0)
         ORDER BY 1,3";
 
-/// The requests that decided who one conversation's messages were for. No session means main.
 pub const ROUTES: &str = "SELECT sequence,json_extract(request,'$.command.operation') AS operation,
                COALESCE(json_extract(request,'$.command.session'),
                  CASE WHEN json_extract(request,'$.command.operation')='discuss'

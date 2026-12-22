@@ -115,7 +115,6 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 
-/// What a hook may prescribe: whether it lists peers, and whether it names the exact text.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Prescribes {
     pub peers: bool,
@@ -140,10 +139,8 @@ pub fn replies(root: &Path, actor: &str, provider: &str, hook: Prescribes) -> Re
         .is_none_or(|age| age < Duration::from_secs(180));
     let mut entries = Vec::new();
     for reply in crate::workspace::owed::for_session(&db, actor)? {
-        // An older hook prescribes a plain reply. Tell it only what that reply can settle,
-        // or it would ask again after every answer. The board and reminder keep the rest.
         let told = if reply.actor == "commander" {
-            hook.exact || reply.plain
+            hook.exact || reply.plain_reply_settles
         } else {
             hook.peers
         };
@@ -354,12 +351,12 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 let comment = item["comment"].as_str().unwrap_or("?");
                 let digest = item["digest"].as_str().unwrap_or("?");
                 format!(
-                    "{}: {} — ac workspace reply --to {} {} {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT (ask needs manage)",
+                    "{}: {} — ac workspace reply --to {} {} {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT --to {} {} (ask needs manage)",
                     thread,
                     item["body"].as_str().unwrap_or(""),
                     thread, comment, digest,
                     thread, comment, digest,
-                    thread
+                    thread, comment, digest
                 )
             })
             .collect::<Vec<_>>()

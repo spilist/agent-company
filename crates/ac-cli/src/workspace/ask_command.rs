@@ -36,8 +36,19 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut grounds_file: Option<String> = None;
     let mut evidence_file: Option<String> = None;
     let mut respondent = "commander".to_string();
+    let mut to = None;
     let mut i = 0;
     while i < tail.len() {
+        if tail[i] == "--to" {
+            let [_, comment, digest, ..] = tail[i..] else {
+                return Err("--to requires COMMENT and DIGEST".into());
+            };
+            if to.replace((comment, digest)).is_some() {
+                return Err("Give --to only once".into());
+            }
+            i += 3;
+            continue;
+        }
         if tail[i] != "--option"
             && tail[i] != "--about"
             && tail[i] != "--grounds"
@@ -114,7 +125,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         return Err("Question evidence page must contain at most 262144 bytes; split it into Markdown grounds and images instead".into());
     }
     send(
-        (thread, &respondent),
+        (thread, &respondent, to),
         body,
         &options,
         about,
@@ -125,7 +136,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
 }
 
 fn send(
-    (thread, respondent): (&str, &str),
+    (thread, respondent, to): (&str, &str, Option<(&str, &str)>),
     body: &str,
     options: &[String],
     about: Option<types::QuestionSubject>,
@@ -165,6 +176,10 @@ fn send(
     let (sent_basis, sent_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
     let send = |basis: serde_json::Value, supersedes: &Option<String>| {
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":supersedes});
+        if let Some((comment, digest)) = to {
+            command["in_reply_to"] = serde_json::json!(comment);
+            command["reply_digest"] = serde_json::json!(digest);
+        }
         if let Some(subject) = &about {
             command["about"] = serde_json::to_value(subject)?;
         }

@@ -61,7 +61,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         for item in group {
             if item.actor == "commander" {
                 line.push_str(&format!(
-                    "- Commander: ac workspace reply --to '{thread}' '{}' '{}' 'TEXT'; to ask a decision use ac workspace ask '{thread}' 'TEXT' (ask needs manage)\n",
+                    "- Commander: ac workspace reply --to '{thread}' '{0}' '{1}' 'TEXT'; to ask a decision use ac workspace ask '{thread}' 'TEXT' --to '{0}' '{1}' (ask needs manage)\n",
                     item.comment, item.digest
                 ));
             } else {

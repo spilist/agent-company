@@ -90,6 +90,6 @@ fn one_unpublishable_route_holds_only_its_thread_through_commands_and_a_restart(
         reason.contains(&format!("ac workspace reply --to {good} ")),
         "{reason}"
     );
-    assert!(!reason.contains(&format!("reply {held} ")), "{reason}");
+    assert!(!reason.contains(&format!("reply --to {held} ")), "{reason}");
     assert!(told(&output).is_some_and(|m| m.contains(&held)), "{output}");
 }

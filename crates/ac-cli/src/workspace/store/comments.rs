@@ -6,7 +6,6 @@ use crate::workspace::{
 };
 use rusqlite::Connection;
 
-/// What the original request says about the message it answers, from `workspace_requests wr`.
 const REPLY_FIELDS: &str = "json_extract(wr.request,'$.command.in_reply_to') AS in_reply_to,
                 json_extract(wr.request,'$.command.reply_digest') AS reply_digest,
                 json_extract(wr.request,'$.command.operation') IS 'comment'
@@ -149,7 +148,6 @@ pub(super) fn preview(
             }
         }
         if actor == "commander" {
-            // One visible request would look like the only one a note can answer.
             entry.commander = [entry.commander[1].take(), Some(id.clone())];
         }
     }

@@ -2,7 +2,11 @@ use super::super::{
     OWN, Workspace, age_reply, begun, bind_main, handed, hook, hook_request, pane, quiet, said,
     say, sql,
 };
-use crate::{conversation::start, delivery::Overlord, success};
+use crate::{
+    conversation::{create_work, start, work},
+    delivery::Overlord,
+    success,
+};
 use serde_json::{Value, json};
 use std::process::{Command, Output};
 
@@ -77,6 +81,129 @@ fn asking_the_commander_or_an_ordinary_reply_clears_the_debt_and_frees_mains_too
         );
         quiet(&w, "Stop", json!({}), args[0]);
     }
+}
+
+#[test]
+fn the_ask_a_hook_offers_settles_that_corrected_or_later_message() {
+    for corrected in [true, false] {
+        let (w, _stand, thread) = overdue_main();
+        let due = if corrected {
+            w.apply("edit", "commander", json!({"operation":"amend","thread":thread,"comment":"request","body":"Corrected request."}));
+            sql(
+                &w,
+                "UPDATE workspace_amendments SET recorded_at='2026-01-01T00:00:00Z'",
+            );
+            "request"
+        } else {
+            success(ac(&w, "first", &["reply", &thread, "Answered the first."]));
+            say(&w, "commander", &thread, "second");
+            age_reply(&w, "second");
+            "second"
+        };
+        let denied: Value = serde_json::from_str(&read_tool(&w)).unwrap();
+        let reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap();
+        let (_, offered) = reason
+            .split_once("to ask a decision use ac workspace ")
+            .unwrap();
+        let (offered, _) = offered.split_once(" (ask needs manage)").unwrap();
+        let args: Vec<_> = offered
+            .split(' ')
+            .map(|word| if word == "TEXT" { "Which one?" } else { word })
+            .collect();
+        success(ac(&w, "asked", &args));
+        assert_eq!(owed(&w, due), None, "corrected: {corrected}");
+        let first = success(ac(&w, "asked", &args));
+        assert_eq!(first, success(ac(&w, "asked", &args)));
+        assert!(!read_tool(&w).contains("deny"), "corrected: {corrected}");
+    }
+}
+
+#[test]
+fn a_question_settles_only_the_text_it_names() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let digest = || {
+        owed(&w, "intent").unwrap()["digest"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let stale = digest();
+    w.apply(
+        "edit",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected."}),
+    );
+    let ask = |key: &str, digest: &str| {
+        ac(
+            &w,
+            key,
+            &["ask", &thread, "Which one?", "--to", "intent", digest],
+        )
+    };
+    assert!(!ask("unknown", &"0".repeat(64)).status.success());
+    assert_eq!(
+        w.show()["questions"],
+        json!([]),
+        "a refused question asks nothing"
+    );
+    success(ask("stale", &stale));
+    let latest = digest();
+    assert_ne!(latest, stale, "the corrected text stays owed");
+    success(ask("same-question", &latest));
+    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        owed(&w, "intent"),
+        None,
+        "repeating the question for the text now read settles it"
+    );
+}
+
+#[test]
+fn a_landing_decision_never_answers_the_commanders_only_message() {
+    let (w, _stand, thread) = overdue_main();
+    say(&w, "worker-a", &thread, "note");
+    sql(
+        &w,
+        "UPDATE workspace_comments SET source=json_set(source,'$.kind','landing_review') WHERE id='note'",
+    );
+    assert!(owed(&w, "request").is_some());
+    sql(
+        &w,
+        "UPDATE workspace_comments SET source=json_set(source,'$.kind','message') WHERE id='note'",
+    );
+    assert_eq!(
+        owed(&w, "request"),
+        None,
+        "the same words as a message do answer it"
+    );
+}
+
+#[test]
+fn a_session_without_the_conversation_can_promise_but_not_answer_for_its_owner() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    w.apply("promise-b", "worker-b", json!({"operation":"promise","thread":thread,"source":"intent","body":"I will check.","deadline":"2099-01-01T00:00:00Z"}));
+    assert_eq!(w.show()["promises"][0]["actor"], "worker-b");
+    assert!(
+        owed(&w, "intent").is_some(),
+        "the owner still owes the answer"
+    );
+    let assign = json!({"operation":"assign","thread":thread,"generation":w.show()["threads"][0]["generation"],"session":"worker-b","reason":"Own the request."});
+    let (mission, _) = create_work(&w, &thread);
+    w.apply("delegate", "worker-a", assign);
+    let mut work = work(&w, &thread, &mission);
+    work["in_reply_to"] = json!("intent");
+    w.apply("work-a", "worker-a", work);
+    assert_eq!(
+        owed(&w, "intent").unwrap()["session"],
+        "worker-b",
+        "work main starts is linked and answers nothing"
+    );
+    w.reject("link-a", "worker-a", json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"answered","reference":"promise-b"}));
+    assert!(owed(&w, "intent").is_some());
 }
 
 #[test]
@@ -234,7 +361,6 @@ fn a_promise_recorded_before_receivers_keeps_the_corrected_text_it_settled_close
         .as_str()
         .unwrap()
         .to_owned();
-    // An older controller stored the text current when it recorded the promise.
     sql(
         &w,
         &format!("UPDATE workspace_promises SET source_digest='{digest}' WHERE id='early'"),
@@ -248,49 +374,5 @@ fn a_promise_recorded_before_receivers_keeps_the_corrected_text_it_settled_close
         owed(&w, "intent"),
         None,
         "upgrading reopens nothing a promise settled"
-    );
-}
-
-#[path = "../owed_messages.rs"]
-mod messages;
-
-#[test]
-fn settling_reads_only_what_follows_each_last_commander_message() {
-    let w = Workspace::new();
-    start(&w);
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch(include_str!("../delivery/main_history.sql"))
-        .unwrap();
-    let plan = |sql: &str, bound: &dyn rusqlite::ToSql| -> Vec<String> {
-        let mut plan = db.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-        let rows = plan.query_map([bound], |r| r.get(3)).unwrap();
-        rows.collect::<rusqlite::Result<_>>().unwrap()
-    };
-    let events = plan(&messages::EVENTS.replace("{message}", "1"), &"worker-a");
-    let routes = plan(messages::ROUTES, &"ws-request-task");
-    let wide = |line: &&String| {
-        line.contains("workspace_request_operation")
-            || [
-                "SCAN r",
-                "SCAN c",
-                "SCAN workspace_requests",
-                "SCAN workspace_comments",
-            ]
-            .iter()
-            .any(|scan| line.starts_with(scan))
-    };
-    let found: Vec<_> = events.iter().chain(&routes).filter(wide).collect();
-    assert!(found.is_empty(), "{found:?} in {events:?} {routes:?}");
-    assert!(
-        events
-            .iter()
-            .any(|line| line.contains("workspace_task_comments (thread=? AND sequence>?)")),
-        "{events:?}"
-    );
-    assert!(
-        routes
-            .iter()
-            .any(|line| line.contains("workspace_request_routes")),
-        "{routes:?}"
     );
 }

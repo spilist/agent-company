@@ -16,9 +16,8 @@ pub struct OwedReply {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_proposal: Option<serde_json::Value>,
     pub recorded_at: String,
-    /// A plain reply written now would settle it.
     #[serde(skip)]
-    pub plain: bool,
+    pub plain_reply_settles: bool,
 }
 
 pub fn check_request(db: &Connection, request: &Request, session: bool) -> Result<()> {
@@ -163,7 +162,11 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
                 .query_row(params![thread, comment, session, digest], |r| r.get(0))?;
             (reply, u64::try_from(resolution)?)
         } else {
-            settled.orders.get(&comment).copied().unwrap_or_default()
+            settled
+                .reply_and_resolution
+                .get(&comment)
+                .copied()
+                .unwrap_or_default()
         };
         if generated::reply_owed(true, message, reply, resolution) {
             let body: String = row.get(4)?;
@@ -173,7 +176,7 @@ fn owed(db: &Connection, only: Option<&str>) -> Result<Vec<OwedReply>> {
                 None
             };
             owed.push(OwedReply {
-                plain: settled.plain.contains(&comment),
+                plain_reply_settles: settled.by_plain_reply.contains(&comment),
                 thread: thread.clone(),
                 comment,
                 digest,

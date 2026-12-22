@@ -53,14 +53,14 @@ fn frame(w: &Workspace, id: &str) -> Value {
 fn interpret(w: &Workspace, id: &str) -> Value {
     json!({"operation":"interpret","thread":id,"basis":thread(w,id)["basis"],"mission":null,"mission_revision":null,"title":"First use works","intent":"Make the actual conversation journey usable without per-case operator dispatch.","source":w.show()["comments"][0]["source"],"reason":"Interpret the preserved standing intent"})
 }
-fn work(w: &Workspace, id: &str, mission: &str) -> Value {
+pub(super) fn work(w: &Workspace, id: &str, mission: &str) -> Value {
     json!({"operation":"work","thread":id,"basis":thread(w,id)["basis"],"mission":mission,"mission_revision":1,"title":"Repair the observed journey","requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-b","session":null})
 }
 fn question(w: &Workspace, id: &str, respondent: &str) -> Value {
     json!({"operation":"question","thread":id,"basis":thread(w,id)["basis"],"body":"Which boundary should this observation cover?","options":["Installation","Whole first use"],"respondent":respondent,"affects":[],"supersedes":null})
 }
 
-fn create_work(w: &Workspace, main: &str) -> (String, String) {
+pub(super) fn create_work(w: &Workspace, main: &str) -> (String, String) {
     let mission = w.apply("goal", "worker-a", interpret(w, main))["result"]["object"]
         .as_str()
         .unwrap()

@@ -121,11 +121,13 @@ pub(super) fn apply_action(root: &Path, candidate: &Candidate, action: Action) -
                 respondent: "commander".into(),
                 affects: vec![],
                 supersedes: None,
+                in_reply_to: None,
+                reply_digest: None,
                 about: None,
                 grounds: Some(question.grounds),
                 images: None,
                 evidence_html: None,
-                tailscale: Some(question.effect),
+                tailscale: Some(Box::new(question.effect)),
             };
             let request = Request {
                 key: question.key,
