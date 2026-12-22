@@ -10,13 +10,13 @@ use std::{
 
 mod keep;
 mod respond;
-pub(super) use keep::keep_open;
+pub(super) use keep::{follow, keep_open};
 use respond::still_building;
 pub(super) use respond::{building, respond};
 
 const MAX_STALE: Duration = Duration::from_secs(600);
 const REBUILD_WAIT: Duration = Duration::from_millis(100);
-const DRAWN_WAIT: Duration = Duration::from_secs(2);
+const DRAWN_WAIT: Duration = Duration::from_secs(8);
 const COLD_WAIT: Duration = Duration::from_secs(3);
 const CONFIRMED: Duration = Duration::from_secs(5);
 const MAX_IDLE_ENTRIES: usize = 128;
@@ -107,6 +107,7 @@ struct Slot {
     failure: Option<(u64, Failure)>,
     waiters: usize,
     used: Instant,
+    page: Option<(Instant, Arc<Source>)>,
     done: tokio::sync::watch::Sender<u64>,
 }
 
@@ -120,6 +121,7 @@ impl Slot {
             failure: None,
             waiters: 0,
             used: Instant::now(),
+            page: None,
             done: tokio::sync::watch::channel(0).0,
         }
     }
@@ -317,33 +319,6 @@ impl Views {
         self.0.wake.notify_one();
     }
 
-    pub(super) fn opened(&self, uri: &axum::http::Uri) {
-        let last = uri.path().rsplit('/').find(|part| !part.is_empty());
-        let named = format!(
-            "/?at={}&{}",
-            last.unwrap_or_default(),
-            uri.query().unwrap_or("")
-        );
-        let named = named.parse().ok().and_then(|uri| {
-            axum::extract::Query::<HashMap<String, String>>::try_from_uri(&uri).ok()
-        });
-        let lacking = named.is_some_and(|named| {
-            let slots = lock(&self.0);
-            let held = slots
-                .get("board commander")
-                .and_then(|slot| slot.held.as_ref());
-            let mut names = ["at", "decision"]
-                .iter()
-                .filter_map(|name| named.get(*name));
-            held.is_some_and(|held| {
-                names.any(|name| !name.is_empty() && !held.answer.names.contains(name))
-            })
-        });
-        if lacking {
-            self.announce("commander");
-        }
-    }
-
     async fn read(
         &self,
         key: &str,
@@ -393,6 +368,9 @@ impl Views {
                     start(inner, key, &source, slot, ticket);
                 }
             }
+            if known.is_some() && patience == Wait::Held {
+                slot.page = Some((Instant::now(), source.clone()));
+            }
             slot.waiters += 1;
             let done = slot.done.subscribe();
             let drawn = slots[key].usable(floor, inner.expiry);
@@ -413,7 +391,7 @@ impl Views {
                     }
                     if let Some(held) = slot.usable(floor, inner.expiry)
                         && patience != Wait::Fresh
-                        && (late || (drawn && !shown(held)))
+                        && late
                         && follows(&slots, held)
                     {
                         return Ok((held.clone(), true));

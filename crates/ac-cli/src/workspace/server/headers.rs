@@ -1,4 +1,5 @@
 use super::{Body, HeaderValue, HttpRequest, Next, Path, Response, State, StatusCode};
+use axum::response::IntoResponse;
 
 pub(super) fn policy_for(
     assets: &Path,
@@ -87,6 +88,23 @@ pub(super) async fn apply(
     }
     headers.insert("content-security-policy", policy);
     response
+}
+
+pub(super) async fn page(
+    app: std::sync::Arc<super::App>,
+    uri: axum::http::Uri,
+    index: Vec<u8>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    let accept = headers
+        .get("accept")
+        .and_then(|accept| accept.to_str().ok());
+    if accept.is_some_and(|accept| accept.contains("text/html")) {
+        app.views.opened(&uri);
+        axum::response::Html(index).into_response()
+    } else {
+        axum::http::StatusCode::NOT_FOUND.into_response()
+    }
 }
 
 #[cfg(test)]
