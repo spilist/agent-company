@@ -247,7 +247,11 @@ pub fn home(
                 queued += 1;
             } else {
                 match work.phase {
-                    Phase::Waiting if work.resumes_by == Some(By::Member) => ready += 1,
+                    Phase::Waiting
+                        if work.resumes_by == Some(By::Member) && work.start.is_none() =>
+                    {
+                        ready += 1
+                    }
                     Phase::Waiting => waiting += 1,
                     Phase::Reported => reported += 1,
                     Phase::Ready => ready += 1,

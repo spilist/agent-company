@@ -111,6 +111,12 @@ pub(super) struct Stopped {
     pub(super) unread: Vec<String>,
 }
 
+const OFFERS: usize = 3;
+
+fn times(seen: &str, id: &str) -> usize {
+    seen.lines().filter(|line| *line == id).count()
+}
+
 fn offered_path(state: &Path, task: &str) -> std::path::PathBuf {
     let digest = crate::storage::digest(task.as_bytes());
     state.join(format!("cron-offered-{}", &digest[..32]))
@@ -121,7 +127,7 @@ pub(super) fn unoffered(state: &Path, stopped: Vec<Stopped>) -> Vec<Stopped> {
         .into_iter()
         .filter(|s| {
             let seen = std::fs::read_to_string(offered_path(state, &s.task)).unwrap_or_default();
-            s.unread.is_empty() || s.unread.iter().any(|id| !seen.lines().any(|l| l == id))
+            s.unread.is_empty() || s.unread.iter().any(|id| times(&seen, id) < OFFERS)
         })
         .collect()
 }
@@ -130,7 +136,13 @@ pub(super) fn offered(state: &Path, handed: Option<&Stopped>, ended: &Result<End
     if let (Some(handed), Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled)) = (handed, ended)
         && !handed.unread.is_empty()
     {
-        std::fs::write(offered_path(state, &handed.task), handed.unread.join("\n"))?;
+        let path = offered_path(state, &handed.task);
+        let seen = std::fs::read_to_string(&path).unwrap_or_default();
+        let kept = handed
+            .unread
+            .iter()
+            .flat_map(|id| std::iter::repeat_n(id.as_str(), (times(&seen, id) + 1).min(OFFERS)));
+        std::fs::write(path, kept.collect::<Vec<_>>().join("\n"))?;
     }
     Ok(())
 }
@@ -273,6 +285,29 @@ mod tests {
         assert_eq!(named(&b), ["r s", "w t"]);
         b["threads"][0]["session"] = json!("other");
         assert_eq!(named(&b), ["w t"]);
+    }
+
+    #[test]
+    fn an_unacknowledged_message_is_offered_three_times_and_a_new_one_again() {
+        let state = tempfile::tempdir().unwrap();
+        let waiting = |unread: &[&str]| Stopped {
+            task: "w".into(),
+            sortie: "s".into(),
+            handoff: "h".into(),
+            fresh: false,
+            unread: unread.iter().map(|id| (*id).into()).collect(),
+        };
+        let left = |unread: &[&str]| unoffered(state.path(), vec![waiting(unread)]).len();
+        for ended in [Ended::Exit(Some(0)), Ended::Wall, Ended::Stalled] {
+            assert_eq!(left(&["m1"]), 1, "offered again while unacknowledged");
+            offered(state.path(), Some(&waiting(&["m1"])), &Ok(ended)).unwrap();
+        }
+        assert_eq!(
+            left(&["m1"]),
+            0,
+            "the bound stops a message nobody acknowledges"
+        );
+        assert_eq!(left(&["m1", "m2"]), 1);
     }
 
     #[test]

@@ -351,7 +351,16 @@ pub(crate) fn rest(rows: &[Value]) -> Value {
         })
         .map(|row| &row["task"])
         .collect();
-    json!({"reason": "no takeable work", "main_only": main_only})
+    let ungranted = rows.iter().any(|row| {
+        let blocked = row["blocked"].as_array();
+        blocked.is_some_and(|b| b.iter().any(|x| x["code"] == "no_work_grant"))
+    });
+    let reason = if ungranted {
+        "no takeable work: this session lacks a work grant"
+    } else {
+        "no takeable work"
+    };
+    json!({"reason": reason, "main_only": main_only})
 }
 
 #[cfg(test)]

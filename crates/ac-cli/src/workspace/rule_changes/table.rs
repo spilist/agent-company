@@ -1,7 +1,7 @@
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::rule_decision::{TABLE_HEADER, fits_phone, width};
+use super::super::rule_decision::{NO_RULES, TABLE_HEADER, WHOLE_TABLE, fits_phone, width};
 use super::words::*;
 use super::{Result, Samples};
 
@@ -10,6 +10,7 @@ type Rows = BTreeMap<String, Vec<Value>>;
 pub(super) const RESULT_WIDTH: usize = 270;
 const CASE_WIDTH: usize = 460;
 const DETAIL_ROWS: usize = 12;
+const WHOLE_ROWS: usize = 200;
 const LISTED_WIDTH: usize = 480;
 const UNCOMPARED_WIDTH: usize = 210;
 const LISTS_ITSELF: [&str; 3] = [
@@ -29,6 +30,7 @@ struct Change {
     name: String,
     kind: Kind,
     detail: Vec<String>,
+    all: Vec<String>,
     summary: Option<String>,
 }
 
@@ -75,14 +77,17 @@ pub(super) fn changed(
         }
     }
     section.changes.sort_by_key(|change| change.kind);
-    let named = section.fit(true);
-    let counted = section.fit(false);
-    [named, counted]
+    let phone = [section.fit(true), section.fit(false)]
         .into_iter()
         .filter(|(_, text)| fits_phone(text))
         .reduce(|best, next| if next.0 > best.0 { next } else { best })
-        .map(|(_, text)| text)
-        .ok_or_else(|| "The changed-row table does not fit one phone screen".into())
+        .map_or_else(|| section.compact(), |(_, text)| text);
+    let whole = section.whole();
+    Ok(if phone == whole {
+        phone
+    } else {
+        format!("{phone}{WHOLE_TABLE}{whole}")
+    })
 }
 
 impl Section<'_> {
@@ -92,13 +97,13 @@ impl Section<'_> {
             && self.generated.is_empty()
     }
 
-    fn uncompared(&self) -> Option<String> {
+    fn uncompared(&self, listed: fn(&[String]) -> String) -> Option<String> {
         let count = self.generated.len();
         let text = if !self.constants.is_empty() {
-            let values = some_of(self.constants);
+            let values = listed(self.constants);
             format!("※ 표에서 비교하지 않음: {values} · 바뀐 생성 파일 {count}개")
         } else if count > 0 {
-            let files = some_of(&self.generated);
+            let files = listed(&self.generated);
             format!("※ 표에서 비교하지 않은 생성 파일 {count}개: {files}")
         } else {
             return None;
@@ -116,7 +121,7 @@ impl Section<'_> {
                     continue;
                 }
                 let kept = std::mem::replace(&mut shown[at], rows(change));
-                if !fits_phone(&self.written(&shown, names)) {
+                if !fits_phone(&self.written(&shown, names, false)) {
                     shown[at] = kept;
                 }
             }
@@ -127,10 +132,54 @@ impl Section<'_> {
             .zip(&shown)
             .filter(|(change, rows)| change.kind == Kind::ResultsChanged && !rows.is_empty())
             .count();
-        (results, self.written(&shown, names))
+        (results, self.written(&shown, names, false))
     }
 
-    fn written(&self, shown: &[&[String]], names: bool) -> String {
+    fn compact(&self) -> String {
+        let unsampled: usize = self.unsampled.iter().map(Vec::len).sum();
+        let total = self.changes.len() + unsampled;
+        let (mut rows, mut shown) = (String::new(), 0);
+        for change in &self.changes {
+            let Some(row) = change.summary.as_ref().or(change.detail.first()) else {
+                continue;
+            };
+            let next = format!("{rows}{row}");
+            if fits_phone(&self.brief(&next, total - shown - 1)) {
+                (rows, shown) = (next, shown + 1);
+            }
+        }
+        self.brief(&rows, total - shown)
+    }
+
+    fn brief(&self, rows: &str, more: usize) -> String {
+        let table = (!rows.is_empty()).then(|| format!("{TABLE_HEADER}{}", rows.trim_end()));
+        let more = (more > 0).then(|| format!("※ 여기에 못 넣은 규칙 {more}개 더"));
+        let files = self.generated.len();
+        let files = (files > 0).then(|| format!("※ 표에서 비교하지 않은 생성 파일 {files}개"));
+        let parts: Vec<String> = [table, more, files].into_iter().flatten().collect();
+        format!("{}\n", parts.join("\n\n"))
+    }
+
+    fn whole(&self) -> String {
+        let mut left = WHOLE_ROWS;
+        let shown: Vec<&[String]> = self
+            .changes
+            .iter()
+            .map(|change| {
+                let taken = change.all.len().min(left);
+                left -= taken;
+                &change.all[..taken]
+            })
+            .collect();
+        let mut text = self.written(&shown, true, true);
+        let total: usize = self.changes.iter().map(|change| change.all.len()).sum();
+        if total > WHOLE_ROWS {
+            text.push_str(&format!("\n※ 외 {}행은 줄임\n", total - WHOLE_ROWS));
+        }
+        text
+    }
+
+    fn written(&self, shown: &[&[String]], names: bool, whole: bool) -> String {
         let hidden = |kind: Kind| {
             self.changes
                 .iter()
@@ -142,7 +191,7 @@ impl Section<'_> {
         let line = |text: &str, items: &[String]| {
             let count = items.len();
             let mut list = format!(": {}", escaped(&items.join(", ")));
-            if !names || width(&list) > LISTED_WIDTH {
+            if !whole && (!names || width(&list) > LISTED_WIDTH) {
                 list.clear();
             }
             (count > 0).then(|| format!("※ {text} {count}개{list}"))
@@ -156,7 +205,7 @@ impl Section<'_> {
             let compared = self.compared;
             parts.push(format!("※ 비교한 규칙 {compared}개에서 바뀐 결과 없음"));
         } else if self.is_empty() {
-            parts.push("※ 규칙 파일이 바뀌지 않아 비교할 규칙이 없음".into());
+            parts.push(NO_RULES.into());
         }
         let rows = shown.concat().concat();
         if !rows.is_empty() {
@@ -185,9 +234,13 @@ impl Section<'_> {
             ),
         ];
         parts.extend(lines.into_iter().flatten());
-        parts.extend(self.uncompared());
+        parts.extend(self.uncompared(if whole { all_of } else { some_of }));
         format!("{}\n", parts.join("\n\n"))
     }
+}
+
+fn all_of(items: &[String]) -> String {
+    escaped(&items.join(", "))
 }
 
 fn some_of(items: &[String]) -> String {
@@ -255,16 +308,17 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
                 (shown(was), shown(now))
             }
         };
-        if results + inputs <= DETAIL_ROWS {
-            detail.push(row(name, &case, &was, &now));
-        }
+        detail.push((case, was, now));
     }
     if results + inputs == 0 {
         return None;
     }
-    if results + inputs > DETAIL_ROWS {
-        detail.clear();
-    }
+    let all = marked(name, &detail);
+    let detail = if results + inputs > DETAIL_ROWS {
+        Vec::new()
+    } else {
+        all.clone()
+    };
     let summary = first.map(|(case, was, now)| {
         let named = named.join(", ");
         let inputs = if inputs == 0 {
@@ -280,7 +334,7 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
             let case = excerpt(&case, 0, CASE_WIDTH / 2);
             format!("같은 입력 {shared}가지 중 {results}가지 바뀜{inputs} · 예: {case}")
         };
-        row(name, &case, &was, &now)
+        row(name, &escaped(&excerpt(&case, 0, CASE_WIDTH)), &was, &now)
     });
     Some(Change {
         name: name.into(),
@@ -290,15 +344,57 @@ fn change(name: &str, old: &Rows, new: &Rows) -> Option<Change> {
             (0, 0) => Kind::NoSharedInput,
         },
         detail,
+        all,
         summary,
     })
 }
 
+fn changed_items(was: &str, now: &str) -> String {
+    let old: Vec<&str> = was.split(", ").collect();
+    let items: Vec<&str> = now.split(", ").collect();
+    let kept = items.iter().any(|item| old.contains(item));
+    let marked = items.iter().map(|item| {
+        if kept && !old.contains(item) {
+            format!("**{}**", escaped(item))
+        } else {
+            escaped(item)
+        }
+    });
+    marked.collect::<Vec<_>>().join(", ")
+}
+
+fn marked(name: &str, rows: &[(String, String, String)]) -> Vec<String> {
+    let parts: Vec<Vec<String>> = rows
+        .iter()
+        .map(|(case, _, _)| {
+            let case = excerpt(case, 0, CASE_WIDTH);
+            let split = if case.contains(" · ") { " · " } else { ", " };
+            case.split(split).map(escaped).collect()
+        })
+        .collect();
+    let differs = |at: usize| parts.iter().any(|other| other.get(at) != parts[0].get(at));
+    let longest = parts.iter().map(Vec::len).max().unwrap_or(0);
+    let telling = (0..longest).filter(|at| differs(*at)).count() == 1;
+    rows.iter()
+        .zip(&parts)
+        .map(|((case, was, now), own)| {
+            let split = if case.contains(" · ") { " · " } else { ", " };
+            let marked = own.iter().enumerate().map(|(at, part)| {
+                if telling && differs(at) {
+                    format!("**{part}**")
+                } else {
+                    part.clone()
+                }
+            });
+            row(name, &marked.collect::<Vec<_>>().join(split), was, now)
+        })
+        .collect()
+}
+
 fn row(name: &str, case: &str, was: &str, now: &str) -> String {
-    let case = excerpt(case, 0, CASE_WIDTH);
-    let label = rule_label(name);
-    let cells = [label.as_str(), &case, was, now].map(escaped);
-    format!("| {} |\n", cells.join(" | "))
+    let label = escaped(&rule_label(name));
+    let (was, now) = (escaped(was), changed_items(was, now));
+    format!("| {label} | {case} | {was} | {now} |\n")
 }
 
 fn escaped(text: &str) -> String {

@@ -1,4 +1,7 @@
-use super::{super::rule_decision::fits_phone, *};
+use super::{
+    super::rule_decision::{TABLE_HEADER, WHOLE_TABLE, fits_phone},
+    *,
+};
 use serde_json::json;
 
 const JUDGES: &str = include_str!("../../../../../web/tests/fixtures/judge-rule-changes.txt");
@@ -14,8 +17,9 @@ fn sampled(rules: &[Value]) -> Samples {
 
 fn section(before: &[Value], after: &[Value], generated: &[&str]) -> String {
     let text = table::changed(&sampled(before), &sampled(after), generated, &[]).unwrap();
-    assert!(fits_phone(&text), "{text}");
-    text
+    let phone = text.split(WHOLE_TABLE).next().unwrap().to_owned();
+    assert!(fits_phone(&phone), "{phone}");
+    phone
 }
 
 fn judges(reporter: bool) -> Value {
@@ -278,11 +282,11 @@ fn a_changed_action_rule_names_the_field_and_keeps_its_whole_list() {
     for (after, cells) in [
         (
             rule("Reported", ["Mission", "Consumer"], false),
-            "조건: 목표 그대로, 담당자 본인 | 조건: 목표 그대로, 판정할 사람 본인",
+            "조건: 목표 그대로, 담당자 본인 | 조건: 목표 그대로, **판정할 사람 본인**",
         ),
         (
             rule("Ready", ["Mission", "Owner"], false),
-            "시작 단계: 진행 중, 보고됨 | 시작 단계: 진행 중, 시작 전",
+            "시작 단계: 진행 중, 보고됨 | 시작 단계: 진행 중, **시작 전**",
         ),
         (
             rule("Reported", ["Mission", "Owner"], true),
@@ -357,4 +361,33 @@ fn markdown_in_a_sample_stays_text() {
         text.contains(r#"| "\*a\* \[b\](c) \`d\` \| e" | "x\_y\_" | "\*\*z\*\*" |"#),
         "{text}"
     );
+}
+
+#[test]
+fn a_change_too_large_for_the_phone_still_shows_rows_and_keeps_the_whole_table() {
+    let rules = |odd: bool| -> Vec<Value> {
+        (0..30)
+            .map(|at| {
+                grid(&format!("journal::rule_{at}"), 2, |row| {
+                    (row % 2 == 0) == odd
+                })
+            })
+            .chain((0..30).map(|at| grid(&format!("journal::gone_{at}_{odd}"), 1, |_| true)))
+            .collect()
+    };
+    let generated: Vec<String> = (0..30).map(|at| format!("a/generated/{at}.rs")).collect();
+    let generated: Vec<&str> = generated.iter().map(String::as_str).collect();
+    let text = table::changed(
+        &sampled(&rules(false)),
+        &sampled(&rules(true)),
+        &generated,
+        &[],
+    )
+    .unwrap();
+    let (phone, whole) = text.split_once(WHOLE_TABLE).expect(&text);
+    assert!(fits_phone(phone), "{phone}");
+    assert!(phone.contains(TABLE_HEADER), "{phone}");
+    assert!(phone.contains("개"), "{phone}");
+    assert!(whole.matches("\n| ").count() >= 30, "{whole}");
+    assert!(whole.contains("gone\\_29\\_true"), "{whole}");
 }

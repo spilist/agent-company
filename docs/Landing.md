@@ -93,7 +93,7 @@ A gate-failed ac report with one `ac:queue` row shows `Gate failed · not queued
 Leave the clean branch in the shared repository and report that full commit with a passing gate.
 The supervisor owns the integration push, PR and external review.
 Skip the manual publication steps, including the worker receipt.
-When a Lean rule or a generated file changed, run `cargo run --quiet --locked -- workspace rule-evidence "$(git rev-parse origin/main)" "$(git rev-parse HEAD)"` after the gate and attach its row unchanged; if it fails, say so and leave the row out. A newer integration base needs a fresh row.
+For every queued report, run `cargo run --quiet --locked -- workspace rule-evidence "$(git rev-parse origin/main)" "$(git rev-parse HEAD)"` after the gate and attach its row unchanged; with no rule or generated file changed it builds nothing and the decision shows nothing. If it fails, say so and leave the row out.
 Include exactly one queue row in the report.
 
 ```json

@@ -2,6 +2,8 @@ use super::landing::oid as valid_commit;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 pub(super) const TABLE_HEADER: &str = "| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n";
+pub(super) const NO_RULES: &str = "※ 규칙 파일이 바뀌지 않아 비교할 규칙이 없음";
+pub(super) const WHOLE_TABLE: &str = "\n## Whole table\n\n";
 const PHONE_HEIGHT: usize = 264;
 const COLUMNS: [usize; 4] = [56, 94, 56, 56];
 const NOTICE_COLUMN: usize = 312;
@@ -14,7 +16,7 @@ pub(super) fn fits_phone(text: &str) -> bool {
             if !line.starts_with('|') {
                 return 17 * wrapped(line, NOTICE_COLUMN) + 6;
             }
-            let cells = line.replace("\\|", "¦").replace('\\', "");
+            let cells = line.replace("**", "").replace("\\|", "¦").replace('\\', "");
             let cells = cells.trim_matches('|').split('|');
             let lines = cells
                 .zip(COLUMNS)
@@ -57,7 +59,9 @@ fn wrapped(text: &str, column: usize) -> usize {
     lines
 }
 
-const UNAVAILABLE: &str = "이 설치 후보와 기준 커밋에 맞는 규칙 비교 자료가 없습니다.";
+fn missing(what: &str) -> String {
+    format!("No rule comparison for this install: {what}.")
+}
 
 pub(super) fn shown(db: &Connection, thread: &str, options: &[String]) -> super::Result<String> {
     let mut heads = options
@@ -67,61 +71,76 @@ pub(super) fn shown(db: &Connection, thread: &str, options: &[String]) -> super:
     let Some(head) = heads.next() else {
         return Ok(String::new());
     };
-    let unavailable = || UNAVAILABLE.to_owned();
     if heads.next().is_some() {
-        return Ok(unavailable());
+        return Ok(missing("the question offers more than one commit"));
     }
     let super::types::Target::Task { id } = super::threads::target(db, thread)? else {
-        return Ok(unavailable());
+        return Ok(missing("this conversation is not a task's"));
     };
-    if !db.table_exists(None, "landing_checks")? || !db.table_exists(None, "landing_progress")? {
-        return Ok(unavailable());
-    }
-    let row = db
-        .query_row(
-            "SELECT t.document,l.snapshot FROM tasks t
- JOIN landing_progress p ON p.task=t.id AND p.status='active'
- JOIN landing_checks l ON l.report=p.report
- WHERE t.id=?1 AND json_extract(t.document,'$.latest_report')=p.report
- AND json_extract(t.document,'$.state.phase')='reported'",
-            [id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-        )
+    let task = db
+        .query_row("SELECT document FROM tasks WHERE id=?1", [&id], |r| {
+            r.get::<_, String>(0)
+        })
         .optional()?;
-    let Some((task, check)) = row else {
-        return Ok(unavailable());
+    let Some(task) = task else {
+        return Ok(missing("the task has no record"));
     };
     let task: Value = serde_json::from_str(&task)?;
-    let check: Value = serde_json::from_str(&check)?;
-    Ok(bound(&task, &check, head).unwrap_or(UNAVAILABLE).to_owned())
+    let tables =
+        db.table_exists(None, "landing_checks")? && db.table_exists(None, "landing_progress")?;
+    let check = if tables {
+        db.query_row(
+            "SELECT l.snapshot FROM landing_progress p JOIN landing_checks l ON l.report=p.report
+ WHERE p.task=?1 AND p.status='active' AND p.report=?2",
+            [&id, task["latest_report"].as_str().unwrap_or_default()],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+    } else {
+        None
+    };
+    let check: Option<Value> = check.map(|c| serde_json::from_str(&c)).transpose()?;
+    Ok(bound(&task, check.as_ref(), head))
 }
 
-fn bound<'a>(task: &'a Value, check: &Value, head: &str) -> Option<&'a str> {
-    let base = check["base"].as_str().filter(|s| valid_commit(s))?;
-    if check["head"] != head || check["ready"] != false {
-        return None;
-    }
-    let report = task["reports"].as_array()?.last()?;
-    if report["id"] != task["latest_report"] || report["outcome"] != "delivered" {
-        return None;
-    }
-    let mut rows = report["evidence"].as_array()?.iter().filter(|e| {
-        e["reference"]
-            .as_str()
-            .is_some_and(|r| r.starts_with("ac:rule-changes:"))
+fn bound(task: &Value, check: Option<&Value>, head: &str) -> String {
+    let report = task["reports"]
+        .as_array()
+        .and_then(|reports| reports.last());
+    let delivered = report.filter(|report| {
+        task["state"]["phase"] == "reported"
+            && report["id"] == task["latest_report"]
+            && report["outcome"] == "delivered"
     });
-    let row = rows.next()?;
-    if rows.next().is_some() || row["reference"] != format!("ac:rule-changes:{base}:{head}") {
-        return None;
+    let Some(report) = delivered else {
+        return missing("the task has no delivered report waiting to land");
+    };
+    let mut rows = (report["evidence"].as_array().into_iter().flatten()).filter_map(|e| {
+        let pair = e["reference"].as_str()?.strip_prefix("ac:rule-changes:")?;
+        Some((pair, e["observation"].as_str()?))
+    });
+    let (Some((pair, table)), None) = (rows.next(), rows.next()) else {
+        return missing("the latest report does not carry one `ac:rule-changes` row");
+    };
+    if table.trim() == NO_RULES {
+        return String::new();
     }
-    match row["observation"].as_str()? {
-        table
-            if (table.starts_with(TABLE_HEADER) || table.starts_with("※ "))
-                && fits_phone(table) =>
-        {
-            Some(table)
-        }
-        _ => None,
+    let Some(check) = check.filter(|c| c["head"] == head && c["ready"] == false) else {
+        return missing("there is no pending landing check of this commit");
+    };
+    let phone = table.split(WHOLE_TABLE).next().unwrap_or_default();
+    if !(phone.starts_with(TABLE_HEADER) || phone.starts_with("※ ")) || !fits_phone(phone) {
+        return missing("the report's `ac:rule-changes` row is not a phone-size table");
+    }
+    let base = check["base"].as_str().unwrap_or_default();
+    match pair.split_once(':') {
+        Some((was, now)) if was == base && now == head => table.to_owned(),
+        Some((was, _)) if valid_commit(was) && valid_commit(base) && was != base => format!(
+            "Compared on base `{}`; this install is on base `{}`, so rules changed on main between them are not shown.\n\n{table}",
+            &was[..8],
+            &base[..8]
+        ),
+        _ => missing("the report's `ac:rule-changes` row names another commit"),
     }
 }
 #[cfg(test)]
@@ -130,36 +149,47 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn installation_requires_one_current_report_and_pair() {
+    fn a_missing_untouched_and_older_base_comparison_each_look_different() {
         let head = "a".repeat(40);
         let base = "b".repeat(40);
         let check = json!({"head":head,"base":base,"ready":false});
         let table = include_str!("../../../../web/tests/fixtures/judge-rule-changes.txt");
         let evidence =
             json!({"reference":format!("ac:rule-changes:{base}:{head}"),"observation":table});
-        let mut task = json!({"latest_report":"r","reports":[{"id":"r","outcome":"delivered","evidence":[evidence]}]});
-        assert_eq!(bound(&task, &check, &head), Some(table));
-        assert_eq!(bound(&task, &check, &base), None);
+        let mut task = json!({"state":{"phase":"reported"},"latest_report":"r",
+            "reports":[{"id":"r","outcome":"delivered","evidence":[evidence]}]});
+        assert_eq!(bound(&task, Some(&check), &head), table);
+        let says = |shown: String, what: &str| {
+            assert!(shown.starts_with("No rule comparison"), "{shown}");
+            assert!(shown.contains(what), "{shown}");
+        };
+        says(bound(&task, None, &head), "landing check");
+        says(bound(&task, Some(&check), &base), "landing check");
         let mut advanced = check.clone();
         advanced["base"] = json!("c".repeat(40));
-        assert_eq!(bound(&task, &advanced, &head), None);
-        task["latest_report"] = json!("other");
-        assert_eq!(bound(&task, &check, &head), None);
-        task["latest_report"] = json!("r");
-        task["reports"][0]["evidence"][0]["observation"] = json!("unchanged");
-        assert_eq!(bound(&task, &check, &head), None);
-        for (text, shown) in [
-            ("※ 비교한 규칙 3개에서 바뀐 결과 없음\n".to_owned(), true),
-            (table.repeat(4), false),
-            ("truncated".to_owned(), false),
-        ] {
+        let older = bound(&task, Some(&advanced), &head);
+        assert!(
+            older.starts_with("Compared on base `bbbbbbbb`; this install is on base `cccccccc`")
+        );
+        assert!(older.ends_with(table), "{older}");
+        let set = |task: &mut Value, text: &str| {
             task["reports"][0]["evidence"][0]["observation"] = json!(text);
-            let expected = shown.then_some(text.as_str());
-            assert_eq!(bound(&task, &check, &head), expected);
+        };
+        set(&mut task, &format!("{NO_RULES}\n"));
+        assert_eq!(bound(&task, None, &head), "");
+        let unchanged = "※ 비교한 규칙 3개에서 바뀐 결과 없음\n";
+        set(&mut task, unchanged);
+        assert_eq!(bound(&task, Some(&check), &head), unchanged);
+        let whole = format!("{table}{WHOLE_TABLE}{}", table.repeat(4));
+        set(&mut task, &whole);
+        assert_eq!(bound(&task, Some(&check), &head), whole);
+        for text in [table.repeat(4), "truncated".to_owned()] {
+            set(&mut task, &text);
+            says(bound(&task, Some(&check), &head), "phone-size table");
         }
-        task["reports"][0]["evidence"][0]["observation"] = json!("truncated");
-        assert_eq!(bound(&task, &check, &head), None);
         task["reports"][0]["evidence"] = json!([evidence, evidence]);
-        assert_eq!(bound(&task, &check, &head), None);
+        says(bound(&task, Some(&check), &head), "`ac:rule-changes` row");
+        task["latest_report"] = json!("other");
+        says(bound(&task, Some(&check), &head), "delivered report");
     }
 }

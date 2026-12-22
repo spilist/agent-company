@@ -26,7 +26,10 @@ fn main_install_decision_keeps_write_time_authorship_and_the_commanders_question
     };
     w.apply("own", "worker-a", install("worker-a"));
     let shown = found(&w.show(), "questions", "id", "own")["rule_changes"].to_string();
-    assert!(shown.contains("자료가 없습니다"), "{shown}");
+    assert!(
+        shown.contains("No rule comparison for this install"),
+        "{shown}"
+    );
     answer(&w, "own-answer", "worker-a", &task, "own", INSTALL);
     assert_eq!(main_at_write(&w, "own"), true);
     assert_eq!(main_at_write(&w, "own-answer"), true);

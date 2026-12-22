@@ -78,7 +78,11 @@ pub fn insert(tx: &Connection, request: &Request, at: &str, result: &Value) {
                 let piece = format!(
                     "{}:{}",
                     excerpt(&e.reference, 200),
-                    excerpt(&e.observation, 500)
+                    if e.reference.starts_with("ac:rule-changes:") {
+                        "rule table".to_owned()
+                    } else {
+                        excerpt(&e.observation, 500)
+                    }
                 );
                 let next = if ev.is_empty() {
                     piece.clone()

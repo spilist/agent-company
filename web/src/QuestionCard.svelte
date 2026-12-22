@@ -108,7 +108,7 @@
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
   <DecisionSubject {root} {data} {question} />
-  {#if question.rule_changes_html}<section class="rule-changes" aria-label="Changed rule rows"><h3>대원이 보고한 규칙 변화</h3><div class="rule-changes-html">{@html question.rule_changes_html}</div></section>{/if}
+  {#if question.rule_changes_html}<section class="rule-changes" aria-label="Changed rule rows">{#if question.rule_changes_html.includes('<table')}<h3>Rule changes reported by the worker</h3>{/if}<div class="rule-changes-html">{@html question.rule_changes_html}</div></section>{/if}
   {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
@@ -163,6 +163,7 @@
   .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
   .grounds-html :global(pre) { max-width: 100%; overflow-x: auto; white-space: pre-wrap; }
   .rule-changes { margin-block: var(--g5); overflow-wrap: anywhere; }
+  .rule-changes-html :global(strong) { background: var(--row); }
   .rule-changes h3 { margin: 0 0 var(--g3); font-size: var(--fs-body); }
   .rule-changes-html { max-width: 100%; min-width: 0; }
   .rule-changes-html :global(p) { margin: var(--g2) 0 0; font-size: var(--fs-ui); line-height: 1.35; }
