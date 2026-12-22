@@ -149,6 +149,12 @@
     "where": "QuestionCard.svelte: answer, upload or comment problem",
     "disappears": "Cause: a later answer, note or refresh succeeds or the card state changes"
   },
+  "question-closed-while-writing": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "DecisionInput.svelte: the decision closed while its input was in use",
+    "disappears": "Cause: Message is opened, a new decision arrives, or the emptied input is left"
+  },
   "question-evidence-unavailable": {
     "role": "status",
     "lifetime": { "kind": "cause" },

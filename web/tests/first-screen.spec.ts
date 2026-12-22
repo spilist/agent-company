@@ -52,9 +52,10 @@ async function checkStack(page: Page, atlas = false) {
       }
       if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
     }
-    // The request controls share the input's line inside one field instead of a separate row of scattered buttons.
+    // The request uses the shared frame: its controls follow the input in the same column as the conversation and decision composers.
     const text = root.querySelector('.composer:not(.board-keyboard) .text'), row = root.querySelector('.composer:not(.board-keyboard) .row');
-    if (text && row && row.getBoundingClientRect().top >= text.getBoundingClientRect().bottom) errors.push('request controls below the input');
+    const gap = text && row ? row.getBoundingClientRect().top - text.getBoundingClientRect().bottom : 0;
+    if (gap < -1 || gap > 16) errors.push('request controls do not follow the input');
     return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
   });
   if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);
@@ -134,7 +135,7 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       await page.locator('[data-decision] .grounds').first().click();
       const detail = page.locator('[data-decision-target]').first();
       await expect(detail.locator('.body-html').first()).toContainText('Contact the owner');
-      await expect(detail.locator('textarea').first()).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
+      await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByLabel('Your answer', { exact: true })).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     }
     // Ready work is on the goal's pulse, not a wait.
@@ -468,8 +469,10 @@ test('desktop Home restores the first screen and collapsing the sidebar keeps de
     await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 360 });
     await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();
+    await expect.poll(() => page.locator('.stage').evaluate(el => el.scrollTop), 'the board scrolls behind its request').toBeGreaterThan(0);
+    await expect(page.getByLabel('New request', { exact: true }), 'the request stays pinned at the bottom while the board scrolls').toBeInViewport({ ratio: 1 });
     await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect.poll(() => page.locator('.stage').evaluate(el => el.scrollTop)).toBe(0);
     await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
     // Links then Home: the first screen comes back in one tap.
     await toolbar.getByRole('button', { name: 'Links', exact: true }).click();
@@ -1442,7 +1445,9 @@ test('a message whose conversation closed while it was being saved is sent once 
     let release = () => {}; const gate = new Promise<void>(done => { release = done; });
     let saving = 0;
     await page.route('**/api/drafts**', async route => { if (route.request().method() === 'PUT') { saving++; await gate; } await route.continue(); });
-    const editor = pane(page).getByRole('textbox').last();
+    const toMessage = () => pane(page).getByRole('button', { name: 'Write a message', exact: true }).tap();
+    const editor = pane(page).getByRole('textbox', { name: 'Message', exact: true });
+    await toMessage();
     await editor.fill('Send this once.');
     await pane(page).getByRole('button', { name: 'Send', exact: true }).last().tap();
     await expect.poll(() => saving).toBe(1);
@@ -1455,7 +1460,8 @@ test('a message whose conversation closed while it was being saved is sent once 
     for (const n of [1, 2, 3, 4]) await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Later ${n} ${'x'.repeat(30000)}` });
     await page.goto(`${f.origin}${address}`);
     await expect(pane(page)).toContainText('Said later on the desktop.');
-    await expect(pane(page).getByRole('textbox').last()).toHaveValue('');
+    await toMessage();
+    await expect(editor).toHaveValue('');
     expect(await page.evaluate(() => Object.values(localStorage).filter(v => v.includes('Send this once.')).length)).toBe(0);
   } finally { await context.close(); await f.close(); }
 });

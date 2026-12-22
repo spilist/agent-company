@@ -11,6 +11,8 @@ export const open = (page: Page, title: string) => page.getByRole('button', { na
 /** The written messages of the open conversation. */
 export const kept = (page: Page) => pane(page).getByRole('group', { name: 'Written message', exact: true });
 export const message = (page: Page) => pane(page).getByRole('textbox', { name: 'Message', exact: true });
+/** The board shows a waiting decision. A conversation opened before that keeps Message, which already has the cursor. */
+export const waiting = (page: Page) => expect(page).toHaveTitle(/^\(\d+\)/);
 /** The composer's send button, whatever it currently says it sends. */
 export const send = (page: Page) => pane(page).locator('button.send');
 

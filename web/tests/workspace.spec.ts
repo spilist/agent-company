@@ -112,6 +112,7 @@ test('bound inline choices remain current across new input between display and a
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which scope is reserved for this observation?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: null });
     await expect(pane.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
+    await pane.getByRole('button', { name: 'Answer the decision', exact: true }).click();
     await pane.getByLabel('Your answer', { exact: true }).fill('A more precise written answer.');
     await page.reload();
     await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('A more precise written answer.');
