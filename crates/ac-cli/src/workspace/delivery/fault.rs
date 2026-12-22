@@ -56,7 +56,7 @@ fn stop_limit(
     }
     let mut lines = old.lines();
     let first = lines.next().unwrap_or("");
-    let mut told: Vec<&str> = lines.collect();
+    let told: Vec<&str> = lines.collect();
     let (last, count) = first.split_once(' ').unwrap_or(("", "0"));
     let count = if last == identity {
         count.parse::<u32>().unwrap_or(0)
@@ -80,7 +80,7 @@ fn stop_limit(
     for item in told {
         text += &format!("{item}\n");
     }
-    if replace(&mut file, &text).is_err() {
+    if replace(&file, &text).is_err() {
         return Limit::Tell;
     }
     if matches!(limit, Limit::Tell) {
