@@ -215,7 +215,7 @@ fn run(
     let receipt = receipt();
     match &receipt {
         Some(file) => cmd.env(HOOK_RECEIPT, file.path()),
-        None => cmd.env_remove(HOOK_RECEIPT),
+        None => cmd.env(HOOK_RECEIPT, ""),
     };
     if event.is_some() {
         cmd.stdin(Stdio::piped());

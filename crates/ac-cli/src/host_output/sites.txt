@@ -1,6 +1,6 @@
 ac-agents/account/agy.rs	status:7c410a96	quota probe screen parsed to account and usage values; stderr is discarded
 ac-agents/account/shell.rs	ask_path:6f1f9fe7	only the PATH between fixed marks is used to find a CLI; stderr is discarded
-conversations/launcher.rs	build:3375fc2c run:60fd8d73	local launcher; tool version compared, build failures shown in the invoking terminal
+conversations/launcher.rs	build:3375fc2c run:93f1b6fe	local launcher; tool version compared, build failures shown in the invoking terminal
 docs/comments/node.rs	web_results:5b16a7d8	local docs check; errors print in the invoking terminal
 docs/length.rs	git_output:1ea2a631	local docs check; committed text is measured
 docs/public/mod.rs	git:86d95850 read_objects:511ff0aa	the queue runs this check; its failures name only the Git subcommand and matches print only their kind

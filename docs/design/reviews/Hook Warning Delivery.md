@@ -108,6 +108,7 @@ Every kind now shares one rule, which replaces the immediate retelling of a repa
 The Stop limit is not a fault and has no success to wait for, so it remembers the unanswered message IDs and digests it has named.
 A notice counts as told only after the process that writes to the CLI has written the answer carrying it, so a failed or killed hook or launcher leaves it for the next one, and two hooks at once may both tell it.
 Under the launcher the hook records nothing itself: it leaves a receipt in the runtime directory, which the launcher applies after its own write.
+If the launcher cannot make a receipt, the hook still records nothing, so the notice is told again until one can be made.
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
