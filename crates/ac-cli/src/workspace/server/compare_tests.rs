@@ -176,6 +176,7 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
     };
     open("open");
     open("other");
+    open("quiet");
     let mission: String = db
         .query_row(
             "SELECT json_extract(document,'$.mission') FROM tasks WHERE id=?1",
@@ -290,11 +291,19 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
         "worker",
         json!({"operation":"take","task":REPORTED,"expected":expected(REPORTED)}),
     );
-    // The worker stops at a terminal question while a message waits in its other conversation.
+    // The worker stops at a terminal question while a message waits in a conversation no
+    // screen shows.
     let seen = json!({"session":"worker","receiver":"question","label":"","detail":"","observed_at":"2026-12-22T00:00:00.000Z"});
     db.execute(
         "INSERT INTO workspace_receivers(session,document) VALUES ('worker',?1)",
         [seen.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
+         SELECT 'worker',c.id,c.recorded_at,(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments WHERE comment=c.id)
+         FROM workspace_comments c WHERE c.id<>'quiet' ON CONFLICT DO UPDATE SET amendment=excluded.amendment",
+        [],
     )
     .unwrap();
     check("stop");
