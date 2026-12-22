@@ -14,6 +14,7 @@ pub(super) struct Selection {
     omit: Option<String>,
     task: Option<String>,
     status: Option<String>,
+    read: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -382,6 +383,19 @@ pub(super) async fn snapshot(
         (_, Some("stats")) => "stats",
         _ => "full",
     };
+    // A connected conversation's read needs one thread, so it skips the cached board views.
+    if kind == "look"
+        && let Some(id) = &selection.status
+        && let Some(tool) = selection
+            .read
+            .as_deref()
+            .filter(|s| matches!(*s, "summary" | "evidence" | "decisions"))
+    {
+        let (id, tool) = (id.clone(), tool.to_owned());
+        return blocking(move || store::connected::read(&app.root, &actor.0, &id, &tool))
+            .await
+            .map(IntoResponse::into_response);
+    }
     let known = headers.get("if-none-match").cloned();
     let screen = ScreenHeaders::read(&headers);
     let cacheable = matches!(kind, "first" | "look")

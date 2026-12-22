@@ -20,7 +20,7 @@ mod pending;
 mod prior;
 mod selection;
 pub(super) use pending::Waiting;
-pub(super) use pending::pending_for;
+pub(in crate::workspace) use pending::pending_for;
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
 pub(super) use selection::{marker_rows, pending};
@@ -66,7 +66,7 @@ pub fn project(
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every, false, detail, |thread, id| {
+    let pending = pending_for(db, session, every, None, false, detail, |thread, id| {
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
     for seen in &mut receivers {

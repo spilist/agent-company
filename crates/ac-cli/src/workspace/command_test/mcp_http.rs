@@ -1,6 +1,8 @@
 use super::*;
 #[path = "mcp_relay.rs"]
 mod relay;
+#[path = "mcp_summary.rs"]
+mod summary;
 #[path = "mcp_http_wire.rs"]
 mod wire;
 use std::{

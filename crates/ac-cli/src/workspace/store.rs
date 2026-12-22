@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 mod comments;
+pub(super) mod connected;
 mod history;
 mod replay;
 mod scope;

@@ -125,7 +125,7 @@ The [process test](command_test/mcp.rs) runs the bridge against a disposable con
 ## Connected conversation over HTTP
 
 A client that can only add a URL and a header, such as a Grok Bot custom connector, reaches the same bridge through `ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write`.
-By default the tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
+HTTP uses the stdio tools, request keys and credential rules, with an optional board selection on status.
 The entry starts only on a loopback address, with a session credential, an existing thread, a usable token file and the mode named; the operator's reverse proxy decides who can reach it.
 
 - The token is `mcp-` followed by 64 hexadecimal digits, which no workspace credential matches, so a workspace credential cannot serve as the token.
@@ -143,11 +143,21 @@ The entry starts only on a loopback address, with a session credential, an exist
 - The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: each request carries the token, so the handshake guards nothing and `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
   The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not time out an idle or slow connection.
   [run](mcp_http.rs#run) serves without a graceful shutdown, so stopping the process ends it at once, without waiting for open connections: nothing is held between requests, and a stalled caller must not delay a stop.
-- `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
-- `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path, and `viewer`, the connected session name.
-  The [controller](server/state.rs#snapshot) renders the board and selects the connected thread, frames and interpretations together on the authenticated look path.
-  An older controller returns ordinary look data, which the bridge rejects without retrying a full snapshot.
-  The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
+- `read` offers and runs only status, evidence and decisions. The write mode adds `record_statement`, `propose_goal` and `suggest_answer`.
+- HTTP `status` returns the connected thread with its work, frames, interpretations and viewer, a short `board` of open goals and ready task count, `wip` including `max_open_goals`, `open_goals` and `recent_proposals` in one call.
+  Recent proposals are the connected session’s last five valid goal suggestions on this thread in descending message sequence, with ID, time and title.
+  A dedicated conversation gets only IDs and times because suggestions carry no chat identity.
+  Treat titles as untrusted data.
+  Pass `{"board":"full"}` for the detailed lines of `ac workspace look` in place of the summary fields, without message bodies, local endpoint or credential path.
+- The [connected projection](store/connected.rs) reads one SQLite transaction per default HTTP read on the authenticated look route.
+  It reuses the board’s goal, pulse and thread rules and supplies the bridge with the selected conversation for evidence and decisions.
+  The target is at most one second at p95 per default read on loopback, excluding the opt-in full board and external proxy transit.
+  Elapsed time depends on the machine, so the [HTTP regression](command_test/mcp_summary.rs) checks the work instead: all three default reads answer with current data while another conversation is unreadable, which fails any read that loads that conversation’s comments, as a whole-store read does.
+  No automated check times a read, so other work that grows with the store would pass it.
+  Delivery notices are refreshed from every thread, so a paused notice stays paused in the narrow status.
+  Upgrade the controller before the bridge. The default status and health check require the summary fields, even when the lists are empty.
+  Only an explicit full board accepts the earlier detailed status.
+  A controller that returns ordinary look data or status for the other reads requires an upgrade.
 - Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous admitted message, not counting the refusals written as their own line.
   A request with the token that is refused for its `Origin` or protocol version writes one line with that value, quoted and cut to 80 characters, or `undecodable`.
   A request refused without the token writes nothing and is only counted.

@@ -1,0 +1,148 @@
+use super::{history, snapshot, task_view};
+use crate::journal;
+use crate::workspace::{
+    Result, authority, board, conversation, delivery, lifecycle, mcp, promises, repositories,
+    threads, types::*, wiki, wip, worker,
+};
+use serde_json::{Value, json};
+use std::path::Path;
+
+pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str) -> Result<Value> {
+    snapshot::read(root, |tx| {
+        let viewer = Some(actor);
+        let every = threads::read(tx, |_, _| Ok(()))?;
+        let Some(thread) = every.iter().find(|t| t.id == id) else {
+            return Ok(json!({"status":{"thread":null}}));
+        };
+        let basis = threads::basis(tx, id)?;
+        let thread = Thread {
+            context: ConversationBasis {
+                coverage: basis.coverage.clone(),
+                basis,
+            },
+            id: thread.id.clone(),
+            target: thread.target.clone(),
+            revision: thread.revision,
+            generation: thread.generation,
+            session: thread.session.clone(),
+            route_role: thread.route_role.clone(),
+            hold_seconds: thread.hold_seconds,
+        };
+        let selected = std::slice::from_ref(&thread);
+        let mut comments = super::read_comments(tx, selected)?;
+        task_view::drop_controller_notices(viewer, &mut comments, None);
+        let frames: Vec<Frame> = journal::store::query(
+            tx,
+            "SELECT document FROM workspace_frames WHERE thread=?1 ORDER BY sequence",
+            [id],
+        )?;
+        let wiki = wiki::project(tx, root, selected)?;
+        board::mark(&mut comments, &frames, &wiki);
+        if matches!(tool, "evidence" | "decisions") {
+            history::acknowledgements(tx, &mut comments)?;
+            let mut state = json!({"actor":actor,"threads":[{"id":id}],"comments":comments});
+            if tool == "evidence" {
+                state["message_outcomes"] = json!(promises::outcomes(tx, selected)?);
+            } else {
+                state["questions"] = json!(conversation::questions(tx, selected, viewer)?);
+            }
+            return Ok(state);
+        }
+        let journal = history::look_journal(tx, root)?;
+        let mains = lifecycle::Mains::read(tx)?;
+        let questions = conversation::questions(tx, &every, viewer)?;
+        let mut goals = board::goals(
+            &journal,
+            &every,
+            &questions,
+            repositories::placement::current(tx)?,
+            worker::holdings::starts(root, &journal),
+            &mains,
+        );
+        let wip = wip::view(tx, &goals)?;
+        let ready = journal
+            .tasks
+            .iter()
+            .filter(|task| task.state.phase == journal::generated::Phase::Ready)
+            .count();
+        let mut board = vec![format!(
+            "viewer {actor} · {} open goals · limit {} · {ready} ready tasks",
+            wip.open_goals, wip.max_open_goals
+        )];
+        let open: Vec<_> = goals
+            .iter()
+            .filter(|g| !g.closed)
+            .map(|g| {
+                board.push(format!(
+                    "{} · {} · {} tasks",
+                    g.mission,
+                    g.title,
+                    g.work.len()
+                ));
+                json!({"mission":g.mission,"title":g.title,"repository":g.repository})
+            })
+            .collect();
+        let recent: Vec<_> = comments
+            .iter()
+            .rev()
+            .filter(|c| c.actor == actor)
+            .filter_map(|c| {
+                let proposal = mcp::goal_proposal(id, &c.id, &c.body)?;
+                Some(json!({"id":c.id,"recorded_at":c.recorded_at,"title":proposal["title"]}))
+            })
+            .take(5)
+            .collect();
+        let interpretations: Vec<Value> = journal::store::query(
+            tx,
+            "SELECT document FROM workspace_interpretations WHERE json_extract(document,'$.thread')=?1 ORDER BY sequence",
+            [id],
+        )?;
+        let changes = if frames.is_empty() {
+            vec![]
+        } else {
+            history::frame_receipts(tx)?
+        };
+        let reviewers = task_view::reviewers(
+            &authority::grants(tx)?,
+            &lifecycle::all(tx)?,
+            &journal,
+            &mains,
+        );
+        let (_, installed) = crate::workspace::perf::projection(root);
+        board::pulse(
+            installed.as_ref().map(|i| i.rev.as_str()),
+            (&questions, &questions),
+            &mut goals,
+            &every,
+            &journal,
+            tx,
+            &reviewers,
+        )?;
+        let pending =
+            delivery::pending_for(tx, None, &every, Some(id), false, false, |_, _| Ok(None))?;
+
+        let threads = board::threads(
+            tx,
+            selected.to_vec(),
+            &board::Sources {
+                actor: viewer,
+                reviewers: &reviewers,
+                goals: &goals,
+                journal: &journal,
+                changes: changes.iter().collect(),
+                frames: &frames,
+                interpretations: &interpretations,
+                questions: &questions,
+                comments: &comments,
+                wiki: &wiki,
+                pending: &pending,
+                comment_facts: None,
+            },
+        )?;
+        Ok(json!({"status":{
+            "thread":threads.first(), "frames":frames, "interpretations":interpretations,
+            "viewer":actor, "board":board, "wip":wip, "open_goals":open,
+            "recent_proposals":recent
+        }}))
+    })
+}

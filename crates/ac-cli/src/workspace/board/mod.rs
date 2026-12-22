@@ -227,7 +227,7 @@ pub struct Sources<'a> {
     pub questions: &'a [QuestionView],
     pub comments: &'a [Comment],
     pub wiki: &'a Wiki,
-    pub delivery: &'a delivery::Projection,
+    pub pending: &'a [delivery::Pending],
     pub comment_facts: Option<&'a std::collections::HashMap<String, super::store::CommentFacts>>,
 }
 
@@ -308,11 +308,7 @@ pub fn threads(
                 phase: task.map(|t| t.state.phase),
                 owned: thread.session.is_some(),
                 commander: sources.actor == Some("commander"),
-                pending: sources
-                    .delivery
-                    .pending
-                    .iter()
-                    .any(|p| p.thread == thread.id),
+                pending: sources.pending.iter().any(|p| p.thread == thread.id),
             };
             let status = generated::status(&facts);
             let comment_facts = sources.comment_facts.and_then(|rows| rows.get(&thread.id));
