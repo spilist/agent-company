@@ -119,7 +119,7 @@ fn verification_uses_the_bound_executable() {
         verify(root.path(), &executable)
             .unwrap_err()
             .to_string()
-            .contains("1.10.0")
+            .contains("Pi 1.10.0 is required")
     );
     assert!(
         verify(root.path(), Path::new("/missing/pi"))
