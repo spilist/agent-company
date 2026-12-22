@@ -15,7 +15,7 @@ const [name, width, height, touch] = sizes[0];
 test.describe(name, () => {
   test.use({ viewport: { width, height }, hasTouch: touch });
 
-  test('a report card previews its own commit or fails visibly, and replies on it bind to that report', async ({ page, fixture: f }, info) => {
+  test('a report card previews its own commit or fails visibly, and shows the replies recorded on that report', async ({ page, fixture: f }, info) => {
     test.setTimeout(60000);
     await f.enroll();
     // A report with a commit, and a report without one: each card draws only its own state.
@@ -45,15 +45,8 @@ test.describe(name, () => {
     await expect(ready.getByRole('link', { name: 'Open preview' })).toHaveAttribute('href', `https://overlord.test/f/fixture?commit=${commit}`);
     await expect(ready.getByText('Preview failed', { exact: true })).toHaveCount(0);
 
-    // A reply on the card binds to that report and shows on the card only.
-    const reply = ready.getByRole('textbox', { name: `Reply on report ${reportA}` });
-    await reply.tap();
-    await expect(reply).toBeFocused();
-    await expect(page.locator('.vkb-bottom')).toHaveCount(1);
-    expect(await page.locator('.vkb-bottom').evaluate(el => Math.round(innerHeight - el.getBoundingClientRect().bottom))).toBe(8);
-    await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
-    await reply.fill('Looks right at this commit.');
-    await ready.locator('form').getByRole('button', { name: 'Send reply', exact: true }).click();
+    // A reply recorded on the report shows on its card only, and the conversation keeps its one input.
+    await f.apply('fixture-codex', { operation: 'comment', thread: withCommit, report: reportA, body: 'Looks right at this commit.' });
     await expect(ready.getByText('Looks right at this commit.')).toBeVisible();
     await expect(pane(page).locator('.report-card').getByText('Looks right at this commit.')).toHaveCount(1);
     await expect(pane(page).locator('section[aria-label="Conversation"]').getByText('Looks right at this commit.')).toHaveCount(0);
@@ -61,6 +54,8 @@ test.describe(name, () => {
     const comment = (await f.state()).comments.find(c => c.body === 'Looks right at this commit.')!;
     expect(comment.report).toBe(reportA);
     expect(comment.report_commit).toBe(commit);
+    await expect(pane(page).getByRole('textbox')).toHaveCount(1);
+    await expect(pane(page).getByRole('textbox', { name: 'Message', exact: true })).toBeInViewport({ ratio: 1 });
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
     // Without a commit there is no preview and no failure: no borrowed screen.
@@ -74,9 +69,7 @@ test.describe(name, () => {
     await shot(page, info, `${name}-no-preview`);
     // A reply on a commit-less card still binds, with no commit copied.
     const plainReport = (await f.state()).journal.tasks.find(t => t.id === withoutCommit)!.reports[0].id;
-    const plainReply = plain.getByRole('textbox', { name: `Reply on report ${plainReport}` });
-    await plainReply.fill('Noted, no screen to check.');
-    await plain.locator('form').getByRole('button', { name: 'Send reply', exact: true }).click();
+    await f.apply('fixture-codex', { operation: 'comment', thread: withoutCommit, report: plainReport, body: 'Noted, no screen to check.' });
     await expect(plain.getByText('Noted, no screen to check.')).toBeVisible();
     await expect.poll(async () => (await f.state()).comments.find(c => c.body === 'Noted, no screen to check.'), { timeout: 30000 }).not.toBeUndefined();
     const plainComment = (await f.state()).comments.find(c => c.body === 'Noted, no screen to check.')!;

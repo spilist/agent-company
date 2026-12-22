@@ -168,7 +168,6 @@
                 <p class="reply" data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br /><LinkedText text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
                 {@render receipt(reply)}{/if}
               {/each}
-              <Composer context={`thread.${thread.id}.report.${card.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label={`Reply on report ${card.id}`} placeholder="Reply on this report…" report={card.id} sendLabel="Send reply" />
             </article>
           {/each}
           {#each one.assessments.slice(-1) as assessment}<p class="assessment"><strong>{assessment.consumer === 'commander' ? 'Human assessment' : 'Technical assessment'} · {actorName(data, assessment.consumer)}</strong> {assessment.verdict} · {assessment.summary}</p>{#if assessment.cut}{@render wholeTask(one.id, 'assessment')}{/if}

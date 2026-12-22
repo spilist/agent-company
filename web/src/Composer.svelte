@@ -11,7 +11,7 @@
   import { answerKey, attach as arrive, composeKey, keep as store, read, receive, record, uploads, type Held } from './drafts.svelte.ts';
   import { answerTarget, type AnswerTarget } from './answer-target.svelte.ts';
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
-  let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', grouped = false }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; grouped?: boolean } = $props();
+  let { recovery, decision, context, target, thread, outbox, upload: put, loadImage, label, placeholder, grouped = false }: { recovery?: Snippet; decision?: AnswerTarget; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; grouped?: boolean } = $props();
   let body = $state('');
   import { browserTimings } from './browserTimings.svelte.ts';
   const timings = browserTimings();
@@ -95,8 +95,7 @@
     if (keyboardOpen) { finishInput(); dock.release(finishInput); editor.blur(); }
     else {
       rememberCursor();
-      dock.show({ editor, flush: finishInput, keys, composer: !report });
-      if (report) void tick().then(() => editor?.scrollIntoView({ block: 'center' }));
+      dock.show({ editor, flush: finishInput, keys, composer: true });
     }
   }
   const around = answerTarget();
@@ -295,7 +294,7 @@
     if (!ready) return !uploading;
     const held = { id: crypto.randomUUID(), body, images }; const files = attachments(images);
     keeping = held; cursorStart = cursorEnd = 0; body = ''; images = []; unkept = ''; uploads.delete(key);
-    const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, ...files, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, ...files }, held.id, posting);
+    const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, ...files } : { operation: 'discuss', target, body: held.body, session: null, ...files }, held.id, posting);
     outbox.writes.set(held.id, writing);
     try { return await finish(held, writing); }
     finally { outbox.writes.delete(held.id); }
@@ -416,7 +415,7 @@
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => { take(); void write(); })}>
       <span aria-hidden="true">{#if !grouped}✎{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z"/></svg>{/if}</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
     </button>
-    <button class="send action" type="submit" aria-label={sendLabel} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}
+    <button class="send action" type="submit" aria-label="Send" aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e)}>
       <span aria-hidden="true">{#if !grouped}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
