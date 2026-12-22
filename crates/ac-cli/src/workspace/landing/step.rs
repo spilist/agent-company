@@ -92,7 +92,7 @@ pub(super) fn step(
     }
     let reserved: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2 AND status='active')", params![work.task, work.report], |r| r.get(0))?;
     let authenticated =
-        credentials::authenticate(root, fs::read_to_string(key)?.trim()).as_deref() == Some(actor);
+        credentials::authenticate(root, fs::read_to_string(key)?.trim())?.as_deref() == Some(actor);
     let authority = super::super::authority::find(
         &tx,
         actor,

@@ -74,12 +74,22 @@ pub(in crate::workspace) fn read(root: &Path, actor: &str, id: &str, tool: &str)
             .filter(|g| !g.closed)
             .map(|g| {
                 board.push(format!(
-                    "{} · {} · {} tasks",
+                    "{} · {} · {} tasks{}",
                     g.mission,
                     g.title,
-                    g.work.len()
+                    g.work.len(),
+                    if g.awaiting_outcome {
+                        " · awaiting goal outcome"
+                    } else {
+                        ""
+                    }
                 ));
-                json!({"mission":g.mission,"title":g.title,"repository":g.repository})
+                let mut row =
+                    json!({"mission":g.mission,"title":g.title,"repository":g.repository});
+                if g.awaiting_outcome {
+                    row["awaiting_outcome"] = json!(true);
+                }
+                row
             })
             .collect();
         let recent: Vec<_> = comments

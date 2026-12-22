@@ -34,6 +34,8 @@ mod first;
 mod fold;
 mod headers;
 pub(super) mod identity;
+mod images;
+pub use identity::same_origin;
 mod login;
 mod push;
 use clock::every;
@@ -258,9 +260,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/wiki/{id}/read", put(reading::record))
         .route(
             "/images",
-            post(image_upload).layer(DefaultBodyLimit::max(super::images::LIMIT)),
+            post(images::upload).layer(DefaultBodyLimit::max(super::images::LIMIT)),
         )
-        .route("/images/{id}", get(image_read))
+        .route("/images/{id}", get(images::read))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .layer(middleware::from_fn(response_perf::start))
@@ -299,20 +301,30 @@ async fn authenticate(
     next: Next,
 ) -> Response {
     let bearer = super::credentials::bearer(request.headers());
-    let Some(actor) = bearer.and_then(|token| super::credentials::authenticate(&app.root, token))
-    else {
-        return (
-            StatusCode::UNAUTHORIZED,
-            Json(json!({"error":"Enter a valid workspace access credential to connect."})),
-        )
-            .into_response();
+    let refused =
+        |status: StatusCode, error: &str| (status, Json(json!({"error":error}))).into_response();
+    let known = bearer.map(|token| super::credentials::authenticate(&app.root, token));
+    let actor = match known.transpose().map(Option::flatten) {
+        Ok(Some(actor)) => actor,
+        Ok(None) => {
+            return refused(
+                StatusCode::UNAUTHORIZED,
+                "Enter a valid workspace access credential to connect.",
+            );
+        }
+        Err(error) => {
+            eprintln!("workspace credential unread: {error}");
+            return refused(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The access key could not be checked; try again.",
+            );
+        }
     };
     if !same_origin(&app.origin, request.headers()) {
-        return (
+        return refused(
             StatusCode::FORBIDDEN,
-            Json(json!({"error":"The browser origin must match the configured workspace origin."})),
-        )
-            .into_response();
+            "The browser origin must match the configured workspace origin.",
+        );
     }
     let writes = !request.method().is_safe();
     request.extensions_mut().insert(Actor(actor.clone()));
@@ -324,11 +336,6 @@ async fn authenticate(
         app.views.wrote(&actor);
     }
     response
-}
-
-pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
-    !headers.contains_key("origin")
-        || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
 }
 
 async fn command(
@@ -470,31 +477,4 @@ pub(super) async fn blocking_value<T: Send + 'static>(
 
 pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
     blocking_value(move || action().map(Json)).await
-}
-
-async fn image_upload(
-    State(app): State<Arc<App>>,
-    Extension(actor): Extension<Actor>,
-    bytes: Bytes,
-) -> ApiResult {
-    blocking(move || super::images::upload(&app.root, &actor.0, &bytes)).await
-}
-
-async fn image_read(
-    State(app): State<Arc<App>>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> Response {
-    match tokio::task::spawn_blocking(move || {
-        super::images::read(&app.root, &id).map_err(|e| e.to_string())
-    })
-    .await
-    {
-        Ok(Ok((mime, bytes))) => ([("content-type", mime)], bytes).into_response(),
-        Ok(Err(error)) => (StatusCode::CONFLICT, Json(json!({"error":error}))).into_response(),
-        Err(_) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error":"Image read unavailable"})),
-        )
-            .into_response(),
-    }
 }
