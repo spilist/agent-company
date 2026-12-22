@@ -55,23 +55,65 @@ Nine CPUs, an injected CPU query error and an explicit setting of three kept the
 A failing Rust test and a failing browser test in separate runs each let the other suite finish and stopped before the daemon and successful timing markers.
 The restored fixture reached both markers. The hosted command, targeted runs and native observers keep their previous settings.
 
-## Two Rust launchers
+## Where the time goes
 
-Each launcher sends every file and connection call of its processes through one strace process, so all its test threads wait on a single tracer.
-In one launcher with eight threads, that tracer used about half a CPU for as long as the tests ran.
-The [runner](../../../tools/xtask/rust_parts.rs#local) divides the Rust threads between two launchers and gives each a matching share of every test binary. The thread budget is unchanged.
+Three passing gates on 2026-12-22 took 812, 930 and 879 seconds without lane waits, each in an eleven-CPU lane.
 
-Over the same 150 workspace command tests with eight threads, run in the order one, two, two, one, a single launcher took 389 and 355 seconds and two launchers took 260 and 304.
-The first of these started under the highest load. The later pair, 304 and 355 seconds, ran under similar load.
+| Work | Seconds | Cause |
+| --- | --- | --- |
+| Rust tests | 654 to 739 | The workspace command binary is about 600 of them |
+| Playwright, beside them | 281 to 334 | 328 tests on four workers |
+| Models | 44 to 70 | About 340 CPU seconds for unchanged specifications |
+| Documentation and structure | 31 to 45 | Ran before anything else could start |
+| Reading the installed browser for the reuse marker | 38 to 43 | SHA-256 without optimization, once before the run and twice after |
+| Native daemon and observers | 30 to 35 | Ran after both suites |
 
-Each row below ran the complete suites with seven Rust threads and four browser workers on the shared host, without a reserved lane.
+Replaying three hosted logs gives the process tests about 4,200 thread seconds.
+The 22 longest of about 600 tests hold a third of it, and most of those follow a landing queue.
+Each of its steps waits for the server's [two-second pass](../../../crates/ac-cli/src/workspace/server/clock.rs#landing) and starts several Git processes: one such test started 1,119 processes and threads and made 95,000 traced calls.
+Over 40 tests spread across the suite, half the elapsed time was CPU time, and tracing was 41 percent of that CPU time.
 
-| Arrangement | Rust tests (s) | Playwright (s) | Load average, start to end |
-| --- | ---: | ---: | --- |
-| One launcher | 860 | 344 | 49 to 23 |
-| Two launchers | 742 | 298 | 23 to 44 |
-| Two launchers, earlier run | 897 | 484 | up to 77 |
-| Two, then a third for two ninths of the tests after Playwright | 746 | 391 | 37 to 26 |
+## One launcher for each check
 
-These are single runs, and machine load changes them as much as the arrangement does.
-Playwright leaves four workers unused for several minutes. The third launcher used them but showed no gain over two, so it was not kept.
+Each launcher sends every file and connection call through one strace process, so all tests inside it wait on a single tracer.
+[Local verification](../../../tools/xtask/rust_parts.rs#checks) therefore starts each process test in its own launcher, and each [spec file](../../../tools/xtask/web.rs#spec_checks) in its own launcher with two browser workers.
+Unit tests take milliseconds, so [eight launchers](../../../tools/test-output.rs) share each unit test binary.
+The [checks that took longest last time](../../../tools/xtask/suites.rs#run) start first, and a check without a known time comes before them.
+The times are kept beside the lane locks for every checkout on the machine: in a run without them, two long tests started last and held the lane for its final two minutes.
+Every check runs even after another failed. A failed one prints its whole output.
+The hosted jobs keep their parts.
+
+Local test builds also [optimize the few libraries](../../../tools/test-profile.toml) that take the most time in process tests, which cut the CPU time of the 40 tests by 18 percent.
+It costs about 180 CPU seconds once for each checkout, so the hosted jobs, which compile every library again, do not use it.
+
+The same 328 workspace command tests ran in one eleven-CPU lane, without browser tests beside them, on 2026-12-22 with every change on this page applied only to the last two rows.
+
+| Arrangement | Seconds | Load average, start to end |
+| --- | ---: | --- |
+| Two launchers with seven threads | 651 | 45 to 61 |
+| One launcher for each test, fourteen at once, without known times | 359 | 92 to 45 |
+| The same with known times | 187 | 32 to 72 |
+
+One of the two launchers finished after 488 seconds, so an even split would have taken about 560.
+These are single runs.
+
+## Landing passes in tests
+
+The landing queue tests ask their server for a pass every half second through `AC_LANDING_PASS_MILLIS`.
+The setting can only shorten the interval, and an installed service keeps two seconds.
+A test that proves something did not happen counts passes or polls, so a shorter interval leaves it the same evidence.
+Run beside each other in one lane, the four longest tests took 831 seconds together with the normal pass and 532 with the short one, and the longest fell from 234 to 159.
+Nine shorter tests fell from 208 to 179 seconds with the same CPU time.
+
+## Shares of a lane
+
+The proven rule counts one busy worker for each CPU.
+A process test waits for half its time, so it takes half a worker's place, and an eleven-CPU lane runs fourteen of them beside four browser workers.
+Hosted jobs run four test threads for each CPU.
+Browser tests missed their 10 and 30 second limits when ten browser workers ran at once on a busy machine.
+They keep to the proven four while any other test waits, and [take up to eight](../../../tools/xtask/suites.rs#Queue::next) once only they are left.
+
+## Fixture company folder
+
+Every process test used to map `ac` to this checkout, so each of its servers read all the company documents.
+Fixtures now get a folder with a copy of this checkout's areas. The spec files that read the company's documents [ask for this checkout](../../../web/tests/workspace-fixture.ts).

@@ -81,8 +81,7 @@ impl Workspace {
         server.env("AC_OVERLORD_PAGE", "https://overlord.test");
         let hosted = root.join("repositories.json");
         if !hosted.exists() {
-            let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let home = home.canonicalize().unwrap();
+            let home = super::fixture::checkout_with_areas(root);
             std::fs::write(&hosted, json!({"ac": home}).to_string()).unwrap();
         }
         server.env("AC_REPOSITORIES", &hosted);
@@ -156,6 +155,7 @@ impl Workspace {
                 server.env("AC_LANDING_GITHUB_REPO", "spilist/agent-company");
                 server.env_remove("AC_LANDING_REVIEW_CMD");
                 server.env("SERIAL_FIXTURE", root);
+                server.env("AC_LANDING_PASS_MILLIS", "500");
                 self.arrival_fixture(&mut server);
                 server.env_remove("AC_LANDING_LANES");
                 if !root.join("lanes").exists() {

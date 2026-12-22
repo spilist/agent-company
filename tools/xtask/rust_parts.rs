@@ -1,7 +1,10 @@
 use super::{
-    Command, Result, env, hook, isolation, main_receiver, overlord, phase, run, rust_suite,
+    Command, Result, command, env, hook, isolation, main_receiver, output, overlord, phase, run,
+    rust_suite,
+    suites::{Check, SHARES},
     together,
 };
+use std::path::{Path, PathBuf};
 
 const PARTS: u64 = 3;
 
@@ -18,17 +21,109 @@ fn tests(hosted: bool, parts: &str) -> Result<Command> {
     rust_suite(hosted, &[helper, &format!("--part={parts}")])
 }
 
-fn halves(threads: u64) -> [(String, u64); 2] {
-    let half = threads / 2;
-    [(1, half), (half + 1, threads)]
-        .map(|(first, last)| (format!("{first}-{last}/{threads}"), last - first + 1))
+const UNIT_PARTS: usize = 8;
+
+fn names(binary: &str, ignored: bool) -> Result<Vec<String>> {
+    let mut list = command(binary);
+    list.args(["--list", "--format", "terse"]);
+    if ignored {
+        list.arg("--ignored");
+    }
+    let list = output(&mut list)?;
+    let names = list.lines().filter_map(|line| line.strip_suffix(": test"));
+    Ok(names.map(str::to_owned).collect())
 }
 
-pub fn local(threads: u64) -> Result {
-    let [first, second] = halves(threads).map(|(parts, threads)| {
-        move || run(tests(false, &parts)?.env("RUST_TEST_THREADS", threads.to_string()))
-    });
-    together(first, second)
+struct Built {
+    name: String,
+    dir: PathBuf,
+    binary: String,
+    process: bool,
+}
+
+fn built() -> Result<Vec<Built>> {
+    phase("Landing test fixture build", || {
+        super::tools("build", &["--bin", "landing-fixture"])
+    })?;
+    let mut cargo = super::workspace_tests(false, &[])?;
+    let list = phase("Rust test build", || {
+        output(cargo.args(["--no-run", "--message-format=json-render-diagnostics"]))
+    })?;
+    let mut found = Vec::new();
+    for line in list.lines() {
+        let artifact: serde_json::Value = serde_json::from_str(line)?;
+        let Some(binary) = artifact["executable"].as_str() else {
+            continue;
+        };
+        if artifact["profile"]["test"] != true {
+            continue;
+        }
+        let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+        let manifest = text(&artifact["manifest_path"]).ok_or("No manifest path")?;
+        found.push(Built {
+            name: text(&artifact["target"]["name"]).ok_or("No target name")?,
+            dir: Path::new(&manifest).parent().ok_or("No package")?.into(),
+            binary: binary.into(),
+            process: artifact["target"]["kind"] == serde_json::json!(["test"]),
+        });
+    }
+    if found.is_empty() {
+        return Err("Cargo reported no test binaries".into());
+    }
+    Ok(found)
+}
+
+pub fn checks() -> Result<Vec<Check>> {
+    let helper = env::current_dir()?.join("target/test-output");
+    let helper = helper.to_str().ok_or("Invalid checkout path")?;
+    let mut found = Vec::new();
+    for test in built()? {
+        let mut add = |part: &str, program: &str, args: &[&str]| {
+            found.push(Check {
+                name: format!("{} {part}", test.name),
+                dir: test.dir.clone(),
+                program: program.into(),
+                args: args.iter().map(|arg| arg.to_string()).collect(),
+                workers: 1,
+                browsers: 0,
+                shares: if test.process { 1 } else { SHARES },
+            });
+        };
+        if !test.process {
+            for part in 1..=UNIT_PARTS {
+                let part = format!("--part={part}/{UNIT_PARTS}");
+                add(&part, helper, &[&part, &test.binary]);
+            }
+            continue;
+        }
+        let ignored = names(&test.binary, true)?;
+        for name in names(&test.binary, false)? {
+            if ignored.contains(&name) {
+                eprintln!("ignored {} {name}", test.name);
+            } else {
+                add(&name, &test.binary, &["--exact", &name]);
+            }
+        }
+    }
+    Ok(found)
+}
+
+pub fn local(budget: usize, named: &[&str]) -> Result {
+    let mut all = checks()?;
+    all.extend(super::web::spec_checks()?);
+    if !named.is_empty() {
+        all.retain(|check| named.iter().any(|text| check.name.contains(text)));
+        if all.is_empty() {
+            return Err(format!("No check is named {named:?}").into());
+        }
+    }
+    phase("Rust and browser tests", || super::suites::run(all, budget))?;
+    if !named.is_empty() {
+        return Ok(());
+    }
+    phase("Doc tests", || {
+        run(super::workspace_tests(false, &[])?.arg("--doc"))
+    })
 }
 
 pub fn verify() -> Result {
@@ -63,8 +158,6 @@ pub fn cases() -> Result {
     for bad in ["", "0", "all", &(PARTS + 1).to_string()] {
         assert!(part(bad).is_err(), "{bad}");
     }
-    assert_eq!(halves(7), [("1-3/7".into(), 3), ("4-7/7".into(), 4)]);
-    assert_eq!(halves(12), [("1-6/12".into(), 6), ("7-12/12".into(), 6)]);
     Ok(())
 }
 

@@ -105,7 +105,9 @@ pub(super) fn recover(w: &Workspace, root: &Path, task: &str, merged: &str) {
     wait(root, "held after the last rerun", || {
         notices(w, task, "held").len() == 1
     });
-    assert!(log().contains("failed after 2 reruns"));
+    wait(root, "hold logged", || {
+        log().contains("failed after 2 reruns")
+    });
     let held = notices(w, task, "held").remove(0);
     assert!(held.contains("the reserved checkout"));
     assert!(held.contains("cargo build (exit status 1, a file or directory was missing)"));

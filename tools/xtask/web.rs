@@ -1,4 +1,9 @@
-use super::{Result, ac, cargo, command, env, fs, output, pins::NPM, prepare, run, suite};
+use super::{
+    Result, ac, cargo, command, env, fs, output,
+    pins::NPM,
+    prepare, run, suite,
+    suites::{Check, SHARES},
+};
 use std::{io::Seek, path::Path, sync::OnceLock};
 
 fn own() -> Result {
@@ -116,11 +121,15 @@ pub fn checks() -> Result {
     checks_with(&binary)
 }
 
-pub(super) fn checks_with(binary: &str) -> Result {
+pub(super) fn builds(binary: &str) -> Result {
     super::phase("Web builds", || {
         company_from(binary)?;
         workspace()
-    })?;
+    })
+}
+
+pub(super) fn checks_with(binary: &str) -> Result {
+    builds(binary)?;
     super::phase("Web lint and check", || {
         lint(binary)?;
         // svelte-check --tsgo does not prune outputs of deleted components outside --incremental.
@@ -184,6 +193,65 @@ pub(super) fn cases() -> Result {
         "{hosted:?}"
     );
     Ok(())
+}
+
+fn specs(dir: &Path, found: &mut Vec<String>) -> Result {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            specs(&path, found)?;
+            continue;
+        }
+        let name = path.to_str().ok_or("Invalid spec name")?;
+        let stem = ["ts", "tsx", "js", "jsx"].iter().find_map(|end| {
+            let stem = name.strip_suffix(end)?;
+            let stem = stem.strip_suffix(['m', 'c']).unwrap_or(stem);
+            stem.strip_suffix('.')
+        });
+        if stem.is_some_and(|stem| stem.ends_with(".spec") || stem.ends_with(".test")) {
+            found.push(
+                name.strip_prefix("web/")
+                    .ok_or("Invalid spec folder")?
+                    .into(),
+            );
+        }
+    }
+    found.sort();
+    Ok(())
+}
+
+pub(super) fn spec_checks() -> Result<Vec<Check>> {
+    const WORKERS: usize = 2;
+    let mut all = Vec::new();
+    specs(Path::new("web/tests"), &mut all)?;
+    let scope = super::ci::local_playwright_scope();
+    let chosen: Vec<_> = match scope.as_str() {
+        "none" => Vec::new(),
+        "all" | "" => all.clone(),
+        named => named.split(' ').map(str::to_owned).collect(),
+    };
+    if let Some(unknown) = chosen.iter().find(|spec| !all.contains(spec)) {
+        return Err(format!("Playwright scope names the unknown spec {unknown}").into());
+    }
+    for spec in all.iter().filter(|spec| !chosen.contains(spec)) {
+        eprintln!("skipped {spec}: no changed path can reach it (scope {scope})");
+    }
+    let dir = env::current_dir()?.join("web");
+    let check = |spec: String| Check {
+        name: format!("playwright {spec}"),
+        dir: dir.clone(),
+        program: "node_modules/.bin/playwright".into(),
+        args: vec![
+            "test".into(),
+            format!("{}$", spec.replace('.', r"\.")),
+            format!("--workers={WORKERS}"),
+            format!("{PLAYWRIGHT_OUTPUT}/{}", spec.replace('/', "-")),
+        ],
+        workers: WORKERS,
+        browsers: WORKERS,
+        shares: WORKERS * SHARES,
+    };
+    Ok(chosen.into_iter().map(check).collect())
 }
 
 pub fn playwright(hosted: bool) -> Result {

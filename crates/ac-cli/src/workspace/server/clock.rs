@@ -17,6 +17,21 @@ pub(super) fn every(
     seconds: u64,
     app: Arc<App>,
     work: &'static str,
+    pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
+) {
+    paced(name, Duration::from_secs(seconds), app, work, pass);
+}
+
+fn landing_pace(named: Option<&str>) -> Duration {
+    let millis = named.and_then(|value| value.parse().ok());
+    Duration::from_millis(millis.filter(|n| (100..=2000).contains(n)).unwrap_or(2000))
+}
+
+fn paced(
+    name: &'static str,
+    pace: Duration,
+    app: Arc<App>,
+    work: &'static str,
     mut pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
     named(name, move || {
@@ -44,16 +59,17 @@ pub(super) fn every(
                     }
                 };
             }
-            std::thread::sleep(Duration::from_secs(seconds));
+            std::thread::sleep(pace);
         }
     });
 }
 
 pub(super) fn landing(app: &Arc<App>) {
     let mut last_hold = None;
-    every(
+    let named = std::env::var("AC_LANDING_PASS_MILLIS").ok();
+    paced(
         "landing",
-        2,
+        landing_pace(named.as_deref()),
         app.clone(),
         "integrate reported work",
         move |store| {
@@ -128,4 +144,12 @@ impl App {
         }
         Ok(answer)
     }
+}
+
+#[test]
+fn only_a_named_pace_shortens_the_two_second_landing_pass() {
+    for unchanged in [None, Some(""), Some("99"), Some("2001"), Some("fast")] {
+        assert_eq!(landing_pace(unchanged), Duration::from_secs(2));
+    }
+    assert_eq!(landing_pace(Some("250")), Duration::from_millis(250));
 }
