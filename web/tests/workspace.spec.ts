@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { covers, heldBy, lacking } from '../src/boardScope.ts';
 import { mergeScreen, screenHeaders, workspaceAccessKey, type Workspace } from '../src/workspace.ts';
 import { join } from 'node:path';
+import { stood } from './comment-fixture.ts';
 import { Fixture, wake } from './workspace-fixture.ts';
 
 test('ordinary text and images become distinct post-its, source-linked work and several stable whiteboards', async ({ page }, info) => {
@@ -117,7 +118,7 @@ test('bound inline choices remain current across new input between display and a
     await page.reload();
     await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('A more precise written answer.');
     await page.route('**/api/commands', async route => { await f.apply('commander', { operation: 'comment', thread, body: 'A new constraint arrived after the choice was displayed.' }); await route.continue(); }, { times: 1 });
-    await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
+    await (await stood(pane.getByRole('button', { name: 'Installation only', exact: true }))).click();
     await expect(page.getByText('Response recorded · this question is closed.')).toBeVisible();
     expect((await f.state()).questions[0].answer).toBeTruthy();
     expect((await f.state()).comments.at(-1)!.actor).toBe('commander');

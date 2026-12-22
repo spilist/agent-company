@@ -99,7 +99,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const full = touch.locator(`[data-decision-target="${three}"]`);
     await expect(full.getByRole('button', { name: LONG })).toBeVisible();
     expect(await overflow(touch)).toBe(0);
-    await full.getByRole('button', { name: 'Keep the last three', exact: true }).tap();
+    await (await stood(full.getByRole('button', { name: 'Keep the last three', exact: true }))).tap();
     await expect(log).toHaveCount(0);
     await touch.getByRole('button', { name: 'Close conversation', exact: true }).tap();
     await expect(cards(page).filter({ hasText: 'Keep the installer log after a successful run?' })).toHaveCount(0);
@@ -964,7 +964,7 @@ test.describe('answering where the grounds are open', () => {
     await choice(page, question, '내일 켠다').focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => sent).toEqual([question]);
-    expect((await f.state()).comments.at(-1)!.body).toBe('내일 켠다');
+    await expect(page.getByRole('status').filter({ hasText: 'Answer recorded: “내일 켠다”' })).toBeVisible();
   });
 
   test('nothing covers the choices of long grounds at any place of the page', async ({ page, workspace: f }) => {

@@ -453,11 +453,11 @@ test('a choice shows the written answer it carries before it is sent', async ({ 
     await answer.fill('Forgotten words');
     await pane(page).getByRole('button', { name: 'Write a message', exact: true }).click();
     await expect(answer).toHaveCount(0);
-    await later.click();
+    await (await stood(later)).click();
     await expect(answer).toHaveValue('Forgotten words');
     await expect(pane(page).getByText('What you wrote here goes with your choice.')).toBeVisible();
     expect(await state()).toBe('yours');
-    await later.click();
+    await (await stood(later)).click();
     await expect.poll(state).toBe('answered');
     expect((await f.state()).comments.at(-1)!.body).toBe('Later\n\nForgotten words');
   } finally { await f.close(); }
@@ -529,9 +529,9 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await shot(page, info, `w${width}-choice-waits-for-image`);
       arrive();
       await expect(later).toBeEnabled();
-      await later.click();
+      await (await stood(later)).click();
       await expect(pane(page).locator('[data-decision-composer] .thumb img')).toBeVisible();
-      await later.click();
+      await (await stood(later)).click();
       await expect.poll(async () => (await f.state()).questions.find(q => q.thread === thread)?.state).toBe('answered');
       expect((await f.state()).comments.at(-1)).toMatchObject({ body: 'Later', images: [expect.anything()] });
     } finally { arrive(); await page.unrouteAll({ behavior: 'wait' }); await f.close(); }

@@ -12,7 +12,8 @@
   const answers = answerTarget();
   let problem = $state(''), looked = $state(0);
   const id = $derived(question.id), choices = new SteadyChoices(() => id);
-  $effect(() => { void id; void disabled; void answers?.settling; choices.restart(); });
+  $effect(() => { void id; void disabled; choices.restart(); });
+  $effect(() => { if (answers?.settling) choices.restart(); });
   let card: HTMLElement;
   let options = $state<HTMLElement>();
   let pinned = $state(false);

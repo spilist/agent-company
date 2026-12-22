@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { stood } from './comment-fixture.ts';
 import { Fixture, nextPoll, pauseClock, recordState, wake } from './workspace-fixture.ts';
 
 test('search finds an earlier message and still finds boards', async ({ page }) => {
@@ -100,7 +101,7 @@ for (const viewport of sizes) {
       const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
       await cards.first().getByRole('link', { name: 'Open decision', exact: true }).click();
       if (phone) await cards.first().getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).click();
-      await pane.getByRole('button', { name: 'Keep the first', exact: true }).click();
+      await (await stood(pane.getByRole('button', { name: 'Keep the first', exact: true }))).click();
       const send = pane.getByRole('button', { name: 'Answer', exact: true });
       if (await send.isVisible()) await send.click();
       await expect.poll(async () => (await f.state()).decisions?.length).toBe(0);

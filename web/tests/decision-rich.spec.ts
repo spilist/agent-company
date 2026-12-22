@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { stood } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 test('a decision reads its grounds large, takes a choice with an opinion or an opinion alone', async ({ browser }, info) => {
@@ -35,7 +36,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
 
     // A choice and an opinion travel together.
     await pane.getByLabel('Your answer', { exact: true }).fill('After the backup is ready.');
-    await card.getByRole('button', { name: 'Move now', exact: true }).tap();
+    await (await stood(card.getByRole('button', { name: 'Move now', exact: true }))).tap();
     await expect(card.getByText('Response recorded')).toBeVisible();
     const answered = await f.state();
     const answerId = answered.questions.find(q => q.id === question)!.answer!;
