@@ -1,5 +1,6 @@
 use super::*;
-use std::{os::unix::fs::PermissionsExt, process::Command};
+use std::process::Command;
+use time::format_description::well_known::Rfc3339;
 
 const HELD: usize = 8;
 
@@ -59,13 +60,8 @@ fn a_member_with_many_finished_conversations_starts_before_it_hands_most_of_them
         }
         let bin = root.join("bin");
         fs::create_dir(&bin).unwrap();
-        let (cli, began) = (bin.join("claude"), root.join("began"));
-        let script = format!(
-            "#!/bin/sh\ndate -u +%Y-%m-%dT%H:%M:%S.%3NZ > '{}'\n",
-            began.display()
-        );
-        fs::write(&cli, script).unwrap();
-        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/true", bin.join("claude")).unwrap();
+        let began = root.join("wake-state/cron-cursor");
         let wake = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["worker", "cron"])
             .arg(root.join("wake-state"))
@@ -86,10 +82,11 @@ fn a_member_with_many_finished_conversations_starts_before_it_hands_most_of_them
         assert_eq!(returned.len(), HELD, "{result}");
         if ready {
             assert_eq!(result["act"], "ran", "{result}");
-            let began = fs::read_to_string(&began).unwrap();
+            let began = fs::metadata(&began).unwrap().modified().unwrap();
+            let began = time::OffsetDateTime::from(began);
             let before = returned
                 .iter()
-                .filter(|at| at.as_str() < began.trim())
+                .filter(|at| time::OffsetDateTime::parse(at, &Rfc3339).unwrap() < began)
                 .count();
             assert_eq!(before, 5, "{returned:?} {began}");
         } else {
