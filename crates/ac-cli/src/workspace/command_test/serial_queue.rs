@@ -6,6 +6,8 @@ use std::fs;
 
 #[path = "serial_queue/helpers.rs"]
 mod helpers;
+#[path = "serial_queue/install_failure.rs"]
+mod install_failure;
 #[path = "serial_queue/retired.rs"]
 mod retired;
 use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
@@ -23,6 +25,8 @@ fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
 #[path = "serial_queue/review_wait.rs"]
 mod review_wait;
 use review_wait::setup;
+#[path = "serial_queue/lanes.rs"]
+mod lanes;
 
 fn exercise_queue(close_first: bool) {
     let (mut w, reports) = setup(&[
@@ -230,7 +234,7 @@ fn exercise_queue(close_first: bool) {
             save(
                 "ci",
                 json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
+            "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
             )
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.
@@ -317,7 +321,14 @@ fn exercise_queue(close_first: bool) {
         if clock.is_some() {
             save("inline", json!([{"id":42}]));
         }
+        let failing = turn == 2 && !close_first;
+        if failing {
+            install_failure::arm(&w);
+        }
         green(&merged);
+        if failing {
+            install_failure::recover(&w, &root, task, &merged);
+        }
         if let Some(path) = clock {
             twice(&root, "inline-reads");
             assert!(!path.exists());

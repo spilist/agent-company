@@ -1,7 +1,7 @@
 use super::generated::{Receiver, Refusal};
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub struct Message {
     pub id: String,
     pub digest: String,
@@ -10,7 +10,7 @@ pub struct Message {
     pub corrects: Option<u64>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Delivery {
     pub id: String,
     pub session: String,

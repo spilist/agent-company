@@ -40,6 +40,7 @@ mod repo_files;
 mod sidebar;
 mod state;
 mod terminal;
+mod views;
 
 pub(super) struct App {
     pub(super) root: PathBuf,
@@ -56,6 +57,7 @@ pub(super) struct App {
     push_lock: Arc<std::sync::Mutex<()>>,
     push_generation: std::sync::atomic::AtomicU64,
     direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
+    views: views::Views,
 }
 
 #[derive(Clone)]
@@ -122,9 +124,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_lock: Arc::new(std::sync::Mutex::new(())),
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
+        views: Default::default(),
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
+        "schedules",
         1,
         state.clone(),
         "settle occurrences and run due schedules",
@@ -138,6 +142,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     every(
+        "retros",
         5,
         state.clone(),
         "write daily retros and watch linked issue comments",
@@ -159,6 +164,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .and_then(|value| value.parse().ok())
         .unwrap_or(5);
     every(
+        "logins",
         login_seconds,
         state.clone(),
         "resolve login decisions",
@@ -166,7 +172,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     );
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
-        std::thread::spawn(move || {
+        clock::named("panes", move || {
             loop {
                 app.watch.observe(&base);
                 std::thread::sleep(Duration::from_secs(2));
@@ -176,6 +182,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let perf_endpoint = local.clone();
     let mut idle_series = None;
     every(
+        "installations",
         2,
         state.clone(),
         "deliver installation evidence",
@@ -188,10 +195,15 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     clock::delivery(&state, overlord, local.clone());
     push::start(state.clone());
     let resume_endpoint = local.clone();
-    every(2, state.clone(), "resume waiting workers", move |store| {
-        super::worker::resume::configured(store, &resume_endpoint)
-    });
     every(
+        "resume",
+        2,
+        state.clone(),
+        "resume waiting workers",
+        move |store| super::worker::resume::configured(store, &resume_endpoint),
+    );
+    every(
+        "tailscale",
         2,
         state.clone(),
         "apply approved Tailscale access rules",
@@ -199,11 +211,13 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     );
     clock::landing(&state);
     every(
+        "seat",
         2,
         state.clone(),
         "start workers for fresh work",
         move |store| super::worker::seat::configured(store, &local),
     );
+    let (kept, opened) = (state.clone(), state.clone());
     let api = Router::new()
         .route(
             "/state",
@@ -245,13 +259,17 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
         .with_state(state);
-    let files = ServeDir::new(assets).fallback(get(move |headers| page(index.clone(), headers)));
+    let files = ServeDir::new(assets).fallback(get(move |fields| {
+        headers::page(opened.clone(), index.clone(), fields)
+    }));
     let app = Router::new()
         .nest("/agent-company/api", api)
         .nest_service("/agent-company", Compression::new(files))
         .layer(middleware::from_fn_with_state(policy, headers::apply));
     runtime.block_on(async {
         println!("Workspace listening on {address} at /agent-company; browser origin {origin}");
+        tokio::spawn(views::follow(kept.clone()));
+        tokio::spawn(views::keep_open(kept));
         axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -285,24 +303,21 @@ async fn authenticate(
         )
             .into_response();
     }
-    request.extensions_mut().insert(Actor(actor));
-    next.run(request).await
+    let writes = !request.method().is_safe();
+    request.extensions_mut().insert(Actor(actor.clone()));
+    if writes {
+        app.views.writing(&actor);
+    }
+    let response = next.run(request).await;
+    if writes {
+        app.views.wrote(&actor);
+    }
+    response
 }
 
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
     !headers.contains_key("origin")
         || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
-}
-
-async fn page(index: Vec<u8>, headers: axum::http::HeaderMap) -> Response {
-    let accept = headers
-        .get("accept")
-        .and_then(|accept| accept.to_str().ok());
-    if accept.is_some_and(|accept| accept.contains("text/html")) {
-        axum::response::Html(index).into_response()
-    } else {
-        StatusCode::NOT_FOUND.into_response()
-    }
 }
 
 async fn command(
@@ -331,7 +346,7 @@ async fn command(
     .await
 }
 
-fn refresh_markers(root: &Path, endpoint: &str, scope: Mark<'_>) -> Result<()> {
+fn refresh_markers(root: &Path, endpoint: &str, scope: Mark) -> Result<()> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let (_, marked) = super::delivery::mark(&db, root, endpoint, scope)?;
     if super::lifecycle::main_session(&db)?.is_some() && !marked {
@@ -407,25 +422,30 @@ async fn source_observation(
     }).await
 }
 
-pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
-    tokio::task::spawn_blocking(move || {
-        action().map(Json).map_err(|e| {
-            (
-                if e.is::<store::ReceiptUncertain>()
-                    || matches!(
-                        e.downcast_ref::<rusqlite::Error>()
-                            .and_then(rusqlite::Error::sqlite_error_code),
-                        Some(
-                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-                        )
-                    )
-                {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    StatusCode::CONFLICT
-                },
-                Json(json!({"error":e.to_string()})),
+pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Value) {
+    (
+        if e.is::<store::ReceiptUncertain>()
+            || matches!(
+                e.downcast_ref::<rusqlite::Error>()
+                    .and_then(rusqlite::Error::sqlite_error_code),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
             )
+        {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::CONFLICT
+        },
+        json!({"error":e.to_string()}),
+    )
+}
+
+pub(super) async fn blocking_value<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T> + Send + 'static,
+) -> std::result::Result<T, (StatusCode, Json<Value>)> {
+    tokio::task::spawn_blocking(move || {
+        action().map_err(|e| {
+            let (status, body) = failure(e.as_ref());
+            (status, Json(body))
         })
     })
     .await
@@ -435,6 +455,10 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
             Json(json!({"error":e.to_string()})),
         )
     })?
+}
+
+pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
+    blocking_value(move || action().map(Json)).await
 }
 
 async fn image_upload(

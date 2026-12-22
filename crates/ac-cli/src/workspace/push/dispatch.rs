@@ -59,7 +59,8 @@ fn setup(db: &Connection) -> Result<()> {
 fn fanout(db: &Connection, targets: &[(String, devices::Device)]) -> Result<()> {
     db.execute("DELETE FROM workspace_push_delivery WHERE event NOT IN (SELECT sequence FROM workspace_push_outbox)", [])?;
     db.execute("DELETE FROM workspace_push_fanout WHERE event NOT IN (SELECT sequence FROM workspace_push_outbox)", [])?;
-    db.execute("UPDATE workspace_push_metrics SET uncertain_expired=uncertain_expired+(SELECT COUNT(*) FROM workspace_push_delivery WHERE uncertain=1 AND event IN (SELECT sequence FROM workspace_push_outbox WHERE unixepoch(recorded_at) < unixepoch('now') - 86400)) WHERE id=1", [])?;
+    db.execute("WITH expired(n) AS (SELECT COUNT(*) FROM workspace_push_delivery WHERE uncertain=1 AND event IN (SELECT sequence FROM workspace_push_outbox WHERE unixepoch(recorded_at) < unixepoch('now') - 86400))
+        UPDATE workspace_push_metrics SET uncertain_expired=uncertain_expired+(SELECT n FROM expired) WHERE id=1 AND (SELECT n FROM expired)>0", [])?;
     db.execute("DELETE FROM workspace_push_delivery WHERE event IN (SELECT sequence FROM workspace_push_outbox WHERE unixepoch(recorded_at) < unixepoch('now') - 86400)", [])?;
     db.execute("DELETE FROM workspace_push_fanout WHERE event IN (SELECT sequence FROM workspace_push_outbox WHERE unixepoch(recorded_at) < unixepoch('now') - 86400)", [])?;
     db.execute(
@@ -190,6 +191,7 @@ pub(in crate::workspace) fn tick(
     overlord: Option<&str>,
     direct: &Direct,
     lock: &Mutex<()>,
+    announce: impl FnOnce(),
 ) -> Result<Duration> {
     let _guard = lock.lock().map_err(|_| "Push dispatch lock poisoned")?;
     let targets = devices::all(root)?;
@@ -229,6 +231,7 @@ pub(in crate::workspace) fn tick(
         .collect::<String>();
     let payload = json!({"title":"Agent Company", "body":text, "url":format!("{}{path}",origin.trim_end_matches('/')), "tag":format!("ac-{tag}")});
     let endpoint = device.endpoint.as_deref().unwrap_or_default();
+    announce();
     // Persist before sending: if this process dies or the response is ambiguous, another
     // route must not resend the same event and ring the same device twice.
     db.execute(

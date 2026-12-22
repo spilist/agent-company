@@ -54,6 +54,37 @@ pub(super) fn failure(recorded: Recorded<'_>, facts: &Value) -> (generated::Fail
     (generated::failure(failed, pending, spent), why.into())
 }
 
+fn unseen(recorded: Recorded<'_>, ended: &Value) -> bool {
+    let Some((Some(row), age)) = recorded else {
+        return false;
+    };
+    let (id, asked) = row.split_once(':').unwrap_or((row, "0"));
+    generated::rerun_asked(true, ended["run_id"] == id)
+        && ended["run_attempt"]
+            .as_u64()
+            .is_some_and(|seen| generated::rerun_waits(seen, asked.parse().unwrap_or(0), age))
+}
+
+pub(super) fn owned(recorded: Recorded<'_>, work: &Work, facts: Value) -> Value {
+    if !unseen(recorded, &facts["ended"]) {
+        return facts;
+    }
+    serde_json::json!({"flight":true,"hold_reason":format!(
+        "Queue report {} waits for its requested rerun before yielding", work.report)})
+}
+
+pub(super) fn withdrawn(db: &Connection, work: &Work, ended: &Value) -> Result<bool> {
+    let row: Option<(Option<String>, i64)> = db
+        .query_row(
+            "SELECT run, max(unixepoch('now') - coalesce(asked, 0), 0) FROM landing_rerun
+             WHERE task=?1 AND report=?2",
+            params![work.task, work.report],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(row.is_some_and(|(run, age)| unseen(Some((run.as_deref(), age.unsigned_abs())), ended)))
+}
+
 pub(super) fn request(run_id: &str) -> Result<()> {
     GitHub {
         repository: REPO,
