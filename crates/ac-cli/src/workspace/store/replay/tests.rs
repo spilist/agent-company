@@ -64,7 +64,8 @@ fn a_question_retry_replays_only_when_what_it_read_changed() {
         assert_eq!(replays(&absent, &stored), read, "adding {field}");
         let mut null = stored.clone();
         null["command"][field] = Value::Null;
-        assert_eq!(replays(&absent, &null), read, "null against absent {field}");
+        assert!(replays(&absent, &null), "null against absent {field}");
+        assert!(replays(&null, &absent), "absent against null {field}");
         let mut empty = stored.clone();
         empty["command"][field] = json!([]);
         assert_eq!(replays(&stored, &empty), read, "emptying {field}");
@@ -87,10 +88,8 @@ fn a_question_retry_replays_only_when_what_it_read_changed() {
     }
 }
 
-/// Any other operation replays only its identical bytes, as before, and an unreadable stored
-/// row is a different request.
 #[test]
-fn other_requests_and_unreadable_rows_replay_only_identical_bytes() {
+fn other_requests_replay_only_the_same_fields_and_unreadable_rows_never_do() {
     let proposal = json!({"key":"k","actor":"worker-a","command":{"operation":"propose","basis":{"context_revision":1}}});
     let text = proposal.to_string();
     assert!(same(&text, &text));
@@ -98,10 +97,34 @@ fn other_requests_and_unreadable_rows_replay_only_identical_bytes() {
     moved["command"]["basis"]["context_revision"] = json!(2);
     assert!(!same(&text, &moved.to_string()));
     let reordered = r#"{"command":{"basis":{"context_revision":1},"operation":"propose"},"actor":"worker-a","key":"k"}"#;
-    assert!(!same(&text, reordered));
+    assert!(same(&text, reordered));
     let mut asked = question();
     assert!(!same(&text, &asked.to_string()));
     asked["command"]["operation"] = json!("propose");
     assert!(!same(&question().to_string(), &asked.to_string()));
     assert!(!same("not a request", &question().to_string()));
+}
+
+#[test]
+fn an_amendment_stored_before_or_after_a_field_was_added_still_replays() {
+    let amend = |digest: Option<Value>| {
+        let mut request = json!({"key":"k","actor":"commander","command":{"operation":"amend","thread":"t","comment":"c","body":"Fixed"}});
+        if let Some(digest) = digest {
+            request["command"]["expected_digest"] = digest;
+        }
+        request
+    };
+    let typed: Request = serde_json::from_value(amend(None)).unwrap();
+    let encoded = serde_json::to_value(&typed).unwrap();
+    assert_eq!(
+        encoded["command"].get("expected_digest"),
+        Some(&Value::Null)
+    );
+    assert!(replays(&amend(None), &encoded), "stored before the field");
+    assert!(replays(&encoded, &amend(None)), "sent by an older client");
+    let named = amend(Some(json!("d")));
+    assert!(!replays(&encoded, &named) && !replays(&named, &encoded));
+    let mut other = encoded.clone();
+    other["command"]["body"] = json!("Changed");
+    assert!(!replays(&amend(None), &other));
 }

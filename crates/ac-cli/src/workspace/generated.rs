@@ -517,7 +517,8 @@ pub fn historical_source(count: bool, last: bool, digest: bool, edited: bool) ->
     }
 }
 
-/// A key whose stored bytes differ from the new request replays only a question, when both are
+/// A key whose stored bytes differ from the new request replays when no field differs, as when a
+/// field added later is null now and was absent then. Otherwise it replays only when both are
 /// questions, from the same request-level fields such as the actor the credential proved, and when
 /// the only command fields that differ (`command`) are what the ask read: the basis and the stale
 /// question it chose to replace, which a retry after an answer or a new message reads again. The
@@ -525,7 +526,7 @@ pub fn historical_source(count: bool, last: bool, digest: bool, edited: bool) ->
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn replays(question: bool, request: &[String], command: &[String]) -> bool {
-    (question && request.is_empty()) && command.iter().all(|field| ((*field == *(&"basis".to_owned())) || (*field == *(&"supersedes".to_owned()))))
+    request.is_empty() && (command.is_empty() || (question && command.iter().all(|field| ((*field == *(&"basis".to_owned())) || (*field == *(&"supersedes".to_owned()))))))
 }
 
 /// Where the proxy says a forwarded request began: on this machine, on another, or without one

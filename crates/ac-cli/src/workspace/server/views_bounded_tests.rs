@@ -34,8 +34,9 @@ fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read
         );
         assert_eq!(slow.started.load(Ordering::SeqCst), 1);
         let failing = Arc::new(Source {
+            name: "a view".into(),
             revision: Box::new(|| Some(1)),
-            build: Box::new(|| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
+            build: Box::new(|_| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
         });
         let (status, body) = views
             .read("failing", Some(1), failing, Wait::Bounded)
@@ -58,7 +59,7 @@ fn an_answer_older_than_the_journal_is_marked_stale() {
         ));
         let quick = gated(&store, false);
         let (_, stale) = views
-            .read("k", Some(1), quick.source.clone(), Wait::Bounded)
+            .read("k", Some(1), quick.source.clone(), Wait::Held)
             .await
             .unwrap();
         assert!(!stale);
@@ -109,5 +110,73 @@ fn a_fresh_read_waits_for_its_change_where_another_read_takes_the_held_answer() 
         let (answer, stale) = fresh.await.unwrap().unwrap();
         assert_eq!((state(&answer), stale), (2, false));
         assert_eq!(look.started.load(Ordering::SeqCst), 2);
+    });
+}
+
+fn tagged(state: &Arc<AtomicI64>) -> (Arc<Source>, Arc<AtomicUsize>) {
+    let (state, made) = (state.clone(), Arc::new(AtomicUsize::new(0)));
+    let count = made.clone();
+    let source = Arc::new(Source {
+        name: "a view".into(),
+        revision: Box::new(|| None),
+        build: Box::new(move |held| {
+            let now = state.load(Ordering::SeqCst);
+            if now < 0 {
+                return Err((StatusCode::CONFLICT, json!({"error": "damaged"})));
+            }
+            let ready = answer(now, 0);
+            if held == Some(ready.tag.as_str()) {
+                return Ok(None);
+            }
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(ready))
+        }),
+    });
+    (source, made)
+}
+
+#[test]
+fn an_unchanged_view_is_renewed_without_another_build_until_it_is_ten_minutes_old() {
+    runtime().block_on(async {
+        let outside = Arc::new(AtomicI64::new(1));
+        let (source, made) = tagged(&outside);
+        let views = views(Duration::ZERO, MAX_STALE);
+        let read = || views.read("k", None, source.clone(), Wait::Fresh);
+        for _ in 0..20 {
+            assert_eq!(state(&read().await.unwrap()), 1);
+        }
+        assert_eq!(made.load(Ordering::SeqCst), 1);
+        outside.store(2, Ordering::SeqCst);
+        assert_eq!(state(&read().await.unwrap()), 2);
+        assert_eq!(made.load(Ordering::SeqCst), 2);
+        lock(&views.0)
+            .get_mut("k")
+            .unwrap()
+            .held
+            .as_mut()
+            .unwrap()
+            .made -= MAX_STALE;
+        assert_eq!(state(&read().await.unwrap()), 2);
+        assert_eq!(made.load(Ordering::SeqCst), 3, "clock text is made again");
+    });
+}
+
+#[test]
+fn a_rebuild_that_keeps_failing_is_said_once_and_its_recovery_too() {
+    runtime().block_on(async {
+        let outside = Arc::new(AtomicI64::new(1));
+        let (source, _) = tagged(&outside);
+        let views = views(Duration::from_secs(5), MAX_STALE);
+        let read = |patience| views.read("k", None, source.clone(), patience);
+        let said = || lock(&views.0).get("k").unwrap().complained.clone();
+        read(Wait::Held).await.unwrap();
+        assert_eq!(said(), None);
+        outside.store(-1, Ordering::SeqCst);
+        assert!(read(Wait::Held).await.unwrap().1);
+        assert_eq!(said().as_deref(), Some("\"damaged\""));
+        assert!(read(Wait::Fresh).await.is_err());
+        outside.store(1, Ordering::SeqCst);
+        read(Wait::Fresh).await.unwrap();
+        assert_eq!(said(), None);
     });
 }

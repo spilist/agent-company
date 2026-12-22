@@ -31,14 +31,15 @@ fn gated_sized(store: &Arc<AtomicI64>, gate: bool, size: usize) -> Gated {
     let (wait, started) = (Mutex::new(wait), Arc::new(AtomicUsize::new(0)));
     let (revision, builder, count) = (store.clone(), store.clone(), started.clone());
     let source = Arc::new(Source {
+        name: "a view".into(),
         revision: Box::new(move || Some(revision.load(Ordering::SeqCst))),
-        build: Box::new(move || {
+        build: Box::new(move |_| {
             let state = builder.load(Ordering::SeqCst);
             count.fetch_add(1, Ordering::SeqCst);
             if gate {
                 wait.lock().unwrap().recv().unwrap();
             }
-            Ok(answer(state, size))
+            Ok(Some(answer(state, size)))
         }),
     });
     Gated {
@@ -257,8 +258,9 @@ fn a_slow_build_serves_the_held_answer_and_a_failed_cold_build_is_reported() {
         assert_eq!(state(&next), 2);
 
         let failing = Arc::new(Source {
+            name: "a view".into(),
             revision: Box::new(|| Some(1)),
-            build: Box::new(|| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
+            build: Box::new(|_| Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})))),
         });
         let error = views
             .read("cold", Some(1), failing, Wait::Held)

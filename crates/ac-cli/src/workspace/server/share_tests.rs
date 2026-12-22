@@ -203,8 +203,8 @@ fn a_reader_without_gzip_gets_the_same_json() {
         headers.insert("accept-encoding", value.parse().unwrap());
         headers
     };
-    assert!(views::accepts_gzip(&headers("br, GZIP;q=0.5")));
-    assert!(!views::accepts_gzip(&headers("gzip;q=0, zstd")));
+    assert!(reply::accepts_gzip(&headers("br, GZIP;q=0.5")));
+    assert!(!reply::accepts_gzip(&headers("gzip;q=0, zstd")));
     run(async {
         let share = Share::with_turns(1, 1);
         let reply = |accept| {

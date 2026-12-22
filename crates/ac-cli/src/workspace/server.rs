@@ -38,6 +38,7 @@ mod login;
 mod push;
 use clock::every;
 mod reading;
+mod reply;
 mod repo_files;
 mod share;
 mod sidebar;

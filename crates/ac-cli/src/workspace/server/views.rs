@@ -1,5 +1,5 @@
-use super::state::{Prepared, ScreenHeaders, Selection, Source as From, VARY, build};
-use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
+use super::state::{Prepared, ScreenHeaders, Selection, Source as From, build};
+use super::{Actor, App, Arc, Json, StatusCode, Value, json};
 use axum::body::Bytes;
 use std::{
     collections::HashMap,
@@ -61,12 +61,17 @@ impl Ready {
 }
 
 struct Source {
+    name: String,
     revision: Box<dyn Fn() -> Option<i64> + Send + Sync>,
-    build: Box<dyn Fn() -> Result<Ready, Failure> + Send + Sync>,
+    build: Box<Build>,
 }
+
+type Build = dyn Fn(Option<&str>) -> Built + Send + Sync;
+type Built = Result<Option<Ready>, Failure>;
 
 struct Held {
     revision: Option<i64>,
+    made: Instant,
     at: Instant,
     answer: Arc<Ready>,
     covers: u64,
@@ -83,6 +88,7 @@ struct Slot {
     requested: u64,
     finished: u64,
     failure: Option<(u64, Failure)>,
+    complained: Option<String>,
     waiters: usize,
     used: Instant,
     done: tokio::sync::watch::Sender<u64>,
@@ -96,6 +102,7 @@ impl Slot {
             requested: 0,
             finished: 0,
             failure: None,
+            complained: None,
             waiters: 0,
             used: Instant::now(),
             done: tokio::sync::watch::channel(0).0,
@@ -111,6 +118,44 @@ impl Slot {
                 json!({"error": "the view build ended without an answer"}),
             )),
         }
+    }
+
+    fn finish(&mut self, name: &str, covers: u64, revision: Option<i64>, built: Built) {
+        let now = Instant::now();
+        let failure = match (built, &mut self.held) {
+            (Ok(Some(ready)), held) => {
+                *held = Some(Held {
+                    revision,
+                    made: now,
+                    at: now,
+                    answer: Arc::new(ready),
+                    covers,
+                });
+                None
+            }
+            (Ok(None), Some(held)) => {
+                (held.revision, held.at, held.covers) = (revision, now, covers);
+                None
+            }
+            (Ok(None), None) => Some((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": "no held answer to renew"}),
+            )),
+            (Err(failure), _) => Some(failure),
+        };
+        let error = failure.as_ref().map(|(_, body)| body["error"].to_string());
+        if error != self.complained {
+            match &error {
+                Some(error) => eprintln!(
+                    "Agent Company could not rebuild {name}: {error}. Readers get the last answer for up to ten minutes, then this error."
+                ),
+                None => eprintln!("Agent Company rebuilt {name} again."),
+            }
+            self.complained = error;
+        }
+        self.failure = failure.map(|failure| (covers, failure));
+        self.finished = covers;
+        self.flight = None;
     }
 
     fn idle(&self) -> bool {
@@ -193,13 +238,18 @@ fn run(
     mut revision: Option<i64>,
 ) {
     loop {
-        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (source.build)()))
-            .unwrap_or_else(|_| {
-                Err((
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"error": "the view build panicked"}),
-                ))
-            });
+        let held = lock(inner)
+            .get(key)
+            .and_then(|slot| slot.held.as_ref())
+            .filter(|held| held.made.elapsed() < inner.expiry)
+            .map(|held| held.answer.tag.clone());
+        let build = std::panic::AssertUnwindSafe(|| (source.build)(held.as_deref()));
+        let built = std::panic::catch_unwind(build).unwrap_or_else(|_| {
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"error": "the view build panicked"}),
+            ))
+        });
         let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (source.revision)()))
             .ok()
             .flatten();
@@ -207,20 +257,7 @@ fn run(
         let Some(slot) = slots.get_mut(key) else {
             return;
         };
-        match built {
-            Ok(ready) => {
-                slot.held = Some(Held {
-                    revision,
-                    at: Instant::now(),
-                    answer: Arc::new(ready),
-                    covers,
-                });
-                slot.failure = None;
-            }
-            Err(failure) => slot.failure = Some((covers, failure)),
-        }
-        slot.finished = covers;
-        slot.flight = None;
+        slot.finish(&source.name, covers, revision, built);
         let more = slot.requested > covers;
         if more {
             covers = slot.requested;
@@ -362,16 +399,16 @@ pub(super) fn ready(
     kind: &str,
     screen: &ScreenHeaders,
     from: From<'_>,
-) -> crate::workspace::Result<Ready> {
+) -> crate::workspace::Result<Option<Ready>> {
     let (fast, small) = (flate2::Compression::fast(), flate2::Compression::default());
     let (tag, raw, level) = match build(app, actor, selection, kind, None, screen, from)? {
         Prepared::Json { tag, value } => (tag, serde_json::to_vec(&value)?, small),
         Prepared::Bytes { tag, body } => (tag, body, fast),
-        Prepared::NotModified { .. } => {
-            return Err("a view built without a tag answered 304".into());
-        }
+        Prepared::NotModified { .. } => return Ok(None),
     };
-    Ready::new(tag, raw, level).map_err(|(_, body)| body.to_string().into())
+    Ready::new(tag, raw, level)
+        .map(Some)
+        .map_err(|(_, body)| body.to_string().into())
 }
 
 pub(super) async fn read(
@@ -389,9 +426,11 @@ pub(super) async fn read(
         let (app, actor, selection) = (app.clone(), actor.clone(), selection.clone());
         let revision = app.clone();
         Arc::new(Source {
+            name: format!("the {kind} view of {}", actor.0),
             revision: Box::new(move || revision.revision()),
-            build: Box::new(move || {
-                ready(&app, &actor, &selection, kind, &screen, From::Store)
+            build: Box::new(move |held| {
+                let from = held.map_or(From::Store, From::Unless);
+                ready(&app, &actor, &selection, kind, &screen, from)
                     .map_err(|e| super::failure(e.as_ref()))
             }),
         })
@@ -405,70 +444,3 @@ pub(super) async fn read(
 #[cfg(test)]
 #[path = "views_tests.rs"]
 mod tests;
-
-pub(super) fn accepts_gzip(headers: &axum::http::HeaderMap) -> bool {
-    headers
-        .get_all("accept-encoding")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .any(|coding| {
-            let mut parts = coding.split(';');
-            parts
-                .next()
-                .is_some_and(|name| name.trim().eq_ignore_ascii_case("gzip"))
-                && parts.all(|param| {
-                    param
-                        .trim()
-                        .strip_prefix("q=")
-                        .and_then(|q| q.trim().parse::<f32>().ok())
-                        .is_none_or(|q| q > 0.0)
-                })
-        })
-}
-
-pub(super) fn respond(
-    ready: &Ready,
-    known: Option<&axum::http::HeaderValue>,
-    headers: &axum::http::HeaderMap,
-) -> Response {
-    let vary = format!("{VARY}, Accept-Encoding");
-    if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&ready.tag))) {
-        return (
-            StatusCode::NOT_MODIFIED,
-            [("etag", ready.tag.clone()), ("vary", vary)],
-        )
-            .into_response();
-    }
-    let gzip = accepts_gzip(headers);
-    let body = if gzip {
-        ready.gzip.clone()
-    } else {
-        match ready.raw() {
-            Ok(raw) => raw.into(),
-            Err(e) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"error": e.to_string()})),
-                )
-                    .into_response();
-            }
-        }
-    };
-    let mut response = (
-        [
-            ("content-type", "application/json".to_owned()),
-            ("etag", ready.tag.clone()),
-            ("vary", vary),
-        ],
-        body,
-    )
-        .into_response();
-    if gzip {
-        response.headers_mut().insert(
-            axum::http::header::CONTENT_ENCODING,
-            axum::http::HeaderValue::from_static("gzip"),
-        );
-    }
-    response
-}

@@ -1,3 +1,4 @@
+use super::reply;
 use super::state::{Prepared, ScreenHeaders, Selection, Source, build, unchanged};
 use super::views::{self, Ready};
 use super::{
@@ -167,13 +168,13 @@ async fn respond(
     answer: Answer,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, Failure> {
-    if views::accepts_gzip(&headers) {
-        return Ok(views::respond(&answer, None, &headers));
+    if reply::accepts_gzip(&headers) {
+        return Ok(reply::respond(&answer, None, &headers));
     }
     let permit = share.permit(lead).await?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        views::respond(&answer, None, &headers)
+        reply::respond(&answer, None, &headers)
     })
     .await
     .map_err(internal)
@@ -225,7 +226,7 @@ pub(super) async fn in_turn(
     let source = app.clone();
     let answer = move |from: Source<'_>| {
         views::ready(&source, &actor, &selection, kind, &screen, from)
-            .map(Arc::new)
+            .and_then(|ready| Ok(Arc::new(ready.ok_or("Missing view")?)))
             .map_err(|e| failure(e.as_ref()))
     };
     let answered = async {

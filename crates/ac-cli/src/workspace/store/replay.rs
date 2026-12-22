@@ -40,15 +40,12 @@ fn same(old: &str, encoded: &str) -> bool {
     })
 }
 
-/// The names of the top-level request fields and of the command's fields whose JSON differs,
-/// over both sides' names: a field present on one side only differs, and `null` differs from
-/// absent. Nested values are compared whole, under their top-level name.
 fn changed(old: &Value, new: &Value) -> Option<(Vec<String>, Vec<String>)> {
     let names = |a: &Map<String, Value>, b: &Map<String, Value>, skip: Option<&str>| {
         let mut names: Vec<String> = a
             .keys()
             .chain(b.keys())
-            .filter(|name| Some(name.as_str()) != skip && a.get(*name) != b.get(*name))
+            .filter(|name| Some(name.as_str()) != skip && said(a, name) != said(b, name))
             .cloned()
             .collect();
         names.sort();
@@ -62,6 +59,10 @@ fn changed(old: &Value, new: &Value) -> Option<(Vec<String>, Vec<String>)> {
         None,
     );
     Some((names(old, new, Some("command")), command))
+}
+
+fn said<'a>(fields: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+    fields.get(name).filter(|value| !value.is_null())
 }
 
 #[cfg(test)]

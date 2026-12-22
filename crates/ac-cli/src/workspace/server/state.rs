@@ -1,7 +1,7 @@
 use super::views;
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, budget, first, json, reading, share, store, terminal,
+    blocking, blocking_value, budget, first, json, reading, reply, share, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -58,6 +58,7 @@ pub(super) enum Prepared {
 pub(super) enum Source<'a> {
     Store,
     Tag,
+    Unless(&'a str),
     Tasks(&'a store::TaskReads),
 }
 
@@ -167,11 +168,13 @@ pub(super) fn build(
     let (tag, shown) = match from {
         Source::Tasks(tasks) => tasks.read(&app.root, selected_view, &view)?,
         from => {
-            let tag_only = matches!(from, Source::Tag);
             store::conditional_snapshot(&app.root, selected_view, &view, app.revision(), |tag| {
-                tag_only
-                    || known
-                        .is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(tag)))
+                match from {
+                    Source::Tag => true,
+                    Source::Unless(held) => held == tag,
+                    _ => known
+                        .is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(tag))),
+                }
             })?
         }
     };
@@ -426,7 +429,7 @@ pub(super) async fn snapshot(
         let screen = scoped.then_some(screen);
         return match views::read(&app, &actor, &selection, kind, screen, patience).await {
             Ok((ready, stale)) => {
-                let mut response = views::respond(&ready, known.as_ref(), &headers);
+                let mut response = reply::respond(&ready, known.as_ref(), &headers);
                 if stale {
                     response
                         .headers_mut()
