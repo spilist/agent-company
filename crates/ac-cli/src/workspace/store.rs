@@ -45,7 +45,7 @@ pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;
 pub use uncertain::ReceiptUncertain;
 pub(super) use wake_view::WakeReads;
-pub(super) use workers_view::workers_view;
+pub(super) use workers_view::{WorkerRows, worker_rows, workers_view};
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {

@@ -136,6 +136,7 @@ pub fn outline(db: &Connection) -> Result<Vec<Thread>> {
         .collect::<rusqlite::Result<_>>()?;
     rows(
         db,
+        None,
         |id| Ok(u64::try_from(holds.get(id).copied().unwrap_or(0))?),
         |_, _| Ok(ConversationBasis::default()),
     )
@@ -173,12 +174,19 @@ pub fn fill(db: &Connection, journal: &journal::Journal, threads: &mut [Thread])
 }
 
 pub fn all(db: &Connection) -> Result<Vec<Thread>> {
-    read(db, |id, _| {
-        let basis = basis(db, id)?;
-        Ok(ConversationBasis {
-            coverage: basis.coverage.clone(),
-            basis,
-        })
+    read(db, |id, _| based(db, id))
+}
+
+/// The named conversations, as `all` has them.
+pub fn some(db: &Connection, ids: &[String]) -> Result<Vec<Thread>> {
+    rows(db, Some(ids), |id| held(db, id), |id, _| based(db, id))
+}
+
+fn based(db: &Connection, id: &str) -> Result<ConversationBasis> {
+    let basis = basis(db, id)?;
+    Ok(ConversationBasis {
+        coverage: basis.coverage.clone(),
+        basis,
     })
 }
 
@@ -187,17 +195,22 @@ pub fn read<C>(
     db: &Connection,
     context: impl Fn(&str, &Target) -> Result<C>,
 ) -> Result<Vec<Thread<C>>> {
-    rows(db, |id| held(db, id), context)
+    rows(db, None, |id| held(db, id), context)
 }
 
 fn rows<C>(
     db: &Connection,
+    only: Option<&[String]>,
     held: impl Fn(&str) -> Result<u64>,
     context: impl Fn(&str, &Target) -> Result<C>,
 ) -> Result<Vec<Thread<C>>> {
+    let only = only.map(serde_json::to_string).transpose()?;
     let rows = db
-        .prepare("SELECT id,target,revision,generation,session,route_role FROM workspace_threads ORDER BY rowid")?
-        .query_map([], |row| {
+        .prepare(
+            "SELECT id,target,revision,generation,session,route_role FROM workspace_threads
+             WHERE ?1 IS NULL OR id IN (SELECT value FROM json_each(?1)) ORDER BY rowid",
+        )?
+        .query_map([only], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,

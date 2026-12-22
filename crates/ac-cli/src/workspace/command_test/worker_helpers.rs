@@ -30,6 +30,17 @@ pub(crate) fn worker_entry(stand: &Overlord) -> Value {
     })
 }
 
+/// Waits until the resume loop has registered a started worker. The loop rests up to a minute on a
+/// quiet store and nothing else registers one, so the start itself must have ended that rest.
+pub(crate) fn registered(w: &super::Workspace, name: &str) {
+    let began = std::time::Instant::now();
+    until("worker registration", || {
+        w.credential(name).exists().then_some(())
+    });
+    let waited = began.elapsed();
+    assert!(waited.as_secs() < 25, "registered only after {waited:?}");
+}
+
 pub(crate) fn assert_worker_taken(task: &Value, name: &str) {
     assert_eq!(task["state"]["phase"], "running");
     assert_eq!(task["state"]["generation"], 2);

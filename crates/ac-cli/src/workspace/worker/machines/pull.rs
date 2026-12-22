@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
-const POLICY: &str = "worker-pull.json";
+pub(in crate::workspace::worker) const POLICY: &str = "worker-pull.json";
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]

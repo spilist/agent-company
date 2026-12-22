@@ -5,12 +5,12 @@ use super::{
 };
 use crate::workspace::{
     lifecycle,
-    store::{TaskReads, WakeReads},
+    store::{self, TaskReads, WakeReads, WorkerRows},
 };
 use std::{
     collections::HashMap,
     sync::{Mutex, Weak},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -75,6 +75,7 @@ pub(super) struct Share {
     answers: Turns<Answer>,
     tasks: Turns<Shared<TaskReads>>,
     wakes: Turns<Shared<WakeReads>>,
+    loops: Mutex<HashMap<String, (i64, Instant, Answer)>>,
 }
 
 impl Share {
@@ -90,6 +91,7 @@ impl Share {
             answers: Turns(Mutex::default()),
             tasks: Turns(Mutex::default()),
             wakes: Turns(Mutex::default()),
+            loops: Mutex::default(),
         }
     }
 
@@ -140,6 +142,42 @@ impl Share {
             .read(key, arrived, ready, move |reads| build(&reads))
             .await
     }
+}
+
+const LOOP_AGE: Duration = Duration::from_secs(60);
+
+/// The rows of one supervision loop, kept until the store changes. Only `stale` moves without a
+/// change, and no loop trusts a reading past half its time.
+pub(super) async fn workers(
+    app: Arc<App>,
+    actor: Actor,
+    rows: WorkerRows,
+    headers: &axum::http::HeaderMap,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let source = app.clone();
+    let answer = blocking_value(move || {
+        let key = format!("{:?} {rows:?}", actor.0);
+        // Read before the rows, so a commit in between is read again and never missed.
+        let (revision, now) = (source.revision(), Instant::now());
+        let held = |all: &mut HashMap<String, (i64, Instant, Answer)>| {
+            all.retain(|_, (_, made, _)| now.duration_since(*made) < LOOP_AGE);
+            let kept = all.get(&key).filter(|kept| Some(kept.0) == revision);
+            kept.map(|kept| kept.2.clone())
+        };
+        let loops = || source.share.loops.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(kept) = held(&mut loops()) {
+            return Ok(kept);
+        }
+        let view = store::worker_rows(&source.root, &actor.0, &rows)?;
+        let digest = crate::storage::digest(view.to_string().as_bytes());
+        let answer = Arc::new(Ready::new(format!("\"{digest}\""), &view)?);
+        if let Some(revision) = revision {
+            loops().insert(key, (revision, now, answer.clone()));
+        }
+        Ok(answer)
+    })
+    .await?;
+    respond(answer, None, headers).await.map_err(refuse)
 }
 
 pub(super) async fn wake(
