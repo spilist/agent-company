@@ -23,3 +23,14 @@ The permit test fills both slots, fails both preparations and requires the next 
 The provider timeout uses the existing [process group test](../../../crates/ac-cli/src/workspace/landing/tests.rs).
 A provider that detaches its own daemon falls outside that guarantee. Approved adapters must run in the foreground.
 The [operator contract](../../../crates/ac-cli/src/workspace/landing/Provider.md#arrival-review-for-the-managed-ac-queue) defines the failure and retry behavior.
+
+## Queue order test
+
+Three full verification runs on 2026-12-22 failed in the [queue process test](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs).
+Rebuilding the logged commits from their contents showed the first turn publishing the second report each time.
+Delaying the first report's arrival review by eight seconds reproduced that failure.
+
+The queue followed its contract. Reviews run outside the publication lane, so a report whose review is unfinished does not compete yet.
+The test assumed that the first report is reviewed by the pass that sees the second.
+It now runs without arrival review, so every report is eligible from the start and only the ordering rule decides.
+The [arrival tests](../../../crates/ac-cli/src/workspace/command_test/serial_queue/arrival.rs) cover the review itself and the publication of an approved report.
