@@ -178,6 +178,7 @@ test('opening grounds in the current conversation keeps the question visible as 
     const question = page.locator('[data-decision-target]');
     await expect(question).toBeVisible();
     const field = page.getByRole('textbox', { name: 'Your answer', exact: true });
+    await page.getByRole('button', { name: 'Answer the decision', exact: true }).click();
     await field.fill('Unfinished reply');
     await page.route('**/evidence/**', async route => { await held; await route.continue(); });
     await page.locator('[data-decision] .grounds').click();

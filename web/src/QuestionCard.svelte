@@ -1,33 +1,21 @@
 <script lang="ts">
   import DecisionSubject from './DecisionSubject.svelte';
-  import { onMount, tick, untrack } from 'svelte';
+  import { tick } from 'svelte';
   import { shiftConversation, syncConversationLayout } from './reading.ts';
-  import DecisionInput from './DecisionInput.svelte';
-  import { DecisionAnswer, decisionDock } from './decision-answer.svelte.ts';
+  import { answerTarget } from './answer-target.svelte.ts';
+  import { answerDraft, answerKey, uploads } from './drafts.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
   import Notice from './Notice.svelte';
-  import { attachments, actorName, hasGrounds, type ImageRef, type Listing, type Question, type Submit, type Target } from './workspace.ts';
+  import { actorName, hasGrounds, type Listing, type Question, type Target } from './workspace.ts';
   // `answer` is given where this card is only read: the choices show, and answering opens the conversation.
-  let { root, reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
-  const m = new DecisionAnswer(() => ({ question, data, send, disabled, upload, unconfirmed: () => !!dock?.outbox().locked }));
-  const dock = decisionDock();
-  const docked = $derived(!elsewhere && !!dock);
-  const answerable = $derived(docked && question.state === 'yours');
-  $effect(() => {
-    if (!answerable) return;
-    untrack(() => dock?.enter(m));
-    return () => dock?.leave(m);
-  });
-  let lastQuestion: string | undefined;
-  $effect(() => {
-    if (lastQuestion !== undefined && question.id !== lastQuestion) m.problem = '';
-    lastQuestion = question.id;
-  });
+  let { root, reading, data, question, disabled, visit, loadImage, loadEvidence, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; question: Question; disabled: boolean; visit: (target: Target) => void; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
+  const answers = answerTarget();
   let card: HTMLElement;
   let options = $state<HTMLElement>();
   let pinned = $state(false);
+  const typing = $derived(!!answers?.typing && answers.id === question.id);
   $effect(() => {
-    if (!docked || dock?.model !== m || !m.keyboard) return;
+    if (!typing) return;
     const frame = requestAnimationFrame(() => {
       const box = options?.closest('.pane-body');
       if (!options || !box) return;
@@ -41,28 +29,13 @@
     });
     return () => { cancelAnimationFrame(frame); pinned = false; };
   });
-  function choose(option: string) {
-    if (dock && dock.aside === m && (m.unsent || m.problem)) {
-      dock.aside = undefined;
-      m.problem ||= 'What you wrote here goes with your choice. Check it, then choose again.';
-    } else void m.respondWithSelection(option);
-  }
   const id = $derived(question.id);
   let showGrounds = $state(false);
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
-  const imageKey = $derived(`ac.answer.images.${data.actor}.${question.id}`);
-  onMount(() => {
-    m.answer = localStorage.getItem(`ac.answer.${question.id}`) ?? '';
-    m.images = JSON.parse(localStorage.getItem(imageKey) ?? '[]');
-    m.loaded = true;
-  });
-  $effect(() => {
-    if (!m.loaded) return;
-    if (m.images.length && !question.answer) localStorage.setItem(imageKey, JSON.stringify(m.images));
-    else localStorage.removeItem(imageKey);
-  });
+  const adding = $derived(uploads.get(answerKey(question.id)));
+  const saved = () => { const { body, images } = answerDraft(question.id, data.actor); return body || images.length; };
   $effect(() => {
     if (reading?.id !== id) return;
     showGrounds = true;
@@ -78,7 +51,6 @@
   });
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
-  $effect(() => { if (m.loaded) localStorage.setItem(`ac.answer.${question.id}`, m.draft || m.answer); });
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
 </script>
 <section bind:this={card!} class="question board-card" data-state={question.state} aria-label="Decision in this conversation">
@@ -92,7 +64,7 @@
     <p class="prose reason">{question.withdrawal.reason}</p>
   {:else if question.state === 'superseded'}
     <p class="muted">{replacement ? actorName(data, replacement.actor) : 'The asker'} replaced this decision{replacement?.thread === question.thread ? ' with a later question in this conversation' : ' in a later conversation'}.</p>
-  {:else if question.state === 'stale'}<Notice id="question-stale" class="question-stale-line">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</Notice>{#if m.problem}<Notice id="question-problem" class="question-stale-line">{m.problem}</Notice>{/if}
+  {:else if question.state === 'stale'}<Notice id="question-stale" class="question-stale-line">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</Notice>
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
   <DecisionSubject {root} {data} {question} />
@@ -116,14 +88,13 @@
   {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
     {#if elsewhere}
-    {#if m.answer || m.images.length}<Notice id="question-saved-answer" class="question-saved-answer">Your saved answer is waiting in the conversation.</Notice>{/if}
+    {#if saved()}<Notice id="question-saved-answer" class="question-saved-answer">Your saved answer is waiting in the conversation.</Notice>{/if}
     <ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}
     <p class="muted">Answers close this decision. Main reviews comments. Notes keep it open.</p>
-    <div class="options" class:pinned bind:this={options}>{#each question.options as option}<button disabled={m.disabled || m.uploading} onclick={() => choose(option)}>{option}</button>{/each}</div>
-    {#if m.uploading && dock?.aside === m}<Notice id="composer-uploading" class="muted">The choices wait for the image on your answer: uploading {m.uploadIndex} of {m.uploadTotal}…</Notice>{/if}
-    {#if !docked || (dock?.model && dock.model !== m)}<DecisionInput model={m} {loadImage} thread={false} />{/if}
+    <div class="options" class:pinned bind:this={options}>{#each question.options as option}<button disabled={disabled || !!adding?.total} onclick={() => void answers?.answer(option, question)}>{option}</button>{/each}</div>
+    {#if adding?.total && answers?.id !== question.id}<Notice id="composer-uploading" class="muted">The choices wait for the image on your answer: uploading {adding.index} of {adding.total}…</Notice>{/if}
     {/if}
   {/if}
   {#if question.affects.length}<p class="muted">One shared choice affects {question.affects.length} related {question.affects.length === 1 ? 'responsibility' : 'responsibilities'}.</p><TargetLinks {data} targets={question.affects} {visit} label="Affected responsibilities" />{/if}

@@ -472,7 +472,7 @@ for (const saved of [false, true]) test(`a decision arriving while the touch key
     await opinion.tap();
     await key('ㄴ').tap();
     await expect(opinion).toHaveValue('ㄴ');
-    await expect(pane(page).locator(saved ? '.written textarea' : 'textarea[aria-label="Message"]'), 'keys for the decision never edit the hidden words').toHaveValue(`${before}한`);
+    if (saved) await expect(field, 'keys for the decision never edit other words').toHaveValue(`${before}한`);
     await pane(page).getByRole('button', { name: 'Hold', exact: true }).tap();
     await expect(answering).toHaveCount(0);
     await expect(field).toHaveValue(`${before}한`);

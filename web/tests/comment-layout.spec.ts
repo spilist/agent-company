@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { Fixture } from './workspace-fixture.ts';
-import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, waiting } from './comment-fixture.ts';
+import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 const box = async (target: Locator) => (await target.boundingBox())!;
@@ -155,16 +155,14 @@ test('a keyboard that overlays the page ends the conversation pane where the vis
 // They are one frame at one spot; only where the words go and what each control sends differs.
 test('the three places to write are built from one frame', () => {
   const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
-  for (const file of ['Composer.svelte', 'DecisionInput.svelte']) {
-    const source = read(file);
-    expect(source, `${file} draws through the shared frame`).toContain("import ComposerFrame from './ComposerFrame.svelte'");
-    expect(source, `${file} has no form of its own`).not.toContain('<form');
-  }
+  const source = read('Composer.svelte');
+  expect(source, 'the input draws through the shared frame').toContain("import ComposerFrame from './ComposerFrame.svelte'");
+  expect(source, 'the input has no form of its own').not.toContain('<form');
   expect(read('QuestionCard.svelte'), 'the card holds no input of its own').not.toMatch(/<form|<textarea|<AnswerInput/);
 });
 
 for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
-  test(`a decision's answer takes the conversation's place at the bottom and gives it back, at ${width}px`, async ({ browser }) => {
+  test(`one input at the bottom writes to the conversation or to the decision the person turns it to, at ${width}px`, async ({ browser }) => {
     const f = new Fixture();
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
     const page = await context.newPage();
@@ -186,10 +184,14 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       expect(where.bottom, 'the conversation input is inside the screen').toBeLessThanOrEqual(height);
 
       await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
-      await expect(answering).toBeVisible();
-      // One input at the bottom, in the very place the conversation's was; the conversation's waits with its words.
-      await expect(writing).toBeHidden();
-      await expect(pane(page).locator('form.composer[aria-label="Message composer"]')).toHaveCount(1);
+      await expect(pane(page).getByRole('button', { name: 'Later', exact: true })).toBeAttached();
+      await expect(message(page), 'a decision that arrives leaves the input as it was').toHaveValue('Words not yet sent');
+      const element = await message(page).elementHandle();
+      await toAnswer(page);
+      // The same input in the very place, now empty for the answer; the message keeps its words apart.
+      await expect(writing).toHaveCount(0);
+      await expect(pane(page).locator('form.composer')).toHaveCount(1);
+      expect(await answering.getByLabel('Your answer', { exact: true }).evaluate((input, before) => input === before, element)).toBe(true);
       const there = await rect(answering);
       expect(there.bottom).toBeCloseTo(where.bottom, 0);
       expect(there.left).toBeCloseTo(where.left, 0);
@@ -308,8 +310,8 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     const { f, thread, ask, state, answering } = await asked(page);
     try {
       await ask();
-      await waiting(page);
       await open(page, 'Alpha plan');
+      await toAnswer(page);
       const sent: Record<string, unknown>[] = [];
       page.on('request', request => { if (request.url().endsWith('/api/commands')) sent.push(request.postDataJSON().command); });
       await answering.getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
@@ -357,10 +359,9 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(kept(page)).toHaveCount(1);
       await message(page).fill('Half a thought');
       await message(page).blur();
-      if (!touch) await page.mouse.move(0, 0);
       await ask();
-      await expect(answering).toBeVisible();
-      await expect(writing).toBeHidden();
+      await toAnswer(page);
+      await expect(writing).toHaveCount(0);
       await answering.getByLabel('Your answer', { exact: true }).fill('Probably later');
       await shot(page, info, `w${width}-unsent-message-waits`);
 
@@ -382,7 +383,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
 
       await back.click();
       await expect(answering.getByLabel('Your answer', { exact: true })).toHaveValue('Probably later');
-      await expect(writing).toBeHidden();
+      await expect(writing).toHaveCount(0);
       await expect(answering.getByRole('button', { name: 'Write a message', exact: true })).toBeVisible();
     } finally { await f.close(); }
   });
@@ -394,8 +395,8 @@ test('opening a conversation with a decision is ready to type on a keyboard devi
     const thread = (await f.state()).comments[0].thread;
     await f.enroll();
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
-    await waiting(page);
     await open(page, 'Alpha plan');
+    await toAnswer(page);
     const answer = pane(page).getByLabel('Your answer', { exact: true });
     await expect(answer).toBeFocused();
     // The send keys reach main from here too, with whatever is written.
@@ -430,7 +431,13 @@ test('words being typed go on in their own input when a decision arrives or is r
     await ask('Third?', ['Three']);
     await expect(choice('Three')).toBeVisible();
     await page.keyboard.type(' only');
-    await expect(answer, 'an answer never runs on into another question').toHaveValue('');
+    await expect(answer, 'the words stay whole').toHaveValue('About the second only');
+    await expect(choice('Send answer ↗'), 'an answer never runs on into another question').toBeDisabled();
+    await expect(pane(page).getByText('A new question replaced this decision.')).toBeVisible();
+    await choice('Answer the new question').click();
+    await expect(answer).toHaveValue('About the second only');
+    await expect(choice('Send answer ↗')).toBeEnabled();
+    await expect(pane(page).locator('.target')).toContainText('Third?');
   } finally { await f.close(); }
 });
 
@@ -440,8 +447,8 @@ test('a choice shows the written answer it carries before it is sent', async ({ 
     const thread = (await f.state()).comments[0].thread;
     await f.enroll();
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Now?', options: ['Later'], respondent: 'commander', affects: [], supersedes: null });
-    await waiting(page);
     await open(page, 'Alpha plan');
+    await toAnswer(page);
     const answer = pane(page).getByLabel('Your answer', { exact: true }), later = pane(page).getByRole('button', { name: 'Later', exact: true });
     const state = async () => (await f.state()).questions.find(q => q.thread === thread)?.state;
     await answer.fill('Forgotten words');
@@ -488,13 +495,13 @@ test('an answer the workspace could not keep stays in its input and nothing is s
     const thread = (await f.state()).comments[0].thread;
     await f.enroll();
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Now?', options: ['Later'], respondent: 'commander', affects: [], supersedes: null });
-    await waiting(page);
     await open(page, 'Alpha plan');
+    await toAnswer(page);
     await page.route('**/api/drafts/**', route => route.fulfill({ status: 500, json: { error: 'No room' } }));
     const field = pane(page).getByLabel('Your answer', { exact: true });
     await field.fill('Still mine');
     await field.press('Control+Shift+Enter');
-    await expect(pane(page).getByText('Nothing was sent; your answer is still here.')).toBeVisible();
+    await expect(pane(page).getByText('The written message was not kept; it is still in its input.')).toBeVisible();
     await expect(field).toHaveValue('Still mine');
     expect((await f.state()).comments.filter(c => c.thread === thread && c.actor === 'commander')).toHaveLength(1);
   } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
@@ -509,8 +516,8 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const thread = (await f.state()).comments[0].thread;
       await f.enroll();
       await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Now?', options: ['Later'], respondent: 'commander', affects: [], supersedes: null });
-      await waiting(page);
       await open(page, 'Alpha plan');
+      await toAnswer(page);
       const held = new Promise<void>(done => { arrive = done; });
       await page.route('**/api/images', async route => { await held; await route.continue(); });
       const later = pane(page).getByRole('button', { name: 'Later', exact: true });
@@ -538,8 +545,8 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const thread = (await f.state()).comments[0].thread;
       await f.enroll();
       await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Now?', options: ['Later'], respondent: 'commander', affects: [], supersedes: null });
-      await waiting(page);
       await open(page, 'Alpha plan');
+      await toAnswer(page);
       const held = new Promise<void>(done => { fail = done; });
       await page.route('**/api/images', async route => { await held; await route.fulfill({ status: 500, json: { error: 'Image store is full' } }); });
       await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
@@ -556,64 +563,231 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
 const answerInput = (page: Page) => pane(page).getByLabel('Your answer', { exact: true });
 const choice = (page: Page) => pane(page).getByRole('button', { name: 'Ship now', exact: true });
 const answerSend = (page: Page) => pane(page).getByRole('button', { name: 'Send answer ↗', exact: true });
+const press = (page: Page, name: string) => pane(page).getByRole('button', { name, exact: true }).click();
+const theInput = (page: Page) => pane(page).locator('form.composer textarea.text').elementHandle();
+const isInput = (page: Page, element: Awaited<ReturnType<typeof theInput>>) => page.evaluate(before => document.activeElement === before, element);
 
 async function conversation(page: Page, bodies = ['Alpha plan']) {
   const f = await started(page, bodies);
   const thread = (await f.state()).comments[0].thread;
   await f.enroll();
-  const ask = async () => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Ship it now?', options: ['Ship now', 'Later'], respondent: 'commander', affects: [], supersedes: null }) as { key: string }).key;
+  const ask = async (body = 'Ship it now?', options = ['Ship now', 'Later'], supersedes: string | null = null) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options, respondent: 'commander', affects: [], supersedes }) as { key: string }).key;
+  const closed = async (question: string) => {
+    await f.apply('commander', { operation: 'answer', thread, question, basis: (await f.state()).questions.find(q => q.id === question)!.response_basis, body: 'Later' });
+    await expect(choice(page)).toHaveCount(0);
+  };
   const said = async () => (await f.state()).comments.filter(c => c.thread === thread && c.actor === 'commander').map(c => c.body);
-  const decision = async () => (await f.state()).questions.find(q => q.thread === thread)?.state;
-  return { f, thread, ask, said, decision };
+  const decision = async () => (await f.state()).questions.findLast(q => q.thread === thread)?.state;
+  return { f, thread, ask, closed, said, decision };
 }
 
-test.describe('at a desk', () => {
-  test.use({ viewport: { width: 1280, height: 800 } });
+for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) test.describe(`only the person turns the input at ${width}px`, () => {
+  test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+  const at = (page: Page, box: { x: number; y: number; width: number; height: number }) => touch ? page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2) : page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const write = async (page: Page, words: string) => { if (touch) await answerInput(page).tap(); await answerInput(page).fill(words); };
+  const type = async (page: Page, letters: string) => { for (const letter of letters) if (touch) await page.getByRole('group', { name: 'Virtual keyboard' }).getByRole('button', { name: letter, exact: true }).tap(); else await page.keyboard.type(letter); };
+  const hide = async (page: Page) => { if (touch) await press(page, 'Hide keyboard'); else await answerInput(page).blur(); };
 
-  for (const held of ['the cursor', 'the pointer']) test(`a decision that arrives leaves the input under ${held} as it was`, async ({ page }) => {
+  for (const typed of ['', 'Thanks, ']) test(`words typed and sent where Message was stay a message when a decision arrives over ${typed ? 'a draft' : 'an empty input'}`, async ({ page }, info) => {
     const { f, ask, said, decision } = await conversation(page);
     try {
       await open(page, 'Alpha plan');
-      const send = pane(page).locator('form.composer button.send');
-      await message(page).click();
-      if (held === 'the pointer') { await message(page).fill('Thanks, reading'); await message(page).blur(); }
-      const { x, y, width, height } = (await send.boundingBox())!;
-      if (held === 'the pointer') await page.mouse.move(x + width / 2, y + height / 2);
+      await message(page).fill(typed);
+      await message(page).blur();
+      const field = await box(message(page));
       await ask();
-      await expect(choice(page)).toBeVisible();
-      await expect(pane(page).getByRole('button', { name: /^Answer the decision/ })).toBeVisible();
-      if (held === 'the cursor') { await expect(message(page)).toBeFocused(); await page.keyboard.type('Thanks, reading'); }
-      await page.mouse.click(x + width / 2, y + height / 2);
-      await expect.poll(said).toEqual(['Alpha plan', 'Thanks, reading']);
+      const control = pane(page).getByRole('button', { name: 'Answer the decision', exact: true });
+      await expect(control).toBeVisible();
+      await expect(pane(page).getByRole('status').filter({ hasText: 'Ship it now?' })).toBeVisible();
+      expect((await box(control)).height).toBeGreaterThanOrEqual(touch ? 44 : 30);
+      expect((await box(control)).width).toBeGreaterThan((await box(message(page))).width - 40);
+      await shot(page, info, `w${width}-message-target`);
+      await at(page, field);
+      await expect(message(page)).toBeFocused();
+      await expect(control, 'also while the keyboard is open').toBeInViewport({ ratio: 1 });
+      await type(page, 'ok');
+      await at(page, await box(send(page)));
+      await expect.poll(said).toEqual(['Alpha plan', `${typed}ok`]);
       expect(await decision()).toBe('yours');
     } finally { await f.close(); }
   });
 
-  test('a decision closed elsewhere keeps the words being written and never puts Send under the pointer', async ({ page }) => {
-    const { f, thread, ask, said, decision } = await conversation(page);
+  for (const how of ['answered', 'superseded']) test(`an answer being typed keeps its words, cursor and keyboard when its decision is ${how} elsewhere`, async ({ page }, info) => {
+    const { f, ask, closed, said } = await conversation(page);
+    try {
+      const question = await ask();
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await expect(pane(page).locator('.target')).toContainText('Ship it now?');
+      await shot(page, info, `w${width}-decision-target`);
+      await write(page, 'because');
+      const element = await theInput(page), place = await box(answerSend(page));
+      if (how === 'answered') await closed(question);
+      else await ask('Ship it tomorrow?', ['Tomorrow'], question);
+      const told = pane(page).getByRole('status').filter({ hasText: how === 'answered' ? 'This decision is already answered.' : 'A new question replaced this decision.' });
+      await expect(told).toBeVisible();
+      expect(await isInput(page, element)).toBe(true);
+      await type(page, 'so');
+      await expect(answerInput(page)).toHaveValue('becauseso');
+      if (touch) await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
+      await shot(page, info, `w${width}-closed-target-${how}`);
+      await at(page, place);
+      const before = how === 'answered' ? ['Alpha plan', 'Later'] : ['Alpha plan'];
+      expect(await said()).toEqual(before);
+      await expect(answerSend(page)).toBeDisabled();
+      if (how === 'superseded') {
+        await press(page, 'Answer the new question');
+        await expect(pane(page).locator('.target')).toContainText('Ship it tomorrow?');
+        await expect(answerInput(page)).toHaveValue('becauseso');
+        expect(await said()).toEqual(before);
+      } else {
+        await press(page, 'Send as a message');
+        await expect.poll(said).toEqual([...before, 'becauseso']);
+        await expect(message(page)).toHaveValue('');
+      }
+    } finally { await f.close(); }
+  });
+
+  test('words left for a decision that closes stay reachable, also after a reload', async ({ page }) => {
+    const { f, ask, closed, said } = await conversation(page);
+    try {
+      const question = await ask();
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await write(page, 'Because of cost');
+      await hide(page);
+      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
+      await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await press(page, 'Write a message');
+      await expect(pane(page).locator('.thumb')).toHaveCount(0);
+      await message(page).fill('A plain message');
+      await closed(question);
+      await expect(message(page)).toHaveValue('A plain message');
+      await page.reload();
+      await expect(message(page)).toHaveValue('A plain message');
+      await press(page, 'Words for a closed decision · not sent yet');
+      await expect(answerInput(page)).toHaveValue('Because of cost');
+      await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await page.reload();
+      await expect(answerInput(page), 'the page comes back as the person left it').toHaveValue('Because of cost');
+      await press(page, 'Message · not sent yet');
+      await expect(message(page)).toHaveValue('A plain message');
+      expect(await said()).toEqual(['Alpha plan', 'Later']);
+    } finally { await f.close(); }
+  });
+
+  test('an answer sent as its decision closes elsewhere is refused with its words kept', async ({ page }) => {
+    const { f, ask, thread, said } = await conversation(page);
+    try {
+      const question = await ask();
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await write(page, 'Because of cost');
+      await page.route('**/api/commands', async route => {
+        await f.apply('commander', { operation: 'answer', thread, question, basis: (await f.state()).questions.find(q => q.id === question)!.response_basis, body: 'Later' });
+        await route.continue();
+      }, { times: 1 });
+      await answerSend(page).click();
+      await expect(pane(page).getByText('This decision is already answered.')).toBeVisible();
+      await expect(answerInput(page)).toHaveValue('Because of cost');
+      expect(await said()).toEqual(['Alpha plan', 'Later']);
+    } finally { await f.closeRouted(page); }
+  });
+
+  test('an image on its way stays with its answer when the person leaves the conversation, and one the closing page cut off is told', async ({ page }) => {
+    const { f, ask } = await conversation(page, ['Alpha plan', 'Beta plan']);
+    let arrive = () => {};
+    try {
+      await ask();
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await answerInput(page).fill('For alpha');
+      const held = new Promise<void>(done => { arrive = done; });
+      let hold = held;
+      await page.route('**/api/images', async route => { await hold; await route.continue().catch(() => {}); });
+      const files = pane(page).getByLabel('Attach images to the answer', { exact: true });
+      await files.setInputFiles(png);
+      await expect(pane(page).getByText('Uploading image 1 of 1…')).toBeVisible();
+      await press(page, 'Close conversation');
+      await open(page, 'Beta plan');
+      const uploaded = page.waitForResponse(r => r.url().endsWith('/api/images'));
+      arrive();
+      await uploaded;
+      await expect(message(page)).toHaveValue('');
+      await expect(pane(page).locator('.thumb')).toHaveCount(0);
+      await press(page, 'Close conversation');
+      await open(page, 'Alpha plan');
+      await expect(answerInput(page)).toHaveValue('For alpha');
+      await expect(pane(page).locator('.thumb img')).toHaveCount(1);
+      hold = new Promise(() => {});
+      await files.setInputFiles(png);
+      await expect(pane(page).getByText('Uploading image 1 of 1…')).toBeVisible();
+      await page.reload();
+      await expect(pane(page).getByText(/^An image (was still uploading when this page closed|did not reach the workspace)\. Attach it again\.$/)).toBeVisible();
+      await expect(pane(page).locator('.thumb img')).toHaveCount(1);
+    } finally { arrive(); await page.unrouteAll({ behavior: 'ignoreErrors' }); await f.close(); }
+  });
+});
+
+test.describe('at a desk', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('an answer saved by the earlier page is shown whole when its decision card opens it', async ({ page }) => {
+    const { f, ask } = await conversation(page);
+    try {
+      const question = await ask();
+      await page.evaluate(key => localStorage.setItem(key, '42'), `ac.answer.${question}`);
+      await page.goto(`${f.origin}/agent-company/`);
+      await page.locator(`[data-decision="${question}"] .grounds`).click();
+      await expect(answerInput(page)).toHaveValue('42');
+      await answerInput(page).press('End');
+      await page.keyboard.type(' days');
+      await page.reload();
+      await expect(answerInput(page)).toHaveValue('42 days');
+    } finally { await f.close(); }
+  });
+
+  test('what is written while the keyboard and Tokens are open stays whole on a phone, also as a decision arrives or closes', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    const { f, ask, closed } = await conversation(page);
+    const whole = async (stage: string) => {
+      await expect(pane(page).locator('form.composer textarea.text'), stage).toBeInViewport({ ratio: 1 });
+      const keys = (await page.getByRole('group', { name: 'Virtual keyboard' }).boundingBox())!.y;
+      for (const button of await pane(page).locator('form.composer .row button').all()) { const place = (await button.boundingBox())!; expect(place.y + place.height, stage).toBeLessThanOrEqual(keys + 1); }
+    };
     try {
       await open(page, 'Alpha plan');
-      await message(page).fill('A draft not to be sent');
-      await message(page).blur();
-      await page.mouse.move(0, 0);
+      await message(page).tap();
+      await page.getByRole('button', { name: 'Tokens', exact: true }).tap();
+      await whole('message');
       const question = await ask();
-      await answerInput(page).fill('Because of cost');
-      await answerSend(page).hover();
-      const { x, y, width, height } = (await answerSend(page).boundingBox())!;
-      const basis = (await f.state()).questions.find(q => q.id === question)!.response_basis;
-      await f.apply('commander', { operation: 'answer', thread, question, basis, body: 'Later' });
-      await expect(choice(page)).toHaveCount(0);
-      await page.mouse.click(x + width / 2, y + height / 2);
-      await expect(answerInput(page)).toHaveValue('Because of cost');
-      await expect(pane(page).getByText('This decision is no longer open.')).toBeVisible();
-      await expect(answerSend(page)).toBeDisabled();
-      expect(await said()).toEqual(['Alpha plan', 'Later']);
-      await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
-      await expect.poll(said).toEqual(['Alpha plan', 'Later', 'Because of cost']);
-      await pane(page).getByRole('heading', { level: 2 }).click();
-      await expect(message(page)).toHaveValue('A draft not to be sent');
-      await expect(answerInput(page)).toHaveCount(0);
-      expect(await decision()).toBe('answered');
+      await expect(pane(page).getByRole('button', { name: 'Answer the decision', exact: true })).toBeInViewport({ ratio: 1 });
+      await whole('decision offered');
+      await toAnswer(page);
+      await whole('decision target');
+      await answerInput(page).fill('Because');
+      await closed(question);
+      await expect(pane(page).getByText('This decision is already answered.')).toBeVisible();
+      await whole('closed target');
+    } finally { await context.close(); await f.close(); }
+  });
+
+  test('a syllable being composed survives a replaced decision', async ({ page }) => {
+    const { f, ask } = await conversation(page);
+    try {
+      const question = await ask();
+      await open(page, 'Alpha plan');
+      await toAnswer(page);
+      await expect(answerInput(page)).toBeFocused();
+      await page.keyboard.type('비용 ');
+      const input = await page.context().newCDPSession(page);
+      await input.send('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 });
+      await ask('Instead?', ['Tomorrow'], question);
+      await expect(pane(page).getByText('A new question replaced this decision.')).toBeVisible();
+      await input.send('Input.insertText', { text: '한' });
+      await page.keyboard.type('글');
+      await expect(answerInput(page)).toHaveValue('비용 한글');
     } finally { await f.close(); }
   });
 
@@ -646,8 +820,8 @@ test.describe('at a desk', () => {
     const { f, ask, said, decision } = await conversation(page);
     try {
       await ask();
-      await waiting(page);
       await open(page, 'Alpha plan');
+      await toAnswer(page);
       await answerInput(page).fill('Because of cost');
       await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('connectionreset'); }, { times: 1 });
       await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
@@ -665,8 +839,8 @@ test.describe('at a desk', () => {
     const { f, ask, decision } = await conversation(page);
     try {
       await ask();
-      await waiting(page);
       await open(page, 'Alpha plan');
+      await toAnswer(page);
       await answerInput(page).fill('Because of cost');
       await page.route('**/api/commands', route => route.abort('connectionrefused'), { times: 1 });
       await answerSend(page).click();
@@ -680,20 +854,19 @@ test.describe('at a desk', () => {
     } finally { await f.closeRouted(page); }
   });
 
-  test('Ctrl+Enter in the answer input writes the words down and sends nothing', async ({ page }) => {
+  test('Ctrl+Enter in the answer input keeps the words as a written message and sends nothing', async ({ page }) => {
     const { f, ask, said, decision } = await conversation(page);
     try {
       await ask();
-      await waiting(page);
       await open(page, 'Alpha plan');
+      await toAnswer(page);
       await answerInput(page).fill('Because of cost');
       await answerInput(page).press('Control+Enter');
       await expect(kept(page).filter({ hasText: 'Because of cost' })).toBeVisible();
-      await expect(message(page)).toBeFocused();
+      await expect(answerInput(page)).toBeFocused();
+      await expect(answerInput(page)).toHaveValue('');
       expect(await said()).toEqual(['Alpha plan']);
       expect(await decision()).toBe('yours');
-      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).click();
-      await expect(answerInput(page)).toHaveValue('');
     } finally { await f.close(); }
   });
 });
@@ -707,8 +880,8 @@ test.describe('on a phone', () => {
       const other = (await f.state()).threads.find(t => t.id !== thread)!.id;
       for (let i = 0; i < 12; i++) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Message ${i}. ${'Some words to read here. '.repeat(12)}` });
       await ask();
-      await waiting(page);
       await open(page, 'Alpha plan');
+      await toAnswer(page);
       await answerInput(page).tap();
       await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
       await expect(choice(page)).toBeInViewport({ ratio: 1 });

@@ -605,7 +605,6 @@ test.describe('push notification open', () => {
       const pane = page.locator('[aria-label="Selected conversation"]');
       const field = pane.getByRole('textbox', { name: 'Message', exact: true });
       const form = pane.locator('form[aria-label="Message composer"]');
-      await pane.getByRole('button', { name: 'Write a message', exact: true }).tap();
       await field.fill('A');
       await field.tap();
       const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });

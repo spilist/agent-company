@@ -260,6 +260,7 @@ test.describe('phone workspace', () => {
       await page.reload();
       await open(page, 'First use, without the friction');
       const answer = pane(page).getByLabel('Your answer', { exact: true });
+      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
       await expect(answer).toHaveAttribute('placeholder', 'Your opinion (optional)');
       const controls = page.getByRole('button', { name: /keyboard/i });
       await expect(controls).toHaveCount(0);
@@ -318,6 +319,7 @@ test.describe('phone workspace', () => {
       await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Later discussion.\n'.repeat(45) });
       await page.reload();
       await open(page, 'First use, without the friction');
+      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
       const reader = pane(page).locator('.pane-body');
       const choices = ['Move now', 'Wait until tomorrow'].map(name => pane(page).getByRole('button', { name }));
       // The commander is reading with the choices at the reader's bottom edge, later messages below.
@@ -750,6 +752,7 @@ test.describe('phone notice lifetimes', () => {
       await f.connect(page);
       await f.zoom(page);
       await open(page, 'Alpha plan');
+      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
       const field = pane(page).getByLabel('Your answer', { exact: true });
       await field.tap();
       const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
@@ -757,7 +760,7 @@ test.describe('phone notice lifetimes', () => {
       await keyboard.getByRole('button', { name: languageKey, exact: true }).tap();
       await page.clock.runFor(16);
       await clipboard(page, 'empty');
-      const notice = pane(page).locator('[data-notice="answer-clipboard"]');
+      const notice = pane(page).locator('[data-notice="composer-clipboard"]');
       const paste = async () => {
         await keyboard.getByRole('button', { name: 'Control', exact: true }).tap();
         await keyboard.getByRole('button', { name: 'v', exact: true }).tap();

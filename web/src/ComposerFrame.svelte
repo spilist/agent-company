@@ -1,11 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
 
-  let { label, thread = false, open = false, active = true, decision = false, submit, top, field, between, row, after }: {
+  let { label, thread = false, open = false, decision = false, submit, top, field, between, row, after }: {
     label: string;
     thread?: boolean;
     open?: boolean;
-    active?: boolean;
     decision?: boolean;
     submit: () => void;
     top?: Snippet;
@@ -23,7 +22,7 @@
   }
 </script>
 
-<form {@attach reserve} class="composer" class:keyboard-open={open} class:inactive={!active} class:thread-composer={thread} class:board-keyboard={!thread && open} data-decision-composer={decision ? '' : undefined} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); submit(); }}>
+<form {@attach reserve} class="composer" class:keyboard-open={open} class:thread-composer={thread} class:board-keyboard={!thread && open} data-decision-composer={decision ? '' : undefined} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); submit(); }}>
   {@render top?.()}
   {@render field()}
   {@render between?.()}
@@ -34,7 +33,6 @@
 <style>
   .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
   :global(.board-stack:where(.stage)) > .composer { order: 2; flex: none; position: sticky; bottom: 0; background: var(--bg); }
-  .composer.inactive { display: none; }
   :global(:is(.board-stack, .pane)) > .composer .row { gap: var(--g0); align-items: end; }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button) { padding: 0; min-height: var(--tap); }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button:not(.send)) { background: transparent; }
@@ -44,7 +42,6 @@
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button.labeled:not(.send)) { padding: 0 var(--g2); font-size: var(--fs-ui); white-space: nowrap; }
   :global(:is(.board-stack, .pane)) > .composer :global(.send:disabled) { background: var(--surface); color: var(--dim); opacity: 1; }
   :global(:is(.board-stack, .pane)) > .composer :global(.send:disabled svg) { opacity: var(--off); }
-  .composer > :global(.main-field > .field-head) { position: absolute; width: var(--width-visually-hidden); height: var(--space-hairline); padding: 0; margin: calc(-1 * var(--space-hairline)); overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .row :global(svg) { vertical-align: middle; }
   .row { display: flex; gap: var(--g2); align-items: stretch; justify-content: flex-end; }
   .composer :global(.attach) { margin-right: auto; }
@@ -68,7 +65,7 @@
   .board-keyboard :global(.vkb) { padding-bottom: var(--space-inset); }
   @media (max-height: 740px) and (max-width: 899px) {
     .composer.keyboard-open:has(> :global(.thumbs)) { grid-template-columns: minmax(0, 1fr) calc(var(--width-thumb) + var(--space-thumb)); }
-    .composer.keyboard-open > :global(:not(.text, .thumbs, .main-field)) { grid-column: 1 / -1; }
+    .composer.keyboard-open > :global(:not(.text, .thumbs)) { grid-column: 1 / -1; }
   }
   @media (max-height: 500px) and (min-width: 651px) and (max-width: 899px) {
     .composer.keyboard-open { grid-template-columns: minmax(0, 1fr) auto; }

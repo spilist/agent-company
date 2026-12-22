@@ -167,7 +167,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await pane.getByRole('button', { name: 'Send answer ↗', exact: true }).tap();
     await expect(cards(page)).toHaveCount(0);
     expect([(await f.state()).comments.at(-1)!.thread, (await f.state()).comments.at(-1)!.body]).toEqual([task, '하']);
-    expect(await touch.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBe('');
+    expect(await touch.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBeNull();
     await expect(region(page)).toContainText('1 conversation needs you');
     await expect(also).toHaveAttribute('data-also', judged);
     await expect(also).toContainText('Human review result');

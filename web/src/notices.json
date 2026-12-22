@@ -146,14 +146,20 @@
   "question-problem": {
     "role": "alert",
     "lifetime": { "kind": "cause" },
-    "where": "QuestionCard.svelte: answer, upload or comment problem",
+    "where": "Composer.svelte: a refused answer, or words that go with a choice",
     "disappears": "Cause: a later answer, note or refresh succeeds or the card state changes"
   },
-  "question-closed-while-writing": {
+  "decision-closed": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "DecisionInput.svelte: the decision closed while its input was in use",
-    "disappears": "Cause: Message is opened, a new decision arrives, or the emptied input is left"
+    "where": "Composer.svelte: the decision the input answers is no longer open",
+    "disappears": "Cause: the person sends the words as a message, answers the new question or turns the input to the conversation"
+  },
+  "decision-offered": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Composer.svelte: a decision waits, or words are left for one that closed, while the input writes to the conversation",
+    "disappears": "Cause: the person turns the input to that decision, or it closes with nothing written for it"
   },
   "question-evidence-unavailable": {
     "role": "status",
