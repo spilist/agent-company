@@ -103,7 +103,7 @@
           <p class="promise">{actorName(data, promise.actor)} · {promise.status === 'open' ? 'Open' : promise.status === 'fulfilled' ? 'Fulfilled' : 'Withdrawn'} · due {clock(promise.deadline)}{promise.status === 'open' && !promise.checkable ? ' · 확인 불가' : ''}<br />{promise.body}{#if promise.source_digest !== (message.amended?.digest ?? message.source.snapshot)}<br />Source message was edited after this promise.{/if}{#if promise.outcome_reference}<br />Outcome: {promise.outcome_kind} {promise.outcome_reference}{promise.outcome_phase ? ` (${promise.outcome_phase})` : ''}{promise.outcome_holds ? ' · 조건 충족' : ''}{/if}{#if promise.evidence}<br />Evidence: {promise.evidence}{/if}{#if promise.reason}<br />Reason: {promise.reason}{/if}</p>
         {/each}
       {/if}
-      {#if question}<QuestionCard {root} {reading} {data} {question} {send} {disabled} {visit} {upload} {loadImage} {loadEvidence} />{/if}
+      {#if question}<QuestionCard {root} {reading} {data} {question} {disabled} {visit} {loadImage} {loadEvidence} />{/if}
       {#if message.mark === 'uncovered'}<p class="unread">Not covered by the adopted knowledge</p>{:else if message.mark === 'recent'}<p class="unread">New since the last interpretation</p>{/if}
     {:else if entry.kind === 'opening'}
       {@const opening = entry.value}

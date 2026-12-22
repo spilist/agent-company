@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
+  import { onDestroy, onMount, setContext, tick, untrack, type Snippet } from 'svelte';
   import { followConversation } from './reading.ts';
   import Conversation from './Conversation.svelte';
   import TerminalAction from './TerminalAction.svelte';
@@ -10,6 +10,7 @@
   import TargetLinks from './TargetLinks.svelte';
   import { keyboardDock } from './keyboard.svelte.ts';
   import Composer from './Composer.svelte';
+  import { AnswerTarget } from './answer-target.svelte.ts';
   import MessageImage from './MessageImage.svelte';
   import LandingRecord from './LandingRecord.svelte';
   import Notice from './Notice.svelte';
@@ -22,6 +23,24 @@
   import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, available, observedSpeculatively, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token }: { recovery?: Snippet; reading?: { id: string }; refresh: (speculative?: boolean) => Promise<void>; data: Workspace; available: boolean; observedSpeculatively: boolean; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string } = $props();
   const dock = keyboardDock();
+  let mode = $state('conversation');
+  const held = untrack(() => thread.id);
+  const target = setContext(AnswerTarget, new AnswerTarget(() => ({ data, thread: held, send, outbox, pending }), untrack(() => reading?.id)));
+  onDestroy(() => void tick().then(() => target.leave()));
+  const coarse = () => matchMedia('(pointer: coarse)').matches;
+  let shownFor = untrack(() => reading);
+  $effect(() => {
+    const at = reading;
+    if (at === shownFor) return;
+    shownFor = at;
+    untrack(() => { if (at && at.id === target.open?.id) void target.aim(at.id); });
+  });
+  let unconfirmed = '';
+  $effect(() => {
+    const { committed = false, input } = pending ?? {};
+    if (committed && input && unconfirmed === input.key) untrack(() => void target.finish(input.command));
+    unconfirmed = input && !committed && !outbox.items.some(item => item.id === input.key) ? input.key : '';
+  });
   const references = $derived(readerLinks(data, root));
   const repo = $derived(productOfThread(data, thread.id));
   let reader: ReturnType<typeof followConversation>;
@@ -39,7 +58,6 @@
       destroy: reader.destroy,
     };
   }
-  let mode = $state('conversation');
   let opened = $state(false), firstOpen = true, marked = '', failed = '', tries = 0, retry: ReturnType<typeof setTimeout> | undefined;
   async function markSeen(force = false) {
     if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
@@ -77,7 +95,7 @@
   const filling = $derived(!covers(data, thread.id));
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
-  let pane: HTMLElement;
+  let pane = $state<HTMLElement>();
   const hasDelivery = $derived(data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id));
   const latest = $derived(data.comments.findLast(c => c.thread === thread.id && c.actor === 'commander'));
   const local = $derived(pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id);
@@ -92,7 +110,8 @@
   const preview = (commit: string | null) => !commit ? { kind: 'none' as const } : !data.files ? { kind: 'failed' as const } : { kind: 'ready' as const, url: `${data.files}?commit=${encodeURIComponent(commit)}` };
   onMount(() => { mode = new URLSearchParams(location.search).has('conversation') ? 'conversation' : localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true;
     // Opening a conversation is ready to type on a keyboard device; on a touch screen focusing the input would raise the keyboard unasked, so the title takes focus there.
-    (matchMedia('(pointer: coarse)').matches ? heading : pane.querySelector<HTMLElement>('textarea[aria-label="Message"]') ?? heading)?.focus({ preventScroll: true });
+    if (coarse()) heading.focus({ preventScroll: true });
+    else void tick().then(() => { if (!pane?.contains(document.activeElement)) (pane?.querySelector<HTMLElement>(':scope > .composer textarea.text') ?? heading)?.focus({ preventScroll: true }); });
     opened = true;
     const wake = () => acknowledge();
     document.addEventListener('visibilitychange', wake);
@@ -173,7 +192,7 @@
     <div class="jump"><Notice id="thread-jump" tag="span"><button onclick={() => reader.jump()}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></Notice></div>
   {/if}
   </div>
-  <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
+  <Composer bind:this={target.input} decision={target} grouped {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
   {#if dock.host === 'pane' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
 </aside>
 <style>

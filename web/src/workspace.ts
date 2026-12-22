@@ -348,7 +348,7 @@ export function outgoingComments(data: Workspace, saved: Submission[], departing
 export const pressed = (e: KeyboardEvent) => keyAction(e.key === 'Enter', e.metaKey || e.ctrlKey, e.shiftKey, e.isComposing || e.keyCode === 229);
 /** `hold` names an open edit that must be saved before anything is sent; each change answers whether the workspace kept it, and `reason` says why the last one was not. */
 export interface Outbox { actor: string; connection: number; writes: Map<string, Promise<boolean>>; posted(id: string): boolean; items: Draft[]; outgoing: Outgoing[]; failures: Record<string, string>; locked: string | null; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string, posting?: boolean): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(prepare?: () => Promise<boolean>): Promise<void> }
-export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null }
+export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null; draft?: Sent }
 /** Draft requests and receipt storage are scoped to the identity that started them. */
 export function draftStore(endpoint: string, token: () => string, connection: () => number, changed: () => void,
   warn: (message: string) => void, fail: (message: string, reread: boolean) => void) {
@@ -412,7 +412,8 @@ export function threadTitle(data: Listing, thread: Thread): string {
   if (target.kind === 'session') return data.sessions.find(s => s.id === target.id)?.label ?? target.id;
   return target.kind === 'main' ? 'Main role' : target.id;
 }
-export type Submit = (command: Record<string, unknown>, key?: string) => Promise<boolean>;
+export type Sent = { key: string; body: string; images: ImageRef[] };
+export type Submit = (command: Record<string, unknown>, key?: string, draft?: Sent) => Promise<boolean>;
 export interface Critique { required: number; reason: string; exception: string | null }
 export interface Disposition { finding: string; decision: string; reason: string; resolution: { reference: string; observation: string }[] }
 export interface DispositionRecord { id: string; actor: string; recorded_at: string; dispositions: Disposition[] }

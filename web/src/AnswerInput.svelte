@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onDestroy, tick, type Snippet } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { keyboardDock, keyboardSurface } from './keyboard.svelte.ts';
   import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import Notice from './Notice.svelte';
   import { noticeInput } from './noticeInput.ts';
-  let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, onpaste, onkeydown, children }: { value: string; composing?: string; draft?: string; label?: string; placeholder?: string; rows?: number; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void; children?: Snippet } = $props();
+  let { value = $bindable(''), composing = $bindable(''), label, placeholder, rows = 2, onkeydown }: { value: string; composing?: string; label: string; placeholder: string; rows?: number; onkeydown?: (event: KeyboardEvent) => void } = $props();
   const id = $props.id();
   const dock = keyboardDock();
   const open = $derived(dock.current?.flush === flush);
@@ -16,7 +16,6 @@
   function clipboardError() { problem = 'Clipboard access was not available.'; problemRevision++; }
   function clipboardEmpty() { problem = 'The clipboard was empty, so nothing was pasted.'; problemRevision++; }
   let start = 0, end = 0;
-  $effect(() => { draft = value.slice(0, start) + composing + value.slice(composing ? end : start); });
   // The composing syllable is shown inside the input at the caret, so it is never drawn away from where it will land.
   const shown = $derived(value.slice(0, start) + composing + value.slice(composing ? end : start));
   $effect(() => { if (composing) void tick().then(() => editor.setSelectionRange(start + composing.length, start + composing.length)); });
@@ -77,9 +76,8 @@
     <label for={id}>{label}</label>
     {#if open}<HideKeyboard onclick={hide} />{/if}
   </div>
-  <textarea {id} bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} onpaste={e => { onpaste?.(e); if (!e.defaultPrevented && !(e.clipboardData?.files?.length) && !(e.clipboardData?.getData('text') ?? '')) clipboardEmpty(); }} onpointerdown={e => { flush(); touch = e.pointerType === 'touch'; if (touch) editor.inputMode = 'none'; }} onselect={remember} onclick={() => { remember(); if (touch && !open) void show(); }} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea>
+  <textarea {id} bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} onpaste={e => { if (!(e.clipboardData?.files?.length) && !(e.clipboardData?.getData('text') ?? '')) clipboardEmpty(); }} onpointerdown={e => { flush(); touch = e.pointerType === 'touch'; if (touch) editor.inputMode = 'none'; }} onselect={remember} onclick={() => { remember(); if (touch && !open) void show(); }} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea>
 </div>
-{@render children?.()}
 {#if problem}<Notice id="answer-clipboard" revision={problemRevision} onclear={() => problem = ''}>{problem}</Notice>{/if}
 {#if open && dock.host === 'local'}{@render keys()}{/if}
 {#snippet keys()}
