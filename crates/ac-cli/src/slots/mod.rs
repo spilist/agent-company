@@ -155,7 +155,9 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
 }
 
 pub(crate) fn uncommitted(tree: &Path) -> Result<String> {
-    line(tree, &["status", "--porcelain", "--untracked-files=normal"])
+    let status = line(tree, &["status", "--porcelain", "--untracked-files=normal"])?;
+    let kept: Vec<_> = status.lines().filter(|c| *c != "?? .worker/").collect();
+    Ok(kept.join("\n"))
 }
 
 pub(crate) fn unreferenced(tree: &Path) -> Result<bool> {

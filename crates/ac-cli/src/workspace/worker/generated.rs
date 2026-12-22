@@ -6,6 +6,17 @@ pub fn cron_quiet(live: bool, unknown: bool) -> bool {
     !live && !unknown
 }
 
+/// Whether one cron slot may still be working on one task. `gone`: its turn's process group is
+/// proven empty. `tracked`: the slot recorded which sorties preceded its turn. `named`: the task was
+/// handed to or written by the turn, or its handoff branch is checked out in the slot. `recording`:
+/// the turn has been seen recording its writes. `later`: the task's sortie did not exist at launch.
+/// `fresh`: its take is recent enough that a member may not have reached the handoff branch.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_covers(gone: bool, tracked: bool, named: bool, recording: bool, later: bool, fresh: bool) -> bool {
+    !gone && ((!tracked || named) || ((!recording && later) && fresh))
+}
+
 /// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
 /// is never owned by ac, and revocation removes only an entry ac previously added.
 #[rustfmt::skip]
@@ -699,6 +710,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "cron_quiet" => cron_quiet(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "cron_covers" => cron_covers(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "trust_add" => trust_add(Case::read(&args[0]), Case::read(&args[1])).show(),
         "trust_remove" => trust_remove(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "resume" => resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

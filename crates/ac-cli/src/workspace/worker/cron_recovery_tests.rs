@@ -15,7 +15,7 @@ fn subprocess_helper() {
         let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+        starting(tree, claim["token"].as_str().unwrap(), &owner, None, &[]).unwrap();
         let child = Command::new("sleep")
             .arg("3")
             .current_dir("/")
@@ -51,7 +51,7 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting_with(tree, token, &owner, &Fixed).unwrap();
+        starting_with(tree, token, &owner, (None, &[]), &Fixed).unwrap();
         let mut child = Command::new("sleep")
             .arg("60")
             .current_dir("/")
@@ -104,7 +104,7 @@ fn subprocess_helper() {
             (0, 1, 0)
         );
         assert!(
-            !recovery.quiet(),
+            !recovery.quiet(&stopped("any", "sortie", false)),
             "an unknown slot let the wake continue stopped sorties"
         );
         assert_eq!(recovery.held.len(), 1, "{:?}", recovery.held);
@@ -134,7 +134,7 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let token = claim["token"].as_str().unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, token, &owner).unwrap();
+        starting(tree, token, &owner, None, &[]).unwrap();
         spawned(tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("left-by-the-turn"), "edit").unwrap();
         let Disposition::Kept(reason) = settle(token).unwrap() else {
@@ -170,7 +170,7 @@ fn subprocess_helper() {
         let owner = owner(ac_agents::worker::TURNS[0].0).unwrap();
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
-        starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+        starting(tree, claim["token"].as_str().unwrap(), &owner, None, &[]).unwrap();
         spawned(tree, i32::MAX as u32).unwrap();
         fs::write(tree.join("uncommitted"), "keep me").unwrap();
         let held = recover().unwrap().held;
@@ -187,7 +187,7 @@ fn subprocess_helper() {
         let claim = slots::claim(&root.join("repo"), &owner, "HEAD").unwrap();
         let tree = Path::new(claim["tree"].as_str().unwrap());
         if mode == "starting" {
-            starting(tree, claim["token"].as_str().unwrap(), &owner).unwrap();
+            starting(tree, claim["token"].as_str().unwrap(), &owner, None, &[]).unwrap();
         }
         assert_eq!(recover().unwrap().released.len(), 1);
         assert!(slots::list().unwrap()["slots"][0]["owner"].is_null());
@@ -368,4 +368,100 @@ fn exercise(start_mode: &str, active_mode: &str) {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+}
+
+#[test]
+fn a_slot_covers_what_its_turn_may_be_on_and_nothing_once_the_turn_is_gone() {
+    let dir = fixture();
+    let tree = dir.path().join("repo");
+    let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
+    let covers =
+        |task: &str, sortie: &str, fresh| Cover::read(&tree).covers(&stopped(task, sortie, fresh));
+    let covered = || {
+        ["handed", "taken", "newer", "older"].map(|task| {
+            let sortie = if task == "newer" { "s-new" } else { "s-old" };
+            covers(task, sortie, true)
+        })
+    };
+    write("cron-wake.json", &json!({"phase":"starting"}).to_string());
+    assert_eq!(covered(), [true; 4]);
+    write(
+        "cron-wake.json",
+        &json!({"handed":"handed","before":["s-old"]}).to_string(),
+    );
+    assert_eq!(covered(), [true, false, true, false]);
+    assert!(!covers("newer", "s-new", false));
+    slots::line(&tree, &["switch", "-q", "-c", "h-newer"]).unwrap();
+    assert!(covers("newer", "s-new", false));
+    let git = |args: &[&str]| {
+        let user = ["-c", "user.name=T", "-c", "user.email=fixture"];
+        slots::line(&tree, &[&user[..], args].concat())
+    };
+    git(&["commit", "-q", "--allow-empty", "-m", "work"]).unwrap();
+    git(&[
+        "rebase",
+        "-q",
+        "--force-rebase",
+        "--exec",
+        "false",
+        "HEAD~1",
+    ])
+    .unwrap_err();
+    assert_eq!(git(&["rev-parse", "--abbrev-ref", "HEAD"]).unwrap(), "HEAD");
+    assert!(covers("newer", "s-new", false));
+    let paused = tree.join(".git/rebase-merge/head-name");
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let paused = fs::File::options().write(true).open(paused).unwrap();
+    paused.set_modified(earlier).unwrap();
+    assert!(!covers("newer", "s-new", false));
+    git(&["rebase", "--abort"]).unwrap();
+    git(&["switch", "-q", "--detach"]).unwrap();
+    write("cron-wake.tasks", "-\n-taken\n");
+    assert_eq!(covered(), [true, true, false, false]);
+    fs::remove_dir_all(tree.join(".git")).unwrap();
+    assert_eq!(covered(), [true; 4]);
+}
+
+fn stopped(task: &str, sortie: &str, fresh: bool) -> Stopped {
+    Stopped {
+        task: task.to_owned(),
+        sortie: sortie.to_owned(),
+        handoff: format!("h-{task}"),
+        fresh,
+    }
+}
+
+struct Stray {
+    group: bool,
+}
+
+impl Observe for Stray {
+    fn boot(&self) -> Result<String> {
+        Fixed.boot()
+    }
+    fn start(&self) -> Result<u64> {
+        Fixed.start()
+    }
+    fn group_live(&self, _group: i32) -> Result<bool> {
+        Ok(self.group)
+    }
+    fn tree_busy(&self, _tree: &Path, _since: u64) -> Result<bool> {
+        Ok(true)
+    }
+}
+
+#[test]
+fn a_process_left_behind_by_an_ended_turn_holds_the_slot_and_not_the_task() {
+    let gone = |group, boot| busy(&Stray { group }, Path::new("/"), boot, 1, Some(7)).unwrap();
+    assert_eq!(gone(true, "fixture-boot"), (true, false));
+    assert_eq!(gone(false, "fixture-boot"), (true, true));
+    assert_eq!(gone(true, "earlier-boot"), (true, true));
+    let unrecorded = busy(
+        &Stray { group: false },
+        Path::new("/"),
+        "fixture-boot",
+        1,
+        None,
+    );
+    assert_eq!(unrecorded.unwrap(), (true, false));
 }

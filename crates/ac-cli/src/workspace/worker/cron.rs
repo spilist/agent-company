@@ -1,4 +1,5 @@
 use super::cron_recovery::Disposition;
+use super::cron_work::Stopped;
 use super::*;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -113,18 +114,21 @@ pub(super) fn run_bounded(
 pub(super) fn continuable(
     recovery: &super::cron_recovery::Recovery,
     board: &Value,
-) -> Vec<(String, String, String)> {
-    if !recovery.quiet() {
-        return Vec::new();
-    }
-    let actor = board["actor"].as_str().unwrap_or_default();
+) -> Vec<Stopped> {
     super::cron_work::stopped(board)
         .into_iter()
-        .map(|(task, sortie)| {
-            let handoff = super::super::report_commit::handoff_branch(actor, &task);
-            (task, sortie, handoff)
-        })
+        .filter(|stopped| recovery.quiet(stopped))
         .collect()
+}
+
+fn handed_path(state: &Path) -> std::path::PathBuf {
+    state.join("cron-handed")
+}
+
+fn next_stopped<'a>(stopped: &'a [Stopped], last: &str) -> Option<&'a Stopped> {
+    let after = stopped.iter().position(|s| s.task == last);
+    let index = after.map_or(0, |index| index + 1);
+    stopped.get(index).or_else(|| stopped.first())
 }
 
 pub(super) struct Turn<'a> {
@@ -132,8 +136,7 @@ pub(super) struct Turn<'a> {
     pub endpoint: &'a str,
     pub key: &'a Path,
     pub scratch: &'a str,
-    pub stopped: &'a [(String, String, String)],
-    pub quiet: bool,
+    pub stopped: Option<&'a Stopped>,
     pub tasks: &'a [String],
 }
 
@@ -144,19 +147,27 @@ pub(super) fn prompt(turn: &Turn) -> String {
         key,
         scratch,
         stopped,
-        quiet,
         tasks,
     } = turn;
-    let (opening, unsettled) = if *quiet {
-        (LINE.to_owned(), "")
-    } else {
-        (
+    let (opening, resume) = match stopped {
+        Some(Stopped {
+            task,
+            sortie,
+            handoff: branch,
+            ..
+        }) => (
+            LINE.to_owned(),
+            format!(
+                "First continue the stopped task {task} with its existing sortie {sortie} from the saved commits of its handoff branch {branch}; if Git refuses the branch because another work copy holds it, work on a detached HEAD at its tip and push HEAD:refs/heads/{branch}. Read its full task conversation and acknowledge each incoming current digest before reporting with that sortie; do not take it again."
+            ),
+        ),
+        None => (
             LINE.replace(" (or continue one that stopped)", ""),
-            " A cron slot on this machine may still be working on a running or waiting task, so continue none this turn and take only a ready task.",
-        )
+            "Take only a ready task.".to_owned(),
+        ),
     };
     format!(
-        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. Continue your existing task, sortie and handoff branch first if listed: {stopped:?}.{unsettled} Read its full task conversation and acknowledge each incoming current digest before reporting with that existing sortie; do not take it again. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
+        "{opening}\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`, not in the checkout. {resume} Leave every other running or waiting task alone: a live member may hold it. Other members run under your session name at the same time, so commit on and push only your task's handoff branch, which your take receipt names as handoff. Ready now (first {} of {}): {}.",
         ac.display(),
         key.display(),
         tasks.len().min(8),
@@ -189,8 +200,8 @@ pub(super) fn tick(
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
-    let recovery = super::cron_recovery::recover()?;
     let board = client::json_call(endpoint, key, "state", None)?;
+    let recovery = super::cron_recovery::recover()?;
     let early = super::cron_work::give_back(endpoint, key, &board);
     let early = match early {
         Ok((_, refused)) => refused,
@@ -199,12 +210,12 @@ pub(super) fn tick(
     let mut tasks = ready(&board);
     let stopped = continuable(&recovery, &board);
     let mut opened = Value::Null;
-    if tasks.len() + stopped.len() <= recovery.pending {
+    if stopped.is_empty() && tasks.len() <= recovery.pending {
         let after;
         (opened, after) = super::cron_work::open_uncovered(endpoint, key, &board);
         tasks = after.as_ref().map_or(tasks, ready);
     }
-    if tasks.len() + stopped.len() <= recovery.pending {
+    if stopped.is_empty() && tasks.len() <= recovery.pending {
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
@@ -212,7 +223,11 @@ pub(super) fn tick(
         }));
     }
     let cursor = read_cursor(state);
-    let Some((index, cli)) = choose(clis, cursor, &on_path) else {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    let usable = |cli: &str| on_path(cli) && !super::cron_limit::limited(state, cli, now);
+    let Some((index, cli)) = choose(clis, cursor, &usable) else {
         return Ok(
             json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early, "opened": opened}),
         );
@@ -255,15 +270,27 @@ pub(super) fn tick(
         .as_str()
         .ok_or("claim has no scratch")?
         .to_owned();
-    super::cron_recovery::starting(Path::new(&tree), &token, &owner)?;
+    let handed = next_stopped(
+        &stopped,
+        &fs::read_to_string(handed_path(state)).unwrap_or_default(),
+    );
+    super::cron_recovery::starting(
+        Path::new(&tree),
+        &token,
+        &owner,
+        handed.map(|stopped| stopped.task.as_str()),
+        &super::cron_work::sorties(&board),
+    )?;
+    if let Some(Stopped { task, .. }) = handed {
+        let _ = fs::write(handed_path(state), task);
+    }
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
     let prompt = prompt(&Turn {
         ac: &ac,
         endpoint,
         key: &key,
         scratch: &scratch,
-        stopped: &stopped,
-        quiet: recovery.quiet(),
+        stopped: handed,
         tasks: &tasks,
     });
     let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
@@ -276,6 +303,10 @@ pub(super) fn tick(
         .args(["worker", "cron-supervise"])
         .arg(super::cron_recovery::group_file(Path::new(&tree))?)
         .args(&argv)
+        .env(
+            super::cron_recovery::TASKS_ENV,
+            super::cron_recovery::tasks_file(Path::new(&tree))?,
+        )
         .current_dir(&tree);
     let group = super::cron_recovery::group_file(Path::new(&tree))?;
     let ended = run_bounded(command, &log, limits, || {
@@ -286,12 +317,16 @@ pub(super) fn tick(
         guard.take();
     });
     guard.take();
+    let limit = match &ended {
+        Ok(Ended::Exit(Some(0))) => None,
+        _ => super::cron_limit::record(state, cli, &log),
+    };
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
     let returned = client::json_call(endpoint, &key, "state", None)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
-        "act": "ran", "cli": cli, "ready": tasks.len(), "log": log, "opened": opened,
+        "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
@@ -335,49 +370,67 @@ mod tests {
     }
 
     #[test]
-    fn an_owned_sortie_is_continued_only_while_no_cron_slot_is_live_or_unknown() {
+    fn an_owned_sortie_is_continued_unless_a_live_or_unknown_slot_may_be_on_it() {
+        use super::super::cron_recovery::{Cover, Recovery};
         let board = json!({"actor":"cron","journal":{"tasks":[
             {"id":"r","state":{"phase":"running"},"current_sortie":"s","sorties":[{"id":"s","owner":"cron"}]}
         ]},"threads":[{"id":"tr","target":{"kind":"task","id":"r"},"session":"cron"}],"comments":[]});
-        let recovery = |live, unknown| super::super::cron_recovery::Recovery {
+        let recovery = |covers| Recovery {
             released: Vec::new(),
             held: Vec::new(),
-            live,
-            unknown,
+            live: 0,
+            unknown: 0,
             pending: 0,
+            covers,
         };
+        let free = continuable(&recovery(Vec::new()), &board);
         assert_eq!(
-            continuable(&recovery(0, 0), &board),
-            [(
-                "r".to_owned(),
-                "s".to_owned(),
-                super::super::super::report_commit::handoff_branch("cron", "r")
-            )]
+            free[0].handoff,
+            super::super::super::report_commit::handoff_branch("cron", "r")
         );
-        assert!(continuable(&recovery(1, 0), &board).is_empty());
-        assert!(continuable(&recovery(0, 1), &board).is_empty());
+        for unknown in [false, true] {
+            let cover = Cover {
+                unknown,
+                ..Cover::default()
+            };
+            assert!(continuable(&recovery(vec![cover]), &board).is_empty());
+        }
     }
 
     #[test]
-    fn a_turn_behind_a_live_or_unknown_slot_is_told_to_take_only_ready_work() {
+    fn a_turn_continues_only_the_one_stopped_task_it_was_handed() {
         let tasks = ["ready-one".to_owned()];
-        let turn = |quiet| {
+        let stopped = ["a", "b"].map(|id| Stopped {
+            task: id.to_owned(),
+            sortie: format!("s-{id}"),
+            handoff: format!("h-{id}"),
+            fresh: false,
+        });
+        let turn = |stopped| {
             prompt(&Turn {
                 ac: Path::new("/bin/ac"),
                 endpoint: "http://endpoint",
                 key: Path::new("/key"),
                 scratch: "/scratch",
-                stopped: &[],
-                quiet,
+                stopped,
                 tasks: &tasks,
             })
         };
-        let unsettled = "continue none this turn and take only a ready task";
-        assert!(turn(false).contains(unsettled));
-        assert!(!turn(true).contains(unsettled));
-        assert!(turn(false).contains("ready-one"));
-        assert!(!turn(false).contains("continue one that stopped"));
-        assert!(turn(true).contains("continue one that stopped"));
+        let handed = turn(stopped.first());
+        assert!(handed.contains("continue the stopped task a with its existing sortie s-a"));
+        assert!(!handed.contains("s-b"));
+        let none = turn(None);
+        assert!(none.contains("Take only a ready task."));
+        assert!(!none.contains("continue one that stopped"));
+        for said in [handed, none] {
+            assert!(said.contains("Leave every other running or waiting task alone"));
+            assert!(said.contains("ready-one"));
+        }
+        let next = |last| next_stopped(&stopped, last).map(|s| s.task.as_str());
+        assert_eq!(next(""), Some("a"));
+        assert_eq!(next("a"), Some("b"));
+        assert_eq!(next("b"), Some("a"));
+        assert_eq!(next_stopped(&[], "a"), None);
     }
 
     #[test]
