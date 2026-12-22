@@ -268,7 +268,7 @@ pub(super) struct Rejected {
 
 impl Rejected {
     pub(super) fn load(session: &str, text: &str) -> Option<Self> {
-        let mut file = super::hook::reply_file("reply-action-stop", session)?;
+        let mut file = super::fault::reply_file("reply-action-stop", session)?;
         file.lock().ok()?;
         let mut old = String::new();
         file.read_to_string(&mut old).ok()?;

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn google_weekly_sample_uses_one_7d_window_and_skips_duplicate_labels() -> Result<()> {
-    let now = machines::now();
+    let now = 1_797_813_708_172;
     let reset = now / 1000 + 3600;
     let id = "google:8172a023f8733c1c6377";
     let dir = tempfile::tempdir()?;
@@ -15,10 +15,13 @@ fn google_weekly_sample_uses_one_7d_window_and_skips_duplicate_labels() -> Resul
         now,
     )?;
     let rows = weekly(&database(dir.path())?, now - 1000, now)?;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["provider"], "google");
-    assert_eq!(rows[0]["used"], json!(30.0));
-    assert!(!json!(rows).to_string().contains("8172"));
+    assert_eq!(
+        rows,
+        [json!({
+            "provider":"google", "number":1, "at":now, "start":now,
+            "reset":reset * 1000, "used":30.0, "delta":null, "stale":false
+        })]
+    );
     let duplicate = tempfile::tempdir()?;
     sample(
         duplicate.path(),

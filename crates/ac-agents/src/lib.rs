@@ -1,6 +1,7 @@
 pub mod account;
 mod claude;
 mod codex;
+pub mod limit;
 use codex::codex_state;
 mod trust;
 pub mod usage;
@@ -27,7 +28,7 @@ pub struct Event {
     pub record: Value,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Marks {
     pub person: bool,
     pub automated: bool,
@@ -35,6 +36,21 @@ pub struct Marks {
     pub summary: bool,
     pub sidechain: bool,
     pub headless: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReceiptRow {
+    Delivered {
+        id: Option<String>,
+        text: String,
+        delivered_at: Option<String>,
+        marks: Marks,
+        origin_kind: Option<String>,
+    },
+    Withdrawn {
+        text: String,
+        queued_at: Option<String>,
+    },
 }
 
 #[derive(Default)]
@@ -142,6 +158,12 @@ pub trait Agent: Sync {
     fn lineage(&self, path: &str, session: &str, first: Option<&Value>) -> Lineage;
     fn locate(&self, vars: &Vars, session: &str, transcript: Option<&str>) -> Located;
     fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>);
+    fn unarchived_receipt_rows(&self, _log: &[u8]) -> Vec<ReceiptRow> {
+        Vec::new()
+    }
+    fn command_surface(&self, _text: &str) -> Option<String> {
+        None
+    }
     /// The characters of context a hook may add inside a running turn; `None` means the agent
     /// has no mid-turn channel.
     fn limit(&self) -> Option<u64> {

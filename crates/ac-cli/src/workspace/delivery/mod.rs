@@ -1,5 +1,6 @@
 mod action;
 pub(super) mod action_check;
+mod fault;
 pub(super) mod generated;
 mod hook;
 mod mention;

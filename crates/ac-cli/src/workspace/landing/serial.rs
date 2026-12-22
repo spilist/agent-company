@@ -136,20 +136,12 @@ pub(super) fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<
     Ok(Some((head, tree)))
 }
 
-fn clean(repo: &Path) -> Result<()> {
-    if line(repo, &["branch", "--show-current"])? != "main"
-        || !line(repo, &["status", "--porcelain"])?.is_empty()
-    {
-        return Err("Queue needs clean primary main".into());
-    }
-    Ok(())
-}
-
 fn publish(
     root: &Path,
     repo: &Path,
     gh: &GitHub,
     actor: &str,
+    key: &Path,
     work: &Work,
     check: &Value,
 ) -> Result<Value> {
@@ -164,8 +156,12 @@ fn publish(
         return Ok(json!({"queue":true,
             "hold_reason":"Landing held. Inspect .git/ac-landing-pending and run ac worker merged"}));
     }
-    clean(repo)?;
-    let base = fetch(repo)?;
+    if check["claim_version"] != 1 || check["publishing"] != true {
+        return Err("Unbound legacy publication needs reconciliation".into());
+    }
+    super::share::clean(repo)?;
+    let fetched = fetch(repo)?;
+    let (base, moved) = super::stale::bound(repo, &check["binding"], &fetched)?;
     super::share::ensure_commit(repo, &work.commit)?;
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
@@ -174,21 +170,33 @@ fn publish(
     if arrival && let Some(stop) = super::arrival::guard(root, work, &base, &head)? {
         return Ok(stop);
     }
+    let confirmed = super::checks::bind_authorized(root, actor, key, work, &base, &head)?;
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
-    let published =
+    let mut superseded = false;
+    let published = if confirmed {
+        github_publish::lookup(REPO, &identity, &head, repo, gh.executable)
+    } else {
         github_publish::publish_checked(gh, &identity, &head, repo, Path::new("git"), root, || {
-            if arrival && fetch(repo)? != base {
+            if (arrival || moved) && super::stale::superseded(repo, &base, &fetch(repo)?)? {
+                superseded = true;
                 return Err(
                     "Main changed after arrival review. Recheck the new integration".into(),
                 );
             }
             Ok(())
-        });
+        })
+    };
+    let observed = json!({"base":base,"head":head});
     let pr = match published {
         Ok(Some(pr)) => pr,
+        Ok(None) if confirmed => return Ok(super::stale::unlisted(&work.report, &base)),
         Ok(None) => return Ok(json!({"flight":true})),
+        Err(error) if superseded => {
+            return Ok(json!({"terminal_hold":true,"observed_publication":observed,
+                "hold_reason":error.to_string()}));
+        }
         Err(error) if error.is::<github_publish::ClosedUnmerged>() => {
-            return Ok(json!({"terminal_hold":true,
+            return Ok(json!({"terminal_hold":true,"observed_publication":observed,
                 "hold_reason":format!("Queue report {} held. {error}", work.report)}));
         }
         Err(error) if error.is::<github_publish::PublicationUncertain>() => {
@@ -198,7 +206,31 @@ fn publish(
         Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
-    let state = || super::evidence::decision_view(root, actor);
+    if moved {
+        if pr["state"] != "open" {
+            return Err(format!(
+                "Bound PR #{number} on {base} is not open after main moved. Reconcile it"
+            )
+            .into());
+        }
+        if !confirmed {
+            let db = storage::database(&root.join("journal.sqlite3"))?;
+            super::checks::confirm(&db, work, &base, &head)?;
+        }
+        return super::stale::yielded(gh, &pending, work, number, &pr, observed);
+    }
+    if !confirmed && pr["state"] == "open" && pr["base"]["sha"] == base {
+        let db = storage::database(&root.join("journal.sqlite3"))?;
+        super::checks::confirm(&db, work, &base, &head)?;
+    }
+    let state = || {
+        let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
+        let tx = db.transaction()?;
+        if !super::checks::authorized(&tx, root, actor, key, work)? {
+            return Err("Lost publication authority during verification".into());
+        }
+        super::evidence::in_transaction(&tx, root, actor)
+    };
     let view = state()?;
     let current = manual::report(&view, &work.task)?;
     let requested = mode(current).as_deref() == Some("decision");
@@ -207,6 +239,7 @@ fn publish(
         head: &head,
         base: &base,
         tree: &tree,
+        resumed: check["resumed"] == true,
         final_check: check["ready"] == true && check["head"] == head && check["base"] == base,
     };
     let label = format!("PR #{number} integration {head} on {base}");
@@ -220,42 +253,38 @@ fn publish(
         manual::Source::Queue(&candidate),
         || initial.take().map_or_else(state, Ok),
     );
-    match result {
-        Err(error) if error.is::<manual::Blocker>() => Ok(json!({
-                "review":"blocker","review_detail":format!("{label}. {error}")})),
+    let mut facts = match result {
+        Err(error) if error.is::<manual::Blocker>() => json!({
+                "review":"blocker","review_detail":format!("{label}. {error}")}),
         Err(error) => {
             let mut facts = json!({"review_detail":label,
                 "hold_reason":format!("Queue {label} held. {error}")});
-            if let Some(ci) = manual::ci_facts(&*error)
-                && let Some(rows) = ci.as_object()
-            {
-                for (key, value) in rows {
-                    facts[key] = value.clone();
-                }
-            }
-            if manual::review_pending(&*error) {
-                facts["flight"] = json!(true);
-            }
-            Ok(facts)
+            note_ci(&mut facts, &*error);
+            facts
         }
-        Ok(progress) if progress["ci"] == "pending" => Ok(progress),
-        Ok(progress) if progress["terminal_hold"].is_string() => Ok(json!({
+        Ok(progress) if progress["ci"] == "pending" => progress,
+        Ok(progress) if progress["terminal_hold"].is_string() => json!({
             "terminal_hold":true, "review_detail":label,
             "hold_reason":format!("Queue {label} held. {}", progress["terminal_hold"].as_str().unwrap())
-        })),
-        Ok(progress) if progress["review_request"].is_string() => Ok(json!({
+        }),
+        Ok(progress) if progress["review_wait"] == true => json!({
+            "review_detail":label, "review_request":progress["review_request"], "check":progress
+        }),
+        Ok(progress) if progress["review_request"].is_string() => json!({
             "flight":true, "review_request": progress["review_request"], "hold_reason":progress["review_request"]
-        })),
-        Ok(progress) if progress["ready"].is_boolean() => Ok(json!({
+        }),
+        Ok(progress) if progress["ready"].is_boolean() => json!({
             "review_detail":label, "check":progress,
             "hold_reason":progress["reason"].as_str().map(|reason| format!("Queue {label} held. {reason}"))
-        })),
+        }),
         Ok(progress) if progress["captured"].is_string() => {
-            Ok(json!({"review_detail":label, "captured":progress["captured"]}))
+            json!({"review_detail":label, "captured":progress["captured"]})
         }
-        Ok(merged) => Ok(json!({"review":"pass",
-            "review_detail":format!("{label}. Merged {}. Waiting for Verify push.", merged["merged"])})),
-    }
+        Ok(merged) => json!({"review":"pass",
+            "review_detail":format!("{label}. Merged {}. Waiting for Verify push.", merged["merged"])}),
+    };
+    facts["observed_publication"] = observed;
+    Ok(facts)
 }
 
 fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Result<Value> {
@@ -334,7 +363,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
 }
 
 fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) -> Result<()> {
-    clean(repo)?;
+    super::share::clean(repo)?;
     line(repo, &["merge", "--ff-only", sha])?;
     if line(repo, &["rev-parse", "HEAD"])? != sha {
         return Err("Primary main differs from verified merge".into());
@@ -352,7 +381,27 @@ fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) ->
     Ok(())
 }
 
-pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> Result<Value> {
+fn note_ci(facts: &mut Value, error: &(dyn std::error::Error + 'static)) {
+    if let Some(ci) = manual::ci_facts(error)
+        && let Some(rows) = ci.as_object()
+    {
+        for (key, value) in rows {
+            facts[key] = value.clone();
+        }
+    }
+    if manual::review_pending(error) {
+        facts["flight"] = json!(true);
+    }
+}
+
+pub(super) fn advance(
+    root: &Path,
+    actor: &str,
+    key: &Path,
+    work: &Work,
+    check: &Value,
+    rerun: Option<(Option<&str>, u64)>,
+) -> Result<Value> {
     let repo = checkout()?;
     let gh = GitHub {
         repository: REPO,
@@ -369,16 +418,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
             } else {
                 json!({})
             };
-            if let Some(ci) = manual::ci_facts(&*error)
-                && let Some(rows) = ci.as_object()
-            {
-                for (key, value) in rows {
-                    facts[key] = value.clone();
-                }
-            }
-            if manual::review_pending(&*error) {
-                facts["flight"] = json!(true);
-            }
+            note_ci(&mut facts, &*error);
             facts["hold_reason"] = json!(format!("Queue report {} held. {error}", work.report));
             facts
         }
@@ -391,6 +431,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
     };
     loop {
         let merged = facts["merged_commit"].as_str();
+        let (failed, why) = super::rerun::failure(rerun, &facts);
         let action = generated::serial_action(
             held,
             merged.is_some(),
@@ -398,14 +439,17 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
             facts["conflict"] == true,
             facts["review"] == "blocker",
             !facts.is_null(),
-            &facts["ci"].as_str().map(str::to_owned),
+            failed,
         );
         match action {
             Action::Open => {
-                facts = observe(publish(root, &repo, &gh, actor, work, check));
+                facts = observe(publish(root, &repo, &gh, actor, key, work, check));
                 held = pending.try_exists()?;
             }
-            Action::Wait | Action::Retry => {
+            Action::Wait | Action::Retry | Action::Rerun => {
+                if action == Action::Retry && failed == generated::Failure::Spent {
+                    facts["rerun"] = json!(why);
+                }
                 facts["queue"] = json!(held);
                 facts["action"] = json!(action);
                 return Ok(facts);
@@ -449,36 +493,5 @@ pub(super) fn cleanup(root: &Path, work: &Work) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_clean_advance_rebuilds_the_same_report_and_a_real_conflict_stops_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let repo = dir.path();
-        let git = |args: &[&str]| line(repo, args).unwrap();
-        git(&["init", "-qb", "main"]);
-        git(&["config", "user.name", "Worker"]);
-        git(&["config", "user.email", concat!("worker@", "example.test")]);
-        let change = |file: &str, value: &str| {
-            fs::write(repo.join(file), value).unwrap();
-            git(&["add", file]);
-            git(&["commit", "-qm", value]);
-            git(&["rev-parse", "HEAD"])
-        };
-        let base = change("shared", "base");
-        git(&["switch", "-qc", "report"]);
-        let report = change("shared", "worker");
-        git(&["switch", "-q", "main"]);
-        let original = integrate(repo, &base, &report).unwrap().unwrap();
-        let next = change("other", "upstream");
-        let rebuilt = integrate(repo, &next, &report).unwrap().unwrap();
-        assert_ne!(original, rebuilt);
-        assert_eq!(rebuilt, integrate(repo, &next, &report).unwrap().unwrap());
-        assert_eq!(git(&["show", &format!("{}:shared", rebuilt.0)]), "worker");
-        assert_eq!(git(&["show", &format!("{}:other", rebuilt.0)]), "upstream");
-        let conflict = change("shared", "different");
-        assert!(integrate(repo, &conflict, &report).unwrap().is_none());
-        assert!(integrate(repo, &conflict, &"0".repeat(40)).is_err());
-    }
-}
+#[path = "serial_tests.rs"]
+mod tests;
