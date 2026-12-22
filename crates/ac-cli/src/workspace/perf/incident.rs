@@ -35,6 +35,8 @@ struct Event {
     baseline: Baseline,
     recovered: bool,
     #[serde(default)]
+    paired: bool,
+    #[serde(default)]
     unproven: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     diagnosis: String,
@@ -298,6 +300,7 @@ impl State {
             ms,
             baseline: base,
             recovered: matches!(action, SampleAction::Recover),
+            paired: matches!(action, SampleAction::Recover),
             unproven: matches!(action, SampleAction::Unproven),
             diagnosis,
         });
@@ -307,7 +310,7 @@ impl State {
 impl Event {
     fn standing(&self) -> &'static str {
         if self.unproven {
-            "This sample is back within the limit, but no same-host comparison shows this release clearly faster than the slow one, so the incident stays open and its baseline is kept. Main decides whether to close it."
+            "This sample is back within the limit, but no same-host comparison shows this release clearly faster than the slow one, so the incident stays open. Main decides whether to close it."
         } else {
             "Regression persists."
         }
@@ -330,27 +333,8 @@ impl Event {
             [self.key()],
             |r| r.get(0),
         )?;
-        if self.recovered && !first && done {
-            let task = format!("ws-{PREFIX}{}", self.baseline.id);
-            let closed: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
-                [self.close_key()],
-                |row| row.get(0),
-            )?;
-            let open: Option<String> = db
-                .query_row(
-                    "SELECT json_extract(document, '$.state.phase') FROM tasks WHERE id=?1",
-                    [&task],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if closed
-                || !open
-                    .is_some_and(|phase| matches!(phase.as_str(), "ready" | "running" | "waiting"))
-            {
-                return Ok(SampleDelivery::Acknowledge);
-            }
-            return Ok(SampleDelivery::Send);
+        if !first && (self.unproven || self.recovered && done) {
+            return self.follow_up(db, done);
         }
         let valid = if first && !done {
             match self.baseline.origin.as_deref() {

@@ -211,7 +211,7 @@ pub(crate) fn apply_with_gh(
         }
         return Ok(receipt);
     }
-    super::perf::check_recovery(root, request)?;
+    super::perf::check_recovery(&tx, root, request)?;
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
         row.get(0)
     })?;
