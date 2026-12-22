@@ -1,0 +1,376 @@
+use super::*;
+use std::sync::{
+    atomic::{AtomicI64, AtomicUsize, Ordering::SeqCst},
+    mpsc,
+};
+
+const LONG: Duration = Duration::from_secs(60);
+
+/// A store whose state is one number, and a source that counts its builds and can hold them.
+struct Fake {
+    views: Arc<Views>,
+    state: Arc<AtomicI64>,
+    builds: Arc<AtomicUsize>,
+    source: Arc<Source>,
+    release: mpsc::Sender<()>,
+}
+
+type Answer = Result<(i64, bool), Failure>;
+
+impl Fake {
+    fn new(views: Views, held: bool, size: usize) -> Self {
+        let (release, gate) = mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        let (state, builds) = (Arc::new(AtomicI64::new(1)), Arc::new(AtomicUsize::new(0)));
+        let (seen, store, count) = (state.clone(), state.clone(), builds.clone());
+        let source = Arc::new(Source {
+            revision: Box::new(move || Some(seen.load(SeqCst).abs())),
+            build: Box::new(move |known| {
+                let state = store.load(SeqCst);
+                let tag = format!("\"{state}\"");
+                if known == Some(&tag) {
+                    return Ok(None);
+                }
+                count.fetch_add(1, SeqCst);
+                if held {
+                    gate.lock().unwrap().recv().unwrap();
+                }
+                if state < 0 {
+                    return Err((StatusCode::SERVICE_UNAVAILABLE, json!({"error": "busy"})));
+                }
+                let pad: String = (0..size / 64)
+                    .map(|part| crate::storage::digest(&part.to_le_bytes()))
+                    .collect();
+                Ok(Some(
+                    Ready::new(tag, &json!({"state": state, "pad": pad})).unwrap(),
+                ))
+            }),
+        });
+        Self {
+            views: Arc::new(views),
+            state,
+            builds,
+            source,
+            release,
+        }
+    }
+
+    fn quick() -> Self {
+        Self::new(limits(LONG, MAX_STALE), false, 0)
+    }
+
+    fn held(wait: Duration) -> Self {
+        Self::new(limits(wait, MAX_STALE), true, 0)
+    }
+
+    fn ask(
+        &self,
+        key: &str,
+        known: Option<&str>,
+        patience: Wait,
+    ) -> tokio::task::JoinHandle<Answer> {
+        let (views, source) = (self.views.clone(), self.source.clone());
+        let (key, known) = (key.to_owned(), known.map(str::to_owned));
+        tokio::spawn(async move {
+            let reader = Reader {
+                actor: "reader",
+                known: known.as_deref(),
+                patience,
+            };
+            let (ready, stale) = views.read(&key, reader, source).await?;
+            let value: Value = serde_json::from_slice(&ready.raw().unwrap()).unwrap();
+            Ok((value["state"].as_i64().unwrap(), stale))
+        })
+    }
+
+    async fn read(&self, key: &str) -> Answer {
+        self.ask(key, None, Wait::Held).await.unwrap()
+    }
+
+    async fn built(&self, count: usize) {
+        until(|| self.builds.load(SeqCst) == count).await;
+    }
+
+    async fn finished(&self, ticket: u64) {
+        until(|| lock(&self.views.0)["k"].finished >= ticket).await;
+    }
+
+    fn free(&self) {
+        self.release.send(()).unwrap();
+    }
+}
+
+fn limits(wait: Duration, expiry: Duration) -> Views {
+    Views::with_limits(wait, expiry, MAX_IDLE_ENTRIES, MAX_IDLE_BYTES)
+}
+
+async fn until(mut done: impl FnMut() -> bool) {
+    for _ in 0..5000 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    panic!("the condition did not hold within ten seconds");
+}
+
+async fn pause() {
+    tokio::time::sleep(Duration::from_millis(50)).await;
+}
+
+fn run_test(test: impl Future<Output = ()>) {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    runtime.enable_time().build().unwrap().block_on(test);
+}
+
+#[test]
+fn an_unchanged_store_is_built_once_however_often_it_is_read() {
+    run_test(async {
+        let fake = Fake::quick();
+        for _ in 0..20 {
+            assert_eq!(fake.read("k").await, Ok((1, false)));
+        }
+        // A write that changed nothing is answered by the check that followed it.
+        fake.views.wrote("reader");
+        assert_eq!(fake.read("k").await, Ok((1, false)));
+        assert_eq!(fake.builds.load(SeqCst), 1);
+        fake.state.store(2, SeqCst);
+        assert_eq!(fake.read("k").await, Ok((2, false)));
+        assert_eq!(fake.builds.load(SeqCst), 2);
+    });
+}
+
+#[test]
+fn cold_readers_share_one_build_that_goes_on_when_they_leave() {
+    run_test(async {
+        let fake = Fake::held(Duration::ZERO);
+        let readers: Vec<_> = (0..4).map(|_| fake.ask("k", None, Wait::Held)).collect();
+        fake.built(1).await;
+        until(|| lock(&fake.views.0)["k"].waiters == 4).await;
+        for reader in readers {
+            reader.abort();
+            assert!(reader.await.unwrap_err().is_cancelled());
+        }
+        assert_eq!(lock(&fake.views.0)["k"].waiters, 0);
+        fake.free();
+        assert_eq!(fake.read("k").await, Ok((1, false)));
+        assert_eq!(fake.builds.load(SeqCst), 1);
+    });
+}
+
+#[test]
+fn a_slow_build_shows_the_held_answer_and_a_reader_that_has_it_gets_the_next() {
+    run_test(async {
+        let fake = Fake::held(Duration::from_millis(30));
+        fake.free();
+        assert_eq!(fake.read("k").await, Ok((1, false)));
+        fake.state.store(2, SeqCst);
+        assert_eq!(fake.read("k").await, Ok((1, true)));
+        // The store moves on during the build: its answer is still newer than the one shown.
+        fake.state.store(3, SeqCst);
+        let drawn = fake.ask("k", Some("\"1\""), Wait::Held);
+        until(|| lock(&fake.views.0)["k"].requested == 3).await;
+        pause().await;
+        assert!(!drawn.is_finished(), "the reader was told nothing changed");
+        fake.free();
+        assert_eq!(drawn.await.unwrap(), Ok((2, true)));
+        fake.free();
+        fake.finished(3).await;
+        assert_eq!(fake.read("k").await, Ok((3, false)));
+    });
+}
+
+#[test]
+fn a_look_waits_for_a_check_that_began_after_it() {
+    run_test(async {
+        let fake = Fake::held(Duration::ZERO);
+        fake.free();
+        fake.read("k").await.unwrap();
+        fake.state.store(2, SeqCst);
+        assert_eq!(fake.read("k").await, Ok((1, true)));
+        let look = fake.ask("k", None, Wait::Fresh);
+        until(|| lock(&fake.views.0)["k"].requested == 3).await;
+        fake.state.store(3, SeqCst);
+        fake.free();
+        fake.built(3).await;
+        assert!(!look.is_finished(), "the look took a build older than it");
+        fake.free();
+        assert_eq!(look.await.unwrap(), Ok((3, false)));
+    });
+}
+
+#[test]
+fn a_writer_never_gets_an_older_answer_and_waits_for_one_build() {
+    run_test(async {
+        let fake = Fake::held(Duration::ZERO);
+        fake.free();
+        fake.read("k").await.unwrap();
+        fake.state.store(2, SeqCst);
+        assert_eq!(fake.read("k").await, Ok((1, true)));
+        fake.built(2).await;
+
+        fake.state.store(3, SeqCst);
+        fake.views.wrote("someone else");
+        assert_eq!(fake.read("k").await, Ok((1, true)));
+        fake.views.wrote("reader");
+        let writer = fake.ask("k", Some("\"1\""), Wait::Held);
+        // Its build starts beside the one already held up, and no third one does.
+        fake.built(3).await;
+        let again = fake.ask("k", None, Wait::Held);
+        pause().await;
+        assert_eq!(fake.builds.load(SeqCst), 3);
+        assert!(!writer.is_finished() && !again.is_finished());
+        // One release lets either build end; the writer takes only the newer.
+        fake.free();
+        fake.free();
+        assert_eq!(writer.await.unwrap(), Ok((3, false)));
+        assert_eq!(again.await.unwrap(), Ok((3, false)));
+        until(|| lock(&fake.views.0)["k"].flights.is_empty()).await;
+        assert_eq!(fake.read("k").await.unwrap().0, 3);
+    });
+}
+
+#[test]
+fn an_older_build_that_ends_last_does_not_replace_the_newer() {
+    run_test(async {
+        let (hold, gate) = mpsc::channel::<()>();
+        let (gate, state) = (Mutex::new(gate), Arc::new(AtomicI64::new(1)));
+        let store = state.clone();
+        let source = Arc::new(Source {
+            revision: Box::new(|| None),
+            build: Box::new(move |_| {
+                let state = store.load(SeqCst);
+                if state == 1 {
+                    gate.lock().unwrap().recv().unwrap();
+                }
+                Ok(Some(
+                    Ready::new(format!("\"{state}\""), &json!({})).unwrap(),
+                ))
+            }),
+        });
+        let views = Arc::new(limits(Duration::ZERO, MAX_STALE));
+        let reader = || Reader {
+            actor: "reader",
+            known: None,
+            patience: Wait::Held,
+        };
+        let (older, build) = (views.clone(), source.clone());
+        let older = tokio::spawn(async move { older.read("k", reader(), build).await });
+        until(|| {
+            lock(&views.0)
+                .get("k")
+                .is_some_and(|slot| slot.waiters == 1)
+        })
+        .await;
+        pause().await;
+        state.store(2, SeqCst);
+        views.wrote("reader");
+        let newer = views.read("k", reader(), source.clone()).await.unwrap();
+        assert_eq!(newer.0.tag, "\"2\"");
+        assert_eq!(older.await.unwrap().unwrap().0.tag, "\"2\"");
+        hold.send(()).unwrap();
+        until(|| lock(&views.0)["k"].flights.is_empty()).await;
+        assert_eq!(
+            lock(&views.0)["k"].held.as_ref().unwrap().answer.tag,
+            "\"2\""
+        );
+    });
+}
+
+#[test]
+fn a_failed_build_is_told_until_one_succeeds() {
+    run_test(async {
+        let fake = Fake::held(Duration::ZERO);
+        fake.free();
+        fake.read("k").await.unwrap();
+        fake.state.store(-2, SeqCst);
+        // Nobody has seen the failure yet when the held answer is given for the last time.
+        assert_eq!(fake.read("k").await, Ok((1, true)));
+        fake.free();
+        fake.finished(2).await;
+        let (one, two) = (
+            fake.ask("k", None, Wait::Held),
+            fake.ask("k", None, Wait::Held),
+        );
+        fake.built(3).await;
+        pause().await;
+        assert!(!one.is_finished() && !two.is_finished());
+        fake.free();
+        fake.free();
+        for reader in [one, two] {
+            let (status, _) = reader.await.unwrap().unwrap_err();
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        }
+        fake.state.store(3, SeqCst);
+        fake.free();
+        assert_eq!(fake.read("k").await, Ok((3, false)));
+    });
+}
+
+#[test]
+fn an_answer_nobody_confirmed_for_too_long_is_not_shown() {
+    run_test(async {
+        let fake = Fake::new(limits(Duration::ZERO, Duration::from_millis(40)), true, 0);
+        fake.free();
+        fake.read("k").await.unwrap();
+        fake.state.store(2, SeqCst);
+        pause().await;
+        let expired = fake.ask("k", None, Wait::Held);
+        fake.built(2).await;
+        pause().await;
+        assert!(!expired.is_finished(), "an expired answer was shown");
+        fake.free();
+        assert_eq!(expired.await.unwrap(), Ok((2, false)));
+    });
+}
+
+#[test]
+fn readers_that_left_keep_no_more_than_the_idle_limits() {
+    run_test(async {
+        let size = 64 << 10;
+        for (entries, bytes) in [(8, usize::MAX), (usize::MAX, 3 * size)] {
+            let views = Views::with_limits(LONG, MAX_STALE, entries, bytes);
+            let fake = Fake::new(views, false, size);
+            for reader in 0..40 {
+                fake.read(&format!("left-{reader}")).await.unwrap();
+            }
+            let slots = lock(&fake.views.0);
+            let kept = slots.values().map(Slot::size).sum::<usize>();
+            assert!(kept > size / 4 && kept <= bytes, "{kept} bytes");
+            assert!(slots.len() <= entries && slots.contains_key("left-39"));
+        }
+    });
+}
+
+#[test]
+fn an_entry_in_use_is_kept_over_the_limits() {
+    run_test(async {
+        let fake = Fake::new(Views::with_limits(LONG, MAX_STALE, 0, 0), true, 0);
+        let reader = fake.ask("k", None, Wait::Held);
+        fake.built(1).await;
+        fake.free();
+        fake.free();
+        let other = fake.ask("other", None, Wait::Held);
+        assert_eq!(reader.await.unwrap(), Ok((1, false)));
+        assert_eq!(other.await.unwrap(), Ok((1, false)));
+        until(|| lock(&fake.views.0).is_empty()).await;
+    });
+}
+
+#[test]
+fn only_a_reader_that_takes_gzip_gets_it() {
+    for (accept, takes) in [
+        ("gzip, deflate, br", true),
+        ("br;q=1.0, GZIP;q=0.5", true),
+        ("gzip;q=0", false),
+        ("identity", false),
+        ("*", false),
+    ] {
+        let headers = [("accept-encoding".parse().unwrap(), accept.parse().unwrap())];
+        assert_eq!(
+            takes_gzip(&headers.into_iter().collect()),
+            takes,
+            "{accept}"
+        );
+    }
+}

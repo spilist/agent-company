@@ -8,13 +8,15 @@ fn view(w: &Workspace, view: &str, tag: &str) -> (u16, String, Value) {
         .http_status_as_error(false)
         .build()
         .into();
-    let mut response = agent
-        .get(format!("{}/api/state", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .header("ac-view", view)
-        .header("if-none-match", tag)
-        .call()
-        .unwrap();
+    let mut response = crate::fixture::current(|| {
+        agent
+            .get(format!("{}/api/state", w.endpoint))
+            .header("authorization", format!("Bearer {}", key.trim()))
+            .header("ac-view", view)
+            .header("if-none-match", tag)
+            .call()
+            .unwrap()
+    });
     let tag = response.headers()["etag"].to_str().unwrap().to_owned();
     let status = response.status().as_u16();
     let body = if status == 200 {

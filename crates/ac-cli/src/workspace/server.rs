@@ -40,6 +40,7 @@ mod repo_files;
 mod sidebar;
 mod state;
 mod terminal;
+mod views;
 
 pub(super) struct App {
     pub(super) root: PathBuf,
@@ -56,6 +57,7 @@ pub(super) struct App {
     push_lock: Arc<std::sync::Mutex<()>>,
     push_generation: std::sync::atomic::AtomicU64,
     direct: std::sync::Mutex<Option<Arc<super::push::direct::Direct>>>,
+    views: views::Views,
 }
 
 #[derive(Clone)]
@@ -122,6 +124,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_lock: Arc::new(std::sync::Mutex::new(())),
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
+        views: Default::default(),
     });
     refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
@@ -204,6 +207,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "start workers for fresh work",
         move |store| super::worker::seat::configured(store, &local),
     );
+    let kept = state.clone();
     let api = Router::new()
         .route(
             "/state",
@@ -252,6 +256,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .layer(middleware::from_fn_with_state(policy, headers::apply));
     runtime.block_on(async {
         println!("Workspace listening on {address} at /agent-company; browser origin {origin}");
+        tokio::spawn(views::keep_open(kept));
         axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -285,8 +290,14 @@ async fn authenticate(
         )
             .into_response();
     }
-    request.extensions_mut().insert(Actor(actor));
-    next.run(request).await
+    let writes = !request.method().is_safe();
+    request.extensions_mut().insert(Actor(actor.clone()));
+    let response = next.run(request).await;
+    // Whatever the answer says, its writer may have been told that the write stands.
+    if writes {
+        app.views.wrote(&actor);
+    }
+    response
 }
 
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
@@ -407,25 +418,30 @@ async fn source_observation(
     }).await
 }
 
-pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
-    tokio::task::spawn_blocking(move || {
-        action().map(Json).map_err(|e| {
-            (
-                if e.is::<store::ReceiptUncertain>()
-                    || matches!(
-                        e.downcast_ref::<rusqlite::Error>()
-                            .and_then(rusqlite::Error::sqlite_error_code),
-                        Some(
-                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
-                        )
-                    )
-                {
-                    StatusCode::SERVICE_UNAVAILABLE
-                } else {
-                    StatusCode::CONFLICT
-                },
-                Json(json!({"error":e.to_string()})),
+pub(super) fn failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, Value) {
+    (
+        if e.is::<store::ReceiptUncertain>()
+            || matches!(
+                e.downcast_ref::<rusqlite::Error>()
+                    .and_then(rusqlite::Error::sqlite_error_code),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
             )
+        {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::CONFLICT
+        },
+        json!({"error":e.to_string()}),
+    )
+}
+
+pub(super) async fn blocking_value<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T> + Send + 'static,
+) -> std::result::Result<T, (StatusCode, Json<Value>)> {
+    tokio::task::spawn_blocking(move || {
+        action().map_err(|e| {
+            let (status, body) = failure(e.as_ref());
+            (status, Json(body))
         })
     })
     .await
@@ -435,6 +451,10 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
             Json(json!({"error":e.to_string()})),
         )
     })?
+}
+
+pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'static) -> ApiResult {
+    blocking_value(move || action().map(Json)).await
 }
 
 async fn image_upload(

@@ -20,14 +20,16 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         .into();
     let read = |actor: &str, view: &str, tag: &str, query: &str| {
         let key = fs::read_to_string(w.credential(actor)).unwrap();
-        let mut response = agent
-            .get(format!("{}/api/state{query}", w.endpoint))
-            .header("authorization", format!("Bearer {}", key.trim()))
-            .header("accept-encoding", "identity")
-            .header("ac-view", view)
-            .header("if-none-match", tag)
-            .call()
-            .unwrap();
+        let mut response = crate::fixture::current(|| {
+            agent
+                .get(format!("{}/api/state{query}", w.endpoint))
+                .header("authorization", format!("Bearer {}", key.trim()))
+                .header("accept-encoding", "identity")
+                .header("ac-view", view)
+                .header("if-none-match", tag)
+                .call()
+                .unwrap()
+        });
         let tag = response.headers()["etag"].to_str().unwrap().to_owned();
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
@@ -377,16 +379,18 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .into();
     let key = fs::read_to_string(w.credential("commander")).unwrap();
     let read_first = || {
-        agent
-            .get(format!("{}/api/state", w.endpoint))
-            .header("authorization", format!("Bearer {}", key.trim()))
-            .header("accept-encoding", "identity")
-            .header("ac-view", "first")
-            .call()
-            .unwrap()
-            .body_mut()
-            .read_to_string()
-            .unwrap()
+        crate::fixture::current(|| {
+            agent
+                .get(format!("{}/api/state", w.endpoint))
+                .header("authorization", format!("Bearer {}", key.trim()))
+                .header("accept-encoding", "identity")
+                .header("ac-view", "first")
+                .call()
+                .unwrap()
+        })
+        .body_mut()
+        .read_to_string()
+        .unwrap()
     };
     let body = read_first();
     let first: Value = serde_json::from_str(&body).unwrap();
@@ -467,4 +471,59 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     check(former, current);
     revoke("rotation");
     check(former, former);
+}
+
+#[test]
+fn a_kept_view_is_its_readers_own_and_always_holds_what_that_reader_wrote() {
+    let mut w = Workspace::new();
+    fs::write(w.directory.path().join("view-wait"), "0").unwrap();
+    w.stop();
+    w.start();
+    let main = start(&w);
+    let read = |actor: &str, view: &str| {
+        let mut response = w
+            .http
+            .get(format!("{}/api/state", w.endpoint))
+            .header("Authorization", w.authorization(actor))
+            .header("AC-View", view)
+            .call()
+            .unwrap();
+        let old = response.headers().contains_key("ac-stale");
+        let body: Value = response.body_mut().read_json().unwrap();
+        assert_eq!(body["actor"], actor);
+        (old, body)
+    };
+    let holds = |view: &Value, id: &str| {
+        let comments = view["comments"].as_array().unwrap();
+        comments.iter().any(|comment| comment["id"] == id)
+    };
+    let say = |key: &str, actor: &str| {
+        let body = json!({"operation":"comment","thread":main,"body":key});
+        w.apply(key, actor, body);
+    };
+    for view in ["first", "board"] {
+        read("commander", view);
+        read("worker-a", view);
+    }
+    for round in 0..3 {
+        let (theirs, own) = (format!("theirs-{round}"), format!("own-{round}"));
+        say(&theirs, "worker-a");
+        let (old, board) = read("commander", "board");
+        // Without a wait the held answer comes back, and says that it is the older one.
+        assert!(old || holds(&board, &theirs));
+        say(&own, "commander");
+        let (old, board) = read("commander", "board");
+        assert!(!old && holds(&board, &own) && holds(&board, &theirs));
+        // A draft reaches the store by another route than a request.
+        let id = format!("0f8fad5b-d9cb-469f-a165-7086772895{round}e");
+        let kept = w
+            .http
+            .put(format!("{}/api/drafts/{id}", w.endpoint))
+            .header("Authorization", w.authorization("commander"))
+            .send_json(json!({"revision":0,"command":{"operation":"comment","thread":main,"body":"Not sent"}}))
+            .unwrap();
+        assert_eq!(kept.status().as_u16(), 200);
+        let (old, first) = read("commander", "first");
+        assert_eq!((old, &first["written"]), (false, &json!(round + 1)));
+    }
 }

@@ -16,14 +16,16 @@ fn state(w: &Workspace, etag: Option<&str>) -> (u16, Option<String>, Value) {
         .http_status_as_error(false)
         .build()
         .new_agent();
-    let mut request = agent
-        .get(format!("{}/api/state", w.endpoint))
-        .header("AC-View", "board")
-        .header("Authorization", format!("Bearer {}", key.trim()));
-    if let Some(etag) = etag {
-        request = request.header("If-None-Match", etag);
-    }
-    let mut response = request.call().unwrap();
+    let mut response = crate::fixture::current(|| {
+        let mut request = agent
+            .get(format!("{}/api/state", w.endpoint))
+            .header("AC-View", "board")
+            .header("Authorization", format!("Bearer {}", key.trim()));
+        if let Some(etag) = etag {
+            request = request.header("If-None-Match", etag);
+        }
+        request.call().unwrap()
+    });
     let status = response.status().as_u16();
     let tag = response
         .headers()

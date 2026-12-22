@@ -61,7 +61,10 @@ pub(in crate::workspace) fn conditional_snapshot(
 ) -> Result<(String, Option<View>)> {
     read(root, |tx| {
         let observed = Observation::read(tx, root)?;
-        let tag = format!("\"{}\"", tag(tx, root, view, revision, &observed)?);
+        let tag = format!(
+            "\"{}\"",
+            tag(tx, root, view, revision, &observed, selection.kind)?
+        );
         let body = if matches(&tag) {
             None
         } else {
@@ -460,6 +463,7 @@ fn tag(
     view: &str,
     revision: Option<i64>,
     observed: &Observation,
+    kind: SnapshotKind,
 ) -> Result<String> {
     let conditions = serde_json::to_string(&observed.conditions)?;
     let count = serde_json::to_string(&observed.occurrences)?;
@@ -467,7 +471,8 @@ fn tag(
     let late = schedule::goal_check::reading_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
-    let archive = history::terminal::stamps(root);
+    // Only the full view reads the terminals' logs, which grow while the store stands still.
+    let archive = (kind == SnapshotKind::Full).then(|| history::terminal::stamps(root));
     let devices = &observed.devices;
     let catalogs = observed.repositories.catalog_stamp();
     let files: Vec<_> = tx

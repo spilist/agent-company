@@ -108,14 +108,16 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
         .build()
         .into();
     let state = |encoding: &str, tag: &str, view: &str| {
-        let mut response = agent
-            .get(format!("{}/api/state", w.endpoint))
-            .header("authorization", format!("Bearer {}", key.trim()))
-            .header("accept-encoding", encoding)
-            .header("ac-view", view)
-            .header("if-none-match", tag)
-            .call()
-            .unwrap();
+        let mut response = crate::fixture::current(|| {
+            agent
+                .get(format!("{}/api/state", w.endpoint))
+                .header("authorization", format!("Bearer {}", key.trim()))
+                .header("accept-encoding", encoding)
+                .header("ac-view", view)
+                .header("if-none-match", tag)
+                .call()
+                .unwrap()
+        });
         let header = |name| {
             response
                 .headers()
