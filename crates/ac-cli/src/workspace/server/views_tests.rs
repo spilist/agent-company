@@ -423,15 +423,14 @@ fn an_address_opened_again_and_again_builds_nothing_by_itself() {
 #[test]
 fn a_body_older_than_its_limit_is_made_again_under_an_unchanged_tag() {
     run_test(async {
-        let mut views = limits(LONG, MAX_STALE);
-        Arc::get_mut(&mut views.0).unwrap().body_age = Duration::from_millis(200);
-        let fake = Fake::new(views, false, 0);
+        let fake = Fake::quick();
         for builds in [1, 2] {
             for _ in 0..3 {
                 assert_eq!(fake.read("k").await, Ok((1, false)));
             }
             assert_eq!(fake.builds.load(SeqCst), builds);
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            let mut slots = lock(&fake.views.0);
+            slots.get_mut("k").unwrap().held.as_mut().unwrap().made -= MAX_BODY_AGE;
         }
     });
 }

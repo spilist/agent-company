@@ -152,7 +152,6 @@ struct Inner {
     wake: tokio::sync::Notify,
     wait: Duration,
     drawn: Duration,
-    body_age: Duration,
     expiry: Duration,
     entries: usize,
     bytes: usize,
@@ -214,7 +213,7 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
             .map(|held| (held.answer.clone(), held.made));
         let fresh = known
             .as_ref()
-            .filter(|(_, made)| made.elapsed() < inner.body_age);
+            .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
         let guarded = std::panic::AssertUnwindSafe(|| {
             (source.build)(fresh.map(|(held, _)| held.tag.as_str()))
         });
@@ -303,7 +302,6 @@ impl Views {
             wake: Default::default(),
             wait,
             drawn: wait.max(DRAWN_WAIT),
-            body_age: MAX_BODY_AGE,
             expiry,
             entries,
             bytes,
