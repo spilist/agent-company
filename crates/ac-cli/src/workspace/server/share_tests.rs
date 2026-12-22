@@ -23,11 +23,7 @@ impl Share {
 }
 
 fn answer(tag: &str) -> Result<Answer, Failure> {
-    let ready = Ready::packed(
-        tag.into(),
-        &json!({"tag": tag}),
-        flate2::Compression::fast(),
-    );
+    let ready = Ready::new(tag.into(), &json!({"tag": tag}));
     Ok(Arc::new(ready.unwrap()))
 }
 

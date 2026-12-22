@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expectState, Fixture, pauseClock, recordState } from './workspace-fixture.ts';
+import { mergeScreen, type Workspace } from '../src/workspace.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
@@ -292,6 +293,30 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await expect(page.locator('.publication')).not.toContainText('Changed content');
     await page.goto(root + '?wiki=missing');
     await expect(page.getByText('Published page not found.')).toBeVisible();
+
+    await f.apply('fixture-codex', { operation: 'comment', thread: other, body: `${'Long '.repeat(200)}ending.` });
+    ask(thread, '--grounds', 'Long grounds. '.repeat(80));
+    await answer('A long answer. '.repeat(80));
+    const whole = await f.state();
+    for (const selected of ['', other, thread]) {
+      const narrow = await (await fetch(f.origin + '/agent-company/api/state', { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '1', ...selected && { 'AC-Thread': selected, 'AC-After-Amendment': '0' } } })).json() as Workspace & { screen: true };
+      const merged = mergeScreen(whole, narrow);
+      for (const part of ['proposals', 'publications', 'decisions_made'] as const) expect(merged.wiki[part], `${part}, reading ${selected || 'nothing'}`).toEqual(whole.wiki[part]);
+      expect(merged.questions).toEqual(whole.questions);
+    }
+    await page.goto(`${root}other/${thread}`);
+    await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
+    const made = page.getByRole('region', { name: 'Decisions Made' });
+    await expect(made).toContainText('Only after a trial.');
+    await made.evaluate(section => { new MutationObserver(() => { if (!section.isConnected) document.body.dataset.lost = 'yes'; }).observe(document.body, { childList: true, subtree: true }); });
+    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('Heard while reading');
+    const reading = (id: string) => page.waitForResponse(response => response.url().endsWith('/api/state') && response.request().headers()['ac-thread'] === id && response.status() === 200, { timeout: 20000 });
+    const filled = reading(other).then(() => reading(thread));
+    await f.apply('fixture-codex', { operation: 'comment', thread: other, body: 'Heard while reading.' });
+    await filled;
+    await expect(page.getByRole('region', { name: 'Matching conversations' })).toContainText('Heard while reading', { timeout: 15000 });
+    await expect(made).toContainText('Only after a trial.');
+    await expect(page.locator('body')).not.toHaveAttribute('data-lost');
   } finally { await f.close(); }
 });
 
@@ -346,9 +371,10 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await touch.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect.poll(() => reads.length).toBeGreaterThan(1);
     await expectState(reads, 'first');
-    const cumulative = reads.reduce((sum, read) => sum + read.bytes, 0);
+    const cumulative = reads.filter(read => !read.stale).reduce((sum, read) => sum + read.bytes, 0);
     info.attachments.push({ name: 'first-reads.json', contentType: 'application/json', body: Buffer.from(JSON.stringify({ reads, cumulative })) });
     expect(cumulative).toBeLessThan(23000);
+    expect(reads.reduce((sum, read) => sum + read.bytes, 0)).toBeLessThan(46000);
 
     // Answering opens the conversation on the full board, at the decision, with the answer form.
     const beforeAnswer = reads.length;
@@ -453,12 +479,16 @@ test('a long decision list keeps the goals one open away from the phone first re
       await page.goBack();
       await expect(cards(page).first()).toBeInViewport({ ratio: 1 });
       await cards(page).first().getByRole('link', { name: 'Open decision', exact: true }).click();
+      // Back from a goal a phone draws its first view again, where a card opens in place and answering opens the conversation.
+      if (context === phone) await cards(page).first().getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).click();
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Decision 1:');
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
       const request = page.getByRole('form', { name: 'New request composer', exact: true });
       await request.getByRole('textbox', { name: 'New request', exact: true }).fill('Request after returning from goals');
       await request.getByRole('button', { name: 'Send', exact: true }).click();
-      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Request after returning from goals');
+      // Closed, the phone's conversation returns to its first view, which keeps a request as received.
+      if (context === phone) await expect(page.getByText('Request received.', { exact: true })).toBeVisible();
+      else await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Request after returning from goals');
       if (context === phone) {
         await page.goto('about:blank');
         await page.goto(`${f.origin}/agent-company/`);

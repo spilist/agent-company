@@ -10,11 +10,12 @@
   // Keep the caller mounted. A fresh tab has no in-memory list to return to.
   export function readerRoute() {
     const reading = () => typeof location !== 'undefined' && ['wiki', 'read'].some(key => new URLSearchParams(location.search).has(key));
-    let active = $state(reading());
+    let active = $state(reading()), at = $state(typeof location === 'undefined' ? '' : location.search);
     // The list outlives Reader. Only a new push truncates its forward history.
     let last = $state<number>(typeof history === 'undefined' ? 0 : history.state?.readingIndex ?? 0);
     function push(href: string, index: number) {
       history.pushState({ ...history.state, readingIndex: index }, '', href);
+      at = location.search;
       last = index;
     }
     let caller: WeakRef<HTMLElement> | undefined;
@@ -41,6 +42,7 @@
       push,
       get last() { return last; },
       get active() { return active; },
+      get at() { return at; },
       get embedded() { return !!caller; },
       get source() { return source; },
       open: (href: string, from: HTMLElement) => open(href, from),
@@ -53,6 +55,7 @@
       popped() {
         const wasReading = active;
         active = reading();
+        at = location.search;
         if (wasReading && !active) void tick().then(returned);
         return active || wasReading;
       },

@@ -7,6 +7,7 @@
   import { goalOutcomeLabel } from './outcome.ts';
   let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
+  const above = $derived(data.scope ? '' : board.repository);
   const drawn = $derived(boardOf(data, board.key));
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   // What the goal's work last produced: its newest reports and the wiki pages its conversations published.
@@ -22,13 +23,13 @@
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
-  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>{board.repository ?? 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1>{#if goal?.closed} <span class="outcome" data-goal-outcome>{goalOutcomeLabel(goal.outcome)}</span>{:else if goal?.awaiting_outcome} <span class="outcome" data-awaiting-outcome>Awaiting goal outcome</span>{/if}</div>
+  <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={above ? repositoryAddress(root, above) : root} onclick={e => inside(e, up)}>{above || 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1>{#if goal?.closed} <span class="outcome" data-goal-outcome>{goalOutcomeLabel(goal.outcome)}</span>{:else if goal?.awaiting_outcome} <span class="outcome" data-awaiting-outcome>Awaiting goal outcome</span>{/if}</div>
   {#snippet details()}
   {#if goal}
     {#each goal.work as work, index (work.task)}
       <div class="work" data-phase={work.phase}>
         <p class="doing"><button class="doing-open" onclick={() => { const t = threadOf(work.task); if (t) open(t.id); }}><b>{index + 1}. {work.title}</b></button><span>{work.standing}{#if work.repository !== goal.repository}{` · in\u00a0${work.repository}`}{/if} · {threadOf(work.task)?.session ? `member ${actorName(data, threadOf(work.task)!.session)}` : 'no member assigned'} · judge {actorName(data, work.judge)}</span></p>
-        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span></li>{/each}</ol>
+        <ol class="conds">{#each work.conditions as condition, index (index)}<li><Squares squares={[condition.square]} /><span>{condition.text}</span>{#if condition.text_preview}<small class="muted">Shortened here</small>{/if}</li>{/each}</ol>
       </div>
     {/each}
     {#if products.length}
@@ -73,8 +74,8 @@
   .doing > span:last-child { flex-basis: 100%; color: var(--dim); font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .doing-open { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; background: none; padding: 0; text-align: left; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
   .conds { font-family: var(--sans); list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
-  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: var(--g2); align-items: baseline; }
-  .conds li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conds li { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; gap: var(--g2); align-items: baseline; }
+  .conds li > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
   .products li { overflow-wrap: anywhere; min-width: 0; }
   .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

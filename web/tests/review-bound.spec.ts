@@ -65,8 +65,8 @@ test('report card shows one-line review status for its own commit', async ({ pag
   await card.locator('.note-content').click();
   await expect(pane.locator('.review-status')).toHaveText('Review: pass · review-head-a');
   // Knowledge names the commit each review read and its receipt, and marks a head the latest report no longer names.
-  data.wiki.proposals[0]!.reviews[0]!.receipt = 'review-head-a';
-  data.wiki.proposals[0]!.reviews.push({ ...data.wiki.proposals[0]!.reviews[0]!, id: 'older', context: 'older', commit: 'b'.repeat(40), receipt: 'review-head-b' });
+  data.wiki.proposals[0]!.reviews![0]!.receipt = 'review-head-a';
+  data.wiki.proposals[0]!.reviews!.push({ ...data.wiki.proposals[0]!.reviews![0]!, id: 'older', context: 'older', commit: 'b'.repeat(40), receipt: 'review-head-b' });
   data.wiki.proposals.push({ ...data.wiki.proposals[0]!, id: 'adopted' });
   data.wiki.publications = [{ id: 'article', thread: 'work', proposal: 'adopted', title: 'Published', head: true, current: true, observation: 'matching', html: '<p>Published text</p>', state: 'published', decisions: [], raised: [],
     status: 'Published', basis, authority: null, path: 'article.md', digest: 'digest', publisher: 'owner', prepared_at: '2026-12-09T00:00:00.000Z', progress: false, resolved_at: null, problem: null }];
@@ -115,6 +115,7 @@ const receipt = { reference, observation: `Reviewed head: ${head}, Base: ${'b'.r
 test('landing review records fold apart from replies and say nothing in previews', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const data = fixture();
+  data.comment_cursors = {};
   data.comments = [
     said(1, 'owner', 'Looks right at this commit.', { report: 'report', report_commit: head }),
     said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true, main_at_write: true, images: [{ id: 'record-image', mime: 'image/png', size: 68 }], amended: { id: 'amend-2', at: '2026-12-09T00:06:00.000Z', digest: 'amended-2', original: 'first draft of the decision' } }),
@@ -145,7 +146,7 @@ test('landing review records fold apart from replies and say nothing in previews
     } else if (path === 'api/identity') await route.fulfill({ status: 404 });
     else if (path === 'api/commands') {
       const { key, command } = route.request().postDataJSON();
-      expect(command).toEqual({ operation: 'amend', thread: 'work', comment: record.id, body: corrected });
+      expect(command).toEqual({ operation: 'amend', thread: 'work', comment: record.id, body: corrected, expected_digest: record.source.snapshot });
       record.body = command.body;
       record.amended = { id: key, at: record.recorded_at, digest: 'amended-5', original };
       await route.fulfill({ json: { key, actor: data.actor, result: { thread: 'work', comment: record.id, amendment: key } } });

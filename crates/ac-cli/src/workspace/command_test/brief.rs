@@ -61,6 +61,14 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         "worker-a",
         json!({"operation":"message_outcome","thread":thread,"source":"brief-main","kind":"declined","reference":"brief-reply","reason":"reversed by later instruction"}),
     );
+    let latest = &officer(&w)["latest"];
+    assert_eq!(latest["comment"], "brief-b");
+    assert_eq!(
+        latest["reply"],
+        json!(null),
+        "only the first request was declined"
+    );
+    assert_eq!(latest["settled"], false);
     w.apply(
         "brief-amend-b",
         "commander",
@@ -106,6 +114,13 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
     );
     let view = w.show();
     assert_eq!(view["main_brief"]["main_session"], "worker-b");
+    let latest = &view["main_brief"]["officer"]["latest"];
+    assert_eq!(
+        latest["reply"],
+        json!(null),
+        "a promise records no read digest"
+    );
+    assert_eq!(latest["settled"], false);
     assert_eq!(instruction(&view, "brief-main")["standing"], "superseded");
     assert_eq!(instruction(&view, "brief-b")["standing"], "valid");
     // The superseded instruction appears zero times among valid bodies, and
@@ -141,3 +156,10 @@ fn a_returning_main_sees_valid_superseded_and_uncertain_in_one_place() {
         "waiting delivery is in the same place"
     );
 }
+
+fn officer(w: &Workspace) -> serde_json::Value {
+    w.show()["main_brief"]["officer"].clone()
+}
+
+#[path = "officer.rs"]
+mod officer_tests;

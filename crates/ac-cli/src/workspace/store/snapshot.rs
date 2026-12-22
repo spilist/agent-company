@@ -76,7 +76,7 @@ impl Observation {
     }
 }
 
-fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+pub(super) fn read<T>(root: &Path, consume: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     super::schema(&tx)?;
@@ -307,11 +307,12 @@ fn project(
             questions: &questions,
             comments: &comments,
             wiki: &wiki,
-            delivery,
+            pending: &delivery.pending,
             comment_facts,
         },
     )?;
     if kind == SnapshotKind::Full
+        && screen.is_none_or(|screen| screen.include_relays)
         && let Some(history) = history.as_mut()
     {
         let commander = viewer == Some("commander") && session.is_none() && task.is_none();
@@ -372,14 +373,13 @@ fn project(
         uncovered.as_ref(),
     )?;
     let repositories = observed.repositories.shown();
-    let retro_threads = retro::thread_ids(tx)?;
     let boards = board::boards(
         &journal,
         &threads,
         &goals,
         &conditions,
         &repositories,
-        &retro_threads,
+        &retro::thread_ids(tx)?,
     );
     let stats = if kind == SnapshotKind::Look {
         None

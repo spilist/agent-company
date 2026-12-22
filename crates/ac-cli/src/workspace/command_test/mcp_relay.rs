@@ -1,4 +1,6 @@
 use super::*;
+#[path = "mcp_officer.rs"]
+mod officer;
 
 const CHAT: &str = "example/only";
 

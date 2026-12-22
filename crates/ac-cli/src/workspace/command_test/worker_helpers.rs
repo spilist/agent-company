@@ -322,7 +322,6 @@ pub(crate) fn check_limits(
     } else {
         "OpenCode Go limit (429)"
     };
-    // The row names the receiver until a patrol sees the restored pane.
     until(limit, || {
         let blocked = w.show()["home"]["blocked"].to_string();
         blocked.contains(limit).then_some(())

@@ -273,6 +273,7 @@ pub(in crate::workspace) fn run(
     if result["isError"] != false
         || content["type"] != "text"
         || !super::super::valid_status(&status, thread)
+        || !super::valid_summary(&status)
     {
         return Err(Fault::Attention(
             "MCP status did not confirm the expected thread and board. Check the bridge configuration",

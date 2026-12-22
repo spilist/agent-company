@@ -7,6 +7,8 @@
   import { publicationLabel, rememberReading } from './publicationReading.ts';
   import ReviewEvidence from './ReviewEvidence.svelte';
   import Notice from './Notice.svelte';
+  import Rest from './Rest.svelte';
+  import { covers } from './boardScope.ts';
   import { conversation, publication, wikiAddress, wikiSource } from './wikiLinks.ts';
   import type { Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
@@ -161,6 +163,8 @@
     </article>
   {:else if reader && data && query?.has('read')}
     <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} links={reader.links} loadImage={reader.loadImage} /></article>
+  {:else if page?.observation === 'matching' && page.html == null}
+    {#if data && !covers(data, page.thread)}<Rest {data} thread={page.thread} />{:else}<Notice id="wiki-loading" class="wiki-status">Loading…</Notice>{/if}
   {:else if data && page}
     <article class="publication" aria-label="Published conclusion" tabindex="-1" {@attach reader?.ready}>
       {#if full && page.head}
@@ -171,7 +175,7 @@
       {#if full}<h1>{page.title}</h1>{#if wikiKey && token}<CopyMarkdown source={wikiCopy} />{/if}{:else}<h3><a data-sveltekit-reload data-reader href={wikiAddress(root, page.id)}>{page.title} ↗</a></h3>{/if}
       {#if page.observation === 'matching' && page.html != null}
         {@render markdown()}
-        {#if page.decisions.length}
+        {#if page.decisions?.length}
           <section aria-label="Decisions Made">
             <h2>Decisions Made</h2>
             {#each page.decisions as decision (decision.question)}
@@ -185,6 +189,7 @@
         {/if}
       {:else}<p>The file no longer matches the reviewed conclusion.</p>{/if}
       {#if page.problem}<Notice id="wiki-page-problem">{page.problem}</Notice>{/if}
+      {#if full}<Rest {data} thread={page.thread} />{/if}
       <details><summary>Adoption evidence</summary>{#if full && page.head}<p>{page.status}</p>{/if}<p>Published by {page.publisher} · {page.basis ? `covers ${page.basis.coverage.count} messages` : 'Coverage unknown'}</p><p>Original authority: {page.authority?.kind ?? 'Legacy record'} {page.authority?.id ?? ''}</p><code>{page.path}</code><code>{page.digest}</code><ReviewEvidence {data} proposal={data.wiki.proposals.find(p => p.id === page.proposal)} /></details>
       <button disabled={disabled || page.observation !== 'matching'} onclick={() => void download(page.id, page.title)}>Download Markdown ↗</button>
     </article>
