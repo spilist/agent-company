@@ -325,12 +325,14 @@ mod tests {
     #[test]
     fn a_done_conversation_keeps_its_name_last_words_and_commander_line_only() {
         let message = |id: &str, thread: &str, actor: &str| json!({"id": id, "thread": thread, "actor": actor});
+        let landing =
+            |id: &str| json!({"id": id, "thread": "done", "actor": "w", "landing_review": true});
         let mut value = json!({
             "threads": [{"id": "open", "done": false}, {"id": "done", "done": true}, {"id": "picked", "done": true}],
             "comments": [
                 message("o1", "open", "w"), message("o2", "open", "w"),
-                message("d0", "done", "controller"), message("d1", "done", "w"), message("d2", "done", "commander"),
-                message("d3", "done", "w"), message("d4", "done", "w"),
+                landing("l0"), message("d0", "done", "controller"), message("d1", "done", "w"), message("d2", "done", "commander"),
+                message("d3", "done", "w"), message("d4", "done", "w"), landing("l5"),
                 message("p1", "picked", "w"), message("p2", "picked", "w"),
             ],
             "wiki": {
@@ -350,7 +352,7 @@ mod tests {
         };
         assert_eq!(
             ids(&value["comments"], "id"),
-            ["o1", "o2", "d1", "d2", "d4", "p1", "p2"]
+            ["o1", "o2", "d0", "d2", "d4", "p1", "p2"]
         );
         assert_eq!(ids(&value["wiki"]["proposals"], "id"), ["a", "kept"]);
         assert_eq!(
