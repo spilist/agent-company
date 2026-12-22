@@ -134,9 +134,6 @@ fn bound(task: &Value, check: Option<&Value>, head: &str) -> String {
     if made.is_none() || made != report["commit"].as_str() {
         return missing("the `ac:rule-changes` row does not name the report's commit");
     }
-    if table.trim() == NO_RULES {
-        return String::new();
-    }
     let Some(check) = check.filter(|c| c["head"] == head && c["ready"] == false) else {
         return missing("there is no pending landing check of this commit");
     };
@@ -146,6 +143,9 @@ fn bound(task: &Value, check: Option<&Value>, head: &str) -> String {
     }
     let base = check["base"].as_str().unwrap_or_default();
     match (was, now) {
+        (Some(was), Some(now)) if was == base && now == head && table.trim() == NO_RULES => {
+            String::new()
+        }
         (Some(was), Some(now)) if was == base && now == head => table.to_owned(),
         (Some(was), Some(_)) if valid_commit(was) && valid_commit(base) && was != base => format!(
             "Compared on base `{}`; this install is on base `{}`, so rules changed on main between them are not shown.\n\n{table}",
@@ -195,7 +195,9 @@ mod tests {
             says(bound(&carried, Some(&check), &head), "report's commit");
         }
         set(&mut task, &format!("{NO_RULES}\n"));
-        assert_eq!(bound(&task, None, &head), "");
+        says(bound(&task, None, &head), "landing check");
+        assert_eq!(bound(&task, Some(&check), &head), "");
+        assert!(bound(&task, Some(&advanced), &head).starts_with("Compared on"));
         let unchanged = "※ 비교한 규칙 3개에서 바뀐 결과 없음\n";
         set(&mut task, unchanged);
         assert_eq!(bound(&task, Some(&check), &head), unchanged);
