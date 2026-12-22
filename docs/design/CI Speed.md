@@ -58,15 +58,34 @@ The workflow needs only read access for that comparison.
 | Paths, Git ancestry, job evidence, observed run identity and cache metadata | Handwritten | Git and hosted API observations and diagnostics | Scope and [landing fixtures](../../crates/ac-cli/src/workspace/landing/manual_tests.rs), hosted workflow |
 | Documentation executable and scan batches | Handwritten | Cargo reports the path and available host parallelism bounds independent file scans | [Serial equivalence and history tests](../../crates/ac-cli/src/docs/public/tests.rs), focused timings |
 | Dashboard index size | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The existing compressed bundle limit is checked against bytes measured by [Rust](../../tools/xtask/overlord.rs) | Translation comparison, missing bundle and limit cases |
-| Dashboard build and native observer test dispatch | Handwritten | npm, Cargo and local namespace setup within the selected Rust job | `cargo xtask worker-observers` and hosted Rust log |
+| Rust parts | Handwritten | The [part count](../../tools/xtask/rust_parts.rs) must match the workflow matrix, and the [helper](../../tools/test-output.rs) reads test names from the built binary | Plan case, launcher tests and hosted Rust logs |
+| Dashboard build and native observer test dispatch | Handwritten | npm, Cargo and local namespace setup within the first Rust part | `cargo xtask worker-observers` and hosted Rust log |
 | Target execution, hook dispatch, tool downloads, sharing, isolation and TLC scheduling | Handwritten | Operating system process, filesystem and archive behavior | Local gate and temporary repository tests |
 | Pending marker, staging and installation | Handwritten | The shell must record a pending upgrade even if the Rust tool cannot compile | [Disposable upgrade tests](../../crates/ac-cli/src/workspace/command_test/upgrade_build.rs) |
+
+## Rust parts
+
+Eleven successful pull-request runs on 2026-12-21 and 2026-12-22 took 593 to 959 seconds in the Rust job, with a median of 699, against a median of 390 for web and at most 203 for the other suites.
+The workspace command binary alone ran for 333 to 635 of those seconds, growing from 522 to 593 tests over the period. Building the tests took 90 to 145 seconds and the remaining test binaries 45 to 87.
+
+| Finding | Evidence | Change |
+|---|---|---|
+| One runner ran all tests | The workspace command binary was 56 to 66 percent of the job | Three parts on separate runners |
+| The workspace archive gave no build output | Its 1.77 GB took 24 to 58 seconds to restore, yet each run compiled the same 399 crates. It was saved before the build and its key had not matched since a dependency change | Removed. Lean installs in 11 seconds in the Formal job, which never used the archive |
+
+Replaying the test times in those logs through eight workers per part gives a slowest part of 136 to 227 seconds for the workspace command binary, with a median of 169. That includes running the six [origin and retry cases](../../crates/ac-cli/src/workspace/command_test/performance/origin.rs) as separate tests; as two tests holding three cases each, the median was 191 and the slowest 289.
+Adding each run's build time, its other test binaries and about a minute of setup predicts a Rust job of 328 to 492 seconds, with a median of 376 against 699, for about 370 more runner seconds. No hosted run has measured this yet, and web would then usually finish last.
+A fourth part would lower the median by 2 seconds, because single queue tests take 160 seconds.
+Dealing tests out in turn separates slow neighbours, such as the three screen capture failures of the serial queue. It needs no list of test times to maintain.
+Building once and sharing the result would make every part wait for that build and its upload, while a repeated build runs in parallel with the others.
+The [landing queue](../../crates/ac-cli/src/workspace/landing/github.rs) compares the parts as one `rust` job when it asks whether a failure is already on main, because added tests move a test between parts.
+Nothing restores the stored workspace archive now; GitHub evicts it once it goes unused.
 
 ## Recommendation
 
 Classify the change in a plan job; run formal proofs with model checks, Rust with native observers, documentation, and web in parallel jobs; aggregate them under the same `verify` check name; run only the documentation job for docs-only pull requests; skip draft pull requests; never cancel main runs; skip a main push only when its merged tree equals the tree its green pull-request run verified and run full CI otherwise; cache Playwright browsers by the package lock, installing only system libraries on a hit.
 
-The hosted Rust job runs the AC tests alongside the dashboard build, daemon tests and daemon build in the separate Overlord workspace. Both must succeed before the seat tests launch that daemon. Local verification keeps the daemon work after the browser and Rust suites to avoid a third concurrent build.
+The first hosted Rust part runs its AC tests alongside the dashboard build, daemon tests and daemon build in the separate Overlord workspace. Both must succeed before the seat tests launch that daemon. Local verification keeps the daemon work after the browser and Rust suites to avoid a third concurrent build.
 
 On full runs the documentation job checks Rust formatting and Clippy after its structural checks. Both jobs already build the CLI and xtask, so the move lets tests start earlier without another build of either binary.
 

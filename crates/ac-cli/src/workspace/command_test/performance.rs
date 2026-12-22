@@ -2,6 +2,8 @@ use super::*;
 use crate::{delivery::until, success, upgrade_test::fixture_link};
 #[path = "performance/delay.rs"]
 mod delay;
+#[path = "performance/origin.rs"]
+mod origin;
 use std::{
     fs,
     path::Path,
@@ -345,20 +347,6 @@ fn prepare(key: &str) -> (Workspace, String, String, std::path::PathBuf) {
     )
     .unwrap();
     (w, mission, origin, series)
-}
-
-#[test]
-fn installed_regression_bad_origin_then_corrected() {
-    check_bad_origin(false, false);
-    check_bad_origin(true, false);
-    check_bad_origin(true, true);
-}
-
-#[test]
-fn installed_regression_saved_retry_and_overflow_resume() {
-    check_saved_validation_retry(0);
-    check_saved_validation_retry(1);
-    check_saved_validation_retry(2);
 }
 
 fn check_saved_validation_retry(mode: u8) {
