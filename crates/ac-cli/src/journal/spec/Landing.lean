@@ -49,7 +49,6 @@ def screenPath (web markdown workspaceTest : Bool) : Bool := web && !markdown &&
 def screensReady (web : Bool) (recorded : Bool) : Bool := !web || recorded
 theorem unavailable_screen_record_satisfies (web : Bool) : screensReady web true = true := by simp [screensReady]
 theorem web_screen_without_record_waits : screensReady true false = false := by rfl
-
 def illustrated (changed : Option Bool) (attached : Bool) : Bool := !(changed == some true) || attached
 
 def decisionClear (pending screen requested approved : Bool) : Bool := !pending && (!(screen || requested) || approved)
