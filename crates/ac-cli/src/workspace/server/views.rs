@@ -2,7 +2,7 @@ use super::state::{Selection, build};
 use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
 use axum::body::Bytes;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io::{BufWriter, Read},
     sync::Mutex,
     time::{Duration, Instant},
@@ -18,6 +18,9 @@ const REBUILD_WAIT: Duration = Duration::from_millis(100);
 const DRAWN_WAIT: Duration = Duration::from_secs(8);
 const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
+const MAX_BODY_AGE: Duration = Duration::from_secs(60);
+const MAX_FLIGHTS: usize = 4;
+const UNFINISHED: Duration = Duration::from_secs(10);
 const FOLLOWED: Duration = Duration::from_secs(15);
 
 type Failure = (StatusCode, Value);
@@ -37,7 +40,6 @@ pub(super) enum Wait {
 pub(super) struct Ready {
     pub tag: String,
     pub gzip: Bytes,
-    names: HashSet<String>,
 }
 
 impl Ready {
@@ -46,20 +48,9 @@ impl Ready {
         let mut encoder = BufWriter::new(encoder);
         serde_json::to_writer(&mut encoder, value)?;
         let gzip = encoder.into_inner().map_err(|e| e.into_error())?.finish()?;
-        let names = [
-            (&value["threads"], "id"),
-            (&value["questions"], "id"),
-            (&value["boards"]["list"], "key"),
-            (&value["repositories"], "slug"),
-        ];
-        let names = names.into_iter().flat_map(|(rows, name)| {
-            let rows = rows.as_array().into_iter().flatten();
-            rows.filter_map(move |row| row[name].as_str())
-        });
         Ok(Self {
             tag,
             gzip: gzip.into(),
-            names: names.map(str::to_owned).collect(),
         })
     }
 
@@ -80,6 +71,8 @@ struct Source {
 struct Held {
     began: Instant,
     at: Instant,
+    made: Instant,
+    changed: Instant,
     answer: Arc<Ready>,
     covers: u64,
 }
@@ -159,6 +152,7 @@ struct Inner {
     wake: tokio::sync::Notify,
     wait: Duration,
     drawn: Duration,
+    body_age: Duration,
     expiry: Duration,
     entries: usize,
     bytes: usize,
@@ -216,9 +210,13 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
     loop {
         let known = lock(inner)
             .get(key)
-            .and_then(|slot| slot.held.as_ref().map(|held| held.answer.clone()));
+            .and_then(|slot| slot.held.as_ref())
+            .map(|held| (held.answer.clone(), held.made));
+        let fresh = known
+            .as_ref()
+            .filter(|(_, made)| made.elapsed() < inner.body_age);
         let guarded = std::panic::AssertUnwindSafe(|| {
-            (source.build)(known.as_deref().map(|held| held.tag.as_str()))
+            (source.build)(fresh.map(|(held, _)| held.tag.as_str()))
         });
         let built = std::panic::catch_unwind(guarded)
             .unwrap_or_else(|_| Err(broken("the view build panicked")));
@@ -229,7 +227,7 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
             return;
         };
         let answer = match built {
-            Ok(Some(ready)) => Ok(Arc::new(ready)),
+            Ok(Some(ready)) => Ok((Arc::new(ready), Instant::now())),
             Ok(None) => known.ok_or_else(|| broken("the view build ended without an answer")),
             Err(failure) => Err(failure),
         };
@@ -237,10 +235,17 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
         if covers > slot.finished {
             slot.finished = covers;
             match answer {
-                Ok(answer) => {
+                Ok((answer, made)) => {
+                    let at = Instant::now();
+                    let same = slot
+                        .held
+                        .as_ref()
+                        .filter(|held| held.answer.tag == answer.tag);
                     slot.held = Some(Held {
                         began,
-                        at: Instant::now(),
+                        at,
+                        made,
+                        changed: same.map_or(at, |held| held.changed),
                         answer,
                         covers,
                     });
@@ -298,6 +303,7 @@ impl Views {
             wake: Default::default(),
             wait,
             drawn: wait.max(DRAWN_WAIT),
+            body_age: MAX_BODY_AGE,
             expiry,
             entries,
             bytes,
@@ -329,33 +335,20 @@ impl Views {
         writes.insert(actor.to_owned(), Instant::now());
     }
 
+    pub(super) fn writing(&self, actor: &str) {
+        self.wrote(actor);
+        let mut writes = self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
+        writes.insert(actor.to_owned(), Instant::now() + UNFINISHED);
+    }
+
     pub(super) fn announce(&self, actor: &str) {
         self.wrote(actor);
         self.0.wake.notify_one();
     }
 
-    pub(super) fn opened(&self, uri: &axum::http::Uri) {
-        let last = uri.path().rsplit('/').find(|part| !part.is_empty());
-        let named = format!(
-            "/?at={}&{}",
-            last.unwrap_or_default(),
-            uri.query().unwrap_or("")
-        );
-        let named = named.parse().ok().and_then(|uri| {
-            axum::extract::Query::<HashMap<String, String>>::try_from_uri(&uri).ok()
-        });
-        let named = named.unwrap_or_default();
-        let mut slots = lock(&self.0);
-        for (_, slot) in slots
-            .iter_mut()
-            .filter(|(key, _)| key.starts_with("board "))
-        {
-            let held = slot.held.as_ref();
-            let mut names = ["at", "decision"]
-                .iter()
-                .filter_map(|name| named.get(*name))
-                .filter(|name| !name.is_empty());
-            if names.any(|name| held.is_none_or(|held| !held.answer.names.contains(name))) {
+    pub(super) fn opened(&self) {
+        for (key, slot) in lock(&self.0).iter_mut() {
+            if key.starts_with("board ") {
                 slot.opened = Some(Instant::now());
             }
         }
@@ -380,14 +373,12 @@ impl Views {
         };
         let seen = (source.revision)();
         let drawn = known.is_some() && patience == Wait::Held;
-        let follows = |slots: &HashMap<String, Slot>, held: &Ready| {
-            let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
-            shown.is_none_or(|shown| shown.answer.names.is_subset(&held.names))
-        };
         let (ticket, floor, mut changed) = {
             let mut slots = lock(inner);
+            let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
+            let shown = shown.map(|held| held.changed);
             let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
-            let floor = floor.max(slot.opened.filter(|_| !drawn));
+            let floor = floor.max(slot.opened.max(shown).filter(|_| !drawn));
             let covering = slot.flights.iter().find(|flight| {
                 patience == Wait::Held
                     && seen.is_some()
@@ -398,8 +389,16 @@ impl Views {
             let ticket = covering.map_or(slot.requested + 1, |flight| flight.covers);
             if covering.is_none() {
                 slot.requested = ticket;
-                let outrun = matches!(&slot.flights[..], [flight] if drawn || Some(flight.began) < floor || flight.hung(inner.expiry));
-                if slot.flights.is_empty() || outrun {
+                let mut live = slot
+                    .flights
+                    .iter()
+                    .filter(|flight| !flight.hung(inner.expiry));
+                let behind = match (live.next(), live.next()) {
+                    (None, _) => true,
+                    (Some(flight), None) => drawn || Some(flight.began) < floor,
+                    _ => false,
+                };
+                if behind && slot.flights.len() < MAX_FLIGHTS {
                     start(inner, key, &source, slot, ticket);
                 }
             }
@@ -422,7 +421,6 @@ impl Views {
                     if let Some(held) = slot.usable(floor, inner.expiry)
                         && patience == Wait::Held
                         && late
-                        && follows(&slots, held)
                     {
                         return Ok((held.clone(), true));
                     }

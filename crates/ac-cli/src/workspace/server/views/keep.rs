@@ -23,7 +23,7 @@ pub(in crate::workspace::server) async fn keep_open(app: Arc<App>) {
     let commander = Actor("commander".into());
     loop {
         let began = Instant::now();
-        for kind in ["board", "first"] {
+        for kind in ["first", "board"] {
             let _ = read(&app, &commander, kind, None, Wait::Fresh).await;
         }
         let rest = WARM_EVERY.max(10 * began.elapsed());

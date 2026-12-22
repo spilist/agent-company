@@ -248,12 +248,8 @@ pub(super) async fn snapshot(
     let known = headers.get("if-none-match").and_then(|v| v.to_str().ok());
     let kept =
         selection.task.is_none() && selection.session.is_none() && selection.status.is_none();
-    if kept && matches!(kind, "first" | "board" | "look") {
-        let patience = match kind {
-            "look" => views::Wait::Fresh,
-            _ => views::Wait::Held,
-        };
-        let read = views::read(&app, &actor, kind, known, patience).await;
+    if kept && matches!(kind, "first" | "board") {
+        let read = views::read(&app, &actor, kind, known, views::Wait::Held).await;
         let (ready, stale) = read.map_err(views::refuse)?;
         let answer = views::respond(ready, known, &headers).await;
         let mut response = answer.map_err(views::refuse)?;

@@ -259,8 +259,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
         .with_state(state);
-    let files = ServeDir::new(assets).fallback(get(move |uri: axum::http::Uri, fields| {
-        headers::page(opened.clone(), uri, index.clone(), fields)
+    let files = ServeDir::new(assets).fallback(get(move |fields| {
+        headers::page(opened.clone(), index.clone(), fields)
     }));
     let app = Router::new()
         .nest("/agent-company/api", api)
@@ -305,6 +305,9 @@ async fn authenticate(
     }
     let writes = !request.method().is_safe();
     request.extensions_mut().insert(Actor(actor.clone()));
+    if writes {
+        app.views.writing(&actor);
+    }
     let response = next.run(request).await;
     if writes {
         app.views.wrote(&actor);
