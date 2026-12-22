@@ -347,34 +347,43 @@ theorem a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_e
 theorem a_reading_is_fresh_exactly_within_its_validity (age valid : Nat) :
     fresh age valid = true ↔ age ≤ valid := by simp [fresh]
 
-/-- Where the proxy says a forwarded request began: on this machine, on another, or without one
-readable address. -/
+/-- Where the proxy says a forwarded request began: on this machine, on another, without one
+readable address, or at an address this machine could not be asked about. -/
 inductive Source where
-  | unknown | here | elsewhere
+  | unknown | here | elsewhere | untold
   deriving Repr, DecidableEq
 
 /-- How the identity route answers. -/
 inductive Identity where
-  | credential | nobody | foreign
+  | credential | nobody | foreign | untold
   deriving Repr, DecidableEq
 
 /-- The identity route gives the commander credential only to the workspace's own page, forwarded by
 the proxy from another machine under exactly the configured login. The proxy names the machine
-owner for every connection that starts on its own machine, whichever local account opened it. -/
-def identity (proxied : Bool) (login : Option String) (sent : List String) (source : Source)
+owner for every connection that starts on its own machine, whichever local account opened it. A
+lookup the login depends on that could not be made is told apart from a finding of nobody. -/
+def identity (looked proxied : Bool) (login : Option String) (sent : List String) (source : Source)
     (origin site : Bool) : Identity :=
   match login with
   | some name =>
-    if !(proxied && sent == [name] && source == .elsewhere) then .nobody
+    if !(proxied && sent == [name] && source == .elsewhere) then
+      if sent == [name] && (!looked || (proxied && source == .untold)) then .untold else .nobody
     else if origin && site then .credential else .foreign
   | none => .nobody
 
 theorem the_credential_is_given_exactly_to_the_own_page_forwarded_from_another_machine_under_the_login
-    (proxied : Bool) (login : Option String) (sent : List String) (source : Source) (origin site : Bool) :
-    identity proxied login sent source origin site = .credential ↔
+    (looked proxied : Bool) (login : Option String) (sent : List String) (source : Source) (origin site : Bool) :
+    identity looked proxied login sent source origin site = .credential ↔
       proxied = true ∧ (∃ name, login = some name ∧ sent = [name]) ∧ source = .elsewhere ∧
         origin = true ∧ site = true := by
   cases login <;> simp [identity] <;> split <;> grind
+
+theorem an_identity_stays_untold_exactly_when_a_lookup_the_login_depends_on_could_not_be_made
+    (looked proxied : Bool) (name : String) (sent : List String) (source : Source) (origin site : Bool) :
+    identity looked proxied (some name) sent source origin site = .untold ↔
+      sent = [name] ∧ ¬(proxied = true ∧ source = .elsewhere) ∧
+        (looked = false ∨ (proxied = true ∧ source = .untold)) := by
+  simp [identity] <;> split <;> grind
 
 /-- A partition is fenced by the exact source, the preceding proposal and attachment scope. -/
 def partitionBasis (sameSource samePrevious textOnly : Bool) : Bool :=
