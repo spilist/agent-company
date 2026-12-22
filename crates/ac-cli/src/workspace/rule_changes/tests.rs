@@ -46,6 +46,8 @@ fn grid(rule: &str, guards: usize, result: impl Fn(usize) -> bool) -> Value {
 #[test]
 fn only_the_changed_judge_rows_become_the_korean_table() {
     assert_eq!(section(&[judges(false)], &[judges(true)], &[]), JUDGES);
+    let row = JUDGES.lines().last().unwrap();
+    assert!(!fits_phone(&format!("{JUDGES}{row}\n")));
 }
 
 #[test]
@@ -98,19 +100,7 @@ fn a_changed_constant_shows_both_values_with_the_rows() {
 }
 
 #[test]
-fn a_rule_whose_inputs_changed_shape_takes_one_line() {
-    assert_eq!(
-        section(
-            &[grid("journal::first_missing", 6, |_| true)],
-            &[grid("journal::first_missing", 11, |_| true)],
-            &[]
-        ),
-        "※ 입력이 모두 달라져 비교 못 한 규칙 1개: 처음 빠진 조건\n"
-    );
-}
-
-#[test]
-fn thousands_of_changed_rows_become_one_row_with_the_count_and_an_example() {
+fn thousands_of_rows_become_one() {
     let text = section(
         &[grid("journal::refusal", 12, |_| true)],
         &[grid("journal::refusal", 12, |at| at < 96)],
@@ -131,7 +121,7 @@ fn thousands_of_changed_rows_become_one_row_with_the_count_and_an_example() {
 }
 
 #[test]
-fn an_input_only_the_new_build_samples_is_shown_or_named() {
+fn a_new_only_input_is_named() {
     let old = json!(["journal::action_word", [[["Claim"], "claim"]]]);
     let mut rows = vec![json!([["Claim"], "claim"]), json!([["Resume"], "resume"])];
     let one = section(
@@ -154,6 +144,20 @@ fn an_input_only_the_new_build_samples_is_shown_or_named() {
 }
 
 #[test]
+fn a_long_changed_case_still_says_that_new_inputs_were_not_compared() {
+    let rule = |result: bool, extra: usize| {
+        let mut rows = vec![json!([["Report"], "long words ".repeat(40), result])];
+        rows.extend((0..extra).map(|at| json!([["Extra"], at, true])));
+        json!(["schedule::due", rows])
+    };
+    let text = section(&[rule(true, 0)], &[rule(false, 40)], &[]);
+    assert!(
+        text.contains("… · 비교 못 한 입력 40가지 | 예 | 아니요 |"),
+        "{text}"
+    );
+}
+
+#[test]
 fn rows_come_before_names_and_every_rule_without_a_row_is_counted() {
     let side = |result: bool| {
         (0..30)
@@ -165,14 +169,11 @@ fn rows_come_before_names_and_every_rule_without_a_row_is_counted() {
     let rows = text.matches("| 예 | 아니요 |").count();
     assert!(rows > 0, "{text}");
     let left = 31 - rows - usize::from(text.contains("| 평가자 자리 |"));
-    assert!(
-        text.contains(&format!("한 화면에 못 넣은 규칙 {left}개")),
-        "{text}"
-    );
+    assert!(text.contains(&format!("바뀐 규칙 {left}개")), "{text}");
 }
 
 #[test]
-fn a_change_selects_its_suite_and_a_shared_or_unknown_one_is_never_skipped() {
+fn no_changed_suite_is_skipped() {
     let names = |paths: &[&str]| {
         suites(paths).map(|found| found.iter().map(|(_, name)| *name).collect::<Vec<_>>())
     };
@@ -196,7 +197,7 @@ fn a_change_selects_its_suite_and_a_shared_or_unknown_one_is_never_skipped() {
 }
 
 #[test]
-fn editing_a_file_that_uses_generated_rules_is_compared_without_a_refusal() {
+fn editing_a_caller_is_not_refused() {
     let temp = tempfile::tempdir().unwrap();
     let repo = temp.path();
     let run = |args: &[&str]| git(repo, args).unwrap().trim().to_owned();
@@ -257,7 +258,11 @@ fn a_changed_action_rule_names_the_field_and_keeps_its_whole_list() {
     for (after, cells) in [
         (
             rule("Reported", ["Mission", "Consumer"], false),
-            "조건: 목표 그대로, 담당자 본인 | 조건: 목표 그대로, **판정할 사람 본인**",
+            "조건 삭제: 담당자 본인 | 조건 추가: 판정할 사람 본인",
+        ),
+        (
+            rule("Reported", ["Mission", "Consumer"], true),
+            "조건 삭제: 담당자 본인 / 담당자 비움: 아니요 | 조건 추가: 판정할 사람 본인 / 담당자 비움: 예",
         ),
         (
             rule("Ready", ["Mission", "Owner"], false),
@@ -365,6 +370,6 @@ fn overflowing_notices_keep_the_compared_count() {
         fact < short.find("비교하지 않은 생성 파일 1개").unwrap(),
         "{short}"
     );
-    assert!(short.contains("규칙 80개 더"), "{short}");
+    assert!(short.contains("비교하지 못한 규칙 80개"), "{short}");
     assert!(whole.contains("CommandDescriptions"), "{whole}");
 }

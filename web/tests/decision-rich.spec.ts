@@ -212,7 +212,7 @@ test('opening grounds in the current conversation keeps the question visible as 
   } finally { release(); await f.close(); }
 });
 
-for (const [name, rows] of [['judge-rule-changes', 2], ['real-row', 1]] as const) {
+for (const [name, rows] of [['judge-rule-changes', 2], ['real-row', 2]] as const) {
   test(`an installation decision shows ${name} whole beside both choices on one phone screen`, async ({ browser }, info) => {
     const f = new Fixture();
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -256,7 +256,7 @@ for (const [name, rows] of [['judge-rule-changes', 2], ['real-row', 1]] as const
       expect(await outside()).not.toEqual([]);
       if (name !== 'real-row') return;
       expect(JSON.stringify((await f.state()).questions)).toContain('조건 추가: 기다리는');
-      await section.getByText('Whole table').click();
+      await section.getByText('Whole table', { exact: true }).click();
       await expect(section.getByText('담당자 본인, 기다리는 선행 과업 없음, 근거 있음')).toBeVisible();
     } finally { await phone.close(); await f.close(); }
   });
