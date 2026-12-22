@@ -269,10 +269,7 @@ pub fn threads(
         .collect();
     let commander = sources.actor == Some("commander");
     let seen = fold::Seen::load(db, commander)?;
-    let latest: HashMap<String, i64> = db
-        .prepare_cached("SELECT thread,MAX(sequence) FROM workspace_comments GROUP BY thread")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
+    let latest = fold::latest_sequences(db)?;
     threads
         .into_iter()
         .map(|thread| {
