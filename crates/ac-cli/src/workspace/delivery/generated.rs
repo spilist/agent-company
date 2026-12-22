@@ -96,6 +96,14 @@ pub fn hook_retry(route: &str, fresh: bool, elapsed: u64) -> Option<u64> {
     }
 }
 
+/// The one rule by which a hook forgets a told fault, whatever its kind:
+/// it was seen to succeed and was last seen ten minutes or more ago.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn fault_forgotten(succeeded: bool, age: u64) -> bool {
+    succeeded && (600 <= age)
+}
+
 /// A receiver never receives its own message, even when a return would otherwise redeliver it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -842,6 +850,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "automated" => automated(&<String>::read(&args[0])).show(),
         "recipient_eligible" => recipient_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "hook_retry" => hook_retry(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "fault_forgotten" => fault_forgotten(Case::read(&args[0]), Case::read(&args[1])).show(),
         "not_own" => not_own(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "same_route" => same_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "prior_evidence" => prior_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),

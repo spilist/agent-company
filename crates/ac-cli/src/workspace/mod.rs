@@ -12,6 +12,7 @@ mod client;
 mod conversation;
 mod credentials;
 mod delivery;
+pub(crate) use delivery::memory as fault_memory;
 mod describe;
 mod drafts;
 pub(crate) mod duty;

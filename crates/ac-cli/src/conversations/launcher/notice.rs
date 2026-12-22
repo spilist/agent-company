@@ -1,3 +1,4 @@
+use crate::workspace::fault_memory;
 use sha2_10::{Digest, Sha256};
 use std::{
     env, fs,
@@ -28,63 +29,61 @@ fn fault_path(
         .join(place)
 }
 
+// An empty message records a success.
 pub(super) fn first_notice(
     provider: &str,
     session: Option<&str>,
     kind: &str,
     message: &str,
-    record: bool,
+    tell: bool,
 ) -> bool {
+    let details: Vec<String> = (!message.is_empty())
+        .then(|| message.to_owned())
+        .into_iter()
+        .collect();
+    let unsaved = tell && !details.is_empty();
     let Some(session) = session.filter(|s| !s.is_empty()) else {
-        return record;
+        return unsaved;
     };
     let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
-        return record;
+        return unsaved;
     };
     let Ok(cwd) = env::current_dir() else {
-        return record;
+        return unsaved;
     };
     let path = fault_path(&runtime, provider, session, &cwd, kind);
-    if !record {
-        let _ = fs::remove_file(&path);
-        if let Some(dir) = path.parent() {
-            let _ = fs::remove_dir(dir);
-        }
-        return false;
-    }
     let Some(dir) = path.parent() else {
-        return true;
+        return unsaved;
     };
-    if fs::create_dir_all(dir).is_err() {
-        return true;
+    if unsaved && fs::create_dir_all(dir).is_err() {
+        return unsaved;
     }
     let Ok(mut file) = fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .create(true)
+        .create(unsaved)
         .truncate(false)
         .open(&path)
     else {
-        return true;
+        return unsaved;
     };
     if file.lock().is_err() {
-        return true;
+        return unsaved;
     }
-    let mut saved = String::new();
-    if file.read_to_string(&mut saved).is_err() {
-        return true;
+    let mut old = String::new();
+    if file.read_to_string(&mut old).is_err() {
+        return unsaved;
     }
-    if saved == message {
-        return false;
-    }
-    if file.set_len(0).is_err()
-        || file.rewind().is_err()
-        || file.write_all(message.as_bytes()).is_err()
-        || file.set_len(message.len() as u64).is_err()
+    let now = fault_memory::now();
+    let (text, fresh) = fault_memory::settled(&old, "launch", kind, &details, false, tell, now);
+    if old != text
+        && (file.rewind().is_err()
+            || file.write_all(text.as_bytes()).is_err()
+            || file.set_len(text.len() as u64).is_err())
     {
-        return true;
+        return unsaved;
     }
-    true
+    !fresh.is_empty()
 }
 
 pub(crate) fn retire_session_state(session: &str) {
