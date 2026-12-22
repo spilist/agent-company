@@ -330,3 +330,36 @@ fn members_leave_turns_to_the_page_and_the_leads_and_everyone_waits_for_the_same
         }
     });
 }
+
+#[test]
+fn a_loop_reads_the_store_again_only_after_a_change() {
+    let dir = tempfile::tempdir().unwrap();
+    store::initialize(dir.path()).unwrap();
+    let app = Arc::new(super::super::compare_tests::app(dir.path()));
+    let read = || {
+        let headers = axum::http::HeaderMap::new();
+        let actor = Actor("commander".into());
+        run(workers(app.clone(), actor, WorkerRows::Readings, &headers)).unwrap();
+        let loops = app.share.loops.lock().unwrap();
+        assert_eq!(loops.len(), 1);
+        loops.values().next().unwrap().2.clone()
+    };
+    let first = read();
+    assert!(Arc::ptr_eq(&first, &read()), "nothing changed");
+    let db = crate::storage::database(&dir.path().join("journal.sqlite3")).unwrap();
+    db.pragma_update(None, "foreign_keys", false).unwrap();
+    db.execute(
+        "INSERT INTO workspace_readings(source,subject,level,summary,since,observed_at,valid_seconds)
+         VALUES('main','Worker w exit blocked','attention','Look','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',60)",
+        [],
+    )
+    .unwrap();
+    let told = |answer: &Ready| {
+        let packed = flate2::read::GzDecoder::new(&answer.gzip[..]);
+        std::io::read_to_string(packed).unwrap()
+    };
+    let second = read();
+    assert!(told(&second).contains("Worker w exit blocked"));
+    assert!(!told(&first).contains("Worker w exit blocked"));
+    assert!(Arc::ptr_eq(&second, &read()));
+}

@@ -261,19 +261,95 @@ pub(crate) fn valid_trigger(
     Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM workspace_requests w JOIN workspace_comments c ON c.id=?2 JOIN workspace_requests r ON r.key=c.id WHERE w.key=?1 AND json_extract(w.request,'$.command.operation')=?5 AND c.thread=?3 AND (c.actor='commander' OR c.actor=?4) AND r.sequence>w.sequence)", params![key, trigger, task, main, operation], |r| r.get(0))?)
 }
 
-/// Runs one bounded pass. A lock also serializes manual invocations against the server clock.
+pub(super) fn waiting_owner(tasks: &[Value], owner: &str, task: &str) -> bool {
+    tasks
+        .iter()
+        .find(|t| {
+            t["id"] == *task
+                && (t["state"]["phase"] == "waiting" || t["state"]["phase"] == "reported")
+        })
+        .and_then(|t| {
+            t["sorties"]
+                .as_array()
+                .and_then(|s| s.iter().find(|s| s["id"] == t["current_sortie"]))
+        })
+        .is_some_and(|s| s["owner"] == *owner)
+}
+
+/// Work whose latest wait or committed report a newer message answers.
+#[derive(Debug, PartialEq)]
+pub(super) struct Asked<'a> {
+    report: &'a str,
+    generation: u64,
+    commit: Option<&'a str>,
+    trigger: String,
+}
+
+pub(super) fn asked<'a>(
+    db: &rusqlite::Connection,
+    task: &'a Value,
+    main: &str,
+) -> Result<Option<Asked<'a>>> {
+    let (Some(id), Some(report), Some(generation)) = (
+        task["id"].as_str(),
+        task["latest_report"].as_str(),
+        task["state"]["generation"].as_u64(),
+    ) else {
+        return Ok(None);
+    };
+    let waiting = task["state"]["phase"] == "waiting";
+    let repair = task["state"]["phase"] == "reported";
+    let commit = task["reports"]
+        .as_array()
+        .and_then(|reports| reports.iter().find(|r| r["id"] == report))
+        .and_then(|r| r["commit"].as_str());
+    if !waiting && !(repair && commit.is_some()) {
+        return Ok(None);
+    }
+    let trigger = newer(db, id, report, main, repair)?;
+    Ok(trigger.map(|trigger| Asked {
+        report,
+        generation,
+        commit,
+        trigger,
+    }))
+}
+
+const TICK: Duration = Duration::from_secs(2);
+/// The longest rest without a stored change: files beside the store can change too.
+const REST: Duration = Duration::from_secs(60);
+
+/// Runs one bounded pass and says how long it may rest unless the store changes: two seconds
+/// while something outside the store can move the work on, such as a pane, a slot or the load.
+/// A lock also serializes manual invocations against the server clock.
 pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Option<Duration>> {
+    tick_under(
+        store,
+        endpoint,
+        key,
+        target,
+        super::machines::overloaded_now,
+    )
+}
+
+pub(super) fn tick_under(
+    store: &Path,
+    endpoint: &str,
+    key: &Path,
+    target: &str,
+    overloaded: impl Fn() -> bool,
+) -> Result<Option<Duration>> {
     let lock = fs::File::create(store.join("worker-resume.lock"))?;
     if lock.try_lock().is_err() {
-        return Ok(Some(Duration::from_secs(2)));
+        return Ok(Some(TICK));
     }
     let db = storage::read_database(&store.join("journal.sqlite3"))?;
     let Some(main) = super::super::lifecycle::main_session(&db)? else {
-        return Ok(Some(Duration::from_secs(2)));
+        return Ok(Some(TICK));
     };
     let key = super::seat::seat_credential(store, key, &main)
         .ok_or("Worker resume credential must belong to the currently bound main; mint it with ac workspace key STORE and run it again")?;
-    let view = client::json_call(endpoint, &key, client::WORKERS, None)?;
+    let view = client::json_call(endpoint, &key, client::RESUME, None)?;
     let tasks = view["journal"]["tasks"].as_array().ok_or("Missing tasks")?;
     let active = held()?;
     let mut problems = Vec::new();
@@ -282,19 +358,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     for (owner, task) in &active {
         let Some(task) = task else { continue };
         let is_auto = owner.starts_with(&prefix(task));
-        let waiting_owner = tasks
-            .iter()
-            .find(|t| {
-                t["id"] == *task
-                    && (t["state"]["phase"] == "waiting" || t["state"]["phase"] == "reported")
-            })
-            .and_then(|t| {
-                t["sorties"]
-                    .as_array()
-                    .and_then(|s| s.iter().find(|s| s["id"] == t["current_sortie"]))
-            })
-            .is_some_and(|s| s["owner"] == *owner);
-        if is_auto || waiting_owner {
+        if is_auto || waiting_owner(tasks, owner, task) {
             if !attempted_pass {
                 // Make room for a first warning even when all fifty subjects were occupied.
                 sweep::from_view(endpoint, &key, store, &view, std::time::Instant::now());
@@ -318,11 +382,13 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             }
         }
     }
+    let mut rest = REST;
     // A hand-released last worker can leave a row even with no holders.
     if attempted_pass || sweep::may_have_worker_rows(&view) || sweep::has_retained(store) {
         sweep::sweep_ended(endpoint, &key, store);
+        rest = TICK;
     }
-    let allow_starts = !super::machines::overloaded_now();
+    let allow_starts = !overloaded();
     if allow_starts {
         let active = held_all(store)?;
         let policy = super::machines::pull::policy(store)?;
@@ -331,25 +397,11 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                 continue;
             };
             if policy.tasks.contains_key(id) {
+                rest = TICK;
                 continue;
             }
-            let Some(report) = task["latest_report"].as_str() else {
+            let Some(work) = asked(&db, task, &main)? else {
                 continue;
-            };
-            let Some(generation) = task["state"]["generation"].as_u64() else {
-                continue;
-            };
-            let waiting = task["state"]["phase"] == "waiting";
-            let repair = task["state"]["phase"] == "reported";
-            let commit = task["reports"]
-                .as_array()
-                .and_then(|reports| reports.iter().find(|r| r["id"] == report))
-                .and_then(|r| r["commit"].as_str());
-            let eligible = waiting || (repair && commit.is_some());
-            let message = if eligible {
-                newer(&db, id, report, &main, repair)?
-            } else {
-                None
             };
             let old_owner = resume_unreachable::old_owner(task);
             let holder = |owner: &str, held_task: &Option<String>| {
@@ -361,9 +413,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             let mut any_held = active
                 .iter()
                 .any(|(owner, held_task)| holder(owner, held_task));
-            if eligible
-                && message.is_some()
-                && any_held
+            if any_held
                 && let Some(old) = old_owner.as_deref()
                 && active
                     .iter()
@@ -381,11 +431,21 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
                         .any(|(owner, held_task)| holder(owner, held_task) && owner != old);
                 }
             }
-            if generated::resume(eligible, message.is_some(), any_held, false) {
-                let trigger = message.as_deref().ok_or("Missing restart trigger")?;
-                if pending_deadline(store, id, report, trigger)?.is_some() {
+            if !generated::resume(true, true, any_held, false) {
+                rest = TICK;
+            } else {
+                let Asked {
+                    report,
+                    generation,
+                    commit,
+                    ..
+                } = work;
+                let trigger = work.trigger.as_str();
+                if let Some(deadline) = pending_deadline(store, id, report, trigger)? {
+                    rest = rest.min(until(deadline));
                     continue;
                 }
+                rest = TICK;
                 let Some(name) =
                     reserve(store, id, report, trigger, generation, &view["sessions"])?
                 else {
@@ -419,6 +479,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             }
         }
     } else {
+        rest = TICK;
         if let Err(error) = held_all(store) {
             problems.push(format!("held workers: {error}"));
         }
@@ -429,7 +490,12 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     if !problems.is_empty() {
         return Err(format!("Worker supervisor needs attention: {}", problems.join("; ")).into());
     }
-    Ok(Some(Duration::from_secs(2)))
+    Ok(Some(rest))
+}
+
+fn until(deadline: i64) -> Duration {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    Duration::from_secs(u64::try_from(deadline - now).unwrap_or(0)).max(TICK)
 }
 
 pub fn configured(store: &Path, endpoint: &str) -> Result<Option<Duration>> {
