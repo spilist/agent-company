@@ -44,6 +44,7 @@ pub(super) fn block(db: &Connection, work: &Work, reason: &str) -> Result<()> {
     if let Some(object) = snapshot.as_object_mut() {
         object.remove("ready");
         object.remove("publishing");
+        object.remove("reentry");
     }
     snapshot["blocked"] = serde_json::json!(reason);
     snapshot["blocked_until"] = serde_json::json!(until);

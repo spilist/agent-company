@@ -65,7 +65,7 @@ fn two_fresh_captures_can_still_merge() {
     probe("good");
 }
 fn probe(case: &str) {
-    let (mut w, reports) = setup(&["manual", "second", "third"], "none");
+    let (mut w, reports) = setup(&["manual", "second", "third"]);
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let git = |args: &[&str]| run(&repo, args);

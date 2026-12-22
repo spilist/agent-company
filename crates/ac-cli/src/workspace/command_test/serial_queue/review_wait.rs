@@ -55,6 +55,9 @@ fn reviewed_off_lane(w: &mut Workspace) {
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let posts = fs::read(root.join("created")).unwrap();
+    w.stop();
+    fs::remove_file(root.join("arrival-fixture")).unwrap();
+    w.start();
     deliver(w, &repo, "blocked", "main", &["reject-arrival", "caller"]);
     deliver(w, &repo, "clash", "main^", &["clash"]);
     deliver(w, &repo, "clean", "main", &["clean"]);
@@ -82,7 +85,11 @@ fn reviewed_off_lane(w: &mut Workspace) {
     assert_eq!(fs::read(root.join("created")).unwrap(), posts);
 }
 
-pub(super) fn setup(names: &[&str], arrival: &str) -> (Workspace, Vec<String>) {
+pub(super) fn setup(names: &[&str]) -> (Workspace, Vec<String>) {
+    setup_with(names, false)
+}
+
+pub(super) fn setup_with(names: &[&str], lanes: bool) -> (Workspace, Vec<String>) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -99,7 +106,12 @@ pub(super) fn setup(names: &[&str], arrival: &str) -> (Workspace, Vec<String>) {
     git(&["commit", "-qm", "clash"]);
     git(&["push", "-q", "origin", "main"]);
     for &name in names {
-        let file = if name == "second" { "web/second" } else { name };
+        let (name, file) = name.split_once('+').unwrap_or((name, name));
+        let file = if file == "second" && !lanes {
+            "web/second"
+        } else {
+            file
+        };
         let commit = deliver(&mut w, &repo, name, "main", &[file]);
         if name != "manual" {
             reports.push(commit);
@@ -111,7 +123,7 @@ pub(super) fn setup(names: &[&str], arrival: &str) -> (Workspace, Vec<String>) {
         fs::rename(tmp, root.join(file)).unwrap();
     };
     save("repositories.json", json!({"ac":repo}));
-    fs::write(root.join("arrival-fixture"), arrival).unwrap();
+    fs::write(root.join("arrival-fixture"), "none").unwrap();
     fs::write(
         root.join("state-home"),
         root.join("state").to_str().unwrap(),
@@ -119,6 +131,9 @@ pub(super) fn setup(names: &[&str], arrival: &str) -> (Workspace, Vec<String>) {
     .unwrap();
     for file in ["serial-queue", "builtin-landing"] {
         fs::write(root.join(file), "").unwrap();
+    }
+    if lanes {
+        fs::create_dir(root.join("lanes")).unwrap();
     }
     w.stop();
     w.start();
@@ -189,7 +204,7 @@ fn scans(root: &std::path::Path, db: &rusqlite::Connection) {
 fn exercise(mode: &str) {
     let names = ["manual", "first", "third"];
     let count = if mode == "fresh" { 2 } else { 3 };
-    let (mut w, reports) = setup(&names[..count], "");
+    let (mut w, reports) = setup(&names[..count]);
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let git = |args: &[&str]| run(&repo, args);
@@ -256,7 +271,7 @@ fn exercise(mode: &str) {
             save(
                 "ci",
                 json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
+            "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
             )
         };
         verified();
@@ -275,6 +290,14 @@ fn exercise(mode: &str) {
                 "SELECT 1 FROM landing_publication_bindings WHERE report='ws-first-report' AND confirmed=1",
             )
         });
+        let review = helpers::review(&w, "ws-first-task", head, None);
+        helpers::judge(
+            &w,
+            "ws-first-task",
+            "ws-first-report",
+            "superseded",
+            &review,
+        );
         w.stop();
         git(&["switch", "-qc", "upstream", "main"]);
         fs::write(repo.join("upstream"), "upstream").unwrap();
@@ -283,46 +306,23 @@ fn exercise(mode: &str) {
         let moved = git(&["rev-parse", "HEAD"]);
         git(&["push", "-q", "origin", "HEAD:main"]);
         git(&["switch", "-q", "main"]);
-        let mut drifted = first.clone();
-        drifted["base"]["sha"] = json!(moved);
-        expose(&drifted, "first", false);
         helpers::green(save, &moved);
+        let mut foreign = first.clone();
+        foreign["number"] = json!(99);
+        foreign["head"]["ref"] = json!("another");
+        helpers::running(save, head, &foreign, "in_progress");
         w.start();
         let waiting = format!("waits for the Verify run of {head}");
-        wait(&root, "superseded run keeps the lane", || {
-            fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&waiting))
-        });
-        assert_eq!(posts().len(), 1);
-        w.stop();
-        let mut foreign = drifted.clone();
-        foreign["number"] = json!(99);
-        save(
-            "ci",
-            json!({"workflow_runs":[{"id":10,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "status":"completed","conclusion":"success","pull_requests":[foreign]}]}),
-        );
-        w.start();
         wait(&root, "another PR's run keeps the lane", || {
             fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&waiting))
         });
         assert_eq!(posts().len(), 1);
+        assert!(!root.join("cancelled").exists());
         w.stop();
-        verify(&drifted);
-        let review = fs::read(root.join("comments")).unwrap();
-        save(
-            "comments",
-            json!([{"id":13,"user":{"login":"worker"},"body":"Pending"}]),
-        );
-        w.start();
-        let pending = format!("waits for the external review of {head}");
-        wait(&root, "pending external review keeps the lane", || {
-            fs::read_to_string(root.join("server.stderr")).is_ok_and(|log| log.contains(&pending))
-        });
-        assert_eq!(posts().len(), 1);
-        w.stop();
-        save("comments", serde_json::from_slice(&review).unwrap());
+        verify(&first);
         w.start();
         let next = published(1, &moved, 1, 8);
+        assert!(!sent.exists() && !hold.exists());
         let other = next["head"]["sha"].as_str().unwrap();
         w.stop();
         expose(&next, "third", false);
@@ -341,6 +341,7 @@ fn exercise(mode: &str) {
                 "SELECT 1 FROM workspace_comments WHERE thread='ws-third-task' AND id GLOB 'repair-*'",
             )
         });
+        assert!(!root.join("cancelled").exists());
         let again = published(2, &moved, 0, 7);
         let rebuilt = again["head"]["sha"].as_str().unwrap();
         assert!(exists(&format!(
@@ -369,6 +370,7 @@ fn exercise(mode: &str) {
         w.stop();
         w.start();
         publication(1);
+        assert!(root.join("cancelled").exists());
         assert!(!sent.exists() && !hold.exists());
         return;
     }

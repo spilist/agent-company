@@ -329,6 +329,18 @@ pub fn serial_prefer(parked: bool, empty: bool, priority: u64, previous: u64, ea
     !parked && ((empty || (previous < priority)) || ((priority == previous) && earlier))
 }
 
+/// A publication lane is claimed only below the limit: two, or one when the operator asks for a
+/// single lane. A stale decision re-enters one at a time, counting one still being checked.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_room(single: bool, reentry: bool, reentering: bool, held: u64) -> bool {
+    (held < (if single {
+        1
+    } else {
+        2
+    })) && !(reentry && reentering)
+}
+
 /// A finished attempt or a hold without outstanding work gives up priority.
 /// A saved decision replaces the snapshot separately.
 #[rustfmt::skip]
@@ -878,6 +890,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "serial_yield" => serial_yield(Case::read(&args[0]), Case::read(&args[1])).show(),
         "serial_earlier" => serial_earlier(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_prefer" => serial_prefer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "serial_room" => serial_room(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_release" => serial_release(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),
         "infra_failure" => infra_failure(&<Option<String>>::read(&args[0])).show(),

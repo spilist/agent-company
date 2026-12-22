@@ -1,11 +1,20 @@
 use super::*;
 use serde_json::json;
 
-fn ordinary(_: &Work, check: &Value) -> Priority {
+pub(super) fn ordinary(_: &Work, check: &Value) -> Priority {
     Priority::Eligible(default_rank(check))
 }
 
-fn queue(names: &[&str]) -> Vec<(String, Work)> {
+fn select(
+    db: &Connection,
+    candidates: &mut Vec<(String, Work)>,
+    guarded: bool,
+    priority: impl FnMut(&Work, &Value) -> Priority,
+) -> Result<Vec<String>> {
+    super::select(db, candidates, guarded, true, priority)
+}
+
+pub(super) fn queue(names: &[&str]) -> Vec<(String, Work)> {
     names
         .iter()
         .map(|name| {
@@ -21,7 +30,7 @@ fn queue(names: &[&str]) -> Vec<(String, Work)> {
         .collect()
 }
 
-fn deliver(db: &Connection, names: &[&str]) -> Vec<(String, Work)> {
+pub(super) fn deliver(db: &Connection, names: &[&str]) -> Vec<(String, Work)> {
     let items = queue(names);
     for (_, work) in &items {
         db.execute("INSERT INTO journal(key) VALUES(?1)", [&work.report])
@@ -30,7 +39,7 @@ fn deliver(db: &Connection, names: &[&str]) -> Vec<(String, Work)> {
     items
 }
 
-fn open() -> (tempfile::TempDir, Connection) {
+pub(super) fn open() -> (tempfile::TempDir, Connection) {
     let dir = tempfile::tempdir().unwrap();
     let db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
     db.execute_batch(
@@ -447,7 +456,7 @@ fn probe_completed_review_wait_allows_another_report() {
 #[test]
 fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect() {
     let (dir, db) = open();
-    let work = deliver(&db, &["first", "second"])[0].1.clone();
+    let work = deliver(&db, &["first", "second", "third"])[0].1.clone();
     claim(&db, &work).unwrap();
     bind(&db, &work, &"a".repeat(40), &"b".repeat(40)).unwrap();
     drop(db);
@@ -462,7 +471,13 @@ fn neither_a_missing_candidate_nor_a_generic_outcome_releases_a_possible_effect(
         }
         let before = snapshot(&db, &work).unwrap();
         assert!(stale_unresolved(&db, &work).unwrap());
-        assert!(select(&db, &mut queue(&["second"]), false, ordinary).is_err());
+        let mut other = queue(&["second"]);
+        let holds = select(&db, &mut other, false, ordinary).unwrap();
+        assert!(other.is_empty() && holds[0].contains("first-report"));
+        let mut other = queue(&["second", "third"]);
+        super::select(&db, &mut other, false, false, ordinary).unwrap();
+        assert_eq!(other.len(), 1);
+        yield_lane(&db, &other[0].1).unwrap();
         for outcome in [
             json!({"terminal_hold":true}),
             json!({"action":"retry"}),

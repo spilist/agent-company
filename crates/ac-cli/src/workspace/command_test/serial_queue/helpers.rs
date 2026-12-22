@@ -404,7 +404,7 @@ pub(super) fn running(save: impl Fn(&str, Value), head: &str, pr: &Value, status
     save(
         "ci",
         json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
-                "status":status,"conclusion":null,"pull_requests":[pr]}]}),
+                "head_branch":pr["head"]["ref"],"status":status,"conclusion":null,"pull_requests":[pr]}]}),
     );
 }
 

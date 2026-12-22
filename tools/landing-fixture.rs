@@ -36,6 +36,10 @@ fn record_argc_then_nul_terminated_argv(args: &[&str]) {
     }
 }
 fn github(dir: &Path, args: &[&str]) {
+    if let ["run", "rerun", run, "--failed", ..] = args {
+        writeln!(append(&dir.join("reruns")), "{run}").unwrap();
+        return;
+    }
     let [
         "api",
         "--hostname",
@@ -61,6 +65,9 @@ fn github(dir: &Path, args: &[&str]) {
     {
         fs::rename(dir.join("fail-read"), dir.join("read-failed")).unwrap();
         exit(1);
+    }
+    if queue && dir.join("lanes").exists() && landing_cases::lane(dir, method, path) {
+        return;
     }
     let key = match (*method, path, rest) {
         (
@@ -97,6 +104,10 @@ fn github(dir: &Path, args: &[&str]) {
                 .split('&')
                 .next()
                 .unwrap();
+            if dir.join("fail-lookup").exists() {
+                exit(1);
+            }
+            landing_cases::gate(dir, "gate-lookup", branch);
             if let Ok(pr) = fs::read_to_string(dir.join(branch)) {
                 print!("[{pr}]");
             } else {
@@ -152,6 +163,10 @@ fn github(dir: &Path, args: &[&str]) {
                 writeln!(append(&dir.join("polls")), "poll").unwrap();
             }
             "main"
+        }
+        ("POST", "actions/runs/9/cancel", []) => {
+            writeln!(append(&dir.join("cancelled")), "9").unwrap();
+            "ci"
         }
         ("GET", "actions/runs/9/jobs?per_page=100", []) => "jobs",
         ("GET", "actions/runs/8/attempts/1", []) => "original",

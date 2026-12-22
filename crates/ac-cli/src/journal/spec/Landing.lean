@@ -463,6 +463,7 @@ rust_module rules where
   emit_fn serialYield
   emit_fn serialEarlier
   emit_fn serialPrefer
+  emit_fn serialRoom
   emit_fn serialRelease
   emit_fn mainRed
   emit_fn infraFailure

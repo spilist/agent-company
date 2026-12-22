@@ -27,19 +27,18 @@ fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
 #[path = "serial_queue/review_wait.rs"]
 mod review_wait;
 use review_wait::setup;
+#[path = "serial_queue/lanes.rs"]
+mod lanes;
 
 fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
-    let (mut w, reports) = setup(
-        &[
-            "manual",
-            "decision-a",
-            "decision-b",
-            "first",
-            "second",
-            "third",
-        ],
-        "none",
-    );
+    let (mut w, reports) = setup(&[
+        "manual",
+        "decision-a",
+        "decision-b",
+        "first",
+        "second",
+        "third",
+    ]);
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
     let capture_failure = capture_case.map(|case| case != 3);
@@ -235,7 +234,7 @@ fn exercise_queue(close_first: bool, capture_case: Option<u8>) {
             save(
                 "ci",
                 json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
-            "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
+            "head_branch":pr["head"]["ref"],"status":"completed","conclusion":"success","pull_requests":[pr]}]}),
             )
         };
         // One wrong snapshot, then a fresh verified merge on the replacement base.

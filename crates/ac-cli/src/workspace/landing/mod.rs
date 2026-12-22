@@ -110,18 +110,6 @@ pub(crate) fn queue_blocked(check: &Value) -> bool {
     block::parked(check)
 }
 
-pub(super) fn publication_pending(store: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(store) else {
-        return true;
-    };
-    entries.flatten().any(|entry| {
-        entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with("landing-github-pr-create-")
-    })
-}
-
 fn invoke(store: &Path, provider: &Path, request: &Value) -> Result<Value> {
     let seconds = std::env::var("AC_LANDING_PROVIDER_SECONDS")
         .ok()

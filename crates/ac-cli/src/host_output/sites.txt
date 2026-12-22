@@ -6,7 +6,7 @@
 8	workspace/landing/bounded.rs	the runners; errors pass runner_output_tests, diagnostic tails are kept on this host through HostFailure, other stderr is discarded
 3	workspace/landing/github_provider.rs	diff goes to the reviewer; git lines compared; launch errors are runner errors
 1	workspace/landing/github_publish.rs	runner error only, kept free of child output by runner_output_tests
-6	workspace/landing/github.rs	gh JSON parsed; errors are runner errors kept off shared text by runner_output_tests
+7	workspace/landing/github.rs	gh JSON parsed; rerun and cancel replies discarded; errors are runner errors kept off shared text by runner_output_tests
 2	workspace/landing/handoff.rs	git stdout is only compared or tested for emptiness and stderr is discarded; the fetch error in the handoff text is a runner error
 5	workspace/landing/installer.rs	install unit output stays in its journal; status parsed to a fixed value; retry start checks only success
 1	workspace/landing/mod.rs	landing provider JSON parsed; errors are runner errors
