@@ -453,7 +453,7 @@ test.describe('access key form', () => {
         const retry = notice.getByRole('button', { name: 'Retry saved submission', exact: true });
         await retry.click();
         await expect(page.locator('[data-notice="workspace-pending"]')).toHaveCount(0);
-        expect((await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
+        await expect.poll(async () => (await f.state()).seat).toMatchObject({ enabled: true, version: 1 });
         await expect(key(page)).toHaveCount(0);
       } finally { await f.closeRouted(page); }
     });
@@ -488,10 +488,11 @@ test.describe('access key form', () => {
     });
   }
 
-  test('a rejected key over a shown board offers the key form while the identity keeps failing', async ({ page }) => {
+  for (const unsent of [false, true]) test(`a rejected key over a shown board offers the key form while the identity keeps failing${unsent ? ', an unconfirmed message included' : ''}`, async ({ page }) => {
     const f = new Fixture();
     try {
       await f.start(); await page.clock.install(); await answers(page, '**/api/identity', [route => route.fulfill({ json: { credential: f.token } }), badGateway]);
+      if (unsent) await page.addInitScript(() => localStorage.setItem('ac.pending.actor.commander', JSON.stringify({ input: { key: 'unsent', command: { operation: 'comment' } }, actor: 'commander', previousComment: null })));
       await page.goto(`${f.origin}/agent-company/`); await expect(board(page)).toBeVisible(); await rejectOnce(page); await tick(page, () => offer(page).isVisible()); await offer(page).click();
       await connect(page, f.token); await expect(board(page)).toBeVisible(); await expect(key(page)).toHaveCount(0);
     } finally { await f.closeRouted(page); }

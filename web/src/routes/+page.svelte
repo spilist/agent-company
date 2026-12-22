@@ -409,7 +409,7 @@
     <Notice id="workspace-pending" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
       <p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : ['comment', 'discuss'].includes(String(pending.input.command.operation)) ? 'A message has no confirmed receipt. Your original input is saved.' : 'This change is not confirmed saved. Your input is kept; retry to make sure it went in.'}</p>
       {#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}
-      {#if !connected && (token || !needsLogin) && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}
+      {#if !connected && (token || !needsLogin) && (shown || (readingPage && token && !needsLogin))}<button type="button" onclick={() => reconnect()}>Reconnect</button>{/if}{@render keyOffer()}
     </Notice>
   {:else if !connected && connectionAlert && (shown || (readingPage && token && !needsLogin))}
     <Notice id="workspace-disconnected" tag="div" class={`notice${recovery ? ' recovery' : ''}`}>
