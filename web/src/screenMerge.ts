@@ -49,6 +49,10 @@ export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string
       delete out.html_omitted;
     }
   }
-  if (Array.isArray(incoming.decisions)) out.decisions = mergeDecisions(before.decisions, incoming.decisions);
+  // A refresh reads a page's file only for the open conversation: without its text, an empty list says nothing.
+  if (Array.isArray(incoming.decisions)) {
+    const unread = !incoming.decisions.length && before.html != null && !('html' in incoming) && incoming.html_omitted !== true;
+    out.decisions = unread ? before.decisions : mergeDecisions(before.decisions, incoming.decisions);
+  }
   return out;
 };

@@ -578,6 +578,14 @@ test('merging a preview keeps the full message and report text already held', ()
 });
 
 
+test('a refresh without the page file keeps the decisions already read with it', () => {
+  const board = (page: Record<string, unknown>) => ({ comments: [], wiki: { proposals: [], publications: [{ id: 'p', digest: 'd', raised: [], ...page }] } } as unknown as Workspace & { screen: true });
+  const read = board({ html: '<p>Kept.</p>', decisions: [{ question: 'q', question_body: 'Which?', answer_body: 'This.' }] });
+  expect(mergeScreen(read, board({ decisions: [] })).wiki.publications[0]!.decisions).toHaveLength(1);
+  expect(mergeScreen(read, board({ html: '<p>Kept.</p>', decisions: [] })).wiki.publications[0]!.decisions).toEqual([]);
+});
+
+
 test('screen headers take the last full comment cursor, not a preview row', () => {
   const data = {
     comments: [{ id: 'late', sequence: 99, thread: 't', body: 'preview' }],

@@ -9,7 +9,7 @@ export function labelOf(source: Pick<Listing, 'labels' | 'boards'>, id: string) 
   return task && { title: task.title, board: source.boards.list.some(b => b.key === key) ? key : 'other' };
 }
 export const boardKeyOf = (source: First | Workspace, id: string) => source.boards.list.find(b => b.threads.includes(id))?.key ?? ('labels' in source ? labelOf(source, id)?.board : undefined) ?? '';
-export const lacking = (data: Workspace) => !!data.scope || !!data.partial || data.wiki.publications.some(p => p.head && p.state === 'published' && p.observation === 'matching' && p.html == null);
+export const lacking = (data: Workspace) => !!data.scope || !!data.partial?.length || data.wiki.publications.some(p => p.head && p.state === 'published' && p.observation === 'matching' && p.html == null);
 export function forgetHeld(id: string) {
   for (const key of Object.keys(localStorage)) {
     if (!key.startsWith('ac.compose.')) continue;
@@ -47,4 +47,6 @@ export function nextThread(data: Workspace, held: Held, selected: string, spanni
   const lacks = (one: string) => data.threads.some(t => t.id === one && held[t.id] !== t.coverage.digest), shown = reading || selected;
   return spanning && !(shown && lacks(shown)) ? data.threads.find(t => lacks(t.id))?.id ?? shown : shown;
 }
-export const partial = (held: Held, data: Workspace) => data.threads.some(t => held[t.id] !== t.coverage.digest);
+export const partial = (held: Held, data: Workspace) => data.threads.filter(t => held[t.id] !== t.coverage.digest).map(t => t.id);
+/** A refresh always carries the commander's latest message of a conversation, so Recent can lack a message only where there is one, or a relay still owed a reply. */
+export const recentLacks = (data: Workspace) => !!data.partial?.some(id => data.actor !== 'commander' || data.comments.some(c => c.thread === id && c.actor === data.actor) || data.owed_replies?.some(r => r.thread === id && !data.comments.some(c => c.id === r.comment)));
