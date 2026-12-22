@@ -1,3 +1,5 @@
+#[path = "terminal_admission_fixture.rs"]
+mod terminal_admission_fixture;
 use super::Workspace;
 use serde_json::json;
 use std::{
@@ -64,6 +66,7 @@ impl Workspace {
         let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
         server.env_clear();
         let mut fixture_bin = None;
+        terminal_admission_fixture::configure(&mut server, self.directory.path());
         server.env("AC_COMMANDER_LOGIN", super::identity::login("commander"));
         // A board reads the controller's slot record; a fixture never reads the machine's
         // own, nor the slots a peer fixture keeps under `slots`. Seat fixtures set their own.

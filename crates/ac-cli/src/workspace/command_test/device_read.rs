@@ -2,7 +2,7 @@ use super::state;
 use crate::Workspace;
 use serde_json::{Value, json};
 use std::{
-    io::{Read, Write},
+    io::Write,
     net::TcpListener,
     time::{Duration, Instant},
 };
@@ -69,9 +69,9 @@ fn push_settings_route_switch_with_constant_counts_changes_the_state_tag() {
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
-            let mut bytes = [0u8; 4096];
-            let n = stream.read(&mut bytes).unwrap_or(0);
-            let head = String::from_utf8_lossy(&bytes[..n]).to_ascii_lowercase();
+            let Some((head, _)) = crate::delivery::whole_request(&mut stream) else {
+                continue;
+            };
             let body = if head.starts_with("post /api/push/readiness") {
                 r#"{"subscribed":true,"enabled":true,"destination_allowed":true,"ready":true}"#
             } else {

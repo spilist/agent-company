@@ -388,6 +388,9 @@ fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
 #[path = "manual_screen_tests.rs"]
 mod screen_tests;
 
+#[path = "manual_screen_reservation_tests.rs"]
+mod reservation_tests;
+
 #[path = "manual_install_tests.rs"]
 mod install_tests;
 
