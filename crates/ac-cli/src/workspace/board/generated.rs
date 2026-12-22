@@ -106,7 +106,7 @@ pub enum Effect {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn fewer(before_chances: u64, after_chances: u64, later: u64, predicted: u64) -> bool {
-    ((((3 <= before_chances) && (3 <= after_chances)) && (later <= predicted)) && (later <= predicted.saturating_sub(later))) && (before_chances.checked_add(before_chances).expect("a number past a u64").checked_add(before_chances).expect("a number past a u64") <= predicted.saturating_sub(later))
+    ((((3 <= before_chances) && (3 <= after_chances)) && (later <= predicted)) && (later <= predicted.saturating_sub(later))) && (before_chances <= predicted.saturating_sub(later).saturating_sub(before_chances).saturating_sub(before_chances))
 }
 
 /// How a claim reads. An improvement needs counts showing fewer occurrences (`counted`), else its

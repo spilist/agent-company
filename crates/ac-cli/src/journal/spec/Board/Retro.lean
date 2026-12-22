@@ -48,7 +48,7 @@ The translation has no products, so the caller compares both counts over the sam
 def fewer (beforeChances afterChances later predicted : Nat) : Bool :=
   3 ≤ beforeChances && 3 ≤ afterChances && later ≤ predicted &&
     later ≤ predicted - later &&
-    beforeChances + beforeChances + beforeChances ≤ predicted - later
+    beforeChances ≤ predicted - later - beforeChances - beforeChances
 
 theorem fewer_exactly_when_three_fewer_and_at_most_half_over_enough_chances
     (before beforeChances after afterChances : Nat) :

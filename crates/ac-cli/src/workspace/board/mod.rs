@@ -470,8 +470,7 @@ pub fn goals<C>(
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
             let closed = generated::goal_closed(outcome, &phases);
-            let awaiting_outcome =
-                !closed && !phases.is_empty() && generated::work_finished(&phases);
+            let awaiting = !closed && !phases.is_empty() && generated::work_finished(&phases);
             let area = placements.remove(&mission.id);
             Goal {
                 title: placement::title(area.as_ref(), mission),
@@ -480,7 +479,7 @@ pub fn goals<C>(
                 mission: mission.id.clone(),
                 closed,
                 outcome: if closed { outcome } else { None },
-                awaiting_outcome,
+                awaiting_outcome: awaiting,
                 work_key,
                 met: generated::met(&phases),
                 dropped: generated::dropped(&phases),
