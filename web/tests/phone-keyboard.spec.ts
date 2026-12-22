@@ -26,7 +26,7 @@ test('a touch composer keeps Korean composition and English insertion at the act
   const input = message(page);
   try {
     await expect(input).toHaveAttribute('inputmode', 'none');
-    await tap('ㅎ');
+    await kbd.getByRole('button', { name: 'ㅎ', exact: true }).click({ delay: 250 }); // A stalled page holds a quick tap as long.
     await tap('ㅏ');
     await expect(input).toHaveValue('하');
     expect(await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(1);
