@@ -38,7 +38,6 @@ pub struct Reply {
     pub actor: String,
 }
 
-/// Another conversation's latest request keeps its ids and work phases only.
 pub(super) fn narrow(officer: &mut serde_json::Value, thread: &str) {
     if officer["latest"]["thread"] != thread
         && let Some(latest) = officer["latest"].as_object_mut()

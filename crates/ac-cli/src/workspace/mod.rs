@@ -266,7 +266,6 @@ pub fn run(args: &[String]) -> Result<()> {
             client::image(endpoint, Path::new(credential), id, Path::new(output))?;
             println!("Saved verified image to {output}");
         }
-
         ["key", root, tail @ ..] if tail.len() <= 1 => println!(
             "{}",
             credentials::key(Path::new(root), tail.first().copied())?
