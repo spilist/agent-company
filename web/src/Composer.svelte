@@ -181,7 +181,8 @@
   let unkept = $state('');
   let input: HTMLInputElement;
   const conversationDraft = $derived(Boolean(thread));
-  const key = $derived(answering ? answerKey(answering) : composeKey(outbox.actor, context));
+  const actor = $derived(outbox.actor);
+  const key = $derived(answering ? answerKey(answering) : composeKey(actor, context));
   const upload = $derived(uploads.get(key)), uploading = $derived(!!upload?.total);
   const lost = $derived(uploading ? 'An image was still uploading when this page closed. Attach it again.' : upload?.problem || undefined);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
@@ -203,8 +204,8 @@
     body = ''; images = []; keeping = previousKeep = null; unkept = draftProblem = '';
     let original: string | null = null;
     try {
-      const raw = record(key, outbox.actor);
-      const draft = read(key, outbox.actor), held = draft.keeping;
+      const raw = record(key, actor);
+      const draft = read(key, actor, raw), held = draft.keeping;
       if (draft.lost && !uploads.has(key)) uploads.set(key, { index: 0, total: 0, problem: draft.lost });
       const writing = held && outbox.writes.get(held.id);
       const left = held && !writing && !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id) ? held : null;
@@ -250,7 +251,7 @@
   $effect(() => {
     if (!loaded) return;
     // Keyboard teardown clears the live syllable before the parent is destroyed.
-    const storage = key, actor = outbox.actor;
+    const storage = key, owner = actor;
     const draft = { body: shown, images, keeping: keeping ?? undefined, lost };
     const empty = !draft.body && !draft.images.length && !draft.keeping && !lost;
     const initial = restored;
@@ -260,10 +261,10 @@
     pendingSave = () => {
       // Only normalize or remove a recovered write while its original record remains.
       if (unchanged) {
-        try { if (record(storage, actor) !== initial.original) return; }
+        try { if (record(storage, owner) !== initial.original) return; }
         catch { return; }
       }
-      const stored = store(storage, actor, draft);
+      const stored = store(storage, owner, draft);
       if (unchanged) initial.original = stored;
     };
     if (!conversationDraft || empty || keeping !== previousKeep) flushDraft();
@@ -272,7 +273,7 @@
   });
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
-  const attach = (files: File[]) => arrive(key, outbox.actor, files, put);
+  const attach = (files: File[]) => arrive(key, actor, files, put);
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
   function write(posting = false) {

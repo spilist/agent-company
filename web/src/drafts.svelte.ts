@@ -19,11 +19,9 @@ export function record(key: string, actor: string) {
   const stored = [key, images, held].map(at => localStorage.getItem(at) || null);
   return stored.some(Boolean) ? JSON.stringify(stored) : null;
 }
-export function read(key: string, actor: string): Kept {
-  const [apart, held] = beside(key, actor);
-  const { body, images, keeping, lost } = apart && held
-    ? { ...JSON.parse(localStorage.getItem(held) ?? '{}'), body: localStorage.getItem(key), images: JSON.parse(localStorage.getItem(apart) ?? '[]') }
-    : JSON.parse(localStorage.getItem(key) ?? '{}');
+export function read(key: string, actor: string, stored = record(key, actor)): Kept {
+  const parts = beside(key, actor).length ? JSON.parse(stored ?? '[]') : undefined;
+  const { body, images, keeping, lost } = parts ? { ...JSON.parse(parts[2] ?? '{}'), body: parts[0], images: JSON.parse(parts[1] ?? '[]') } : JSON.parse(stored ?? '{}');
   if ((keeping && !Array.isArray(keeping.images)) || (images !== undefined && !Array.isArray(images))) throw new Error('Invalid draft images');
   return { body: body ?? '', images: images ?? [], keeping, lost };
 }

@@ -752,6 +752,7 @@ test.describe('phone notice lifetimes', () => {
       await f.connect(page);
       await f.zoom(page);
       await open(page, 'Alpha plan');
+      await page.clock.runFor(600); // The input rests half a second before a press turns it.
       await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
       const field = pane(page).getByLabel('Your answer', { exact: true });
       await field.tap();
