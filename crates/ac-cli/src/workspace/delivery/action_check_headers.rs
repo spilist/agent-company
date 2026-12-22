@@ -1,4 +1,4 @@
-use super::{ACTION_CUES, IMPERATIVE_CHOICE_CUES};
+use super::{ACTION_CUES, IMPERATIVE_CHOICE_CUES, INTERROGATIVE_CHOICE_CUES};
 
 const COMMANDER_HEADER_CUES: &[&str] = &["사령관이 하실", "사령관님이 하실", "사령관께서 하실"];
 
@@ -72,34 +72,51 @@ pub(super) fn standing(line: &str) -> std::borrow::Cow<'_, str> {
     kept.trim().to_owned().into()
 }
 
+/// Only a sentence that names the request it takes back, or says plainly that nothing is left.
+/// `기존 구독을 취소합니다` can be a step for the commander, so a bare cancellation is not enough.
 fn takes_back(sentence: &str) -> bool {
     let lower = sentence.to_lowercase();
-    // A quoted request inside the sentence is what is being taken back.
-    let own = ["주세요라고", "주세요라는", "주세요\"라고", "주세요\"라는"]
+    let quoted = ["주세요라고", "주세요라는", "주세요\"라고", "주세요\"라는"];
+    let own = quoted
         .iter()
-        .fold(lower.clone(), |text, quoted| text.replace(quoted, ""));
+        .fold(lower.clone(), |text, quote| text.replace(quote, ""));
     let asks = ACTION_CUES
         .iter()
         .filter(|cue| !matches!(**cue, "하실 일" | "하실 것"))
         .chain(IMPERATIVE_CHOICE_CUES)
+        .chain(INTERROGATIVE_CHOICE_CUES)
+        .chain(&[
+            "?", "외에", "외엔", "말고", "제외", "빼고", "밖에", "except", "but ",
+        ])
         .any(|cue| own.contains(cue));
     let plain: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
     let ends = |tails: &[&str]| tails.iter().any(|tail| plain.ends_with(tail));
-    let cancels = ends(&[
-        "취소합니다",
-        "취소했습니다",
-        "취소하겠습니다",
-        "철회합니다",
-        "철회했습니다",
-        "철회하겠습니다",
-    ]);
-    let nothing = ["하실일", "하실것", "할일", "할것"]
+    let cancels = (own != lower || lower.contains("요청"))
+        && ends(&[
+            "취소합니다",
+            "취소했습니다",
+            "취소하겠습니다",
+            "철회합니다",
+            "철회했습니다",
+            "철회하겠습니다",
+        ]);
+    let nothing = ["", "더", "따로", "지금", "이제", "사령관이", "사령관님이"]
         .iter()
-        .any(|cue| plain.contains(cue))
-        && ends(&["없습니다", "없다", "없어요", "없음"]);
-    let english = ["i withdraw ", "i retract "]
-        .iter()
-        .any(|cue| lower.trim_start().starts_with(cue));
+        .any(|who| {
+            ["하실일은", "하실것은", "할일은", "할일이"]
+                .iter()
+                .any(|what| {
+                    ["없습니다", "없다", "없어요", "없음"]
+                        .iter()
+                        .any(|none| plain == format!("{who}{what}{none}"))
+                })
+        });
+    let english = [
+        "iwithdrawtherequest",
+        "iwithdrawmyrequest",
+        "iwithdrawthatrequest",
+    ]
+    .contains(&plain.as_str());
     !asks && (cancels || nothing || english)
 }
 

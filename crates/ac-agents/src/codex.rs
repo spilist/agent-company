@@ -138,15 +138,11 @@ impl Agent for Codex {
             if kind != "message" || text.is_empty() || matches!(origin, "harness" | "mixed") {
                 continue;
             }
-            let mut said = std::mem::take(&mut feedback);
-            if origin != "assistant" {
-                said.clear();
-            }
             turns.push(Turn {
                 origin,
                 text,
                 at: record["timestamp"].as_str().map(str::to_owned),
-                feedback: said,
+                feedback: std::mem::take(&mut feedback),
                 queued,
             });
         }

@@ -20,14 +20,18 @@ pub(crate) fn last_turn(
     let mut current = Vec::new();
     let mut began = None;
     let mut fresh = true;
+    let mut rejected = false;
     for turn in agent.turns(&records).0 {
         let assistant = turn.origin == "assistant";
         let opens = !assistant && !turn.queued;
-        if opens || turn.feedback.contains(rejection) {
+        rejected |= turn.feedback.contains(rejection);
+        // The rejected text stands until the assistant writes something after it.
+        if opens || assistant && std::mem::take(&mut rejected) {
             current.clear();
         }
         if opens || std::mem::take(&mut fresh) {
             began = turn.at;
+            rejected &= !opens;
             fresh = false;
         }
         if assistant {

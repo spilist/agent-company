@@ -120,7 +120,7 @@ impl Agent for Claude {
                 .and_then(|id| by_id.get(id).copied());
             if let Some(said) = stop_feedback(row) {
                 // The walk runs backwards, so the last pushed turn is the one that followed.
-                if let Some(turn) = turns.last_mut().filter(|turn| turn.origin == "assistant") {
+                if let Some(turn) = turns.last_mut() {
                     turn.feedback.push_str(said);
                 }
             } else if let Ok(Some(("message", _, origin, content))) = message(row) {

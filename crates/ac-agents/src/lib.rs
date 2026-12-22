@@ -83,7 +83,7 @@ pub struct Hook {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Turn {
     pub at: Option<String>,
-    /// What Stop hooks said to send the session back just before this assistant text.
+    /// What Stop hooks said to send the session back just before this text.
     pub feedback: String,
     /// A prompt that arrived while the assistant was still working on the one before it.
     pub queued: bool,

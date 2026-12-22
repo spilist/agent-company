@@ -269,10 +269,30 @@ fn taking_one_request_back_does_not_hide_another_during_an_outage() {
         "앞의 요청은 취소합니다. Grok Bot을 등록해 주세요.",
         "Grok Bot을 등록해 주셔야 하고 다른 하실 일은 없습니다.",
         "기존 구독을 취소해 주세요.",
+        "사령관이 하실 일:\n- 기존 구독을 취소합니다.",
+        "Tailscale 콘솔에서 키를 등록하는 것 외에 하실 일은 없습니다.",
+        "I withdraw option A, which account should I use?",
     ] {
         let mut log = log(&w, "claude");
         log.says(text);
         mock.fail_next(1);
         log.blocked();
+    }
+}
+
+#[test]
+fn a_prompt_queued_after_a_block_does_not_bring_the_rejected_text_back() {
+    for engine in ["claude", "codex"] {
+        let (w, _, mock) = setup(engine);
+        let mut log = log(&w, engine);
+        log.says(ASK);
+        mock.push(0.9);
+        log.blocked();
+        log.queued("Also check the logs.");
+        log.says("규칙은 제가 직접 추가했습니다.");
+        mock.push(0.1);
+        assert!(log.stop().get("decision").is_none(), "{engine}");
+        let input = mock.requests()[1].body["input"].to_string();
+        assert!(!input.contains(ASK), "{engine}: {input}");
     }
 }
