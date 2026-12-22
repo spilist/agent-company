@@ -215,7 +215,6 @@
   nav { display: flex; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }nav button { background: none; border-radius: 0; padding: 0 var(--g6); min-height: var(--tap); font-size: var(--fs-body); color: var(--dim); border-bottom: 2px solid transparent; }nav button.active { color: var(--fg); font-weight: 700; border-bottom-color: var(--fg); }
   .reader { position: relative; flex: 1; min-height: 30px; }
   .unsaid { visibility: hidden; }
-  /* Room for the loading line ends the scrolled content; as padding it would keep a short pane from shrinking. */
   .pane-body::after { content: ''; display: block; height: var(--g12); }
   .jump.filling { pointer-events: none; background: var(--bg); padding-left: var(--g2); color: var(--dim); font-size: var(--fs-meta); }
   .jump { position: absolute; bottom: 6px; right: 12px; z-index: 2; }

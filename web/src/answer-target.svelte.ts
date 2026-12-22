@@ -68,7 +68,6 @@ export class AnswerTarget {
   }
   get offered() {
     const { data, thread } = this.source(), open = this.id ? undefined : this.open?.id, whole = covers(data, thread), under = this.key('') + reports;
-    // Offer at once what needs no more of the conversation, so its control is not added under a choice later.
     const known = (q: Question) => whole || !q.answer || data.comments.some(c => c.id === q.answer && !c.preview);
     const closed = this.asked.filter(q => q.id !== this.id && q.id !== open && known(q) && this.left(q.id));
     const replies = recordsUnder(under).map(key => report + key.slice(under.length)).filter(id => id !== this.id && this.waits(id));
