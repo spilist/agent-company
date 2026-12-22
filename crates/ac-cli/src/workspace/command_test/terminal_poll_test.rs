@@ -43,15 +43,29 @@ fn partial(archive: bool, mixed: bool) {
     let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
     write!(file, "{}", typed(A, "last", 5, "Last")).unwrap();
     hook(&home, &[(A, &path, at(5))]);
-    let (tag, _) = settled(&w, None, pending, |body| {
-        body["terminal"]["statements"].as_array().unwrap().len() == rows.len()
-    });
+    let before: &[&str] = if archive { &["first"] } else { &[] };
+    let complete: &[&str] = if mixed {
+        &["first", "middle"]
+    } else {
+        &["first"]
+    };
+    let last = [complete, &["last"]].concat();
+    let (tag, _) = settled(
+        &w,
+        None,
+        |body| behind(&body["terminal"], before) || behind(&body["terminal"], complete),
+        |body| events(body) == complete,
+    );
     writeln!(file).unwrap();
     if mixed || !archive {
         std::thread::sleep(Duration::from_secs(11));
     }
-    let shown = |body: &Value| body["terminal"]["statements"][rows.len()]["event"] == "last";
-    let (_, body) = settled(&w, Some(tag), exact(shown), shown);
+    let (_, body) = settled(
+        &w,
+        Some(tag),
+        |body| behind(&body["terminal"], complete) || current(&body["terminal"], &last),
+        |body| events(body) == last,
+    );
     assert_eq!(body["terminal"]["captured_later"], 0);
 }
 
@@ -74,14 +88,13 @@ fn hook_before_file() {
     let _journal = w.hold_revision();
     let path = home.join("a.jsonl");
     hook(&home, &[(A, &path, at(5))]);
-    let (tag, _) = settle(&w, |_| true);
+    let (tag, _) = settle(&w, |body| events(body).is_empty());
     log(&path, &[typed(A, "late", 5, "Arrived")]);
-    let shown = |body: &Value| body["terminal"]["statements"][0]["event"] == "late";
     settled(
         &w,
         Some(tag),
-        move |body| shown(body) || pending(body),
-        shown,
+        |body| behind(&body["terminal"], &[]) || words(&body["terminal"]) == ["late"],
+        |body| events(body) == ["late"],
     );
 }
 
@@ -166,7 +179,7 @@ fn positive_hook_survives_a_partial_last_line_until_the_line_ends() {
     let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
     write!(file, "{}", typed(A, "last", 6, "Last terminal word.")).unwrap();
     hook(&home, &[(A, &path, at(6))]);
-    let (tag, body) = settle(&w, one);
+    let (tag, body) = settle(&w, |body| one(body) && events(body) == ["first"]);
     assert_eq!(events(&body), ["first"], "{body}");
     assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
     assert_eq!(
@@ -176,8 +189,14 @@ fn positive_hook_survives_a_partial_last_line_until_the_line_ends() {
     );
     assert_eq!(reach_of(&body["terminal"], A)["log"], "matches", "{body}");
     writeln!(file).unwrap();
-    let shown = |body: &Value| events(body) == ["first", "last"];
-    let (_, body) = settled(&w, Some(tag), exact(shown), shown);
+    let (_, body) = settled(
+        &w,
+        Some(tag),
+        |body| {
+            behind(&body["terminal"], &["first"]) || current(&body["terminal"], &["first", "last"])
+        },
+        |body| events(body) == ["first", "last"],
+    );
     assert_eq!(body["terminal"]["captured_later"], 0, "{body}");
     assert_eq!(
         reach_of(&body["terminal"], A)["captured_later"],
@@ -202,12 +221,14 @@ fn completed_row_before_a_partial_last_line_is_shown_without_hiding_the_partial_
     )
     .unwrap();
     hook(&home, &[(A, &path, at(6)), (A, &path, at(7))]);
-    let shown = |body: &Value| events(body) == ["first", "second"];
     let (tag, body) = settled(
         &w,
         None,
-        |body| pending(body) && (!shown(body) || one(body)),
-        shown,
+        |body| {
+            behind(&body["terminal"], &["first"])
+                || (one(body) && events(body) == ["first", "second"])
+        },
+        |body| events(body) == ["first", "second"],
     );
     assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
     assert_eq!(
@@ -217,8 +238,15 @@ fn completed_row_before_a_partial_last_line_is_shown_without_hiding_the_partial_
     );
     writeln!(file).unwrap();
     std::thread::sleep(Duration::from_secs(11));
-    let shown = |body: &Value| events(body) == ["first", "second", "third"];
-    let (_, body) = settled(&w, Some(tag), exact(shown), shown);
+    let (_, body) = settled(
+        &w,
+        Some(tag),
+        |body| {
+            behind(&body["terminal"], &["first", "second"])
+                || current(&body["terminal"], &["first", "second", "third"])
+        },
+        |body| events(body) == ["first", "second", "third"],
+    );
     assert_eq!(body["terminal"]["captured_later"], 0, "{body}");
 }
 
@@ -274,14 +302,14 @@ fn completing_a_partial_marked_line_clears_confirmed_pending_on_a_conditional_po
     let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
     write!(file, "{}", marked("m-1", 6, "Headless SDK row.")).unwrap();
     hook(&home, &[(A, &path, at(6))]);
-    let (tag, body) = settle(&w, one);
+    let (tag, body) = settle(&w, |body| one(body) && events(body) == ["first"]);
     assert_eq!(events(&body), ["first"], "{body}");
     assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
     writeln!(file).unwrap();
     let (_, body) = settled(
         &w,
         Some(tag),
-        |_| true,
+        |body| events(body) == ["first"],
         |body| body["terminal"]["captured_later"] == 0,
     );
     assert_eq!(events(&body), ["first"], "{body}");

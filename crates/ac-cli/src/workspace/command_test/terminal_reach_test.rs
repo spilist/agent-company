@@ -55,7 +55,7 @@ fn settled(
         let (status, next, body) = state(w, tag.as_deref());
         match status {
             200 => {
-                assert!(counted(&body), "wrong pending count: {body}");
+                assert!(counted(&body), "unexpected board on the way: {body}");
                 (tag, last) = (next, Some(body));
             }
             304 if last.as_ref().is_some_and(&want) => return (tag.unwrap(), last.unwrap()),
@@ -70,25 +70,31 @@ fn settled(
     }
 }
 
-fn exact(shown: impl Fn(&Value) -> bool) -> impl Fn(&Value) -> bool {
-    move |body| shown(body) == (body["terminal"]["captured_later"] == 0)
+/// The terminal view before an import: exactly these rows, with input still counted as pending.
+fn behind(terminal: &Value, rows: &[&str]) -> bool {
+    words(terminal) == rows && terminal["captured_later"] != 0
 }
 
-fn pending(body: &Value) -> bool {
-    body["terminal"]["captured_later"] != 0
+/// The terminal view after it: exactly these rows and nothing pending.
+fn current(terminal: &Value, rows: &[&str]) -> bool {
+    words(terminal) == rows && terminal["captured_later"] == 0
 }
 
 fn one(body: &Value) -> bool {
     body["terminal"]["captured_later"] == 1
 }
 
-fn terminal_until(w: &Workspace, want: impl Fn(&Value) -> bool) -> Value {
+fn terminal_until(w: &Workspace, before: &[&str], after: &[&str]) -> Value {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
         let shown = w.show()["terminal"].clone();
-        if want(&shown) {
+        if current(&shown, after) {
             return shown;
         }
+        assert!(
+            behind(&shown, before),
+            "unexpected terminal view on the way: {shown}"
+        );
         assert!(
             Instant::now() < end,
             "the terminal view never showed what was wanted: {shown}"
@@ -194,7 +200,7 @@ fn new_words_reach_recent_without_a_hand_import_and_each_main_keeps_its_own_boun
         ],
     );
 
-    let shown = terminal_until(&w, |t| words(t) == ["a-1", "a-2", "b-1"]);
+    let shown = terminal_until(&w, &["a-1", "b-1"], &["a-1", "a-2", "b-1"]);
     let events: Vec<_> = shown["statements"]
         .as_array()
         .unwrap()
@@ -275,7 +281,7 @@ fn two_word_same_second_are_both_shown_without_a_hand_import() {
         ],
     );
     hook(&state_home, &[("fixture-worker-a", &a, at(5))]);
-    let shown = terminal_until(&w, |t| words(t) == ["a-1", "a-2"]);
+    let shown = terminal_until(&w, &["a-1"], &["a-1", "a-2"]);
     let events: Vec<_> = shown["statements"]
         .as_array()
         .unwrap()

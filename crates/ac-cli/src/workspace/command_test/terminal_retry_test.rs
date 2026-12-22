@@ -92,9 +92,10 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
         "unexpected {status}: {body}"
     );
     if status == 200 {
+        let terminal = &body["terminal"];
         assert!(
-            exact(|b: &Value| events(&b["terminal"]) == ["a-1", "a-2"])(&body),
-            "wrong pending count: {body}"
+            behind(terminal, &["a-1"]) || current(terminal, &["a-1", "a-2"]),
+            "unexpected board on the way: {body}"
         );
     }
     let mut signal = [0; 128];
@@ -105,7 +106,7 @@ fn a_failed_import_retries_an_unchanged_log_after_the_interval() {
     let (_, retried) = settled(
         &w,
         Some(etag),
-        exact(|body: &Value| events(&body["terminal"]) == ["a-1", "a-2"]),
+        |body| behind(&body["terminal"], &["a-1"]) || current(&body["terminal"], &["a-1", "a-2"]),
         |body| events(&body["terminal"]) == ["a-1", "a-2"],
     );
     let retried = retried["terminal"].clone();
@@ -155,7 +156,12 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
             .unwrap();
     admission.set_nonblocking(true).unwrap();
     let started = Instant::now();
-    let (etag, first) = settled(&w, None, exact(shown), shown);
+    let (etag, first) = settled(
+        &w,
+        None,
+        |body| behind(&body["terminal"], &[]) || current(&body["terminal"], &["a-1", "a-2"]),
+        shown,
+    );
     let mut signal = [0; 128];
     let len = admission
         .recv(&mut signal)
@@ -192,9 +198,10 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
         "unexpected {status}: {body}"
     );
     if status == 200 {
+        let terminal = &body["terminal"];
         assert!(
-            exact(|b: &Value| events(b) == ["a-1", "a-2", "a-3"])(&body),
-            "wrong pending count: {body}"
+            behind(terminal, &["a-1", "a-2"]) || current(terminal, &["a-1", "a-2", "a-3"]),
+            "unexpected board on the way: {body}"
         );
     }
     let mut signal = [0; 128];
@@ -203,7 +210,15 @@ fn a_statement_within_the_retry_interval_reaches_a_conditional_poll_after_expiry
         .expect("first post-expiry poll did not admit the retry");
     assert_eq!(&signal[..len], b"fixture-worker-a");
     let shown = |body: &Value| events(body) == ["a-1", "a-2", "a-3"];
-    let (_, retried) = settled(&w, Some(mid), exact(shown), shown);
+    let (_, retried) = settled(
+        &w,
+        Some(mid),
+        |body| {
+            behind(&body["terminal"], &["a-1", "a-2"])
+                || current(&body["terminal"], &["a-1", "a-2", "a-3"])
+        },
+        shown,
+    );
     assert_eq!(retried["terminal"]["captured_later"], 0, "{retried}");
     drop(journal);
 }
