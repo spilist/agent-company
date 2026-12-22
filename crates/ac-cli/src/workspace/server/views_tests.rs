@@ -75,7 +75,6 @@ impl Fake {
                 actor: key.strip_prefix("board ").unwrap_or("reader"),
                 known: known.as_deref(),
                 after: (key == "board").then_some("first"),
-                needs: None,
                 patience,
             };
             let (ready, stale) = views.read(&key, reader, source).await?;
@@ -171,8 +170,8 @@ fn a_reader_that_has_the_held_answer_gets_the_change_from_its_next_read() {
         assert!(!slow.is_finished(), "a build of 2.5 seconds was missed");
         assert_eq!(fake.read("k").await, Ok((1, true)));
         fake.state.store(3, SeqCst);
-        let later = fake.ask("k", Some("\"1\""), Wait::Held);
-        until(|| lock(&fake.views.0)["k"].requested == 3).await;
+        let later = fake.ask("k", Some("\"0\""), Wait::Held);
+        fake.built(3).await;
         fake.free();
         assert_eq!(slow.await.unwrap(), Ok((2, false)));
         pause().await;
@@ -188,13 +187,13 @@ fn a_change_is_built_before_an_open_page_asks_and_for_nobody_else() {
         let fake = Fake::quick();
         fake.read("k").await.unwrap();
         fake.state.store(2, SeqCst);
-        fake.views.follow(2);
+        fake.views.follow();
         pause().await;
         assert_eq!(fake.builds.load(SeqCst), 1);
         let known = fake.ask("k", Some("\"1\""), Wait::Held);
         assert_eq!(known.await.unwrap(), Ok((2, false)));
         fake.state.store(3, SeqCst);
-        fake.views.follow(3);
+        fake.views.follow();
         fake.built(3).await;
         until(|| lock(&fake.views.0)["k"].idle()).await;
         assert_eq!(fake.read("k").await, Ok((3, false)));
@@ -294,7 +293,6 @@ fn an_older_build_that_ends_last_does_not_replace_the_newer() {
             actor: "reader",
             known: None,
             after: None,
-            needs: None,
             patience: Wait::Held,
         };
         let (older, build) = (views.clone(), source.clone());
@@ -361,7 +359,7 @@ fn an_answer_nobody_confirmed_for_too_long_is_not_shown() {
 }
 
 #[test]
-fn a_board_that_lacks_what_the_first_view_names_is_not_shown() {
+fn a_board_older_than_what_the_first_view_shows_is_not_shown() {
     run_test(async {
         let fake = Fake::held(Duration::ZERO);
         fake.free();
@@ -372,95 +370,88 @@ fn a_board_that_lacks_what_the_first_view_names_is_not_shown() {
         let board = fake.ask("board", None, Wait::Held);
         fake.built(3).await;
         pause().await;
-        assert!(!board.is_finished(), "the tapped conversation is missing");
+        assert!(
+            !board.is_finished(),
+            "the board is older than the first view"
+        );
         fake.free();
         assert_eq!(board.await.unwrap(), Ok((2, false)));
     });
 }
 
 #[test]
-fn an_address_opened_during_the_first_build_waits_for_one_that_can_name_it() {
+fn an_address_opens_for_any_reader_with_a_build_that_began_after_it() {
     run_test(async {
         let fake = Fake::held(Duration::ZERO);
-        let warm = fake.ask("board commander", None, Wait::Fresh);
-        fake.built(1).await;
-        fake.state.store(2, SeqCst);
-        fake.views.opened(&"/ac/main/thread-2".parse().unwrap());
-        let page = fake.ask("board commander", None, Wait::Held);
+        fake.free();
+        fake.read("board worker").await.unwrap();
+        let first = fake.ask("board commander", None, Wait::Fresh);
         fake.built(2).await;
-        fake.free();
-        fake.free();
-        assert_eq!(page.await.unwrap().unwrap().0, 2);
-        warm.await.unwrap().unwrap();
-    });
-}
-
-#[test]
-fn a_build_that_hangs_does_not_hide_behind_the_held_answer() {
-    run_test(async {
-        let fake = Fake::new(limits(Duration::ZERO, Duration::from_secs(20)), true, 0);
-        fake.free();
-        fake.read("k").await.unwrap();
         fake.state.store(2, SeqCst);
-        assert_eq!(fake.read("k").await, Ok((1, true)));
-        tokio::time::sleep(Duration::from_millis(1100)).await;
-        let reader = fake.ask("k", None, Wait::Held);
-        pause().await;
-        assert!(!reader.is_finished(), "a hung build was hidden");
-        until(|| lock(&fake.views.0)["k"].flights.len() == 2).await;
-        fake.free();
-        fake.free();
-        assert_eq!(reader.await.unwrap().unwrap().0, 2);
+        fake.views.opened();
+        for (reader, builds) in [("board commander", 3), ("board worker", 4)] {
+            let page = fake.ask(reader, None, Wait::Held);
+            fake.built(builds).await;
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            assert!(!page.is_finished(), "{reader} got an answer without it");
+            fake.free();
+            fake.free();
+            assert_eq!(page.await.unwrap(), Ok((2, false)));
+        }
+        first.await.unwrap().unwrap();
     });
 }
 
 #[test]
-fn readers_that_left_keep_no_more_than_the_idle_limits() {
+fn an_address_opened_again_and_again_builds_nothing_by_itself() {
     run_test(async {
-        let size = 64 << 10;
-        for (entries, bytes) in [(8, usize::MAX), (usize::MAX, 3 * size)] {
-            let views = Views::with_limits(LONG, MAX_STALE, entries, bytes);
-            let fake = Fake::new(views, false, size);
-            for reader in 0..40 {
-                fake.read(&format!("left-{reader}")).await.unwrap();
+        let fake = Fake::quick();
+        fake.read("board worker").await.unwrap();
+        for _ in 0..20 {
+            fake.views.opened();
+        }
+        pause().await;
+        assert!(lock(&fake.views.0)["board worker"].idle());
+        for _ in 0..3 {
+            fake.views.opened();
+            assert_eq!(fake.read("board worker").await, Ok((1, false)));
+        }
+        assert_eq!(fake.builds.load(SeqCst), 1);
+    });
+}
+
+#[test]
+fn a_body_older_than_its_limit_is_made_again_under_an_unchanged_tag() {
+    run_test(async {
+        let fake = Fake::quick();
+        for builds in [1, 2] {
+            for _ in 0..3 {
+                assert_eq!(fake.read("k").await, Ok((1, false)));
             }
-            let slots = lock(&fake.views.0);
-            let kept = slots.values().map(Slot::size).sum::<usize>();
-            assert!(kept > size / 4 && kept <= bytes, "{kept} bytes");
-            assert!(slots.len() <= entries && slots.contains_key("left-39"));
+            assert_eq!(fake.builds.load(SeqCst), builds);
+            let mut slots = lock(&fake.views.0);
+            slots.get_mut("k").unwrap().held.as_mut().unwrap().made -= MAX_BODY_AGE;
         }
     });
 }
 
 #[test]
-fn an_entry_in_use_is_kept_over_the_limits() {
+fn a_write_whose_answer_was_never_given_still_counts() {
     run_test(async {
-        let fake = Fake::new(Views::with_limits(LONG, MAX_STALE, 0, 0), true, 0);
-        let reader = fake.ask("k", None, Wait::Held);
-        fake.built(1).await;
+        let fake = Fake::held(Duration::ZERO);
         fake.free();
+        fake.read("k").await.unwrap();
+        fake.views.writing("reader");
+        assert_eq!(fake.read("k").await, Ok((1, false)));
+        fake.state.store(2, SeqCst);
+        let after = fake.ask("k", None, Wait::Held);
+        fake.built(2).await;
+        pause().await;
+        assert!(!after.is_finished(), "the interrupted write was missed");
         fake.free();
-        let other = fake.ask("other", None, Wait::Held);
-        assert_eq!(reader.await.unwrap(), Ok((1, false)));
-        assert_eq!(other.await.unwrap(), Ok((1, false)));
-        until(|| lock(&fake.views.0).is_empty()).await;
+        assert_eq!(after.await.unwrap(), Ok((2, false)));
     });
 }
 
-#[test]
-fn only_a_reader_that_takes_gzip_gets_it() {
-    for (accept, takes) in [
-        ("gzip, deflate, br", true),
-        ("br;q=1.0, GZIP;q=0.5", true),
-        ("gzip;q=0", false),
-        ("identity", false),
-        ("*", false),
-    ] {
-        let headers = [("accept-encoding".parse().unwrap(), accept.parse().unwrap())];
-        assert_eq!(
-            respond::takes_gzip(&headers.into_iter().collect()),
-            takes,
-            "{accept}"
-        );
-    }
-}
+#[path = "views_limit_tests.rs"]
+mod limits;

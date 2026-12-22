@@ -1,4 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, expect, type Page, type Response } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
 test('a board and a conversation each have an address that survives reload, another device, back and a stale board', async ({ browser }) => {
@@ -74,5 +76,66 @@ test('a board and a conversation each have an address that survives reload, anot
     for (const response of [version, await phone.request.get(`${root}api/state`), await phone.request.get(`${root}_app/immutable/missing.js`, { headers: html })]) {
       expect(response.headers()['cache-control']).toBe('no-store');
     }
+  } finally { await f.close(); }
+});
+
+const pane = (page: Page) => page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+const answered = (page: Page, view: string, id: string) => page.waitForResponse(async (response: Response) =>
+  response.url().endsWith('/api/state') && response.request().headers()['ac-view'] === view && response.status() === 200 && (await response.text()).includes(id));
+
+async function kept() {
+  const f = new Fixture(); f.viewWait = '0';
+  await f.start();
+  // The commander writes and another session reads: a reader's own write is never answered with an older view.
+  f.token = readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim();
+  const discuss = async (body: string): Promise<string> => (await f.apply('commander', { operation: 'discuss', target: { kind: 'session', id: 'fixture-codex' }, body, session: null })).result.thread;
+  return { f, discuss };
+}
+
+test('a new conversation opens from its address for a session whose board was kept before it', async ({ page }) => {
+  const { f, discuss } = await kept();
+  try {
+    await f.openAuthenticated(page);
+    await f.whole(page);
+    await page.goto('about:blank');
+    const id = await discuss('Said while nobody looked.');
+    await f.openAuthenticated(page, `/agent-company/other/${id}`);
+    await expect(pane(page)).toContainText('Said while nobody looked.');
+    await expect(page.getByRole('status').filter({ hasText: 'Not found' })).toHaveCount(0);
+  } finally { await f.close(); }
+});
+
+test('the full board a phone asks for is no older than the first view it shows', async ({ browser }) => {
+  const { f, discuss } = await kept();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await discuss('Here from the start.');
+    await phone.request.get(`${f.origin}/agent-company/api/state`, { headers: { 'AC-View': 'board', Authorization: `Bearer ${f.token}` } });
+    const page = await phone.newPage();
+    await f.openAuthenticated(page);
+    const more = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
+    await expect(more).toBeVisible();
+    const shown = page.waitForResponse(response => response.request().headers()['ac-view'] === 'first' && response.status() === 200);
+    const id = await discuss('Came while the phone was open.');
+    await shown;
+    const board = page.waitForResponse(response => response.request().headers()['ac-view'] === 'board');
+    await more.click();
+    expect(await (await board).text()).toContain(id);
+  } finally { await phone.close(); await f.close(); }
+});
+
+test('a reload may show the kept board and then takes the newer one by itself', async ({ page }) => {
+  const { f, discuss } = await kept();
+  try {
+    await f.openAuthenticated(page);
+    await f.whole(page);
+    await page.goto('about:blank');
+    const id = await discuss('Said before the reload.');
+    const first = page.waitForResponse(response => response.request().headers()['ac-view'] === 'board');
+    const newer = answered(page, 'board', id);
+    await f.openAuthenticated(page);
+    expect((await first).headers()['ac-stale']).toBe('1');
+    await newer;
+    await expect(page.locator(`[data-thread="${id}"]`)).toHaveCount(1);
   } finally { await f.close(); }
 });

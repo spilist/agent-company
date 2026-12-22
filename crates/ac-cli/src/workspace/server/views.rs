@@ -2,7 +2,7 @@ use super::state::{ScreenHeaders, Selection, build};
 use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
 use axum::body::Bytes;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io::{BufWriter, Read},
     sync::Mutex,
     time::{Duration, Instant},
@@ -18,9 +18,11 @@ const MAX_STALE: Duration = Duration::from_secs(600);
 const REBUILD_WAIT: Duration = Duration::from_millis(100);
 const DRAWN_WAIT: Duration = Duration::from_secs(8);
 const COLD_WAIT: Duration = Duration::from_secs(3);
-const CONFIRMED: Duration = Duration::from_secs(5);
 const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
+const MAX_BODY_AGE: Duration = Duration::from_secs(60);
+const MAX_FLIGHTS: usize = 4;
+const UNFINISHED: Duration = Duration::from_secs(10);
 
 type Failure = (StatusCode, Value);
 
@@ -40,7 +42,6 @@ pub(super) enum Wait {
 pub(super) struct Ready {
     pub tag: String,
     pub gzip: Bytes,
-    names: HashSet<String>,
 }
 
 impl Ready {
@@ -49,20 +50,9 @@ impl Ready {
         let mut encoder = BufWriter::new(encoder);
         serde_json::to_writer(&mut encoder, value)?;
         let gzip = encoder.into_inner().map_err(|e| e.into_error())?.finish()?;
-        let names = [
-            (&value["threads"], "id"),
-            (&value["questions"], "id"),
-            (&value["boards"]["list"], "key"),
-            (&value["repositories"], "slug"),
-        ];
-        let names = names.into_iter().flat_map(|(rows, name)| {
-            let rows = rows.as_array().into_iter().flatten();
-            rows.filter_map(move |row| row[name].as_str())
-        });
         Ok(Self {
             tag,
             gzip: gzip.into(),
-            names: names.map(str::to_owned).collect(),
         })
     }
 
@@ -83,6 +73,8 @@ struct Source {
 struct Held {
     began: Instant,
     at: Instant,
+    made: Instant,
+    changed: Instant,
     answer: Arc<Ready>,
     covers: u64,
 }
@@ -108,6 +100,7 @@ struct Slot {
     waiters: usize,
     used: Instant,
     page: Option<(Instant, Arc<Source>)>,
+    opened: Option<Instant>,
     done: tokio::sync::watch::Sender<u64>,
 }
 
@@ -122,6 +115,7 @@ impl Slot {
             waiters: 0,
             used: Instant::now(),
             page: None,
+            opened: None,
             done: tokio::sync::watch::channel(0).0,
         }
     }
@@ -218,9 +212,13 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
     loop {
         let known = lock(inner)
             .get(key)
-            .and_then(|slot| slot.held.as_ref().map(|held| held.answer.clone()));
+            .and_then(|slot| slot.held.as_ref())
+            .map(|held| (held.answer.clone(), held.made));
+        let fresh = known
+            .as_ref()
+            .filter(|(_, made)| made.elapsed() < MAX_BODY_AGE);
         let guarded = std::panic::AssertUnwindSafe(|| {
-            (source.build)(known.as_deref().map(|held| held.tag.as_str()))
+            (source.build)(fresh.map(|(held, _)| held.tag.as_str()))
         });
         let built = std::panic::catch_unwind(guarded)
             .unwrap_or_else(|_| Err(broken("the view build panicked")));
@@ -231,7 +229,7 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
             return;
         };
         let answer = match built {
-            Ok(Some(ready)) => Ok(Arc::new(ready)),
+            Ok(Some(ready)) => Ok((Arc::new(ready), Instant::now())),
             Ok(None) => known.ok_or_else(|| broken("the view build ended without an answer")),
             Err(failure) => Err(failure),
         };
@@ -239,10 +237,17 @@ fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: In
         if covers > slot.finished {
             slot.finished = covers;
             match answer {
-                Ok(answer) => {
+                Ok((answer, made)) => {
+                    let at = Instant::now();
+                    let same = slot
+                        .held
+                        .as_ref()
+                        .filter(|held| held.answer.tag == answer.tag);
                     slot.held = Some(Held {
                         began,
-                        at: Instant::now(),
+                        at,
+                        made,
+                        changed: same.map_or(at, |held| held.changed),
                         answer,
                         covers,
                     });
@@ -289,7 +294,6 @@ struct Reader<'a> {
     actor: &'a str,
     known: Option<&'a str>,
     after: Option<&'a str>,
-    needs: Option<&'a str>,
     patience: Wait,
 }
 
@@ -314,6 +318,12 @@ impl Views {
         writes.insert(actor.to_owned(), Instant::now());
     }
 
+    pub(super) fn writing(&self, actor: &str) {
+        self.wrote(actor);
+        let mut writes = self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
+        writes.insert(actor.to_owned(), Instant::now() + UNFINISHED);
+    }
+
     pub(super) fn announce(&self, actor: &str) {
         self.wrote(actor);
         self.0.wake.notify_one();
@@ -330,7 +340,6 @@ impl Views {
             actor,
             known,
             after,
-            needs,
             patience,
         } = reader;
         let floor = {
@@ -338,21 +347,13 @@ impl Views {
             writes.get(actor).copied()
         };
         let seen = (source.revision)();
-        let shown = |answer: &Ready| known.is_some_and(|known| known.contains(&answer.tag));
-        let follows = |slots: &HashMap<String, Slot>, held: &Ready| {
-            let lately = slots[key]
-                .held
-                .as_ref()
-                .is_some_and(|held| held.at.elapsed() < CONFIRMED);
-            if needs.is_some_and(|name| !lately && !held.names.contains(name)) {
-                return false;
-            }
-            let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
-            shown.is_none_or(|shown| shown.answer.names.is_subset(&held.names))
-        };
-        let (ticket, mut changed, drawn) = {
+        let drawn = known.is_some() && patience != Wait::Fresh;
+        let (ticket, floor, mut changed) = {
             let mut slots = lock(inner);
+            let shown = after.and_then(|key| slots.get(key)?.held.as_ref());
+            let shown = shown.map(|held| held.changed);
             let slot = slots.entry(key.to_owned()).or_insert_with(Slot::new);
+            let floor = floor.max(slot.opened.max(shown).filter(|_| !drawn));
             let covering = slot.flights.iter().find(|flight| {
                 patience != Wait::Fresh
                     && seen.is_some()
@@ -363,19 +364,24 @@ impl Views {
             let ticket = covering.map_or(slot.requested + 1, |flight| flight.covers);
             if covering.is_none() {
                 slot.requested = ticket;
-                let outrun = matches!(&slot.flights[..], [flight] if Some(flight.began) < floor || flight.hung(inner.expiry));
-                if slot.flights.is_empty() || outrun {
+                let mut live = slot
+                    .flights
+                    .iter()
+                    .filter(|flight| !flight.hung(inner.expiry));
+                let behind = match (live.next(), live.next()) {
+                    (None, _) => true,
+                    (Some(flight), None) => drawn || Some(flight.began) < floor,
+                    _ => false,
+                };
+                if behind && slot.flights.len() < MAX_FLIGHTS {
                     start(inner, key, &source, slot, ticket);
                 }
             }
-            if known.is_some() && patience == Wait::Held {
+            if drawn && patience == Wait::Held {
                 slot.page = Some((Instant::now(), source.clone()));
             }
             slot.waiters += 1;
-            let done = slot.done.subscribe();
-            let drawn = slots[key].usable(floor, inner.expiry);
-            let drawn = drawn.is_some_and(|held| shown(held) && follows(&slots, held));
-            (ticket, done, drawn)
+            (ticket, floor, slot.done.subscribe())
         };
         let _waiting = Waiting { inner, key };
         let asked = Instant::now();
@@ -392,7 +398,6 @@ impl Views {
                     if let Some(held) = slot.usable(floor, inner.expiry)
                         && patience != Wait::Fresh
                         && late
-                        && follows(&slots, held)
                     {
                         return Ok((held.clone(), true));
                     }
@@ -424,9 +429,7 @@ pub(super) async fn read(
 ) -> Result<(Arc<Ready>, bool), Failure> {
     let revision = app.clone();
     let (builder, viewer) = (app.clone(), actor.clone());
-    let scope = screen.scope.clone();
-    let needs = screen.selected.clone().or_else(|| scope.clone());
-    let key = match &scope {
+    let key = match &screen.scope {
         Some(_) => format!("{kind} {}{}", actor.0, screen.key()),
         None => format!("{kind} {}", actor.0),
     };
@@ -449,8 +452,7 @@ pub(super) async fn read(
     let reader = Reader {
         actor: &actor.0,
         known,
-        after: (kind == "board" && scope.is_none()).then_some(&first),
-        needs: needs.as_deref(),
+        after: (kind == "board").then_some(&first),
         patience,
     };
     app.views.read(&key, reader, source).await

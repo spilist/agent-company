@@ -378,12 +378,11 @@ pub(super) async fn snapshot(
         && selection.status.is_none()
         && selection.omit.is_none();
     let scoped = kind == "board" && screen.refresh && screen.scope.is_some();
-    if plain && (scoped || matches!(kind, "first" | "look") || (kind == "board" && !screen.refresh))
-    {
-        let patience = match kind {
-            "look" => views::Wait::Fresh,
-            _ if screen.bounded => views::Wait::Bounded,
-            _ => views::Wait::Held,
+    if plain && (scoped || kind == "first" || (kind == "board" && !screen.refresh)) {
+        let patience = if screen.bounded {
+            views::Wait::Bounded
+        } else {
+            views::Wait::Held
         };
         let screen = if scoped { screen } else { Default::default() };
         let (ready, stale) = match views::read(&app, &actor, kind, known, screen, patience).await {

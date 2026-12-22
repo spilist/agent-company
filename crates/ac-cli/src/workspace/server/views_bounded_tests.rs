@@ -38,42 +38,42 @@ fn a_bounded_cold_read_answers_building_then_the_same_build_serves_the_next_read
 }
 
 #[test]
-fn a_held_board_that_lacks_the_conversation_asked_for_is_not_shown() {
+fn a_bounded_read_with_a_tag_waits_for_the_build_that_covers_it() {
     run_test(async {
-        let fake = Fake::new(views(Duration::ZERO, Duration::from_secs(20)), true, 0);
+        let fake = Fake::new(views(Duration::ZERO, Duration::from_millis(20)), true, 0);
         fake.free();
-        fake.ask("k", None, Wait::Held).await.unwrap().unwrap();
+        fake.ask("board s", None, Wait::Held)
+            .await
+            .unwrap()
+            .unwrap();
         fake.state.store(2, SeqCst);
-        let earlier = Instant::now().checked_sub(2 * CONFIRMED).unwrap();
-        lock(&fake.views.0)
-            .get_mut("k")
-            .unwrap()
-            .held
-            .as_mut()
-            .unwrap()
-            .at = earlier;
-        let read = |needs: &'static str| {
-            let (views, source) = (fake.views.clone(), fake.source.clone());
-            tokio::spawn(async move {
-                let reader = Reader {
-                    actor: "reader",
-                    known: None,
-                    after: None,
-                    needs: Some(needs),
-                    patience: Wait::Bounded,
-                };
-                let (ready, stale) = views.read("k", reader, source).await.unwrap();
-                (ready.tag.clone(), stale)
-            })
-        };
-        assert_eq!(read("thread-1").await.unwrap(), ("\"1\"".into(), true));
-        let new = read("thread-2");
+        let tagged = fake.ask("board s", Some("\"1\""), Wait::Bounded);
         pause().await;
-        assert!(
-            !new.is_finished(),
-            "a board without the conversation was shown"
-        );
+        assert!(!tagged.is_finished(), "an older scoped board was shown");
         fake.free();
-        assert_eq!(new.await.unwrap(), ("\"2\"".into(), false));
+        assert_eq!(tagged.await.unwrap(), Ok((2, false)));
+    });
+}
+
+#[test]
+fn a_bounded_page_load_does_not_get_a_scoped_board_from_before_the_page_opened() {
+    run_test(async {
+        let fake = Fake::new(views(Duration::ZERO, Duration::from_millis(20)), true, 0);
+        fake.free();
+        fake.ask("board s", None, Wait::Held)
+            .await
+            .unwrap()
+            .unwrap();
+        fake.views.opened();
+        fake.state.store(2, SeqCst);
+        let refused = fake.ask("board s", None, Wait::Bounded).await.unwrap();
+        let (status, body) = refused.unwrap_err();
+        assert!(building(status, &body), "{status} {body}");
+        fake.free();
+        fake.built(2).await;
+        assert_eq!(
+            fake.ask("board s", None, Wait::Bounded).await.unwrap(),
+            Ok((2, false))
+        );
     });
 }
