@@ -427,7 +427,7 @@ An unrelated grant cannot replace a revoked one.
 After a peer retakes a revised task, a historical cancellation still guards cleanup while the new take owns the observation.
 The completion must be at least twenty minutes old on synchronized clocks.
 An exact idle pane with no pending questions supplies that evidence.
-The [slot's own evidence](#member-progress) must also have stayed the same for twenty minutes, so a worker idle at its prompt while a build or browser test of its own runs gets no alert; an incomplete or failed sample neither raises nor closes the alert, a baseline counts as quiet only when none of the worker's own processes is alive and nothing it dates is younger than twenty minutes, and a machine without process information (no `/proc`) alerts as before.
+The [slot's own evidence](#member-progress) must also have stayed the same for twenty minutes, so a worker idle at its prompt while a build or browser test of its own runs gets no alert; an incomplete or failed sample neither raises nor closes the alert, a baseline counts as quiet only when the worker's own processes have used less than 100 ticks of CPU between them and nothing it dates is younger than twenty minutes, and a machine without process information (no `/proc`) alerts as before.
 Slot evidence observed advancing after the alert closes that completion's episode without a new notice, so the goal check no longer counts it as open.
 An unknown host, an approximate observation or a missing completion cannot start an episode.
 The supervisor needs a live pass, a supported provider and the registered session.

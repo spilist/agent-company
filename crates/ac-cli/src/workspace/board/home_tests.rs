@@ -74,6 +74,7 @@ fn context_brief() -> Brief {
         open_promises: vec![],
         waiting_delivery: vec![],
         waiting_tasks: vec![],
+        officer: None,
         main_receiver: None,
     }
 }

@@ -87,7 +87,7 @@ WITH sources AS MATERIALIZED (
                  h.continuous,h.observed,h.hook) AS kind
     FROM sources h JOIN delivery_posts c ON c.id=h.comment AND c.thread=h.thread
     JOIN workspace_acknowledgements a ON a.comment=c.id AND a.session=h.session
-    WHERE CASE WHEN c.route_role IS 'main' THEN h.session<>c.receiver
+    WHERE CASE WHEN c.route_role IS 'main' THEN h.session IS NOT c.receiver
         ELSE EXISTS(SELECT 1 FROM workspace_answers w WHERE w.id=c.id) AND h.session IS NOT (
             SELECT session FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL) END
 )

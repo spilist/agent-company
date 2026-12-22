@@ -101,6 +101,21 @@ fn a_child_whose_end_is_seen_in_steps_is_still_counted_once() {
 }
 
 #[test]
+fn failed_listings_keep_only_the_ended_children_with_time_left_to_take_off() {
+    let mut state = begun(&[(7, ran(5, 0, 0)), (8, ran(7, 0, 0)), (9, ran(7, 40, 0))]);
+    for minute in 3..=30 {
+        let brief = (100 + i32::try_from(minute).unwrap(), ran(7, 0, 0));
+        let failed = Evidence {
+            readable: false,
+            ..listed(&[(7, ran(5, 0, 0)), brief])
+        };
+        assert!(state.fold(&failed, minute * MIN));
+    }
+    let held: Vec<i32> = state.cpu.iter().map(|row| row.0).collect();
+    assert_eq!(held, [7, 9, 130]);
+}
+
+#[test]
 fn an_unwaited_child_hides_later_work_at_most_once() {
     let mut state = begun(&[(7, ran(5, 0, 0)), (8, ran(7, 0, 0))]);
     let work = [(7, ran(5, 0, 0)), (8, ran(7, 300, 0))];
