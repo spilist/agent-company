@@ -136,14 +136,12 @@ pub fn observer_check() -> Result {
 }
 
 fn observe(cmd: std::process::Command) -> Result {
-    let done = observer_command(cmd).output()?;
-    let text = [done.stdout, b"\n".to_vec(), done.stderr].concat();
-    let text = String::from_utf8_lossy(&text);
-    eprintln!("{text}");
-    if !done.status.success() {
-        return Err(format!("The native worker observers failed with {}", done.status).into());
+    let heard = super::heard::Heard::default();
+    let status = heard.listen(&mut observer_command(cmd), true)?;
+    if !status.success() {
+        return Err(format!("The native worker observers failed with {status}").into());
     }
-    observed(&text)
+    observed(&heard.text())
 }
 
 fn observed(text: &str) -> Result {

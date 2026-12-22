@@ -4,6 +4,7 @@ mod ci_isolation;
 mod docscope;
 mod formal;
 mod generated;
+mod heard;
 mod hook;
 #[path = "../../.agents/skills/relieve/receiver.rs"]
 mod main_receiver;
@@ -393,6 +394,9 @@ fn dispatch(args: &[&str]) -> Result {
         ["webkit-phone"] => web::webkit(),
         ["web-lint"] => web::lint_only(),
         ["web-checks"] => web::checks(),
+        ["suites", ..] if env::consts::OS != "linux" => {
+            Err("cargo xtask suites requires Linux; use cargo xtask verify here".into())
+        }
         ["suites", named @ ..] => verify::reserved(|| {
             formal::build()?;
             web::builds(&ac()?)?;

@@ -1,4 +1,8 @@
-use super::{Result, command, env, fs, generated::browser_workers};
+use super::{
+    Result, command, env, fs,
+    generated::browser_workers,
+    heard::{self, Heard, Running},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -131,30 +135,24 @@ fn unrun(text: &str) -> Vec<String> {
     names
 }
 
-fn overdue(running: &BTreeMap<String, Instant>, now: Instant, after: Duration) -> Vec<String> {
-    let waited = running
-        .iter()
-        .map(|(name, start)| (name, now.duration_since(*start)));
-    waited
-        .filter(|(_, waited)| *waited >= after)
-        .map(|(name, waited)| format!("{name} for {}s", waited.as_secs()))
-        .collect()
-}
-
-fn attempt(check: &Check, launcher: &Path) -> Result<Outcome> {
-    let done = command(launcher.to_str().ok_or("Invalid checkout path")?)
-        .current_dir(&check.dir)
+fn attempt(check: &Check, launcher: &Path, heard: &Heard) -> Result<Outcome> {
+    let mut cmd = command(launcher.to_str().ok_or("Invalid checkout path")?);
+    cmd.current_dir(&check.dir)
         .env("RUST_TEST_THREADS", check.workers.to_string())
         .arg(&check.program)
-        .args(&check.args)
-        .output()?;
-    let text = [done.stdout, b"\n".to_vec(), done.stderr].concat();
-    let text = String::from_utf8_lossy(&text);
+        .args(&check.args);
+    let status = heard.listen(&mut cmd, false)?;
+    let text = heard.text();
     let reported = reported(&text);
     let missing = missing(&check.owed, &reported);
-    let passed = done.status.success() && missing.is_empty();
+    let passed = status.success() && missing.is_empty();
     if !passed {
         eprintln!("{text}");
+        if let Some(test) = heard.active()
+            && !text.contains("test result: ")
+        {
+            eprintln!("{} ended inside {test}", check.name);
+        }
     }
     if !missing.is_empty() {
         eprintln!("{} did not report {}", check.name, missing.join(", "));
@@ -200,7 +198,7 @@ pub fn run(
     });
     let freed = Condvar::new();
     let ended = Mutex::new(Vec::new());
-    let running = Mutex::new(BTreeMap::new());
+    let running = Mutex::new(Running::default());
     let everything = Mutex::new(BTreeMap::<String, BTreeSet<String>>::new());
     let work = || {
         loop {
@@ -217,12 +215,12 @@ pub fn run(
             drop(state);
             let start = Instant::now();
             eprintln!("started {}", check.name);
-            running.lock().unwrap().insert(check.name.clone(), start);
+            let heard = running.lock().unwrap().begin(&check.name, start);
             let Outcome {
                 passed,
                 reported,
                 unrun,
-            } = attempt(&check, &launcher).unwrap_or_else(|error| {
+            } = attempt(&check, &launcher, &heard).unwrap_or_else(|error| {
                 eprintln!("{error}");
                 Outcome {
                     passed: false,
@@ -233,7 +231,7 @@ pub fn run(
             let mut all = everything.lock().unwrap();
             all.entry(check.suite.clone()).or_default().extend(reported);
             drop(all);
-            running.lock().unwrap().remove(&check.name);
+            running.lock().unwrap().end(&check.name);
             let seconds = start.elapsed().as_secs_f64();
             let word = if passed { "passed" } else { "FAILED" };
             eprintln!("{word} {} in {seconds:.1}s", check.name);
@@ -258,8 +256,18 @@ pub fn run(
             });
         }
         drop(alive);
-        while all_ended.recv_timeout(MINUTE) == Err(mpsc::RecvTimeoutError::Timeout) {
-            let late = overdue(&running.lock().unwrap(), Instant::now(), MINUTE);
+        let mut told = Instant::now();
+        while all_ended.recv_timeout(heard::TICK) == Err(mpsc::RecvTimeoutError::Timeout) {
+            let mut running = running.lock().unwrap();
+            let now = Instant::now();
+            for line in running.slow(now) {
+                eprintln!("{line}");
+            }
+            if now.duration_since(told) < MINUTE {
+                continue;
+            }
+            told = now;
+            let late = running.overdue(now, MINUTE);
             if !late.is_empty() {
                 eprintln!("still running: {}", late.join(", "));
             }
@@ -331,6 +339,7 @@ fn gap_cases() -> Result {
                 owed: vec![owed.into()],
             },
             Path::new("printf"),
+            &Heard::default(),
         )
     };
     let ran = "  ✓  1 tests/theme.spec.ts:3:1 › the plus file stays out (1.0s)";
@@ -371,9 +380,56 @@ fn gap_cases() -> Result {
     Ok(())
 }
 
+fn hang_cases() -> Result {
+    let temp = tempfile::tempdir()?;
+    let (said, held) = (temp.path().join("said"), temp.path().join("held"));
+    fs::write(
+        &said,
+        "running 2 tests\ntest a::first ... ok\ntest a::second ... ",
+    )?;
+    super::run(command("mkfifo").arg(&held))?;
+    let path = |path: &Path| path.to_string_lossy().into_owned();
+    let check = Check {
+        name: "ac_cli --part=1/8".into(),
+        dir: PathBuf::from("."),
+        program: path(&said),
+        args: vec![path(&held)],
+        workers: 1,
+        browsers: 0,
+        shares: 1,
+        suite: "ac_cli".into(),
+        owed: vec!["a::second".into()],
+    };
+    let (start, second) = (Instant::now(), Duration::from_secs(1));
+    let mut running = Running::default();
+    let heard = running.begin(&check.name, start);
+    std::thread::scope(|scope| -> Result {
+        let hung = scope.spawn(|| attempt(&check, Path::new("cat"), &heard));
+        while heard.active().is_none() && start.elapsed() < 20 * second {
+            std::thread::sleep(second / 100);
+        }
+        let late = running.overdue(start + second, second);
+        let quiet = running.slow(start);
+        let slow = running.slow(start + 10 * second);
+        let again = running.slow(start + 20 * second);
+        fs::write(&held, "")?;
+        assert!(!hung.join().unwrap()?.passed);
+        assert_eq!(late, ["ac_cli --part=1/8 for 1s in a::second"]);
+        assert_eq!(slow, ["ac_cli --part=1/8 is still in a::second"]);
+        assert!(quiet.is_empty() && again.is_empty());
+        Ok(())
+    })?;
+    assert!(running.overdue(start, second).is_empty(), "too early");
+    running.end(&check.name);
+    assert!(running.overdue(start + second, second).is_empty());
+    Ok(())
+}
+
 pub(super) fn cases() -> Result {
     super::passed::cases()?;
     gap_cases()?;
+    heard::cases()?;
+    hang_cases()?;
     super::formal::cases()?;
     super::prepare::cases()?;
     super::overlord::cases()?;
@@ -424,10 +480,6 @@ pub(super) fn cases() -> Result {
         unrun(browser),
         ["tests/x.spec.ts:9:1 › proxy owner", "unnamed"]
     );
-    let (then, minute) = (Instant::now(), Duration::from_secs(60));
-    let running = BTreeMap::from([("new".into(), then + minute), ("old".into(), then)]);
-    assert_eq!(overdue(&running, then + minute, minute), ["old for 60s"]);
-
     let temp = tempfile::tempdir()?;
     assert!(durations(temp.path()).is_empty());
     for (name, seconds) in [("a", 1.0), ("b", 2.0), ("a", 3.0)] {

@@ -79,7 +79,8 @@ On Linux with at least ten available CPUs and no explicit `RUST_TEST_THREADS`, l
 Both sides must finish successfully before the Rust and browser tests start.
 The run names each check as it starts, names every minute those running over a minute, and ends with the tests it did not run.
 It reuses a [model result](<design/reviews/Local Verification.md#kept-model-results>) while the declared inputs are unchanged, and its last line counts them. `AC_VERIFY_NO_REUSE=1` runs every model; Rust and browser tests always run.
-Run `cargo xtask suites NAME...` for the checks whose name holds one of the given texts, such as `cargo xtask suites theme.spec seat_loop`. It builds what they read first and takes a verification lane.
+Run `cargo xtask suites NAME...` for the checks whose name holds one of the given texts, such as `cargo xtask suites theme.spec seat_loop`. It builds what they read first and takes a verification lane. It requires Linux; elsewhere run `cargo xtask verify`.
+A unit test that runs for ten seconds is named beside its part, and a part that ends early names the test it was in.
 Local verification and [the CI plan](../tools/xtask/ci.rs) share a handwritten rule for Playwright.
 Changes confined to Lean specifications, their toolchain or Markdown under `docs/design/reviews/` skip the browser suite.
 Editing existing or adding new top-level `web/tests/*.spec.ts` files with simple names runs those specs, even alongside the exempt paths.
