@@ -78,7 +78,6 @@ fn generated<'a>(changed: &[&'a str]) -> Vec<&'a str> {
     changed.iter().copied().filter(written).collect()
 }
 
-/// Scalar constants whose one definition a generated difference replaces.
 fn constants(diff: &str) -> Vec<String> {
     let mut found = BTreeMap::<String, (&str, [Vec<&str>; 2])>::new();
     for line in diff.lines() {
