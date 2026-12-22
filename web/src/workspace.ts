@@ -323,7 +323,7 @@ export interface Submission { key: string; command: Record<string, unknown> }
 /** Written text its author has not sent, kept by the workspace for that author alone; posting `command` under `id` sends it. */
 export interface Draft { id: string; revision: number; command: Record<string, unknown> & { operation: 'comment' | 'discuss'; body: string; thread?: string; target?: Target; images?: string[]; report?: string }; written_at: string; revised_at: string }
 /** The conversation or board a draft was written in. */
-export const contextOf = (command: Draft['command']) => command.thread ? `thread.${command.thread}${command.report ? `.report.${command.report}` : ''}` : `board.${targetKey(command.target!)}`;
+export const contextOf = (command: Draft['command']) => command.thread ? `thread.${command.thread}` : `board.${targetKey(command.target!)}`;
 export interface Departing extends Submission { saving?: boolean }
 export interface Outgoing { id: string; command: Draft['command']; label: string }
 /** Project only outstanding conversation comments. The request key becomes the recorded comment ID. */

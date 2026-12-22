@@ -919,9 +919,9 @@ test.describe('answering where the grounds are open', () => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
       for (let step = 1; step <= steps; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + distance * step / steps }] });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await expect.poll(async () => Math.sign(before - await stage.evaluate(el => el.scrollTop))).toBe(Math.sign(distance));
+      await stage.evaluate(el => new Promise<void>(resolve => { let at = el.scrollTop, same = 0; const look = () => { same = el.scrollTop === at ? same + 1 : 0; at = el.scrollTop; if (same === 20) resolve(); else requestAnimationFrame(look); }; look(); }));
+      expect(Math.sign(before - await stage.evaluate(el => el.scrollTop))).toBe(Math.sign(distance));
     }
-    await page.waitForTimeout(300);
     expect(sent).toEqual([]);
     await choice(page, question, '오늘 밤 켠다').tap();
     await page.getByRole('button', { name: 'Open it ↗', exact: true }).tap();
@@ -957,6 +957,16 @@ test.describe('answering where the grounds are open', () => {
     await expect(card(page, question).getByRole('button', { name: '오늘 밤 켠다', exact: true })).toHaveCount(0);
     await card(page, question).getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).tap();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('textbox', { name: 'Your answer', exact: true })).toHaveValue('전력부터 확인하고');
+  });
+
+  test('a choice waits for an image that did not reach the workspace', async ({ page, workspace: f }) => {
+    const { question } = await asked(f);
+    await f.openAuthenticated(page, '/agent-company/', { [`ac.answer.held.commander.${question}`]: JSON.stringify({ lost: 'An image did not reach the workspace. Attach it again.' }) });
+    await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
+    await expect(card(page, question)).toContainText('Your saved answer is waiting in the conversation.');
+    await expect(card(page, question).getByRole('button', { name: '오늘 밤 켠다', exact: true })).toHaveCount(0);
+    await card(page, question).getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).tap();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('An image did not reach the workspace. Attach it again.');
   });
 
   test('words saved in another tab while the card is open are kept from being skipped by a choice', async ({ page, workspace: f }) => {

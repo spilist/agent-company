@@ -35,7 +35,7 @@
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
   const adding = $derived(uploads.get(answerKey(question.id)));
-  const saved = () => { const kept = readable(answerKey(question.id), data.actor); return !kept || kept.body || kept.images.length; };
+  const saved = () => { const kept = readable(answerKey(question.id), data.actor); return !kept || kept.body || kept.images.length || kept.lost; };
   $effect(() => {
     if (reading?.id !== id) return;
     showGrounds = true;
@@ -51,7 +51,7 @@
   });
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
-  const kept = $derived.by(() => { void looked; return !!adding?.total || saved(); });
+  const kept = $derived.by(() => { void looked; return !!adding || saved(); });
   onMount(() => { let timer: ReturnType<typeof setTimeout>; const frame = requestAnimationFrame(() => { timer = setTimeout(() => settling = false, 500); }); return () => { cancelAnimationFrame(frame); clearTimeout(timer); }; });
   async function pick(option: string) {
     looked++; if (kept) return;

@@ -1,5 +1,5 @@
 import { test as base, expect } from '@playwright/test';
-import { pane, shot, sizes, started } from './comment-fixture.ts';
+import { kept, pane, shot, sizes, started } from './comment-fixture.ts';
 
 const test = base.extend<{ fixture: Awaited<ReturnType<typeof started>> }>({
   fixture: async ({ page }, use) => {
@@ -75,5 +75,12 @@ test.describe(name, () => {
     const plainComment = (await f.state()).comments.find(c => c.body === 'Noted, no screen to check.')!;
     expect(plainComment.report).toBe(plainReport);
     expect(plainComment.report_commit).toBeNull();
+
+    // A reply written on the report by an earlier page and not sent shows above the one input, and still goes to its report.
+    await f.keep('commander', 'kept-report-reply', 0, { operation: 'comment', thread: withoutCommit, report: plainReport, body: 'Written on a report.' });
+    await page.reload();
+    await expect(kept(page)).toContainText('Written on a report.');
+    await pane(page).locator('button.send').click();
+    await expect.poll(async () => (await f.state()).comments.find(c => c.body === 'Written on a report.')?.report).toBe(plainReport);
   });
 });
