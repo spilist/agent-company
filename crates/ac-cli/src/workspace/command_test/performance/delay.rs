@@ -12,9 +12,8 @@ pub(super) fn snapshots(marker: &Path, child: &mut std::process::Child, delays: 
                 child.try_wait().unwrap().is_none(),
                 "upgrade exited before read {index}"
             );
-            // Without CLOEXEC a child spawned by a parallel test keeps a writer, and the
-            // reader never sees the end of this snapshot read.
-            let flags = OFlags::WRONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+            let closed_in_spawned_children = OFlags::CLOEXEC;
+            let flags = OFlags::WRONLY | OFlags::NONBLOCK | closed_in_spawned_children;
             open(marker, flags, Mode::empty()).ok()
         });
         fs::remove_file(marker).unwrap();
