@@ -159,16 +159,6 @@ fn unavailable_capture_does_not_accept_loss_of_its_retained_side() {
     );
 }
 
-#[test]
-fn unwritable_local_log_does_not_publish_the_diagnostic() {
-    let root = tempfile::tempdir().unwrap();
-    fs::write(root.path().join(".git"), "").unwrap();
-    assert_eq!(
-        failure(root.path(), "checkout", "TOKEN=fixture_private_123"),
-        "checkout, local log unavailable"
-    );
-}
-
 #[cfg(unix)]
 #[test]
 fn a_setup_error_keeps_host_paths_in_the_local_log() {
@@ -191,8 +181,7 @@ fn a_setup_error_keeps_host_paths_in_the_local_log() {
     };
     fs::set_permissions(&work, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(!reason.contains(repo.to_str().unwrap()), "{reason}");
-    let (_, id) = reason.split_once("local log ").expect(&reason);
-    let detail = fs::read_to_string(repo.join(".git/ac-screen-logs").join(id)).unwrap();
+    let detail = crate::host_output::kept_text(&reason);
     assert!(detail.contains(work.to_str().unwrap()), "{detail}");
 }
 

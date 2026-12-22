@@ -119,6 +119,7 @@ pub(crate) fn bounded_nested_limit(
 pub(crate) const OUTPUT_LIMIT: usize = 65536;
 
 pub(crate) fn bounded_diagnostic_for(
+    step: &'static str,
     command: Command,
     input: &[u8],
     duration: std::time::Duration,
@@ -137,7 +138,7 @@ pub(crate) fn bounded_diagnostic_for(
     )
     .map_err(|error| {
         let notes = [("stdout", stdout.text()), ("stderr", stderr.text())];
-        keep_on_host("screen command", error, &notes, secret)
+        keep_on_host(step, error, &notes, secret)
     })
 }
 
@@ -152,9 +153,6 @@ fn keep_on_host(
         .filter(|(_, text)| !text.is_empty())
         .map(|(name, text)| format!("{name}: {text}\n"))
         .collect::<String>();
-    if raw.is_empty() {
-        return error;
-    }
     if let Some(secret) = secret.filter(|secret| !secret.is_empty()) {
         raw = raw.replace(secret, "[redacted]");
     }
@@ -165,7 +163,7 @@ fn keep_on_host(
         &format!("{error}\n"),
         raw.as_bytes(),
     );
-    format!("{error}; {kept}").into()
+    format!("{kept}; {error}").into()
 }
 
 pub(in crate::workspace) fn key_text(ac: &Path, copy: &Path) -> Result<String> {
@@ -190,7 +188,14 @@ fn key_output(command: Command, duration: std::time::Duration) -> Result<String>
         None,
     )
     .map(|output| String::from_utf8_lossy(&output).trim().to_string())
-    .map_err(|error| keep_on_host("workspace key", error, &[("stderr", stderr.text())], None))
+    .map_err(|error| {
+        keep_on_host(
+            "screen server key",
+            error,
+            &[("stderr", stderr.text())],
+            None,
+        )
+    })
 }
 
 pub(in crate::workspace) fn stop_child(child: &mut Child) {
