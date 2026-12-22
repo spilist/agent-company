@@ -356,8 +356,7 @@ inductive Source where
 
 /-- How the identity route answers. -/
 inductive Identity where
-  | credential | nobody | foreign | untold
-  deriving Repr, DecidableEq
+  | credential | nobody | foreign | untold deriving Repr, DecidableEq
 
 /-- The identity route gives the commander credential only to the workspace's own page, forwarded by
 the proxy from another machine under exactly the configured login. The proxy names the machine
