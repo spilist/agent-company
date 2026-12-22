@@ -147,7 +147,7 @@ impl Slot {
         if error != self.complained {
             match &error {
                 Some(error) => eprintln!(
-                    "Agent Company could not rebuild {name}: {error}. Readers get the last answer for up to ten minutes, then this error."
+                    "Agent Company could not rebuild {name}: {error}. Readers get an answer made in the last ten minutes, or this error."
                 ),
                 None => eprintln!("Agent Company rebuilt {name} again."),
             }
@@ -193,6 +193,7 @@ fn trim(inner: &Inner, slots: &mut HashMap<String, Slot>) {
         .iter()
         .filter(|(_, slot)| {
             slot.idle()
+                && slot.complained.is_none()
                 && slot
                     .held
                     .as_ref()

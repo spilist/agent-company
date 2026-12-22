@@ -175,6 +175,9 @@ fn a_rebuild_that_keeps_failing_is_said_once_and_its_recovery_too() {
         assert!(read(Wait::Held).await.unwrap().1);
         assert_eq!(said().as_deref(), Some("\"damaged\""));
         assert!(read(Wait::Fresh).await.is_err());
+        lock(&views.0).get_mut("k").unwrap().held = None;
+        trim(&views.0, &mut lock(&views.0));
+        assert!(said().is_some(), "a poll after expiry would say it again");
         outside.store(1, Ordering::SeqCst);
         read(Wait::Fresh).await.unwrap();
         assert_eq!(said(), None);

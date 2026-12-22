@@ -140,3 +140,46 @@ fn a_recognized_answer_holds_the_commander_until_its_recognition() {
     );
     assert_eq!(fields(week["held"].clone()), [420, 0, 140, 0], "{week}");
 }
+
+#[test]
+fn an_unchanged_look_is_not_made_again_and_a_change_outside_the_journal_is() {
+    let w = super::Workspace::new();
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let look = || {
+        std::thread::sleep(std::time::Duration::from_millis(5200));
+        let mut response = ureq::get(format!("{}/api/state", w.endpoint))
+            .header("authorization", format!("Bearer {}", key.trim()))
+            .header("ac-view", "look")
+            .call()
+            .unwrap();
+        let tag = response.headers()["etag"].to_str().unwrap().to_owned();
+        (
+            tag,
+            response
+                .body_mut()
+                .read_json::<serde_json::Value>()
+                .unwrap(),
+        )
+    };
+    let mut last = look();
+    let same = (0..5).any(|_| {
+        let next = look();
+        let same = next.0 == last.0;
+        assert_eq!(
+            same,
+            next.1["idle_offer"]["observed_at"] == last.1["idle_offer"]["observed_at"],
+            "the view is made again exactly when its tag moves"
+        );
+        last = next;
+        same
+    });
+    assert!(same, "nothing changed, yet the tag moved at every read");
+    std::fs::write(
+        w.store.join("health.json"),
+        r#"{"service loop: x":{"summary":"down","since":"2026-12-19T00:00:00Z"}}"#,
+    )
+    .unwrap();
+    let now = look().1;
+    let mut subjects = now["conditions"].as_array().unwrap().iter();
+    assert!(subjects.any(|c| c["subject"] == "service loop: x"));
+}
