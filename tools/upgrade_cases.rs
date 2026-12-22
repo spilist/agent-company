@@ -32,11 +32,6 @@ pub(super) fn build(program: &str, args: &[&str]) {
             if outcome == "compiler" {
                 exit(1);
             }
-            if store.join("fail-upgrade").is_file() {
-                eprintln!("No such file or directory (os error 2)");
-                fs::write(store.join("upgrade-failed"), &rev).unwrap();
-                exit(2);
-            }
             if let Some(xtask) = env::var_os("XTASK") {
                 let status = std::process::Command::new(xtask)
                     .arg("upgrade")
@@ -50,6 +45,11 @@ pub(super) fn build(program: &str, args: &[&str]) {
                     Path::new(&env::var_os("AC_SETTINGS").unwrap()),
                     store.parent().unwrap().join("nondefault-settings.env")
                 );
+            }
+            if store.join("fail-upgrade").is_file() {
+                eprintln!("No such file or directory (os error 2)");
+                fs::write(store.join("upgrade-failed"), &rev).unwrap();
+                exit(2);
             }
             fs::create_dir_all(store.join("runtime/current")).unwrap();
             fs::write(store.join("runtime/current/revision"), rev).unwrap();
