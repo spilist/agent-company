@@ -491,3 +491,7 @@ pub(crate) fn current_in(
         entries: Vec::new(),
     })
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;
