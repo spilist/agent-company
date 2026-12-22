@@ -277,7 +277,7 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
   if (next.message_state) {
     const { thread, readers, ...marks } = next.message_state, by = new Map<string, string[]>(), uncovered = new Set(marks.uncovered), recent = new Set(marks.recent);
     for (const { session, comments } of readers) for (const id of comments) by.set(id, [...by.get(id) ?? [], session]);
-    merged.comments = (merged.comments as Workspace['comments']).map(row => row.thread === thread ? { ...row, acknowledged_by: by.get(row.id) ?? [], mark: uncovered.has(row.id) ? 'uncovered' : recent.has(row.id) ? 'recent' : 'covered' } : row);
+    merged.comments = (merged.comments as Workspace['comments']).filter(row => next.screen_pending || row.thread !== thread || !row.preview).map(row => row.thread === thread ? { ...row, acknowledged_by: by.get(row.id) ?? [], mark: uncovered.has(row.id) ? 'uncovered' : recent.has(row.id) ? 'recent' : 'covered' } : row);
   }
   if (Array.isArray(update.owed_replies)) {
     const oldOwed = new Map(((current.owed_replies ?? []) as unknown as Record<string, unknown>[]).map(row => [JSON.stringify(row.comment), row]));
