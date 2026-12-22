@@ -118,6 +118,21 @@ fn next_stopped<'a>(stopped: &'a [Stopped], last: &str) -> Option<&'a Stopped> {
     stopped.get(index).or_else(|| stopped.first())
 }
 
+pub(super) fn judge_prompt(turn: &Turn, task: &str, report: &str) -> String {
+    let Turn {
+        ac,
+        endpoint,
+        key,
+        scratch,
+        ..
+    } = turn;
+    format!(
+        "You are the judge of one delivered report: report {report} of task {task}. Do not take any task and change no file in the checkout.\nAC is `{}`, ENDPOINT is `{endpoint}` and KEY is {}. Write all workspace request files and other temporary files in `{scratch}`. Read the task with `AC workspace task ENDPOINT KEY {task}`: its requirements with the original words they quote, the report and its evidence, and the full task conversation. Check the delivered result itself against them; the report's own claims are not proof. Then record one `assess` of that report, accept or reject, with the request `AC workspace describe assess` shows; a reject says what a member must fix. If you cannot decide, record no verdict, say why in one comment on the task conversation and end your turn.",
+        ac.display(),
+        key.display(),
+    )
+}
+
 pub(super) struct Turn<'a> {
     pub ac: &'a Path,
     pub endpoint: &'a str,
@@ -209,7 +224,13 @@ pub(super) fn tick(
     let (mut tasks, mut not_now) = super::cron_work::ready(current);
     let mut rest = current["rest"].clone();
     let stopped = super::cron_work::unoffered(state, continuable(&recovery, &board));
-    let (owned, pending) = (stopped.len() as u64, recovery.pending as u64);
+    let actor = board["actor"].as_str().unwrap_or_default().to_owned();
+    let busy = |task: &str| recovery.holds(task);
+    let reports = super::cron_work::reports(state, current, &busy);
+    let mut unshown =
+        super::cron_work::show_unjudged(state, endpoint, key, &actor, &reports.unjudged).err();
+    let owned = (stopped.len() + reports.fresh.len()) as u64;
+    let pending = recovery.pending as u64;
     let admit = |ready: &[String]| generated::cron_admit(owned, ready.len() as u64, pending);
     let mut opened = Value::Null;
     if !admit(&tasks) && !super::cron_work::withheld(current) {
@@ -226,6 +247,7 @@ pub(super) fn tick(
             "not_now": not_now, "rest": rest,
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
             "route_return": early, "opened": opened,
+            "unjudged": named(&reports.unjudged), "unshown": unshown.map(|e| e.to_string()),
         }));
     }
     let cursor = read_cursor(state);
@@ -280,6 +302,8 @@ pub(super) fn tick(
         &stopped,
         &fs::read_to_string(handed_path(state)).unwrap_or_default(),
     );
+    // Stopped own work first, then a report to judge, then new work.
+    let judging = reports.fresh.first().filter(|_| handed.is_none());
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
@@ -288,10 +312,15 @@ pub(super) fn tick(
         Path::new(&tree),
         &token,
         &owner,
-        handed.map(|stopped| stopped.task.as_str()),
+        handed
+            .map(|stopped| stopped.task.as_str())
+            .or(judging.map(|report| report.task.as_str())),
         &super::cron_work::sorties(&board),
         &log,
     )?;
+    if judging.is_some() {
+        super::cron_recovery::judging(Path::new(&tree))?;
+    }
     let binding = super::progress::cron_file(Path::new(&tree), super::progress::CRON_MEMBER)
         .ok_or("Slot tree has no parent")?;
     if let Some(Stopped { task, sortie, .. }) = handed {
@@ -299,7 +328,7 @@ pub(super) fn tick(
         let _ = fs::write(handed_path(state), task);
     }
     let _ = fs::write(cursor_path(state), ((index + 1) % clis.len()).to_string());
-    let prompt = prompt(&Turn {
+    let turn = Turn {
         ac: &ac,
         endpoint,
         key: &key,
@@ -307,7 +336,11 @@ pub(super) fn tick(
         stopped: handed,
         tasks: &tasks,
         not_now: &not_now,
-    });
+    };
+    let prompt = match judging {
+        Some(judging) => judge_prompt(&turn, &judging.task, &judging.report),
+        None => prompt(&turn),
+    };
     let argv = argv(cli, &prompt).ok_or("unsupported CLI")?;
     let mut command = Command::new(&ac);
     command
@@ -345,17 +378,30 @@ pub(super) fn tick(
         ),
     );
     guard.take();
-    let offered = super::cron_work::offered(state, handed, &ended);
+    let mut offered = super::cron_work::offered(state, handed, &ended);
+    if let Some(judging) = judging {
+        offered = offered.and(super::cron_work::handed_report(state, judging, &ended));
+    }
     let limit = match &ended {
         Ok(Ended::Exit(Some(0))) => None,
         _ => super::cron_limit::record(state, cli, &log),
     };
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = crate::workspace::next_work::select_call(endpoint, &key)
-        .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
+    let after = crate::workspace::next_work::select_call(endpoint, &key);
+    let mut unjudged = Vec::new();
+    if let Ok(after) = &after {
+        // This turn's own slot is settled, so only another live turn hides a report.
+        let left = super::cron_work::reports(state, after, &|_| false).unjudged;
+        unshown = super::cron_work::show_unjudged(state, endpoint, &key, &actor, &left).err();
+        unjudged = named(&left)
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+    }
+    let returned = after.and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
-        "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,
+        "act": "ran", "cli": cli, "judged": judging.map(|j| &j.report), "unjudged": unjudged, "unshown": unshown.map(|e| e.to_string()), "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),
@@ -370,6 +416,10 @@ pub(super) fn tick(
             Err(error) => Some(error.to_string()),
         },
     }))
+}
+
+fn named(reports: &[super::cron_work::Judging]) -> Vec<&str> {
+    reports.iter().map(|j| j.report.as_str()).collect()
 }
 
 fn stall_check(

@@ -33,9 +33,18 @@ theorem cron_covers_exact (gone tracked named recording later fresh : Bool) :
 /-- Hold the admission lock during the bounded wait for group registration. -/
 def cronHold (registered expired : Bool) : Bool := !registered && !expired
 
-/-- Whether this wake may launch. `stopped` tasks are already clear of every slot that may be on
-them, so only `ready` tasks are weighed against launches still too young to have taken one. -/
+/-- Whether this wake may launch. `stopped` counts the work already clear of every slot that may be
+on it, owned stopped tasks and reports to judge, so only `ready` tasks are weighed against launches still too young to have taken one. -/
 def cronAdmit (stopped ready pending : Nat) : Bool := 0 < stopped || pending < ready
+
+/-- Whether a wake may offer a session the judgement of a report. `owes`: the board reads the
+assessment as this session's now and `judges` admits it; `granted`: it holds live `assess` authority
+on the task; `own`: it delivered the report itself. -/
+def cronJudge (owes granted own : Bool) : Bool := owes && granted && !own
+
+theorem cron_judge_exact (owes granted own : Bool) :
+    cronJudge owes granted own = true ↔ owes = true ∧ granted = true ∧ own = false := by
+  cases owes <;> cases granted <;> cases own <;> decide
 
 /-- Called only after validating the slot record and observing process activity. -/
 def cronRelease (groupBusy treeBusy : Bool) : Bool := !groupBusy && !treeBusy

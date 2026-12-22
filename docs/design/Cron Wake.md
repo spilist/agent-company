@@ -70,6 +70,13 @@ Dropped because it still starts a window and reads it, which is the cost the com
 
 The journal retains its generation and ownership checks; workspace take additionally permits a company-granted member to claim ready work routed to the current main role and transfers the route in the claim transaction.
 
+## Judging a delivered report
+
+Work that ends in a report and is never judged is not finished, so a wake hands a report its session may judge ahead of ready work ([judge session](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#judge-session>)).
+Who may judge is unchanged: the board's assessment turn (`assessing`), the seat rule (`judges`) and a live `assess` grant, plus that a session is never offered its own report (`cronJudge`).
+There is no lock between machines: the judge is one named session, and a second verdict on the same report is refused by its expected state.
+Handing over main's judgements when main does not answer would need a new authority rule, and none is made here.
+
 ## Authority
 
 Today main grants a worker `work` on one task.

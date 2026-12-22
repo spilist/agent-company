@@ -42,6 +42,14 @@ fn valid_selection(view: &Value) -> Option<()> {
         }
         targets.insert(task);
     }
+    // A server without the list offers no judgement.
+    if let Some(assess) = view.get("assess") {
+        for row in assess.as_array()? {
+            for key in ["task", "report", "basis"] {
+                name(&row[key])?;
+            }
+        }
+    }
     let mut rows = HashMap::new();
     for row in view["selection"].as_array()? {
         let task = name(&row["task"])?;

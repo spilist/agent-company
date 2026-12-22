@@ -17,6 +17,15 @@ pub fn cron_covers(gone: bool, tracked: bool, named: bool, recording: bool, late
     !gone && ((!tracked || named) || ((!recording && later) && fresh))
 }
 
+/// Whether a wake may offer a session the judgement of a report. `owes`: the board reads the
+/// assessment as this session's now and `judges` admits it; `granted`: it holds live `assess` authority
+/// on the task; `own`: it delivered the report itself.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn cron_judge(owes: bool, granted: bool, own: bool) -> bool {
+    (owes && granted) && !own
+}
+
 /// Hold the admission lock during the bounded wait for group registration.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -24,8 +33,8 @@ pub fn cron_hold(registered: bool, expired: bool) -> bool {
     !registered && !expired
 }
 
-/// Whether this wake may launch. `stopped` tasks are already clear of every slot that may be on
-/// them, so only `ready` tasks are weighed against launches still too young to have taken one.
+/// Whether this wake may launch. `stopped` counts the work already clear of every slot that may be
+/// on it, owned stopped tasks and reports to judge, so only `ready` tasks are weighed against launches still too young to have taken one.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn cron_admit(stopped: u64, ready: u64, pending: u64) -> bool {
@@ -816,6 +825,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "cron_quiet" => cron_quiet(Case::read(&args[0]), Case::read(&args[1])).show(),
         "cron_covers" => cron_covers(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "cron_judge" => cron_judge(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "cron_hold" => cron_hold(Case::read(&args[0]), Case::read(&args[1])).show(),
         "cron_admit" => cron_admit(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "cron_release" => cron_release(Case::read(&args[0]), Case::read(&args[1])).show(),

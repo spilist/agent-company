@@ -112,6 +112,7 @@ impl Cover {
         cover
             .named
             .extend(record["handed"].as_str().map(str::to_owned));
+        cover.recording = record["judge"] == true;
         if let Ok(written) = tasks_file(tree).and_then(|path| Ok(fs::read_to_string(path)?)) {
             for task in written.lines().filter_map(|line| line.strip_prefix('-')) {
                 cover.recording = true;
@@ -194,6 +195,16 @@ fn starting_with(
     Ok(())
 }
 
+/// A judge turn takes no task: it covers only the report it was handed, and it is not a launch
+/// that ready work waits behind.
+pub(super) fn judging(tree: &Path) -> Result<()> {
+    let path = marker(tree)?;
+    let mut record: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    record["judge"] = true.into();
+    fs::write(path, record.to_string())?;
+    Ok(())
+}
+
 #[cfg(test)]
 pub(super) fn spawned(tree: &Path, pid: u32) -> Result<()> {
     fs::write(group_file(tree)?, pid.to_string())?;
@@ -217,6 +228,14 @@ impl Recovery {
                 .any(|c| c.unknown == unknown && c.covers(stopped))
         };
         super::generated::cron_quiet(covered(false), covered(true))
+    }
+
+    /// Whether a slot that may still be working was handed or wrote this task, or covers
+    /// everything because it recorded nothing.
+    pub(super) fn holds(&self, task: &str) -> bool {
+        self.covers
+            .iter()
+            .any(|c| !c.tracked || c.named.contains(task))
     }
 }
 
@@ -368,11 +387,12 @@ fn recover_slot(slot: &Value, owner: &str, observe: &dyn Observe) -> Result<Disp
     };
     let (held, gone) = busy(observe, tree, boot, start, process_group)?;
     if held {
-        let pending = fs::metadata(&path)
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|written| written.elapsed().ok())
-            .is_some_and(|age| age < PENDING);
+        let pending = record["judge"] != true
+            && fs::metadata(&path)
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|written| written.elapsed().ok())
+                .is_some_and(|age| age < PENDING);
         return Ok(Disposition::Live { pending, gone });
     }
     Ok(match release(token, tree, &path, &group) {

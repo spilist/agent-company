@@ -111,6 +111,22 @@ impl Mains {
     }
 }
 
+/// The latest correction of a request linked to `task` that arrived after the report `key` was
+/// delivered. Such a report cannot be accepted.
+pub fn linked_correction(db: &Connection, task: &str, key: &str) -> Result<Option<String>> {
+    Ok(db
+        .prepare_cached(
+            "SELECT a.id FROM workspace_requests r
+             JOIN workspace_message_outcomes o ON o.kind='work' AND o.reference=?1
+             JOIN workspace_amendments a ON a.comment=o.source
+             JOIN workspace_requests correction ON correction.key=a.id
+             WHERE r.key=?2 AND correction.sequence>r.sequence
+             ORDER BY correction.sequence DESC LIMIT 1",
+        )?
+        .query_row(params![task, key], |r| r.get(0))
+        .optional()?)
+}
+
 /// Records a journal command. For an assessment the judging seat follows the main role (Lean
 /// `judges`) and the journal records the actor that assessed; a task that cannot be read is left
 /// to the journal's own refusal.
@@ -142,15 +158,7 @@ pub fn record(
             && *verdict == journal::types::Verdict::Accept
             && task.latest_report.as_ref() == Some(report)
             && let Some(key) = report.strip_prefix("ws-")
-            && db
-                .prepare_cached(
-                    "SELECT 1 FROM workspace_requests r
-                 JOIN workspace_message_outcomes o ON o.kind='work' AND o.reference=?1
-                 JOIN workspace_amendments a ON a.comment=o.source
-                 JOIN workspace_requests correction ON correction.key=a.id
-                 WHERE r.key=?2 AND correction.sequence>r.sequence",
-                )?
-                .exists(params![task.id, key])?
+            && linked_correction(db, &task.id, key)?.is_some()
         {
             return Err("A linked request changed after this report. Read the correction and request a current report before accepting.".into());
         }

@@ -182,6 +182,122 @@ pub(super) fn stopped(board: &Value) -> Vec<Stopped> {
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Judging {
+    pub(super) task: String,
+    pub(super) report: String,
+    basis: String,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Reports {
+    /// Reports no turn here has finished with, oldest first.
+    pub(super) fresh: Vec<Judging>,
+    /// Reports a turn here was handed that are still unjudged.
+    pub(super) unjudged: Vec<Judging>,
+}
+
+fn judged_path(state: &Path, task: &str) -> std::path::PathBuf {
+    let digest = crate::storage::digest(task.as_bytes());
+    state.join(format!("cron-judge-{}", &digest[..32]))
+}
+
+/// A turn that fails to run through is tried this often before the report waits for a person.
+const LIMIT: u32 = 3;
+
+/// How many of its `LIMIT` turns this report has used, when one was handed it before.
+fn tries(state: &Path, judging: &Judging) -> Option<u32> {
+    let record = std::fs::read_to_string(judged_path(state, &judging.task)).ok()?;
+    let (tries, basis) = record.split_once('\n')?;
+    (basis == judging.basis)
+        .then(|| tries.parse().ok())
+        .flatten()
+}
+
+pub(super) fn reports(state: &Path, board: &Value, busy: &dyn Fn(&str) -> bool) -> Reports {
+    let mut reports = Reports::default();
+    for row in board["assess"].as_array().into_iter().flatten() {
+        let text = |key: &str| row[key].as_str().unwrap_or("").to_owned();
+        let found = Judging {
+            task: text("task"),
+            report: text("report"),
+            basis: text("basis"),
+        };
+        if busy(&found.task) {
+            continue;
+        }
+        let tries = tries(state, &found);
+        if tries.is_some() {
+            reports.unjudged.push(found.clone());
+        }
+        if tries.is_none_or(|tries| tries < LIMIT) {
+            reports.fresh.push(found);
+        }
+    }
+    reports
+}
+
+/// Records that a turn was handed this report. A turn that finished is not offered it again, so
+/// a report it left unjudged costs no further turn.
+pub(super) fn handed_report(state: &Path, handed: &Judging, ended: &Result<Ended>) -> Result<()> {
+    let tries = match ended {
+        Ok(Ended::Exit(Some(0)) | Ended::Wall | Ended::Stalled) => LIMIT,
+        _ => tries(state, handed).unwrap_or(0) + 1,
+    };
+    std::fs::write(
+        judged_path(state, &handed.task),
+        format!("{tries}\n{}", handed.basis),
+    )?;
+    Ok(())
+}
+
+/// Shows a person, among the workspace's conditions, the reports a turn left unjudged. It replaces
+/// this session's whole set of readings, so a judged report leaves it.
+pub(super) fn show_unjudged(
+    state: &Path,
+    endpoint: &str,
+    key: &Path,
+    actor: &str,
+    unjudged: &[Judging],
+) -> Result<()> {
+    let shown = state.join("cron-unjudged");
+    if unjudged.is_empty() && !shown.exists() {
+        return Ok(());
+    }
+    let readings: Vec<Value> = unjudged
+        .iter()
+        .take(50)
+        .map(|judging| {
+            let subject: String = format!("unjudged {}", judging.task)
+                .chars()
+                .take(120)
+                .collect();
+            let summary: String = format!(
+                "A judge turn was handed {} and recorded no verdict",
+                judging.report
+            )
+            .chars()
+            .take(300)
+            .collect();
+            json!({"subject": subject.trim(), "level": "attention", "summary": summary.trim()})
+        })
+        .collect();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let command =
+        json!({"operation":"observe","valid_seconds":3600,"settle_seconds":0,"readings":readings});
+    let request =
+        json!({"key":format!("{actor}-unjudged-{nonce}"),"acting":null,"command":command});
+    client::acting_call(endpoint, key, None, "commands", Some(&request))?;
+    if unjudged.is_empty() {
+        std::fs::remove_file(shown)?;
+    } else {
+        std::fs::write(shown, "")?;
+    }
+    Ok(())
+}
+
 pub(super) fn withheld(board: &Value) -> bool {
     board["selection"]
         .as_array()

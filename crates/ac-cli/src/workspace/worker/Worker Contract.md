@@ -289,6 +289,33 @@ At entry ac reads the value once, checks the account digest with it and passes t
 A value that differs from the one selection read, or none, refuses the start with the reason in `status`.
 A sign-in bound without a profile is also refused at entry when a profile has appeared on the machine since, unless `-` chose it, and a default sign-in's root config is rechecked the same way.
 
+## Judge session
+
+A delivered report waits for the session its task names as consumer, and a [cron wake](<../../../../../docs/design/Cron Wake.md>) of that session judges it.
+The session is separate from the machine's `cron-HOST`: members run under that name, and no wake hands a session its own report.
+A report whose judge is main stays with the live main; while the seat is vacant nobody judges it.
+
+Set up one judge per machine. Main or the commander runs the first three steps, once:
+
+1. Register the session `judge-HOST`, as `cron-HOST` is registered, and write its credential file with `ac workspace key STORE judge-HOST`.
+2. Grant it `assess`, and no other capability, on the targets the commander's source covers (`grant` with `session` `judge-HOST`, `capabilities` `["assess"]`).
+3. Name `judge-HOST` as `consumer` when opening or revising a task it should judge.
+4. On the machine, add a second timer beside the member's, with its own state folder and key:
+
+```sh
+ac worker cron ~/.local/state/agent-company/judge ENDPOINT ~/.local/share/agent-company/credentials/judge-HOST.key REPOSITORY claude
+```
+
+Every worker of one operating-system user can read that key file, so this separates who is offered a report, not what a process could do.
+
+The wake reads `assess` from `select` and hands one report to a turn that takes no task.
+A stopped task of the session comes first, then a report, then ready work.
+A turn that finished is not offered the same report again until the report or its correction changes; a turn that failed to run through is tried three times.
+Every report a turn was handed and left unjudged is a condition of `judge-HOST`, `unjudged TASK` at level `attention`, which the next wake after a verdict removes.
+The wake replaces that session's whole set of readings, so a judge session reports nothing else.
+Conditions show on the board and message nobody.
+A stopped timer lets them turn unknown after an hour.
+
 ## Whose authority
 
 `start` and `pass` take KEY, the credential file of the session that starts the worker, as an argument, the form `ac workspace apply` already has; nothing is stored or inherited, and both read the workspace with it.

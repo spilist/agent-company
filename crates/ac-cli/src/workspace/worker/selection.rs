@@ -8,6 +8,7 @@ use crate::journal::{
 use crate::workspace::{
     Result,
     board::{Goal, GoalWork, generated::Square},
+    lifecycle::Mains,
     task_time,
     types::{Capability, Comment, GrantView, QuestionView, Scope, Session, Target, Thread},
 };
@@ -304,6 +305,67 @@ pub(crate) fn rows<C>(facts: &Facts<C>) -> Vec<Value> {
     };
     rows.sort_by_cached_key(key);
     rows
+}
+
+/// The reports `viewer` may judge now, oldest first. It is kept apart from `rows` so that no
+/// reader of takeable work can mistake a report for a task to take. `basis` names the report and
+/// the latest correction of it, so a wake offers a corrected report again.
+pub(crate) fn assessments<C>(
+    (journal, goals, mains): (&Journal, &[Goal], &Mains),
+    (threads, comments): (&[Thread<C>], &[Comment]),
+    (viewer, granted): (&str, &HashSet<&str>),
+) -> Vec<Value> {
+    let works: HashMap<&str, &GoalWork> = goals
+        .iter()
+        .flat_map(|g| &g.work)
+        .map(|w| (w.task.as_str(), w))
+        .collect();
+    let mut found = Vec::new();
+    for task in &journal.tasks {
+        let Some(report) = task
+            .reports
+            .iter()
+            .find(|r| Some(&r.id) == task.latest_report.as_ref())
+        else {
+            continue;
+        };
+        let Some(work) = works.get(task.id.as_str()) else {
+            continue;
+        };
+        let thread = threads
+            .iter()
+            .find(|t| crate::workspace::threads::own_task(t) == Some(task.id.as_str()));
+        if thread.is_some_and(|t| t.hold_seconds > 0)
+            || !generated::cron_judge(
+                work.assessing(Some(viewer)) && mains.may_judge(viewer, task),
+                granted.contains(task.id.as_str()),
+                report.actor == viewer,
+            )
+        {
+            continue;
+        }
+        let delivered = millis(&report.recorded_at);
+        let key = report.id.strip_prefix("ws-").unwrap_or(&report.id);
+        let corrected = comments
+            .iter()
+            .filter(|c| thread.is_some_and(|t| t.id == c.thread))
+            .filter_map(|c| {
+                let amended = c.amended.as_ref();
+                let at = millis(amended.map_or(&c.recorded_at, |a| &a.at));
+                let directs = c.actor == "commander" || c.main_at_write;
+                ((c.id == key && amended.is_some()) || (directs && at > delivered))
+                    .then(|| (at, amended.map_or(&c.id, |a| &a.id).as_str()))
+            })
+            .max()
+            .map_or("", |(_, id)| id);
+        found.push((
+            delivered,
+            json!({"task": task.id, "report": report.id,
+                "basis": format!("{} {corrected}", report.id)}),
+        ));
+    }
+    found.sort_by_key(|(at, row)| (*at, row["task"].as_str().map(str::to_owned)));
+    found.into_iter().map(|(_, row)| row).collect()
 }
 
 pub(crate) fn candidates(rows: &[Value]) -> Vec<String> {

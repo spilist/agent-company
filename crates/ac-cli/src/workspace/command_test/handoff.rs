@@ -8,6 +8,8 @@ fn without_messages(mut pending: Value) -> Value {
     }
     pending
 }
+#[path = "cron_judge.rs"]
+mod cron_judge;
 #[path = "independent_inbox_test.rs"]
 mod independent_inbox_test;
 #[path = "independent_result_test.rs"]

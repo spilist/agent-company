@@ -2,7 +2,7 @@ use super::{Result, Value, json, storage};
 use crate::journal::{Journal, generated::Phase, prerequisites};
 use crate::workspace::{
     authority, board, conversation, idle_offer, lifecycle, perf, threads,
-    types::{Capability, QuestionView, Session, Target, Thread},
+    types::{Capability, CommissionView, GrantView, QuestionView, Session, Target, Thread},
     worker,
 };
 use std::path::Path;
@@ -151,12 +151,82 @@ pub(in crate::workspace) fn selection_view(root: &Path, viewer: &str) -> Result<
         .iter()
         .map(|t| json!({"id": t.id, "target": t.target, "generation": t.generation, "session": t.session}))
         .collect();
+    let assess = assess(
+        &tx,
+        (&journal, &mains),
+        &threads,
+        (viewer, &grants, &commissions),
+    )?;
     Ok(json!({
         "actor": viewer,
+        "assess": assess,
         "uncovered": worker::next::uncovered(&tx, &journal, &goals, (&threads, &questions), &mains, Some(viewer))?,
         "rest": worker::selection::rest(&rows),
         "selection": rows,
         "journal": {"tasks": tasks},
         "threads": own,
     }))
+}
+
+/// The reports the viewer may judge, read under the holds the board itself applies to every
+/// question: a report still in the landing queue or held on a recorded wait is nobody's to judge.
+fn assess(
+    tx: &rusqlite::Connection,
+    (journal, mains): (&Journal, &lifecycle::Mains),
+    threads: &[Thread<()>],
+    (viewer, grants, commissions): (&str, &[GrantView], &[CommissionView]),
+) -> Result<Vec<Value>> {
+    let granted: std::collections::HashSet<&str> = journal
+        .tasks
+        .iter()
+        .filter(|task| {
+            task.state.phase == Phase::Reported
+                && authority::may(grants, commissions, viewer, &task.id, Capability::Assess)
+        })
+        .map(|task| task.id.as_str())
+        .collect();
+    if granted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let asked = conversation::questions(tx, threads, None)?;
+    let mut goals = board::goals(
+        journal,
+        threads,
+        &asked,
+        Default::default(),
+        Default::default(),
+        mains,
+    );
+    let records = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+    board::queue_steps(tx, None, &records, &mut goals, None)?;
+    for work in goals.iter_mut().flat_map(|g| &mut g.work) {
+        if let Some(report) = journal
+            .tasks
+            .iter()
+            .find(|t| t.id == work.task)
+            .and_then(|t| t.latest_report.as_deref())
+        {
+            work.hold_report(tx, &asked, report)?;
+        }
+    }
+    let ids: Vec<&str> = threads
+        .iter()
+        .filter(|t| threads::own_task(t).is_some_and(|id| granted.contains(id)))
+        .map(|t| t.id.as_str())
+        .collect();
+    let comments = super::comments_for(tx, &ids)?;
+    let mut found = worker::selection::assessments(
+        (journal, &goals, mains),
+        (threads, &comments),
+        (viewer, &granted),
+    );
+    for row in &mut found {
+        let text = |key: &str| row[key].as_str().unwrap_or("").to_owned();
+        let (task, report, basis) = (text("task"), text("report"), text("basis"));
+        let key = report.strip_prefix("ws-").unwrap_or(&report);
+        if let Some(linked) = lifecycle::linked_correction(tx, &task, key)? {
+            row["basis"] = format!("{basis} {linked}").into();
+        }
+    }
+    Ok(found)
 }
