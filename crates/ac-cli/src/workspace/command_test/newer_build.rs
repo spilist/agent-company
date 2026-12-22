@@ -128,3 +128,42 @@ fn what_a_newer_build_stores_for_an_officer_stand_in_is_kept_and_gives_no_author
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(error.contains("serves the session nothing"), "{error}");
 }
+
+#[test]
+fn a_session_whose_authority_cannot_be_read_is_told_so_and_not_called_a_stand_in() {
+    let mut w = Workspace::new();
+    w.open();
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("wide", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture"}));
+    let read = |w: &Workspace| {
+        let mut answer = w
+            .http
+            .get(format!("{}/api/state?select=true", w.endpoint))
+            .header("authorization", w.authorization("worker-b"))
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .call()
+            .unwrap();
+        (
+            answer.status().as_u16(),
+            answer.body_mut().read_to_string().unwrap(),
+        )
+    };
+    assert_eq!(read(&w).0, 200);
+    let broken = Connection::open(w.store.join("journal.sqlite3"))
+        .unwrap()
+        .execute(
+            "UPDATE workspace_grants SET document='{\"stand_in\":0}' WHERE id='wide'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(broken, 1);
+    let (status, body) = read(&w);
+    assert_eq!(status, 503, "{body}");
+    assert!(
+        body.contains("could not be checked") && !body.contains("stand_in"),
+        "{body}"
+    );
+    w.stop();
+}
