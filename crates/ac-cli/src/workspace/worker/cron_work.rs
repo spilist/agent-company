@@ -49,7 +49,7 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
     let mission = &board["uncovered"]["mission"];
     match super::next_create::open(endpoint, key, board) {
         Ok(None) => (Value::Null, None),
-        Ok(Some(task)) => match client::board_call(endpoint, key) {
+        Ok(Some(task)) => match client::wake_call(endpoint, key) {
             Ok(after) => (json!({"task": task, "mission": mission}), Some(after)),
             Err(error) => (
                 json!({"task": task, "mission": mission, "board": error.to_string()}),
@@ -61,55 +61,6 @@ pub(super) fn open_uncovered(endpoint: &str, key: &Path, board: &Value) -> (Valu
             None,
         ),
     }
-}
-
-fn rows(value: &Value) -> impl Iterator<Item = &Value> {
-    value.as_array().into_iter().flatten()
-}
-
-pub(super) fn read_waiting(
-    board: &mut Value,
-    start: usize,
-    read: impl Fn(&str) -> Result<Value>,
-) -> Vec<String> {
-    let actor = board["actor"].clone();
-    let mut waiting: Vec<String> = rows(&board["journal"]["tasks"])
-        .filter(|task| task["state"]["phase"] == "waiting")
-        .filter(|task| {
-            rows(&task["sorties"]).any(|s| s["id"] == task["current_sortie"] && s["owner"] == actor)
-        })
-        .filter_map(|task| task["id"].as_str().map(str::to_owned))
-        .collect();
-    let first = start % waiting.len().max(1);
-    waiting.rotate_left(first);
-    let (mut comments, mut unread) = (Vec::new(), Vec::new());
-    for id in waiting {
-        if unread.len() >= 2 {
-            unread.push(format!("{id}: not read after two failed reads"));
-            continue;
-        }
-        let view = match read(&id) {
-            Ok(view) => view,
-            Err(error) => {
-                unread.push(format!("{id}: {error}"));
-                continue;
-            }
-        };
-        let about = |thread: &Value| thread["target"] == json!({"kind":"task","id":id});
-        if let Some(tasks) = board["journal"]["tasks"].as_array_mut()
-            && let Some(task) = tasks.iter_mut().find(|task| task["id"] == id.as_str())
-            && let Some(now) = rows(&view["journal"]["tasks"]).find(|t| t["id"] == id.as_str())
-        {
-            *task = now.clone();
-        }
-        if let Some(threads) = board["threads"].as_array_mut() {
-            threads.retain(|thread| !about(thread));
-            threads.extend(rows(&view["threads"]).filter(|t| about(t)).cloned());
-        }
-        comments.extend(rows(&view["comments"]).cloned());
-    }
-    board["comments"] = Value::Array(comments);
-    unread
 }
 
 pub(super) fn sorties(board: &Value) -> Vec<String> {
@@ -231,37 +182,6 @@ mod tests {
         assert_eq!(named(&b), ["r s", "w t"]);
         b["threads"][0]["session"] = json!("other");
         assert_eq!(named(&b), ["w t"]);
-    }
-
-    #[test]
-    fn a_waiting_task_is_judged_by_its_own_read() {
-        let view = |owner: &str, session: &str| {
-            json!({"actor":"cron","journal":{"tasks":[
-                {"id":"w","state":{"phase":"waiting"},"current_sortie":owner,"sorties":[{"id":"cron","owner":"cron"},{"id":"other","owner":"other"}]}
-            ]},"threads":[{"id":"tw","target":{"kind":"task","id":"w"},"session":session}],
-            "comments":[{"thread":"tw","actor":"main","acknowledged_by":[]}]})
-        };
-        let after = |now: Result<Value>| {
-            let mut board = view("cron", "cron");
-            board.as_object_mut().unwrap().remove("comments");
-            assert!(
-                stopped(&board).is_empty(),
-                "the board read names no message"
-            );
-            let now = std::cell::RefCell::new(Some(now));
-            let unread = read_waiting(&mut board, 7, |id| {
-                assert_eq!(id, "w");
-                now.borrow_mut().take().unwrap()
-            });
-            let found: Vec<String> = stopped(&board).into_iter().map(|s| s.task).collect();
-            (found, unread)
-        };
-        assert_eq!(after(Ok(view("cron", "cron"))).0, ["w"]);
-        assert!(after(Ok(view("other", "other"))).0.is_empty());
-        assert!(after(Ok(view("cron", "other"))).0.is_empty());
-        let (found, unread) = after(Err("timed out".into()));
-        assert!(found.is_empty());
-        assert_eq!(unread, ["w: timed out"]);
     }
 
     #[test]

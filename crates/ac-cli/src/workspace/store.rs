@@ -20,6 +20,7 @@ mod standing;
 #[path = "store_task.rs"]
 mod task_view;
 mod uncertain;
+mod wake_view;
 mod workers_view;
 pub(super) use comments::{comments_for, read_comments, said_about_wait};
 pub(super) use history::journal as read_journal;
@@ -43,6 +44,7 @@ use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;
 pub use uncertain::ReceiptUncertain;
+pub(super) use wake_view::WakeReads;
 pub(super) use workers_view::workers_view;
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.

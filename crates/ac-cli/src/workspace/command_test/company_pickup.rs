@@ -169,9 +169,13 @@ fn cron_prompts_for_an_owned_sortie_and_retains_the_turn_log() {
     let reads = asked.lock().unwrap().clone();
     let whole = |head: &&String| {
         let line = head.lines().next().unwrap_or_default();
-        line.starts_with("GET ") && line.contains("/api/state ") && !head.contains("ac-view: look")
+        line.starts_with("GET ") && line.contains("/api/state ")
     };
-    assert!(reads.iter().any(|head| head.contains("ac-view: look")));
+    assert!(
+        reads
+            .iter()
+            .any(|head| head.contains("/api/state?wake=true "))
+    );
     assert_eq!(
         reads.iter().find(whole),
         None,
