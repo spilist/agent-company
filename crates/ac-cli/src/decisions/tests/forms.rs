@@ -184,13 +184,18 @@ fn a_url_inside_compact_json_gives_up_its_password() {
 #[test]
 fn a_word_after_a_name_without_an_assignment_is_still_sent() {
     let (_home, home) = with_vault(A);
-    let document =
-        "ONE='https://keys.example.com/registration'\nTWO='https://keys.example.com/settings'\n";
+    let document = "ONE='https://keys.example.com/settings'\n";
     vault_mod::import_for_test(&home, SLUG, "forms", document.as_bytes()).unwrap();
     let mock = Mock::start();
-    for text in ["the settings page", "a key registration step"] {
-        mock.push(Reply::Json(ok_body(0.5)));
-        judge(&home, &mock.url, &json!(text)).expect(text);
-    }
-    assert_eq!(mock.seen().len(), 2);
+    mock.push(Reply::Json(ok_body(0.5)));
+    judge(&home, &mock.url, &json!("the settings page")).unwrap();
+    assert_eq!(mock.seen().len(), 1);
+}
+
+#[test]
+fn a_twelve_letter_word_of_a_url_path_is_not_sent() {
+    withheld_for(
+        "ONE='https://keys.example.com/registration'\n",
+        &[json!("a key registration step")],
+    );
 }

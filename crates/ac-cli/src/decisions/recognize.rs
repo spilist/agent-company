@@ -9,7 +9,6 @@ const COMPONENT: usize = 8;
 struct Needles {
     exact: Vec<String>,
     plain: Vec<Vec<char>>,
-    path_words: HashSet<Vec<char>>,
 }
 
 pub(super) fn found(text: &str, secrets: &[String]) -> bool {
@@ -35,10 +34,7 @@ pub(super) fn found(text: &str, secrets: &[String]) -> bool {
         }
         needles.iter().any(|needles| {
             needles.exact.iter().any(|value| folded.contains(value))
-                || needles
-                    .plain
-                    .iter()
-                    .any(|needle| present(needle, &seen, &needles.path_words))
+                || needles.plain.iter().any(|needle| present(needle, &seen))
         })
     })
 }
@@ -50,13 +46,13 @@ fn sizes(length: usize) -> Vec<usize> {
     (PIECE..2 * PIECE).chain([FRAGMENT.min(length)]).collect()
 }
 
-fn present(needle: &[char], seen: &HashSet<&[char]>, path_words: &HashSet<Vec<char>>) -> bool {
+fn present(needle: &[char], seen: &HashSet<&[char]>) -> bool {
     if needle.len() < 2 * PIECE {
         return seen.contains(needle);
     }
     if needle
         .windows(FRAGMENT.min(needle.len()))
-        .any(|run| seen.contains(run) && !path_words.contains(run))
+        .any(|run| seen.contains(run))
     {
         return true;
     }
@@ -73,20 +69,12 @@ fn present(needle: &[char], seen: &HashSet<&[char]>, path_words: &HashSet<Vec<ch
 fn needles(secret: &str) -> Needles {
     let mut exact = vec![secret.to_lowercase()];
     let mut plain = Vec::new();
-    let mut path_words = HashSet::new();
-    let mut named_runs = HashSet::new();
     for view in decoded(secret) {
         let lines: Vec<&str> = view
             .lines()
             .filter(|line| !line.trim().is_empty())
             .collect();
         let components = components(&view);
-        path_words.extend(path_word_runs(&view));
-        for part in &components {
-            for run in normal(part).windows(FRAGMENT) {
-                named_runs.insert(run.to_vec());
-            }
-        }
         let components = components.iter().map(String::as_str);
         for part in std::iter::once(view.as_str())
             .chain(lines)
@@ -105,12 +93,7 @@ fn needles(secret: &str) -> Needles {
         exact.push(view.to_lowercase());
     }
     exact.retain(|value| !value.is_empty());
-    path_words.retain(|run| !named_runs.contains(run));
-    Needles {
-        exact,
-        plain,
-        path_words,
-    }
+    Needles { exact, plain }
 }
 
 const STRUCTURE: &str = ":/?#@&=;,|\"'`<>()[]{}\\";
@@ -125,20 +108,6 @@ fn urls(value: &str) -> impl Iterator<Item = &str> {
         let ends = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '`');
         rest.split(ends).next().unwrap_or(rest)
     })
-}
-
-fn path_word_runs(value: &str) -> impl Iterator<Item = Vec<char>> {
-    urls(value)
-        .filter_map(|url| url.split(['?', '#']).next()?.split_once('/'))
-        .filter(|(_, path)| !path.contains(['@', ':']))
-        .flat_map(|(_, path)| path.split(|c: char| !c.is_alphanumeric()))
-        .filter(|word| word.chars().all(|c| c.is_ascii_lowercase()))
-        .flat_map(|word| {
-            let word: Vec<char> = word.chars().collect();
-            word.windows(FRAGMENT)
-                .map(<[char]>::to_vec)
-                .collect::<Vec<_>>()
-        })
 }
 
 fn named_value(value: &str, assigned: usize) -> Option<&str> {
