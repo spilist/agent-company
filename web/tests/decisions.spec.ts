@@ -52,6 +52,9 @@ for (const pressing of [false, true]) test(`a choice on a phone stays put when t
     expect(covered).toBeLessThanOrEqual(0);
     await expect.poll(() => choice.boundingBox().then(box => box!.y)).toBe(before!.y);
     if (pressing) {
+      // A choice counts only once it has stood still, and the look under the loading line just scrolled it.
+      await stood(choice);
+      expect((await choice.boundingBox())!.y).toBe(before!.y);
       const touch = await phone.newCDPSession(page);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: before!.x + before!.width / 2, y: before!.y + before!.height / 2 }] });
       release();

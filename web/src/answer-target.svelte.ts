@@ -1,7 +1,7 @@
 import { getContext, tick } from 'svelte';
 import { covers } from './boardScope.ts';
 import { answerKey, composeKey, keep, lostImage, read, readable, recorded, recordsUnder, unsent, uploads, words as wordsOf, type Words } from './drafts.svelte.ts';
-import { attachments, type Outbox, type SavedSubmission, type Submit, type Workspace } from './workspace.ts';
+import { attachments, type Outbox, type Question, type SavedSubmission, type Submit, type Workspace } from './workspace.ts';
 
 type Input = { words: () => Words; spend: (sent: Words, done?: boolean) => void; stow: () => Promise<void>; focus: () => void };
 type Source = { data: Workspace; thread: string; send: Submit; outbox: Outbox; pending: SavedSubmission | null };
@@ -68,7 +68,9 @@ export class AnswerTarget {
   }
   get offered() {
     const { data, thread } = this.source(), open = this.id ? undefined : this.open?.id, whole = covers(data, thread), under = this.key('') + reports;
-    const closed = whole ? this.asked.filter(q => q.id !== this.id && q.id !== open && this.left(q.id)) : [];
+    // Offer at once what needs no more of the conversation, so its control is not added under a choice later.
+    const known = (q: Question) => whole || !q.answer || data.comments.some(c => c.id === q.answer && !c.preview);
+    const closed = this.asked.filter(q => q.id !== this.id && q.id !== open && known(q) && this.left(q.id));
     const replies = recordsUnder(under).map(key => report + key.slice(under.length)).filter(id => id !== this.id && this.waits(id));
     return [
       ...(open ? [{ id: open, label: 'Answer the decision' }] : []),

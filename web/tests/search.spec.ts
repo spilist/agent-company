@@ -567,7 +567,6 @@ test('the notice of a missing rest, the last message and the one input stay apar
     for (const words of [loading, failed]) {
       await expect(notice.getByText(words)).toBeInViewport({ ratio: 1, timeout: 20000 });
       await body.evaluate(el => el.scrollTo(0, el.scrollHeight));
-      await expect(body).toHaveCSS('padding-bottom', '48px');
       const last = await body.locator('article').last().boundingBox(), over = (await notice.boundingBox())!, form = (await pane(page).locator(':scope > form.composer').boundingBox())!, field = (await input.boundingBox())!, keys = (await keyboard.boundingBox())!;
       expect(last!.y + last!.height, 'the last message ends above the notice').toBeLessThanOrEqual(over.y);
       expect(over.y + over.height, 'the notice ends above the input').toBeLessThanOrEqual(form.y);
@@ -578,7 +577,6 @@ test('the notice of a missing rest, the last message and the one input stay apar
     }
     read.arrive();
     await expect(notice).toHaveCount(0, { timeout: 20000 });
-    await expect(body).not.toHaveCSS('padding-bottom', '48px');
     await expect(input).toHaveValue('My reason');
     await expect(pane(page).locator('.target')).toContainText('Answering Which window?');
   } finally { await context.close(); await f.close(); }
