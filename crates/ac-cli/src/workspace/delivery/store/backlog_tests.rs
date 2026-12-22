@@ -37,7 +37,6 @@ fn an_observation_leaves_the_stamp_and_every_other_command_moves_it() {
     assert_ne!(stamp(&db).unwrap(), before);
 }
 
-/// The withdrawn send's row is the next send's row, so neither a count nor a rowid tells them apart.
 #[test]
 fn a_send_that_takes_a_withdrawn_sends_row_moves_the_stamp() {
     let (_root, db) = store();
@@ -51,4 +50,30 @@ fn a_send_that_takes_a_withdrawn_sends_row_moves_the_stamp() {
     db.execute("UPDATE workspace_deliveries SET seen_at='now'", [])
         .unwrap();
     assert_ne!(stamp(&db).unwrap(), unseen);
+}
+
+#[test]
+fn a_reused_selection_rests_only_for_the_time_left_before_the_full_check() {
+    let (root, _) = store();
+    let db = crate::storage::read_database(&root.path().join("journal.sqlite3")).unwrap();
+    let backlog = Backlog::default();
+    let read = || {
+        backlog
+            .read(&db, root.path(), "http://fixture")
+            .unwrap()
+            .recheck
+    };
+    let age = |seconds| {
+        backlog.0.lock().unwrap().as_mut().unwrap().1 =
+            Instant::now() - Duration::from_secs(seconds);
+    };
+    assert_eq!(read(), FULL_CHECK);
+    age(59);
+    let left = read();
+    assert!(
+        left <= Duration::from_secs(1) && !left.is_zero(),
+        "{left:?}"
+    );
+    age(60);
+    assert_eq!(read(), FULL_CHECK);
 }

@@ -273,7 +273,7 @@ pub fn tick(
         let selected = backlog.read(&db, root, endpoint)?;
         let main = selected.main;
         if primary && main.is_none() {
-            return Ok(Some(backlog::FULL_CHECK));
+            return Ok(Some(selected.recheck));
         }
         let belongs = |id: &str| (main.as_deref() == Some(id)) == primary;
         open = selected.open;
@@ -282,7 +282,7 @@ pub fn tick(
         nudging = primary && selected.nudging;
         waiting.retain(|id, _| belongs(id));
         if waiting.is_empty() && open.is_empty() && !nudging {
-            return Ok(Some(backlog::FULL_CHECK));
+            return Ok(Some(selected.recheck));
         }
     }
     let hosts = read_hosts(base);

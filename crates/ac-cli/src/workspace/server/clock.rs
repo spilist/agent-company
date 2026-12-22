@@ -5,12 +5,11 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-/// Every patrol names its thread, so a profile of the live server says which one works.
-/// Linux keeps the first fifteen bytes.
 pub(super) fn named(name: &'static str, run: impl FnOnce() + Send + 'static) {
-    if let Err(error) = std::thread::Builder::new().name(name.into()).spawn(run) {
-        eprintln!("Agent Company could not start its {name} patrol: {error}");
-    }
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(run)
+        .expect("a patrol thread starts");
 }
 
 pub(super) fn every(

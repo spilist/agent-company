@@ -36,8 +36,6 @@ macro_rules! main_answer {
 }
 
 // A provisional send counts for delivery, never for a worker read.
-// SQLite asks the terms in this order. Who may receive a message rejects nearly every old row from
-// its own columns, so it comes before the retirements, which parse requests and task documents.
 macro_rules! selected {
     ($missing:literal, $current:literal) => {
         concat!(r#"

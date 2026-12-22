@@ -1,18 +1,11 @@
-//! Both delivery patrols read one shared selection. These bounds are far below its full check, so
-//! a change the shared selection fails to notice cannot pass by waiting for that check.
 use super::*;
-
-/// The patrol looks every two seconds; the rest is room for a loaded test machine.
 const SOON: Duration = Duration::from_secs(20);
-/// `backlog::FULL_CHECK`.
 const FULL_CHECK: Duration = Duration::from_secs(60);
 
 fn own(state: &str, id: &str) -> Vec<Value> {
     let latest = json!({"latest_request":format!("Agent Company delivery {id}")});
     vec![pane("%1", "codex", OWN, state, latest)]
 }
-
-/// The next text typed after `change`, and that it left soon.
 fn typed(stand: &Overlord, index: usize, what: &str, change: impl FnOnce()) -> Value {
     let from = Instant::now();
     change();
@@ -33,7 +26,6 @@ fn a_message_a_correction_a_freed_pane_and_a_restart_are_all_typed_soon() {
     receiver(&w, "unmatched");
     let first = typed(&stand, 0, "a pane that appears", || stand.set(own("idle", "none")));
     read(&w, &stand, 0, "idle", &first);
-    // Let both patrols settle on an empty selection before each change.
     std::thread::sleep(Duration::from_secs(5));
 
     let second = typed(&stand, 1, "a new message", || {
@@ -48,8 +40,6 @@ fn a_message_a_correction_a_freed_pane_and_a_restart_are_all_typed_soon() {
     });
     assert!(third["text"].as_str().unwrap().contains("corrected"));
     read(&w, &stand, 2, "working", &third);
-
-    // Nothing in the journal says a pane became free.
     say(&w, "commander", &thread, "fourth");
     receiver(&w, "busy");
     stand.rounds();
@@ -72,7 +62,6 @@ fn a_message_a_correction_a_freed_pane_and_a_restart_are_all_typed_soon() {
 fn a_refused_send_leaves_again_and_an_unnoticed_change_waits_only_for_the_full_check() {
     let (w, stand, thread) = started(vec![]);
     receiver(&w, "unmatched");
-    // Every refused claim is withdrawn, so the next one takes the same row.
     stand.answers(Some((409, "agent input is not clear")));
     stand.set(own("idle", "none"));
     stand.post(409, 1);
@@ -82,11 +71,27 @@ fn a_refused_send_leaves_again_and_an_unnoticed_change_waits_only_for_the_full_c
     let second = stand.post(200, 1);
     read(&w, &stand, 1, "idle", &second);
     std::thread::sleep(Duration::from_secs(5));
-
-    // No command forgets a receipt, so nothing the shared selection watches moves.
     let from = Instant::now();
     sql(&w, "DELETE FROM workspace_acknowledgements WHERE comment='second'");
     let again = stand.post(200, 2);
     assert!(again["text"].as_str().unwrap().contains("> second"));
     assert!(from.elapsed() < FULL_CHECK + SOON, "{:?}", from.elapsed());
+}
+
+#[test]
+fn a_report_reaches_main_and_the_rejection_reaches_the_worker_soon() {
+    let (w, stand, thread, sortie) = delivery_relief::taken_by_b();
+    let ready = |session: &str| stand.set(vec![pane("%1", "codex", session, "idle", json!({}))]);
+    ready("fixture-c");
+    let expected = w.basis();
+    let report = typed(&stand, 1, "a report", || {
+        w.apply("report-b", "worker-b", json!({"operation":"report","task":thread,"expected":expected,"sortie":sortie,"summary":"Done once.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
+    });
+    assert_eq!(report["expect_session_id"], "fixture-c");
+    delivery_relief::receive(&w, &stand, 1, "fixture-c");
+    ready("fixture-b");
+    w.apply("reject-b", "commander", json!({"operation":"assess","task":thread,"expected":w.basis(),"report":"ws-report-b","verdict":"reject","summary":"Not yet.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
+    let verdict = typed(&stand, 2, "a rejection", || say(&w, "worker-c", &thread, "rejected-repair-it"));
+    assert_eq!(verdict["expect_session_id"], "fixture-b");
+    assert!(verdict["text"].as_str().unwrap().contains("rejected-repair-it"));
 }
