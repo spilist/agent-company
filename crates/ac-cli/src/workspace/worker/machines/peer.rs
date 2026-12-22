@@ -218,7 +218,8 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         None
     } else {
         super::super::limit_peer::peer_check(
-            &record, agent, &facts, &seen, pre_take, name, &token, &files, base, endpoint, &key,
+            &record, agent, &facts, &seen, pre_take, name, &token, &files, &tree, base, endpoint,
+            &key,
         )?
     };
     if pre_limit {

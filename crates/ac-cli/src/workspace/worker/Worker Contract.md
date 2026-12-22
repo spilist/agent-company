@@ -427,7 +427,8 @@ An unrelated grant cannot replace a revoked one.
 After a peer retakes a revised task, a historical cancellation still guards cleanup while the new take owns the observation.
 The completion must be at least twenty minutes old on synchronized clocks.
 An exact idle pane with no pending questions supplies that evidence.
-It says nothing about continuous inactivity, work in another process or a draft.
+The [slot's own evidence](#member-progress) must also have stayed the same for twenty minutes, so a worker idle at its prompt while a build or browser test of its own runs gets no alert; an incomplete or failed sample neither raises nor closes the alert, a baseline counts as quiet only when none of the worker's own processes is alive and nothing it dates is younger than twenty minutes, and a machine without process information (no `/proc`) alerts as before.
+Slot evidence observed advancing after the alert closes that completion's episode without a new notice, so the goal check no longer counts it as open.
 An unknown host, an approximate observation or a missing completion cannot start an episode.
 The supervisor needs a live pass, a supported provider and the registered session.
 The time bound governs eligibility, and delivery still needs an available main.
@@ -560,6 +561,42 @@ The survey and selector require both the built-in Muse observer and quota collec
 Ready describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
 
+### Member progress
+
+Every held slot claim on a machine is reported with its work evidence: the cron turn log's size, the CPU of the member's own processes, the slot HEAD and, for a pane worker, its agent turn (the latest turn start or completion, so a turn stuck in working is not progress).
+Own processes are the descendants of the claim's launcher (the cron supervisor or the pane shell) below the agent itself, plus any process whose working directory is inside the slot tree; the agent's own CPU is never counted, only that of ended commands it waited for, because an idle CLI still gains ticks, and is measured by its log and turns instead.
+Processes count as work when together they gained at least 100 ticks over the last five minutes of samples and more than none since the previous sample, so a burst followed by silence is dated once and the same sustained CPU trace gives the same verdict whether a machine samples every minute or every five; measured on the controller, idle helpers gain 0–2 a minute in total and a build or browser test tens a second.
+[progress.rs](progress.rs) keeps one record per claim, sampled at most once a minute whoever asks, and the Lean `sampled` rule ignores a sample not newer than the record.
+A first sample only sets the baseline, dated by the latest of the claim's start, the log and the last turn (never the HEAD commit time, which a fresh slot inherits from its base), so the class stays unknown until a second sample compares.
+A sample missing any expected evidence (an unreadable process entry, the HEAD or the turn log) is unknown.
+The CPU of an ended child is read from whoever waited for it, so a silent shell running one short test after another keeps working even when no test is alive at a sample.
+[processes.rs](progress/processes.rs) first takes off what it had already counted while that child was alive, so its end alone is no progress, and looks for that once more at the next complete sample because the parent may have been read before the child ended.
+An ended child nobody has waited for yet still counts as itself but keeps nothing alive.
+A process first seen among the member's own counts its CPU so far only when it started after the newest process of the previous complete listing, so one that already existed and only then entered the slot tree brings none of its past.
+A turn is progress only when it is newer than every turn the record has seen, or, with none seen, than the last sample; a delayed reading of an earlier turn neither advances the record nor replaces the newest turn it holds.
+A new claim never reads another claim's record, and an observer that knows the sortie (the pass, the peer tick, a cron turn's binding) starts a fresh record when the sortie changes.
+A held claim whose evidence cannot be read is still listed, as progress unknown.
+These readings measure CPU, not purpose, so a stall candidate is a reason to look and never proof, and these patterns still mislead them:
+
+- Shown as a stall: work under 100 ticks in five minutes, such as a download, a remote check or a long model answer that writes no log.
+- Shown as a stall: work whose CPU never reaches a process of the member, such as a container, another user's process or a build daemon started elsewhere.
+- Shown as a stall: processes that end between samples when nobody of the member waits for them, such as detached jobs or children of a parent that ignores their exit; Linux keeps their time nowhere the sampler reads.
+- Dated late: when such a child was seen alive, its counted ticks can hide as many ticks of its parent's other children, for at most two samples.
+- Shown as working: a loop that polls or spins for 100 ticks or more in five minutes without getting anywhere.
+- Dated late: a helper's tick within five minutes after a burst moves the date by up to five minutes.
+- Dated late: a child that worked outside the slot tree and outside the launcher's descendants counts only when a process of the member waits for it, all at once.
+
+A failed Overlord pane listing is not an empty one: that sample leaves every pane member unknown, keeps its last reading and writes no record, and the next successful listing is compared with that reading.
+
+The survey (the controller's own loop and `ac worker survey` on a peer) lists the claims as `members` with slot, CLI, the pane worker's session, task, the cron turn's sortie, which evidence last advanced, and the sample and advance times; no path, command, log text or process name leaves the machine.
+A start request's survey never carries members, so an older controller keeps accepting it; a newer peer's survey file needs an upgraded controller.
+The board judges each member with [Observation.lean](../../journal/spec/Worker/Observation.lean) `progress` at its own sample time, never extrapolated: evidence that advanced within twenty minutes is working, unchanged for twenty minutes a stall candidate, and progress after a candidate recovered; a sample older than twenty minutes or an expired machine survey is progress unknown.
+The sortie is shown only while the journal holds it as this member's current take.
+A cron turn records its sortie when it takes, reports or waits through `ac workspace apply`, which finds the turn's binding file in `AC_CRON_MEMBER`, and the wake writes it when it resumes a stopped sortie.
+Machines shows the members of the selected machine and marks the machine header with its stall candidates.
+These rows cancel no session, take no task back and send no notice; the idle alert stays the one warning, and only a cron wake's own stall bound stops its own turn ([Cron Wake](<../../../../../docs/design/Cron Wake.md>)).
+A machine whose survey is not refreshed shows no members, which is a coverage gap, not evidence that nothing runs there.
+
 ### Every machine in one reading
 
 `ac workspace reach ENDPOINT KEY [HOST]` answers for the commander's key or the current main's, and refuses a worker's.
@@ -645,11 +682,13 @@ if ! test -e "$file"; then previous=/dev/null; fi
 next=$(mktemp "$STORE/worker-peers.XXXXXX")
 reading=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker survey')
 jq -se --arg name "$PEER" --argjson survey "$reading" '
-  if $survey.host == $name then (.[0] // {}) + {($name): $survey}
-  else error("Unexpected peer") end' "$previous" > "$next"
+  if $survey.host != $name then error("Unexpected peer")
+  elif ((.[0] // {})[$name].checked_at // 0) >= $survey.checked_at then .[0]
+  else (.[0] // {}) + {($name): $survey} end' "$previous" > "$next"
 mv "$next" "$file"
 ```
 
+A delayed older reading never replaces a newer one, so a released claim cannot reappear.
 The controller never uses a stored survey to authorize a start; a [peer start](#peer-starts) carries its own survey, checked within thirty seconds.
 A peer's survey shows readiness only, never that its timer runs.
 A delivery from a registered [peer start](#peer-starts) counts as automatic with its report time, like a confirmed local seat start.

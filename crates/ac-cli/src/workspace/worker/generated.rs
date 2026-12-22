@@ -17,8 +17,7 @@ pub fn cron_covers(gone: bool, tracked: bool, named: bool, recording: bool, late
     !gone && ((!tracked || named) || ((!recording && later) && fresh))
 }
 
-/// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
-/// is never owned by ac, and revocation removes only an entry ac previously added.
+/// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry is never owned by ac, and revocation removes only an entry ac previously added.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn trust_add(consented: bool, present: bool) -> bool {
@@ -31,8 +30,7 @@ pub fn trust_remove(consented: bool, owned: bool, unchanged: bool) -> bool {
     (!consented && owned) && unchanged
 }
 
-/// A waiting sortie or explicitly requested reported repair may be restarted only after an
-/// authorized newer message, once its old worker is gone. A registered next name is not retried.
+/// A waiting sortie or explicitly requested reported repair may be restarted only after an authorized newer message, once its old worker is gone. A registered next name is not retried.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn resume(eligible: bool, newer: bool, held: bool, registered: bool) -> bool {
@@ -97,8 +95,7 @@ pub fn retry_due(now: u64, deadline: u64) -> bool {
     deadline <= now
 }
 
-/// A ready task must also be released by its goal, have a usable route and be free of
-/// a take, hold, open predecessor question or automatic installation incident.
+/// A ready task must also be released by its goal, have a usable route and be free of a take, hold, open predecessor question or automatic installation incident.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool, routed: bool, incident: bool, goal_allows: bool) -> bool {
@@ -227,8 +224,7 @@ pub fn committed_delivery(delivered: bool, committed: bool) -> bool {
     delivered && committed
 }
 
-/// In the same generation, a repair can also end by rejection without a revision.
-/// A paused task can be cancelled without first returning to ready.
+/// In the same generation, a repair can also end by rejection without a revision. A paused task can be cancelled without first returning to ready.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn overtaken(phase: Phase, repair: bool, paused: bool, shipped: bool, before: u64, current: u64, same_generation: bool) -> bool {
@@ -464,16 +460,68 @@ pub fn observable(s: Standing, assigned: bool, same: bool) -> bool {
 }
 
 /// A repeated quota still covers its latest completion. A question cannot raise a new alert.
+/// Slot evidence that advanced within 20 minutes withholds the alert without closing it, and closes
+/// an alert already sent for this completion.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn observation(s: Standing, active: bool, quota: bool, old: bool) -> Idle {
-    if quota || ((s == Standing::Working) && active) {
+pub fn observation(s: Standing, active: bool, quota: bool, old: bool, quiet: bool, moved: bool, alerted: bool) -> Idle {
+    if (quota || ((s == Standing::Working) && active)) || (alerted && moved) {
         Idle::Closed
-    } else if (s == Standing::Stalled) && old {
+    } else if ((s == Standing::Stalled) && old) && quiet {
         Idle::Alert
     } else {
         Idle::Observed
     }
+}
+
+/// Where a live member's work stands from the evidence its machine can read in the slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Progress {
+    Running,
+    Unknown,
+    Candidate,
+    Recovered,
+}
+
+/// Unreadable evidence is unknown; evidence unchanged for 20 minutes makes a stall candidate,
+/// the same age the idle alert waits; progress after a candidate stays visible as recovered.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn progress(readable: bool, advanced: u64, now: u64, prev: Progress) -> Progress {
+    if !readable {
+        Progress::Unknown
+    } else if (advanced <= now) && (1200000 <= now.saturating_sub(advanced)) {
+        Progress::Candidate
+    } else if (prev == Progress::Candidate) || (prev == Progress::Recovered) {
+        Progress::Recovered
+    } else {
+        Progress::Running
+    }
+}
+
+/// A sample changes the record only when it is newer; a change dates progress at the sample.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sampled(stored: u64, advanced: u64, time: u64, changed: bool) -> Option<u64> {
+    if time <= stored {
+        None
+    } else {
+        Some(if changed {
+            time
+        } else {
+            advanced
+        })
+    }
+}
+
+/// The stall bound stops a turn only when all of its evidence stayed the same for the bound
+/// (30 minutes in the installed wake) and none of its own processes is alive besides the agent;
+/// silence alone never stops it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn turn_stop(advanced: u64, now: u64, bound: u64, alive: bool) -> bool {
+    (!alive && (advanced <= now)) && (bound <= now.saturating_sub(advanced))
 }
 
 /// Only the exact running assignment can attribute a terminal limit to this worker.
@@ -680,6 +728,28 @@ impl crate::test_lean::Case for Idle {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Progress {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Running" => Self::Running,
+            "Unknown" => Self::Unknown,
+            "Candidate" => Self::Candidate,
+            "Recovered" => Self::Recovered,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Running => serde_json::json!(["Running"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+            Self::Candidate => serde_json::json!(["Candidate"]),
+            Self::Recovered => serde_json::json!(["Recovered"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Act {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -746,7 +816,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "first_stage" => first_stage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "idle_time" => idle_time(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "observable" => observable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "observation" => observation(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "observation" => observation(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "progress" => progress(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "sampled" => sampled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "turn_stop" => turn_stop(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_episode" => limit_episode(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),

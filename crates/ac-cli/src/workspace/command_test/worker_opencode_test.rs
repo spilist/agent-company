@@ -145,7 +145,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     );
     // Only this pass reads the delayed idle sample. The same session has
     // resumed by the time the supervisor can act on it.
-    let finish = super::super::worker_helpers::age_take(&w, TASK);
+    let finish = super::super::worker_helpers::age_started(&w, Path::new(&files), TASK);
     let late = agent("idle", json!({"task":{"finished_at":finish}}));
     let (listener, base, readings) = Overlord::unreachable(vec![late.clone()]);
     readings.then(vec![agent("working", json!({"task":null}))]);
@@ -167,6 +167,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
             w.stop();
             w.start();
         },
+        Path::new(&files),
         agent("idle", json!({})),
         |w| pass_command(w).output().unwrap(),
     );

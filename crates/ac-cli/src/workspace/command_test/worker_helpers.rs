@@ -50,6 +50,24 @@ pub(crate) fn main_pending(w: &super::Workspace, task: &str) -> u64 {
         })
 }
 
+pub(crate) fn age_worker_start(files: &std::path::Path, at: u64) {
+    let worker = files.join("worker.json");
+    if worker.exists() {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(worker)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(at))
+            .unwrap();
+    }
+}
+
+pub(crate) fn age_started(w: &super::Workspace, files: &std::path::Path, task: &str) -> u64 {
+    let at = age_take(w, task);
+    age_worker_start(files, at);
+    at
+}
+
 pub(crate) fn age_take(w: &super::Workspace, task: &str) -> u64 {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     assert_eq!(
@@ -77,12 +95,14 @@ pub(crate) fn check_limits(
     stand: &Overlord,
     peer: Option<&str>,
     restart: impl Fn(&mut super::Workspace),
+    files: &std::path::Path,
     mut pane: Value,
     pass: impl Fn(&super::Workspace) -> std::process::Output,
 ) {
     use rusqlite::OptionalExtension;
     use serde_json::json;
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    age_worker_start(files, now.saturating_sub(1_400_000));
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let receipts = || {
         db.prepare(
@@ -164,6 +184,7 @@ pub(crate) fn check_limits(
     assert!(receipts().is_empty());
     step(w, pane.clone());
     let finish = age_take(w, id);
+    age_worker_start(files, finish);
     let idle = |at| {
         let mut sample = pane.clone();
         sample["task"] = json!({"finished_at":at});
