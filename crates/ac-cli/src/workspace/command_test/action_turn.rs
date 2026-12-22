@@ -1,200 +1,224 @@
 use super::*;
 
-fn check(w: &Workspace, mock: &MockDecisions, path: &std::path::Path, engine: &str, judged: bool) {
-    let before = mock.requests().len();
-    if judged {
-        mock.push(0.9);
-    }
-    let reply = stop(w, path, engine);
-    assert_eq!(reply["decision"], "block", "{reply}");
-    assert_eq!(mock.requests().len(), before + usize::from(judged));
+const ASK: &str = "Tailscale 접근 규칙에 한 줄을 추가해 주세요.";
+
+/// Rows as Claude Code 2.1.354 and Codex write them, cut to the fields the adapters read.
+struct Log<'a> {
+    w: &'a Workspace,
+    engine: &'a str,
+    rows: Vec<Value>,
 }
 
-#[test]
-fn action_cap_counts_one_human_request_through_retries_and_corrections() {
-    let (w, _, mock) = setup("claude");
-    let mut rows = vec![("assistant", "Enable setting A.")];
-    let transcript = |rows: &[(&str, &str)]| claude_transcript(&w, "turn.jsonl", rows);
-    let path = transcript(&rows);
-    for _ in 0..3 {
-        check(&w, &mock, &path, "claude", true);
+impl Log<'_> {
+    fn row(&mut self, mut row: Value) {
+        let last = self.rows.last().map(|row| row["uuid"].clone());
+        row["parentUuid"] = last.unwrap_or(Value::Null);
+        row["uuid"] = json!(format!("r{}", self.rows.len()));
+        row["isSidechain"] = json!(false);
+        row["timestamp"] = json!(LATER);
+        self.rows.push(row);
     }
-    check(&w, &mock, &path, "claude", false);
-    rows.push((
-        "assistant",
-        "To clarify, open the settings page and enable A.",
-    ));
-    check(&w, &mock, &transcript(&rows), "claude", false);
-    let tail = json!({"type":"assistant","uuid":"after","parentUuid":null,"message":{"content":"Enable A."}});
-    fs::write(&path, format!("{tail}\n")).unwrap();
-    check(&w, &mock, &path, "claude", false);
-    rows.extend([("user", "Now handle B."), ("assistant", "Register B.")]);
-    for _ in 0..3 {
-        check(&w, &mock, &transcript(&rows), "claude", true);
+    fn codex(&mut self, role: &str, part: &str, origin: Value, text: &str) {
+        self.row(json!({"type":"response_item","payload":{"type":"message","role":role,
+            "content":[{"type":part,"text":text}],
+            "internal_chat_message_metadata_passthrough":{"content_item_metadata":[{"provenance":origin}]}}}));
     }
-    check(&w, &mock, &path, "claude", false);
-    let reply = super::super::said(super::super::hook_for(
-        &w,
-        "Stop",
-        json!({"transcript_path":path,"stop_hook_active":true,"turn_id":"retry"}),
-        &w.directory.path().join("run"),
-        "claude",
-    ));
-    assert!(
-        reply.contains("block") && reply.contains("withdraw"),
-        "{reply}"
-    );
-    rows.extend([
-        ("user", "Correction. In the test project."),
-        ("assistant", "Register B."),
-    ]);
-    check(&w, &mock, &transcript(&rows), "claude", true);
-    rows.extend([
-        ("user", "Enable setting A."),
-        ("assistant", "Enable setting A."),
-    ]);
-    for _ in 0..3 {
-        check(&w, &mock, &transcript(&rows), "claude", true);
-    }
-}
-
-#[test]
-fn action_cap_keeps_request_through_tool_rows_unknown_origin_and_resets() {
-    let (w, _, mock) = setup("claude");
-    let path = w.directory.path().join("tools.jsonl");
-    let write = |rows: &[serde_json::Value]| {
-        fs::write(
-            &path,
-            rows.iter()
-                .map(|row| format!("{row}\n"))
-                .collect::<String>(),
-        )
-        .unwrap();
-    };
-    let mut rows = vec![
-        json!({"type":"user","uuid":"u0","parentUuid":null,"isSidechain":false,
-            "origin":{"kind":"human"},"promptSource":"typed",
-            "message":{"content":[{"type":"text","text":"Enable setting A."}]}}),
-        json!({"type":"assistant","uuid":"m1","parentUuid":"u0","isSidechain":false,
-            "message":{"content":[{"type":"text","text":"Enable setting A."}]}}),
-        json!({"type":"assistant","uuid":"m2","parentUuid":"m1","isSidechain":false,
-            "message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}),
-        json!({"type":"user","uuid":"m3","parentUuid":"m2","isSidechain":false,
-            "message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}),
-        json!({"type":"assistant","uuid":"m4","parentUuid":"m3","isSidechain":false,
-            "message":{"content":[{"type":"text","text":"Open settings and enable A."}]}}),
-    ];
-    write(&rows);
-    for _ in 0..3 {
-        check(&w, &mock, &path, "claude", true);
-    }
-    check(&w, &mock, &path, "claude", false);
-    rows.extend([
-        json!({"type":"user","uuid":"m5","parentUuid":"m4","isSidechain":false,
-            "promptSource":"typed","message":{"content":[{"type":"text","text":"Enable setting A."}]}}),
-        json!({"type":"assistant","uuid":"m6","parentUuid":"m5","isSidechain":false,
-            "message":{"content":[{"type":"text","text":"Enable setting A."}]}}),
-    ]);
-    write(&rows);
-    check(&w, &mock, &path, "claude", false);
-    let retract = "I withdraw the request. No commander action is needed.";
-    let replace = |text: &str| {
-        write(&[
-            rows[0].clone(),
-            json!({"type":"assistant","uuid":"retry","parentUuid":"u0","message":{"content":text}}),
-        ])
-    };
-    replace(&format!("Enable A. {retract}"));
-    check(&w, &mock, &path, "claude", false);
-    replace(retract);
-    assert!(stop(&w, &path, "claude").get("decision").is_none());
-    assert_eq!(mock.requests().len(), 3);
-    write(&rows);
-    mock.push(0.1);
-    assert!(stop(&w, &path, "claude").get("decision").is_none());
-    check(&w, &mock, &path, "claude", true);
-}
-
-#[test]
-fn action_cap_ignores_nonhuman_codex_rows_and_counts_repeated_human_text() {
-    let (w, _, mock) = setup("codex");
-    let path = w.directory.path().join("rollout.jsonl");
-    let mut f = fs::File::create(&path).unwrap();
-    let mut append = |origin: &str, id: &str| {
-        let user = json!({"type":"response_item","payload":{"type":"message","id":id,"role":"user",
-            "internal_chat_message_metadata_passthrough":{"content_item_metadata":[{"provenance":{"type":origin}}]},
-            "content":[{"type":"input_text","text":"Repeat"}]}});
-        let answer = json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Register B."}]}});
-        writeln!(f, "{user}\n{answer}").unwrap();
-    };
-    append("user", "first");
-    for _ in 0..3 {
-        check(&w, &mock, &path, "codex", true);
-    }
-    for origin in ["harness", "unverified"] {
-        append(origin, "generated");
-        check(&w, &mock, &path, "codex", false);
-    }
-    append("user", "second");
-    check(&w, &mock, &path, "codex", true);
-}
-
-#[test]
-fn reply_debt_cannot_hide_a_choice_and_a_new_card_reopens_judgment() {
-    let (w, thread, mock) = setup("claude");
-    super::super::say(&w, "commander", &thread, "followup");
-    assert!(!w.show()["owed_replies"].as_array().unwrap().is_empty());
-    let choice = "peer-b Codex를 opengateway로 바꿀까요?";
-    let path = claude_transcript(&w, "choice.jsonl", &[("assistant", choice)]);
-    for i in 0..5 {
-        if i < 3 {
-            mock.push(0.9);
+    fn person(&mut self, text: &str) {
+        if self.engine == "codex" {
+            return self.codex("user", "input_text", json!({"type":"user"}), text);
         }
-        let result = stop(&w, &path, "claude");
-        assert_eq!(result["decision"], "block", "{result}");
-        assert!(
-            result["reason"].as_str().unwrap().contains("workspace ask"),
-            "{result}"
+        self.row(
+            json!({"type":"user","origin":{"kind":"human"},"promptSource":"typed",
+            "message":{"role":"user","content":text}}),
         );
     }
-    assert_eq!(mock.requests().len(), 3);
-    super::super::say(&w, "worker-a", &thread, "answered");
-    question(
-        &w,
-        "switch",
-        &thread,
-        choice,
-        json!(["유지", "전환"]),
-        None,
-        None,
-    );
-    mock.push(0.1);
-    let result = stop(&w, &path, "claude");
-    assert!(result.get("decision").is_none(), "{result}");
-    assert_eq!(mock.requests().len(), 4);
+    fn says(&mut self, text: &str) {
+        if self.engine == "codex" {
+            return self.codex("assistant", "output_text", json!({"type":"model"}), text);
+        }
+        self.row(json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":""}]}}));
+        self.row(json!({"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":text}]}}));
+    }
+    fn feedback(&mut self, reason: &str) {
+        if self.engine == "codex" {
+            let text =
+                format!("<hook_prompt hook_run_id=\"stop:5:/hooks.json\">{reason}</hook_prompt>");
+            return self.codex(
+                "user",
+                "input_text",
+                json!({"type":"harness","hook":true}),
+                &text,
+            );
+        }
+        self.row(json!({"type":"user","message":{"role":"user","content":format!("Stop hook feedback:\n{reason}")},
+            "isMeta":true,"rowSource":"hook","hookText":true,"hookFeedback":{"event":"Stop","text_at":20}}));
+        self.row(
+            json!({"type":"attachment","attachment":{"type":"hook_blocking_error","hookName":"Stop",
+            "hookEvent":"Stop","blockingError":{"blockingError":reason}}}),
+        );
+        self.row(json!({"type":"system","subtype":"stop_hook_summary"}));
+    }
+    fn stop(&self) -> Value {
+        let path = self.w.directory.path().join("log.jsonl");
+        let text: String = self.rows.iter().map(|row| format!("{row}\n")).collect();
+        fs::write(&path, text).unwrap();
+        stop(self.w, &path, self.engine)
+    }
+    fn blocked(&mut self) {
+        let answer = self.stop();
+        assert_eq!(answer["decision"], "block", "{answer}");
+        self.feedback(answer["reason"].as_str().unwrap());
+    }
+}
+
+fn log<'a>(w: &'a Workspace, engine: &'a str) -> Log<'a> {
+    let mut log = Log {
+        w,
+        engine,
+        rows: vec![],
+    };
+    log.person("work");
+    log
 }
 
 #[test]
-fn simultaneous_stops_share_the_request_budget() {
+fn rewording_and_withdrawing_clear_the_block_in_both_clis() {
+    for engine in ["claude", "codex"] {
+        for (judged, answer) in [
+            (true, "규칙은 제가 직접 추가했습니다."),
+            (true, "앞의 요청은 취소합니다. 하실 일은 없습니다."),
+            (false, "규칙은 제가 직접 추가했습니다."),
+            (false, "I withdraw the request. Nothing is needed."),
+        ] {
+            let (w, _, mock) = setup(engine);
+            let mut log = log(&w, engine);
+            log.says(ASK);
+            let verdict = |p: f64| {
+                if judged {
+                    mock.push(p)
+                } else {
+                    mock.fail_next(1)
+                }
+            };
+            verdict(0.9);
+            log.blocked();
+            log.says("Grok Bot도 등록해 주세요.");
+            verdict(0.9);
+            log.blocked();
+            log.says(answer);
+            verdict(0.1);
+            let cleared = log.stop();
+            assert!(
+                cleared.get("decision").is_none(),
+                "{engine} {answer}: {cleared}"
+            );
+            let seen = mock.requests();
+            assert_eq!(seen.len(), 3);
+            let input = seen[2].body["input"].as_str().unwrap();
+            assert!(input.contains(answer) && !input.contains(ASK), "{input}");
+        }
+    }
+}
+
+#[test]
+fn a_repeated_or_unanswered_request_stays_blocked_and_is_judged_once() {
     let (w, _, mock) = setup("claude");
-    let path = claude_transcript(&w, "retry.jsonl", &[("assistant", "Register B.")]);
-    for _ in 0..3 {
-        mock.push(0.9);
+    let mut log = log(&w, "claude");
+    log.says(ASK);
+    mock.push(0.9);
+    log.blocked();
+    log.blocked();
+    for _ in 0..4 {
+        log.says(ASK);
+        log.blocked();
     }
-    let children: Vec<_> = (0..5)
-        .map(|_| {
-            super::super::hook_for(
-                &w,
-                "Stop",
-                json!({"transcript_path":path}),
-                &w.directory.path().join("run"),
-                "claude",
-            )
-        })
-        .collect();
-    for child in children {
-        let result: Value = serde_json::from_str(&super::super::said(child)).unwrap();
-        assert_eq!(result["decision"], "block", "{result}");
+    assert_eq!(mock.requests().len(), 1);
+}
+
+#[test]
+fn a_stop_sent_back_for_another_reason_keeps_the_unjudged_request() {
+    let (w, _, mock) = setup("claude");
+    let mut log = log(&w, "claude");
+    log.says(ASK);
+    log.feedback("AC hook: Reply check skipped. Controller timed out after 2 seconds.");
+    log.says("Understood.");
+    mock.push(0.9);
+    log.blocked();
+    assert!(
+        mock.requests()[0].body["input"]
+            .as_str()
+            .unwrap()
+            .contains(ASK)
+    );
+}
+
+#[test]
+fn off_never_blocks_and_older_text_is_not_sent_after_turning_on() {
+    let (w, thread, mock) = setup("claude");
+    let mut log = log(&w, "claude");
+    log.says(ASK);
+    fs::remove_file(w.directory.path().join(ac_cli::decisions::SWITCH)).unwrap();
+    let first = log.stop();
+    assert!(first.get("decision").is_none(), "{first}");
+    assert!(
+        first.to_string().contains("First line"),
+        "off still delivers messages: {first}"
+    );
+    assert_eq!(log.stop(), json!({}));
+    let unread = w.directory.path().join("not-a-transcript");
+    fs::create_dir(&unread).unwrap();
+    assert_eq!(
+        stop(&w, &unread, "claude"),
+        json!({}),
+        "off reads no transcript"
+    );
+    question(
+        &w,
+        "older",
+        &thread,
+        "Older board question text",
+        json!(["a", "b"]),
+        None,
+        None,
+    );
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    switch(&w, "on");
+    for old in ["2020-01-01T00:00:00Z", ""] {
+        log.rows[0]["timestamp"] = json!(old);
+        assert_eq!(
+            log.stop(),
+            json!({}),
+            "a turn begun while off is left alone"
+        );
     }
-    assert_eq!(mock.requests().len(), 3);
+    assert!(mock.requests().is_empty());
+    log.rows[0]["timestamp"] = json!(LATER);
+    mock.push(0.9);
+    log.blocked();
+    let seen = mock.requests();
+    let input = seen[0].body["input"].as_str().unwrap();
+    assert!(!input.contains("Older board question"), "{input}");
+    assert!(input.contains("unknown, not absent"), "{input}");
+}
+
+#[test]
+fn a_new_card_reopens_judgment_of_the_same_text() {
+    let (w, thread, mock) = setup("claude");
+    let mut log = log(&w, "claude");
+    log.says(ASK);
+    mock.push(0.9);
+    log.blocked();
+    question(
+        &w,
+        "card",
+        &thread,
+        ASK,
+        json!(["했다", "나중에"]),
+        Some(vec!["콘솔에서 한 줄 추가"]),
+        None,
+    );
+    mock.push(0.1);
+    let cleared = log.stop();
+    assert!(cleared.get("decision").is_none(), "{cleared}");
+    assert_eq!(mock.requests().len(), 2);
 }

@@ -279,12 +279,14 @@ This is the current operational review protocol; it does not claim GitHub branch
 `ac_cli::decisions` is the shared client for OpenAI Decisions API (`POST /v1/decisions`, model `gpt-6-luna`). Its interface is:
 
 - constants `SLUG = "ac"`, `DESTINATION = "decisions"`, `KEY_NAME = "OPENAI_API_KEY"`, `MODEL = "gpt-6-luna"`, `DEFAULT_ENDPOINT`, `INPUT_LIMIT = 32768`.
-- `pub fn evaluate(input: &serde_json::Value, questions: &[serde_json::Value]) -> Result<serde_json::Value>`: sends `{"model":"gpt-6-luna","input":input,"questions":questions}` and returns the OpenAI response JSON (`answers`, `usage`). `input` serializes to at most 32 KiB; 1 to 400 questions.
-- `pub fn predicate(input: &serde_json::Value, name: &str, instructions: &str) -> Result<f64>`: one predicate question; returns its probability 0..1 and fails on refusal/missing answer.
+- `pub fn evaluate(input: &serde_json::Value, oldest: &str, questions: &[serde_json::Value]) -> Result<serde_json::Value>`: sends `{"model":"gpt-6-luna","input":input,"questions":questions}` and returns the OpenAI response JSON (`answers`, `usage`). `input` serializes to at most 32 KiB; 1 to 400 questions.
+- `pub fn predicate(input: &serde_json::Value, oldest: &str, name: &str, instructions: &str) -> Result<f64>`: one predicate question; returns its probability 0..1 and fails on refusal/missing answer.
+
+Sending is off until the [switch file](../crates/ac-cli/src/decisions/Contract.md) is written, and `oldest` is the RFC 3339 time of the oldest text in `input`; text from before the switch is refused.
 
 The key is read at call time from the local vault (`HOME`): slug `ac`, destination `decisions`, setting `OPENAI_API_KEY`; it is never logged or returned. Every `evaluate` and `predicate` request crosses `guard_body` after encoding and immediately before the POST; `screen` checks the whole input before callers truncate it, `withheld` identifies a vault-boundary refusal, and the inventory guard refuses when any vault value cannot be checked. The endpoint is fixed at `https://api.openai.com/v1/decisions` in every build; only test harness code installs a loopback receiver, as the [adapter contract](../crates/ac-cli/src/decisions/Contract.md) states; requests time out after 1200 ms. Errors are constant labels, never request content or key.
 
-Official Decisions guide (2026-12-19): uncached input costs $0.10 per 1M tokens, output tokens are not charged, and prompt caching gives discounted input pricing. The 32 KiB cap bounds a typical judgment at about 8k tokens ($0.00082 uncached; the byte-wise upper bound is 32,768 tokens = $0.0033 if every byte were a token, and 32 KiB cannot exceed that); the main Stop hook calls one predicate per main turn and records the chosen threshold (0.25) and measured 20-case evaluation (10,329 input tokens, $0.001033 total) in `crates/ac-cli/src/workspace/fixtures/commander_action_cases.json`.
+Official Decisions guide (2026-12-19): uncached input costs $0.10 per 1M tokens, output tokens are not charged, and prompt caching gives discounted input pricing. The 32 KiB cap bounds a typical judgment at about 8k tokens ($0.00082 uncached; the byte-wise upper bound is 32,768 tokens = $0.0033 if every byte were a token, and 32 KiB cannot exceed that); while on, the main Stop hook calls at most one predicate per distinct main text and records the chosen threshold (0.25) and measured 20-case evaluation (10,329 input tokens, $0.001033 total) in `crates/ac-cli/src/workspace/fixtures/commander_action_cases.json`.
 
 ## Implementation language
 

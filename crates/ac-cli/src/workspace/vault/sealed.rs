@@ -272,9 +272,7 @@ pub(super) fn all_values_under_shared_lock(home: &Path) -> Result<Vec<String>> {
         let document = vault.read()?;
         let settings = super::settings(&document)?;
         for name in settings.keys() {
-            if let Some(value) = super::decode(&document, name)? {
-                values.push(value);
-            }
+            values.push(super::decode(&document, name)?.ok_or("Vault value is not readable")?);
         }
     }
     Ok(values)

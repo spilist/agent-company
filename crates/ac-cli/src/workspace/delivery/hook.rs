@@ -266,7 +266,7 @@ pub(super) fn stop_limit(session: &str, identity: &str) -> bool {
     count < 3
 }
 
-pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
+pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     let warning = |reason: &str| agent.hook_warning(hook, event, reason);
     if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
         return String::new();
@@ -301,9 +301,19 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
                 || error
                     .as_ref()
                     .is_some_and(|f| f.metadata().is_ok_and(|m| m.len() == 0)));
-        let (final_text, action_error) = if is_main && hook.moment == Moment::Stop {
-            match action::final_message(name, agent, hook) {
-                Ok(turn) => (turn.filter(|turn| !turn.text.trim().is_empty()), None),
+        let sending = (is_main && hook.moment == Moment::Stop)
+            .then(crate::decisions::sending_since)
+            .flatten();
+        let (final_text, action_error) = if let Some(since) = sending {
+            match action::final_message(agent, hook) {
+                Ok(turn) => (
+                    turn.filter(|turn| {
+                        let began = turn.began.as_deref().unwrap_or_default();
+                        !turn.text.trim().is_empty()
+                            && crate::decisions::written_after(began, since)
+                    }),
+                    None,
+                ),
                 Err(error) => (None, Some(error)),
             }
         } else {
@@ -312,14 +322,13 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
         let query =
             |route, payload| client::hook(endpoint, credential.as_ref(), route, payload, recover);
         let mut payload = json!({"session":hook.session,"peer_replies":true});
-        let retry = final_text
+        let rejected = final_text
             .as_ref()
-            .and_then(|turn| action::Retry::load(&hook.session, turn.request.as_deref()));
-        if let Some(board) = retry.as_ref().and_then(action::Retry::exhausted) {
-            payload["exhausted_board"] = json!(board);
-        }
+            .and_then(|turn| action::Rejected::load(&hook.session, &turn.text));
         if let Some(turn) = &final_text {
             payload["text"] = json!(turn.text);
+            payload["began"] = json!(turn.began);
+            payload["rejected_board"] = json!(rejected.as_ref().and_then(|r| r.board()));
         }
         let response = query("hook-replies", payload).and_then(|r| {
             if r["owed"].is_array() {
@@ -342,18 +351,44 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
             Err(_) => return Some(String::new()),
         };
         let owed = response["owed"].as_array()?;
-        if hook.moment == Moment::Stop && response["commander_action"]["required"] == true {
-            if let Some(retry) = retry {
-                retry.blocked(&response["commander_action"]);
+        let act = action::block_reason(&response);
+        if let (Some(rejected), true) = (rejected, act.is_some()) {
+            rejected.record(&response["commander_action"]);
+        }
+        let skipped = action_error
+            .as_deref()
+            .or(response["commander_action"]["error"].as_str())
+            .map(|error| format!("Commander action check skipped. {error}"));
+        // The block carries what this Stop would otherwise have delivered.
+        let block = |reason: String, notice: Option<String>| {
+            let waiting = if agent.limit().is_some() {
+                match query("hook-claims", json!({"session":hook.session})) {
+                    Ok(answer) => answer["text"].as_str().map(str::to_owned),
+                    Err(error) => Some(format!("Workspace input check failed. {error}")),
+                }
+            } else {
+                None
+            };
+            let reason = [Some(reason), notice]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
+            let reason = reason.join("\n\n");
+            let mut output = json!({"decision":"block"});
+            match waiting {
+                // A hook text over the limit reaches the model only as a preview.
+                Some(text)
+                    if (reason.len() + text.len()) as u64 + 2 > agent.limit().unwrap_or(0) =>
+                {
+                    output["hookSpecificOutput"] =
+                        json!({"hookEventName":"Stop","additionalContext":text});
+                    output["reason"] = json!(reason);
+                }
+                Some(text) => output["reason"] = json!(format!("{reason}\n\n{text}")),
+                None => output["reason"] = json!(reason),
             }
-            return action::action_block(agent, hook, &response);
-        }
-        if response["commander_action"]["required"] == false
-            && response["commander_action"]["error"].is_null()
-            && let Some(retry) = retry
-        {
-            retry.clear();
-        }
+            format!("{output}\n")
+        };
         let routes_work = owed.iter().all(|item| {
             let Some(thread) = item["thread"].as_str() else {
                 return false;
@@ -367,9 +402,11 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
             })
         });
         if !routes_work {
-            return Some(warning(
-                "Workspace reply gate disabled: a reply route is missing, ambiguous, or points elsewhere.",
-            ));
+            let gap = "Workspace reply gate disabled: a reply route is missing, ambiguous, or points elsewhere.";
+            return Some(match act {
+                Some(reason) => block(reason, Some(gap.into())),
+                None => warning(gap),
+            });
         }
         let lines = || {
             owed
@@ -405,29 +442,26 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
         };
         if hook.moment == Moment::Stop {
             let identity = identity()?;
-            if owed.is_empty() {
-                let _ = stop_limit(&hook.session, &identity);
-                if let Some(error) = &action_error {
-                    return Some(agent.render(
-                        hook.moment,
-                        Some(&format!("Commander action check skipped. {error}")),
-                        None,
-                    ));
+            let remind = stop_limit(&hook.session, &identity) && !owed.is_empty();
+            let reminder = remind.then(|| {
+                format!(
+                    "Reply on the workspace page before ending the turn:\n{}\n{OVERDUE_REPLY_FORM}",
+                    lines()
+                )
+            });
+            let spent = (!remind && !owed.is_empty())
+                .then_some("Workspace replies remain on the dashboard; Stop limit reached.");
+            match (act, reminder, spent) {
+                (Some(reason), reminder, spent) => {
+                    return Some(block(reason, reminder.or(spent.map(str::to_owned))));
                 }
-                if let Some(block) = action::action_block(agent, hook, &response) {
-                    return Some(block);
+                (None, Some(reason), _) => {
+                    return Some(format!("{}\n", json!({"decision":"block","reason":reason})));
                 }
-            } else if !stop_limit(&hook.session, &identity) {
-                return Some(agent.render(
-                    hook.moment,
-                    Some("Workspace replies remain on the dashboard; Stop limit reached."),
-                    None,
-                ));
-            } else {
-                return Some(format!(
-                    "{}\n",
-                    json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}\n{OVERDUE_REPLY_FORM}", lines())})
-                ));
+                (None, None, Some(spent)) => {
+                    return Some(agent.render(hook.moment, Some(spent), None));
+                }
+                (None, None, None) => {}
             }
         }
         if hook.moment == Moment::PreTool {
@@ -461,7 +495,9 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
             return Some(String::new());
         }
         if !generated::hooked(true, agent.limit().is_some()) {
-            return Some(String::new());
+            return Some(skipped.map_or_else(String::new, |note| {
+                agent.render(hook.moment, Some(&note), None)
+            }));
         }
         let answer = match query("hook-claims", json!({"session":hook.session})) {
             Ok(r) => r,
@@ -469,9 +505,11 @@ pub fn ask(name: &str, agent: &dyn Agent, hook: &Hook, event: &Value) -> String 
                 return Some(warning(&format!("Workspace input check failed. {reason}")));
             }
         };
-        Some(answer["text"].as_str().map_or_else(String::new, |text| {
-            agent.render(hook.moment, None, Some(text))
-        }))
+        let text = answer["text"].as_str();
+        if text.is_none() && skipped.is_none() {
+            return Some(String::new());
+        }
+        Some(agent.render(hook.moment, skipped.as_deref(), text))
     };
     run().unwrap_or_else(|| {
         if marker_path().is_some_and(|path| path.exists()) {

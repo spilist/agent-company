@@ -11,10 +11,16 @@ use std::{
 mod mock;
 use mock::MockDecisions;
 
+const LATER: &str = "9999-01-01T00:00:00.000Z";
+
+fn switch(w: &Workspace, word: &str) {
+    fs::write(w.directory.path().join(ac_cli::decisions::SWITCH), word).unwrap();
+}
+
 fn claude_transcript(w: &Workspace, name: &str, messages: &[(&str, &str)]) -> PathBuf {
     let path = w.directory.path().join(name);
     let mut lines = vec![json!({
-        "type":"user","uuid":"u0","parentUuid":null,"isSidechain":false,
+        "type":"user","uuid":"u0","parentUuid":null,"isSidechain":false,"timestamp":LATER,
         "origin":{"kind":"human"},"promptSource":"typed",
         "message":{"content":[{"type":"text","text":"work"}]}
     })];
@@ -23,13 +29,13 @@ fn claude_transcript(w: &Workspace, name: &str, messages: &[(&str, &str)]) -> Pa
         let id = format!("m{index}");
         if *role == "user" {
             lines.push(json!({
-                "type":"user","uuid":id,"parentUuid":parent,"isSidechain":false,
+                "type":"user","uuid":id,"parentUuid":parent,"isSidechain":false,"timestamp":LATER,
                 "origin":{"kind":"human"},"promptSource":"typed",
                 "message":{"content":[{"type":"text","text":text}]}
             }));
         } else {
             lines.push(json!({
-                "type":"assistant","uuid":id,"parentUuid":parent,"isSidechain":false,
+                "type":"assistant","uuid":id,"parentUuid":parent,"isSidechain":false,"timestamp":LATER,
                 "message":{"content":[{"type":"text","text":text}]}
             }));
         }
@@ -122,6 +128,7 @@ fn setup(engine: &str) -> (Workspace, String, MockDecisions) {
         json!({"operation":"comment","thread":thread,"body":"Handled for the fixture."}),
     );
     import_vault(&w, "decisions", "OPENAI_API_KEY=test-secret-key\n");
+    switch(&w, "on");
     let mock = MockDecisions::start();
     fs::write(w.directory.path().join("decisions-url"), &mock.url).unwrap();
     w.stop();
@@ -264,8 +271,6 @@ fn decision_threshold_and_choice_rule_work() {
         "choice.jsonl",
         &[("assistant", "peer-b Codex를 opengateway로 바꿀까요?")],
     );
-    mock.push(0.25);
-    assert_eq!(stop(&w, &transcript, "claude")["decision"], "block");
     mock.push(0.24);
     let low = stop(&w, &transcript, "claude");
     assert!(
@@ -273,6 +278,8 @@ fn decision_threshold_and_choice_rule_work() {
         "{low} reqs={:?}",
         mock.requests().len()
     );
+    mock.push(0.25);
+    assert_eq!(stop(&w, &transcript, "claude")["decision"], "block");
     let one = question(
         &w,
         "one",
@@ -391,15 +398,17 @@ fn uncovered_action_stays_blocked_but_transcript_errors_warn() {
         "count.jsonl",
         &[("assistant", "Tailscale 접근 규칙에 한 줄을 추가해 주세요.")],
     );
-    for _ in 0..3 {
-        mock.push(0.9);
-        assert_eq!(stop(&w, &count, "claude")["decision"], "block");
-    }
+    mock.push(0.9);
+    assert_eq!(stop(&w, &count, "claude")["decision"], "block");
     mock.push(0.9);
     let retry = stop(&w, &count, "claude");
     assert_eq!(retry["decision"], "block", "{retry}");
     assert!(retry["reason"].as_str().unwrap().contains("Tailscale"));
-    assert_eq!(mock.requests().len(), 3);
+    assert_eq!(
+        mock.requests().len(),
+        1,
+        "the same text is not judged again"
+    );
     let dir = w.directory.path().join("not-a-transcript");
     fs::create_dir(&dir).unwrap();
     let error = stop(&w, &dir, "claude");
@@ -420,8 +429,8 @@ fn codex_rollout_is_located_and_checked_with_the_same_rule() {
     let rollout = codex_home.join("rollout.jsonl");
     let records = [
         json!({"type":"session_meta","payload":{"id":"thread-worker-a"}}),
-        json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"work"}]}}),
-        json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Grok Bot을 등록해 주세요."}]}}),
+        json!({"type":"response_item","timestamp":LATER,"payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"work"}]}}),
+        json!({"type":"response_item","timestamp":LATER,"payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Grok Bot을 등록해 주세요."}]}}),
     ];
     fs::write(
         &rollout,
@@ -468,6 +477,9 @@ mod secret_recovery;
 
 #[path = "action_turn.rs"]
 mod action_turn;
+
+#[path = "action_together.rs"]
+mod together;
 
 #[path = "commander_action_coverage.rs"]
 mod coverage;

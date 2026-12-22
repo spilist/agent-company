@@ -440,3 +440,37 @@ fn reveal_refuses_non_open_states_and_missing_secret_while_leak_scan_covers_ever
     let shown = w.show();
     assert!(!serde_json::to_string(&shown).unwrap().contains(value));
 }
+
+#[test]
+fn a_short_or_ordinary_referenced_value_does_not_stop_unrelated_comments() {
+    let w = Workspace::new();
+    w.open();
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("manage", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work","manage"],"source":source,"reason":"fixture"}));
+    vault_import(&w, "PIN=7\nWORD=production\nTOKEN=fixture9value\n");
+    let thread = "ws-request-task";
+    for name in ["PIN", "WORD", "TOKEN"] {
+        w.apply(
+            &format!("ask-{name}"),
+            "worker-a",
+            json!({
+                "operation":"question","thread":thread,"basis":super::basis(&w, thread),
+                "body":"Open the console","options":["했다","나중에"],"respondent":"commander",
+                "affects":[],"alongside":true,"steps":["Open console"],
+                "secret":{"slug":"ac","destination":"preview","name":name}
+            }),
+        );
+    }
+    for (index, actor) in ["commander", "worker-a"].iter().enumerate() {
+        let say = |key: &str, body: &str| {
+            let command = json!({"operation":"comment","thread":thread,"body":body});
+            w.command(&format!("{key}-{index}"), actor, command)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        assert!(say("plain", "At 17:07 production had 7 errors."), "{actor}");
+        assert!(!say("leak", "it is fixture9value"), "{actor}");
+    }
+}

@@ -112,31 +112,49 @@ impl Agent for Codex {
     }
 
     fn turns(&self, records: &[Value]) -> (Vec<Turn>, Option<&'static str>) {
-        let turn = |record: &Value| {
-            let (kind, role, origin, content) = message(record).ok()??;
+        let mut turns = Vec::new();
+        let mut feedback = String::new();
+        for record in records {
+            if let Some(said) = stop_feedback(record) {
+                feedback.push_str(said);
+                continue;
+            }
+            let Ok(Some((kind, role, origin, content))) = message(record) else {
+                continue;
+            };
             let part = if role == "assistant" {
                 "output_text"
             } else {
                 "input_text"
             };
             let text = super::text(&content, part);
-            let shown =
-                kind == "message" && !text.is_empty() && !matches!(origin, "harness" | "mixed");
-            let request = (origin == "user").then(|| {
-                record["payload"]["id"]
-                    .as_str()
-                    .or_else(|| record["timestamp"].as_str())
-                    .unwrap_or_default()
-                    .to_owned()
-            });
-            shown.then_some(Turn {
+            if kind != "message" || text.is_empty() || matches!(origin, "harness" | "mixed") {
+                continue;
+            }
+            let mut said = std::mem::take(&mut feedback);
+            if origin != "assistant" {
+                said.clear();
+            }
+            turns.push(Turn {
                 origin,
                 text,
-                request,
-            })
-        };
-        (records.iter().filter_map(turn).collect(), None)
+                at: record["timestamp"].as_str().map(str::to_owned),
+                feedback: said,
+            });
+        }
+        (turns, None)
     }
+}
+
+/// The message Codex writes for itself when a Stop hook blocks.
+fn stop_feedback(record: &Value) -> Option<&str> {
+    let payload = &record["payload"];
+    let text = payload["content"][0]["text"].as_str()?;
+    (record["type"] == "response_item"
+        && payload["role"] == "user"
+        && origin(payload) == "harness"
+        && text.starts_with("<hook_prompt hook_run_id=\"stop:"))
+    .then_some(text)
 }
 
 pub fn codex_state(vars: &Vars) -> Result<Connection> {

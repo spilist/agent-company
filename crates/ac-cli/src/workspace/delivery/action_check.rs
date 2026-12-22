@@ -231,7 +231,7 @@ fn matches_view(text: &str, view: &QuestionView) -> bool {
         && strong_overlap(text, &core)
 }
 
-pub(super) fn relevance_order(open: &[QuestionView], text: &str) -> Vec<usize> {
+pub(super) fn relevance_order(open: &[&QuestionView], text: &str) -> Vec<usize> {
     let found = segments(text);
     let text_tokens = tokens(text);
     let mut ranked: Vec<(usize, usize)> = open

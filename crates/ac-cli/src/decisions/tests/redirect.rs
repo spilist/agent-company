@@ -26,7 +26,7 @@ fn a_redirect_is_refused_and_the_request_goes_nowhere_else() {
         );
         stream.write_all(reply.as_bytes()).unwrap();
     });
-    let error = predicate_at(&home, &url, &json!({"x":1}), "p", "judge").unwrap_err();
+    let error = predicate_at(&home, &url, &json!({"x":1}), NEW, "p", "judge").unwrap_err();
     assert_error_safe(error.as_ref());
     server.join().unwrap();
     thread::sleep(Duration::from_millis(200));

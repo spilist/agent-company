@@ -1,3 +1,11 @@
+Sending is off unless `~/.config/agent-company/decisions-send` is a regular file holding the word `on`.
+A key in the vault does not turn it on, and no installation or setup command writes the file.
+The Stop hook, the controller and the adapter each read it, so while it is off the hook opens no transcript, the action check does not run and nothing is blocked.
+Turn it on with `echo on > ~/.config/agent-company/decisions-send` and off by removing the file.
+The file's change time is when sending began. Callers pass the time of the oldest text in a request, and the adapter refuses text that is not newer or has no readable time.
+A main turn is dated by its prompt, so a turn begun while off is not checked. An older board question is left out of the request and reported to the judge as unknown coverage.
+Rewriting the file moves the start later, never earlier.
+
 `ac_cli::decisions` is the only outbound Decisions HTTP adapter, and the commander permits raw text behind its boundary under [Who decides](<../../../../docs/Landing.md#who-decides>). Every `evaluate` and
 `predicate` request crosses `guard_body` after encoding and immediately before the POST.
 Callers must not construct another Decisions HTTP client.
@@ -22,11 +30,18 @@ regression test gives the shipped debug binary both test settings and a recordin
 loopback, and observes one `CONNECT api.openai.com:443` and no request at the named receiver.
 
 The guard reads the API credential and a complete inventory of every nonempty value in every
-local vault scope under one shared vault lock. It refuses the request when any value occurs in
-a JSON string, another part of the decoded body, or the exact encoded body. It does not replace
-the value with a marker or truncate the request: changing judge inputs can change the answer.
-Refusal returns a value-free `Withheld` error before any connection is opened. The credential
-still appears only in the authorization header, never in the JSON body or an error.
+local vault scope under one shared vault lock. [The recogniser](recognize.rs) compares each value
+with the decoded strings and the encoded body, and the request is refused on any match. It does
+not replace the value with a marker or cut the request: a missed form would still leak, and
+changing judge inputs can change the answer. Refusal returns a value-free `Withheld` error before
+any connection is opened. The credential still appears only in the authorization header.
+
+Both sides are compared without letter case, spacing or punctuation, after up to four rounds of
+percent and backslash decoding. These forms are refused, each with a test at the POST boundary:
+base64 in either alphabet at any offset, URL encoding, JSON escapes, another letter case, a value
+split over lines or messages in pieces of at least four letters or digits, and one line of a
+multi-line value. Hexadecimal and any run of twelve letters or digits from a value are refused too.
+Text over 512 KiB is refused because it cannot be checked within the hook's time.
 
 Vault writes add a private scope marker beside each ciphertext. The inventory requires a one-to-
 one match between ciphertext files and valid markers. If a legacy ciphertext lacks a marker, a
@@ -65,8 +80,12 @@ tracked separately from board projection: when only the tail of the turn is sent
 probability about that tail does not waive a locally uncovered directed segment in the omitted
 prefix.
 
-Known limits, stated so nobody assumes more: the guard matches a vault value as it is written,
-inside decoded strings and the encoded body. It does not match a value that the turn re-encoded
-(base64, hex, percent-encoding), reversed or split, nor a fragment of a value that the text
-itself already contained in pieces. A very short vault value (such as `1`) matches most text and
-makes the judge unavailable, so the local decision applies.
+These forms are not recognised, so nobody assumes more: a value that was encrypted, hashed,
+compressed, reversed, spelled out in words or shown in an image; other encodings such as base32,
+ROT13 or HTML character references; base64 applied twice, or applied to an already escaped value;
+base64 of a value under five bytes; a part of a value shorter than twelve letters or digits that
+is not a whole line; a line with fewer than four; a value of fewer than eight split by other
+words, or a longer one cut into pieces under four; and a changed form of a value made only of
+punctuation. A secret that is not in this machine's vault is unknown to the guard.
+A very short vault value (such as `1`) matches most text and makes the judge unavailable, so the
+local decision applies.

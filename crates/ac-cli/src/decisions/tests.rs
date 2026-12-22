@@ -18,8 +18,11 @@ const A: &str = "fixture-vault-key-a";
 const B: &str = "fixture-vault-key-b";
 const DECOY: &str = "fixture-env-decoy";
 const PRIVATE: &str = "fixture-private-console-note-7691";
+const NEW: &str = "9999-01-01T00:00:00Z";
 mod body_cap;
+mod forms;
 mod redirect;
+mod switch;
 
 #[derive(Clone)]
 enum Reply {
@@ -191,6 +194,12 @@ fn assert_error_safe(error: &(dyn std::error::Error + 'static)) {
 fn question() -> Value {
     json!({"type":"predicate","name":"p","instructions":"judge fixture"})
 }
+fn judge(home: &Path, url: &str, input: &Value) -> Result<f64> {
+    predicate_at(home, url, input, NEW, "p", "judge")
+}
+fn turn(home: &Path, word: &str) {
+    std::fs::write(home.join(SWITCH), word).unwrap();
+}
 fn with_vault(key: &str) -> (tempfile::TempDir, PathBuf) {
     let home = tempfile::tempdir().unwrap();
     vault_mod::import_for_test(
@@ -207,6 +216,7 @@ fn with_vault(key: &str) -> (tempfile::TempDir, PathBuf) {
         format!("NOTE={PRIVATE}\n").as_bytes(),
     )
     .unwrap();
+    turn(home.path(), "on");
     let path = home.path().to_path_buf();
     (home, path)
 }
@@ -216,7 +226,7 @@ fn vault_boundary_withholds_every_value_before_http_and_missing_marker_fails_clo
     let (_home, home) = with_vault(A);
     let mock = Mock::start();
     let input = json!({"text": format!("prefix {PRIVATE} suffix")});
-    let error = predicate_at(&home, &mock.url, &input, "p", "judge").unwrap_err();
+    let error = predicate_at(&home, &mock.url, &input, NEW, "p", "judge").unwrap_err();
     assert!(withheld(error.as_ref()));
     assert!(
         mock.seen().is_empty(),
@@ -239,7 +249,8 @@ fn vault_boundary_withholds_every_value_before_http_and_missing_marker_fails_clo
         })
         .unwrap();
     std::fs::remove_file(marker).unwrap();
-    let error = predicate_at(&home, &mock.url, &json!({"text":"safe"}), "p", "judge").unwrap_err();
+    let error =
+        predicate_at(&home, &mock.url, &json!({"text":"safe"}), NEW, "p", "judge").unwrap_err();
     assert!(withheld(error.as_ref()));
     assert!(
         mock.seen().is_empty(),
@@ -261,7 +272,7 @@ fn mock_endpoint_fixes_success_errors_timeout_refusal_and_shapes() {
         json!({"type":"predicate","name":"p","instructions":"judge fixture"}),
         json!({"type":"choice","name":"pick","options":["a","b"]}),
     ];
-    let got = evaluate_at(&home, &mock.url, &json!({"text":"hello"}), &questions).unwrap();
+    let got = evaluate_at(&home, &mock.url, &json!({"text":"hello"}), NEW, &questions).unwrap();
     assert_eq!(got, response);
     assert_no_key(&format!("{got:?}"));
     let seen = mock.seen();
@@ -271,27 +282,27 @@ fn mock_endpoint_fixes_success_errors_timeout_refusal_and_shapes() {
     assert_eq!(seen[0].body["questions"], json!(questions));
     for probability in [0.0, 0.75, 1.0] {
         mock.push(Reply::Json(ok_body(probability)));
-        let got = predicate_at(&home, &mock.url, &json!({"x":1}), "p", "judge").unwrap();
+        let got = predicate_at(&home, &mock.url, &json!({"x":1}), NEW, "p", "judge").unwrap();
         assert_eq!(got, probability);
     }
     mock.push(Reply::Status(500, "{}".to_owned()));
-    let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &[question()]).unwrap_err();
+    let error = evaluate_at(&home, &mock.url, &json!({"x":1}), NEW, &[question()]).unwrap_err();
     assert_eq!(error.to_string(), "Decisions API returned HTTP 500");
     assert_error_safe(error.as_ref());
     mock.push(Reply::Raw("not json".to_owned()));
-    let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &[question()]).unwrap_err();
+    let error = evaluate_at(&home, &mock.url, &json!({"x":1}), NEW, &[question()]).unwrap_err();
     assert_eq!(error.to_string(), "Decisions API returned invalid JSON");
     assert_error_safe(error.as_ref());
     mock.push(Reply::Delay(Duration::from_millis(1350)));
     let start = Instant::now();
-    let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &[question()]).unwrap_err();
+    let error = evaluate_at(&home, &mock.url, &json!({"x":1}), NEW, &[question()]).unwrap_err();
     assert!(error.to_string().contains("timed out"));
     assert!(start.elapsed() >= Duration::from_millis(1100));
     assert_error_safe(error.as_ref());
     mock.push(Reply::Json(
         json!({"answers":[{"type":"refusal","name":"p"}]}).to_string(),
     ));
-    let error = predicate_at(&home, &mock.url, &json!({"x":1}), "p", "judge").unwrap_err();
+    let error = predicate_at(&home, &mock.url, &json!({"x":1}), NEW, "p", "judge").unwrap_err();
     assert!(error.to_string().contains("refused"));
     assert_error_safe(error.as_ref());
     let shape_cases = [
@@ -319,7 +330,7 @@ fn mock_endpoint_fixes_success_errors_timeout_refusal_and_shapes() {
     ];
     for (body, expected) in shape_cases {
         mock.push(Reply::Json(body.to_string()));
-        let error = predicate_at(&home, &mock.url, &json!({"x":1}), "p", "judge").unwrap_err();
+        let error = predicate_at(&home, &mock.url, &json!({"x":1}), NEW, "p", "judge").unwrap_err();
         assert!(error.to_string().contains(expected));
         assert_error_safe(error.as_ref());
     }
@@ -439,7 +450,7 @@ fn child_public_wrapper_probe() {
     );
     let input = json!({"probe":true});
     let question = question();
-    assert!(evaluate(&input, std::slice::from_ref(&question)).is_ok());
+    assert!(evaluate(&input, NEW, std::slice::from_ref(&question)).is_ok());
     vault_mod::import_for_test(
         &home,
         SLUG,
@@ -447,18 +458,18 @@ fn child_public_wrapper_probe() {
         format!("OPENAI_API_KEY={B}\n").as_bytes(),
     )
     .unwrap();
-    assert!(evaluate(&input, std::slice::from_ref(&question)).is_ok());
+    assert!(evaluate(&input, NEW, std::slice::from_ref(&question)).is_ok());
     vault_mod::import_for_test(&home, SLUG, DESTINATION, b"OTHER=value\n").unwrap();
-    let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
+    let error = evaluate(&input, NEW, std::slice::from_ref(&question)).unwrap_err();
     assert!(withheld(error.as_ref()));
     assert_error_safe(error.as_ref());
     vault_mod::import_for_test(&home, SLUG, DESTINATION, b"OPENAI_API_KEY=\n").unwrap();
-    let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
+    let error = evaluate(&input, NEW, std::slice::from_ref(&question)).unwrap_err();
     assert!(withheld(error.as_ref()));
     assert_error_safe(error.as_ref());
     std::fs::remove_dir_all(home.join(".config/agent-company/vault")).unwrap();
     std::fs::remove_dir_all(home.join(".local/share/ac-vault")).unwrap();
-    let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
+    let error = evaluate(&input, NEW, std::slice::from_ref(&question)).unwrap_err();
     assert!(withheld(error.as_ref()));
     assert_error_safe(error.as_ref());
 }

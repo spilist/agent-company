@@ -234,8 +234,12 @@ Muse Code 1.4 documents a [Stop hook](https://meta-models.github.io/muse-code-sd
 
 On 2026-12-10 an isolated overlord, tmux socket and workspace store ran Codex as main with its hooks untrusted. The commander message was manually marked acknowledged in the isolated store to isolate the reminder path. With a human draft in the Codex composer, overlord refused the guarded reminder and the draft remained. After the draft was cleared, Codex received the reminder, read the workspace, and used `ac workspace reply` to record `SECOND_ISOLATED_REPLY_OK`; the authenticated workspace view then showed the reply and no owed replies. The controller used fixture web assets, so this observed the page conversation API rather than browser rendering.
 
-## Commander action retries
+## Commander action check
 
-An uncovered action or choice blocks Stop even when reply reminders have reached their limit. With writable runtime state, three consecutive blocks for one human request and the same open commander questions suspend further external judgments. The hook locks the session counter across the check. A rewrite or a missing human row retains that budget. A new human event or a change to the full open questions allows a fresh check. An unavailable counter can cause additional calls but cannot turn a required action into a warning.
+The check runs only while [Decisions sending](../../decisions/Contract.md) is on. It is off after installation, and then no Stop is blocked for a commander action.
 
-Open the decision with the exact steps or alternatives. If the earlier instruction was a mistake, after exhaustion the hook gives a withdrawal sentence. Only that whole response retracts the instruction. Appending it to a request still blocks. A cleared check resets the counter. See the [retry diagnosis](<../../../../../docs/design/reviews/Commander Action Coverage.md>).
+An uncovered action or choice blocks Stop even when reply reminders have reached their limit. The same answer carries the owed replies and the waiting messages. If they do not fit within the hook text limit together, the waiting messages travel as Stop context.
+
+After a block, only text written after it is judged, so a corrected or withdrawn request clears. Both CLIs record the hook's answer in the transcript, and the check recognises its own answer there. A Stop sent back for another reason keeps the earlier text, which may not have been judged. If nothing new was written, the rejected text stands.
+The hook remembers a digest of the text the judge rejected and of the open questions. The same text against the same questions stays blocked without another request. Main can still end by answering without the request and without opening a decision; the earlier sentence then stays only in the terminal.
+See the [diagnosis](<../../../../../docs/design/reviews/Commander Action Coverage.md>).

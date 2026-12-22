@@ -1,0 +1,184 @@
+//! Finds vault values in outbound text, including changed forms. The contract names what it misses.
+use base64::{Engine, engine::general_purpose::STANDARD};
+use std::collections::HashSet;
+
+const DECODE_ROUNDS: usize = 4;
+const PIECE: usize = 4;
+const FRAGMENT: usize = 12;
+
+struct Needles {
+    exact: Vec<String>,
+    plain: Vec<Vec<char>>,
+}
+
+pub(super) fn found(text: &str, secrets: &[String]) -> bool {
+    let views = decoded(text);
+    let plain: Vec<Vec<char>> = views.iter().map(|view| normal(view)).collect();
+    let folded: Vec<String> = views.iter().map(|view| view.to_lowercase()).collect();
+    let needles: Vec<Needles> = secrets
+        .iter()
+        .filter(|secret| !secret.is_empty())
+        .map(|secret| needles(secret))
+        .collect();
+    let mut wanted: HashSet<&[char]> = HashSet::new();
+    for needle in needles.iter().flat_map(|needles| &needles.plain) {
+        for size in sizes(needle.len()) {
+            wanted.extend(needle.windows(size));
+        }
+    }
+    plain.iter().zip(&folded).any(|(plain, folded)| {
+        let mut seen = HashSet::new();
+        let lengths: HashSet<usize> = wanted.iter().map(|gram| gram.len()).collect();
+        for size in lengths {
+            seen.extend(plain.windows(size).filter(|gram| wanted.contains(gram)));
+        }
+        needles.iter().any(|needles| {
+            needles.exact.iter().any(|value| folded.contains(value))
+                || needles.plain.iter().any(|needle| present(needle, &seen))
+        })
+    })
+}
+
+fn sizes(length: usize) -> Vec<usize> {
+    if length < 2 * PIECE {
+        return vec![length];
+    }
+    (PIECE..2 * PIECE).chain([FRAGMENT.min(length)]).collect()
+}
+
+/// The whole value, a long run of it, or all of it in pieces found anywhere in the text.
+fn present(needle: &[char], seen: &HashSet<&[char]>) -> bool {
+    if needle.len() < 2 * PIECE {
+        return seen.contains(needle);
+    }
+    if needle
+        .windows(FRAGMENT.min(needle.len()))
+        .any(|run| seen.contains(run))
+    {
+        return true;
+    }
+    let mut reached = vec![false; needle.len() + 1];
+    reached[0] = true;
+    for end in PIECE..=needle.len() {
+        reached[end] = (PIECE..2 * PIECE)
+            .filter(|size| *size <= end)
+            .any(|size| reached[end - size] && seen.contains(&needle[end - size..end]));
+    }
+    reached[needle.len()]
+}
+
+fn needles(secret: &str) -> Needles {
+    let mut exact = vec![secret.to_lowercase()];
+    let mut plain = Vec::new();
+    for view in decoded(secret) {
+        let lines: Vec<&str> = view
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        for part in std::iter::once(view.as_str()).chain(lines) {
+            for form in [part.to_owned(), hex(part.as_bytes())]
+                .into_iter()
+                .chain(base64_cores(part.as_bytes()))
+            {
+                let form = normal(&form);
+                if form.len() >= PIECE {
+                    plain.push(form);
+                }
+            }
+        }
+        exact.push(view.to_lowercase());
+    }
+    exact.retain(|value| !value.is_empty());
+    Needles { exact, plain }
+}
+
+fn normal(text: &str) -> Vec<char> {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The characters that stay the same whatever surrounds the value, for each of the three offsets.
+fn base64_cores(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
+    (0..3).filter_map(|skip| {
+        let rest = bytes.get(skip..)?;
+        Some(STANDARD.encode(&rest[..rest.len() / 3 * 3]))
+    })
+}
+
+/// The text itself and what each round of percent and backslash decoding makes of it.
+fn decoded(text: &str) -> Vec<String> {
+    let mut views = vec![text.to_owned()];
+    for _ in 0..DECODE_ROUNDS {
+        let last = &views[views.len() - 1];
+        let next = unescape(&percent(last));
+        if next == *last {
+            break;
+        }
+        views.push(next);
+    }
+    views
+}
+
+fn percent(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let byte = (bytes[at] == b'%')
+            .then(|| std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok())
+            .flatten()
+            .filter(|pair| pair.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        out.push(byte.unwrap_or(bytes[at]));
+        at += if byte.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn unescape(text: &str) -> String {
+    let code = |digits: Option<&str>| u32::from_str_radix(digits?, 16).ok();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('\\') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at + 1..];
+        let Some(kind) = rest.chars().next() else {
+            break;
+        };
+        let (value, used) = match kind {
+            'n' | 'r' | 't' | 'b' | 'f' => (Some('\n'), 1),
+            'x' => (code(rest.get(1..3)).and_then(char::from_u32), 3),
+            'u' => match code(rest.get(1..5)) {
+                Some(high @ 0xD800..=0xDBFF) => {
+                    let low = rest
+                        .get(5..7)
+                        .filter(|next| *next == "\\u")
+                        .and_then(|_| code(rest.get(7..11)))
+                        .filter(|low| (0xDC00..=0xDFFF).contains(low));
+                    let joined = low.map(|low| 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00));
+                    (joined.and_then(char::from_u32), 11)
+                }
+                unit => (unit.and_then(char::from_u32), 5),
+            },
+            other => (Some(other), other.len_utf8()),
+        };
+        match value {
+            Some(value) => {
+                out.push(value);
+                rest = &rest[used..];
+            }
+            None => {
+                out.push(kind);
+                rest = &rest[kind.len_utf8()..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}

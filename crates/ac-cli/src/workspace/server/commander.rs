@@ -22,7 +22,8 @@ pub(super) async fn hook_replies(
                 &app.root,
                 &actor.0,
                 &text,
-                claim["exhausted_board"].as_str(),
+                claim["began"].as_str().unwrap_or_default(),
+                claim["rejected_board"].as_str(),
             ) {
                 Ok(action) => action,
                 Err(error) => json!({"required": false, "error": error.to_string()}),

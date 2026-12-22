@@ -30,6 +30,7 @@ fn the_shipped_binary_sends_a_judgement_only_to_the_approved_destination() {
         json!({"operation":"comment","thread":thread,"body":"Handled for the fixture."}),
     );
     import_vault(&w, "decisions", "OPENAI_API_KEY=test-secret-key\n");
+    switch(&w, "on");
     let retired = MockDecisions::start();
     let (proxy, connects) = connect_recorder();
     let root = w.directory.path();

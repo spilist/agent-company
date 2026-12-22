@@ -4,31 +4,37 @@ use std::path::Path;
 
 pub(crate) struct LastTurn {
     pub text: String,
-    pub request: Option<String>,
+    /// When the oldest message of the turn was written, the prompt included.
+    pub began: Option<String>,
 }
 
-pub(crate) fn last_turn(agent: &dyn Agent, path: &Path) -> Result<Option<LastTurn>> {
+/// What the assistant now stands by: its text since the last prompt, or since the last Stop answer
+/// containing `rejection` if it has written anything after that. A Stop sent back for any other
+/// reason keeps the earlier text, which may not have been judged.
+pub(crate) fn last_turn(
+    agent: &dyn Agent,
+    path: &Path,
+    rejection: &str,
+) -> Result<Option<LastTurn>> {
     let (records, _) = tail_records(path)?;
-    let turns = agent.turns(&records).0;
-    let request = turns.iter().rev().find_map(|turn| {
-        let id = turn.request.as_ref()?;
-        Some(crate::storage::digest(
-            &serde_json::to_vec(&(id, &turn.text)).ok()?,
-        ))
-    });
     let mut current = Vec::new();
-    for turn in turns {
-        if turn.origin == "assistant" {
-            current.push(turn.text);
-        } else {
+    let mut began = None;
+    let mut fresh = true;
+    for turn in agent.turns(&records).0 {
+        let assistant = turn.origin == "assistant";
+        if !assistant || turn.feedback.contains(rejection) {
             current.clear();
         }
+        if !assistant || std::mem::take(&mut fresh) {
+            began = turn.at;
+            fresh = false;
+        }
+        if assistant {
+            current.push(turn.text);
+        }
     }
-    if current.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(LastTurn {
+    Ok((!current.is_empty()).then(|| LastTurn {
         text: current.join("\n"),
-        request,
+        began,
     }))
 }

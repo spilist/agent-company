@@ -109,7 +109,7 @@ impl Agent for Claude {
             .rev()
             .find(|row| row["uuid"].is_string() && row["isSidechain"] != true);
         let mut seen = HashSet::new();
-        let mut turns = Vec::new();
+        let mut turns: Vec<Turn> = Vec::new();
         while let Some(row) = next {
             if !seen.insert(row["uuid"].as_str()) {
                 break;
@@ -118,15 +118,19 @@ impl Agent for Claude {
                 .as_str()
                 .or_else(|| row["logicalParentUuid"].as_str())
                 .and_then(|id| by_id.get(id).copied());
-            if let Ok(Some(("message", _, origin, content))) = message(row) {
+            if let Some(said) = stop_feedback(row) {
+                // The walk runs backwards, so the last pushed turn is the one that followed.
+                if let Some(turn) = turns.last_mut().filter(|turn| turn.origin == "assistant") {
+                    turn.feedback.push_str(said);
+                }
+            } else if let Ok(Some(("message", _, origin, content))) = message(row) {
                 let text = super::text(&content, "text");
                 if !text.is_empty() {
-                    let request = (origin == "user")
-                        .then(|| row["uuid"].as_str().unwrap_or_default().to_owned());
                     turns.push(Turn {
                         origin,
                         text,
-                        request,
+                        at: row["timestamp"].as_str().map(str::to_owned),
+                        feedback: String::new(),
                     });
                 }
             }
@@ -146,6 +150,16 @@ impl Agent for Claude {
         };
         (turns, kind)
     }
+}
+
+/// The row the CLI writes when a Stop hook blocks. Older versions lack `hookFeedback`.
+fn stop_feedback(row: &Value) -> Option<&str> {
+    let text = row["message"]["content"].as_str()?;
+    let stop = match row["hookFeedback"]["event"].as_str() {
+        Some(event) => event == "Stop",
+        None => text.starts_with("Stop hook feedback:"),
+    };
+    (row["type"] == "user" && row["isMeta"] == true && stop).then_some(text)
 }
 
 type Message = (&'static str, bool, &'static str, Vec<Value>);

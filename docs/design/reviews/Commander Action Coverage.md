@@ -10,6 +10,12 @@ The [landing review lens](<../../../crates/ac-cli/src/workspace/landing/Landing 
 
 With three prior blocks for an uncovered action, the fourth Claude Stop returned only “Stop limit reached.” The mock had supplied 0.9. The hook counted failed attempts and converted the fourth positive verdict into a warning. Its regression test expected that warning, so it certified the loss. A second path in the controller skipped judgment while replies were due. The reply budget could then release the same action. The missing invariant was that a known uncovered action must reach the provider as a block regardless of either retry count.
 
-The controller now checks actions even during reply debt. The hook consumes a required action before checking reply routes and limits. The same transcript in `uncovered_action_stays_blocked_but_transcript_errors_warn` failed with a missing decision before repair and returned a block after repair. The mock counted three calls. The fourth Stop kept the block locally against the same board. The choice test in `action_turn.rs` checks both reply debt and recovery after a new card. The two provider fixtures distinguish repeated human events from rewritten answers and missing rows. The vault fixtures check redaction through the fourth block.
+The controller checks actions even during reply debt, and a required action is never turned into a warning by a retry count.
 
-Both design reviewers identified the risk of spending another judgment for every rewrite. The per-session counter therefore retains request identity through compaction and checks the complete open board for changes. It stores no raw conversation text. The reply-only warning and unavailable-transcript warning remain separate. These tests exercise hook output with a mock judge. They do not establish live classifier accuracy or that a disabled or timed-out hook runs.
+## A block that could not be cleared
+
+On Claude, rewording or withdrawing a request did not clear the block. The CLI records the hook's answer as a user row with `isMeta`, the adapter dropped that row as text no person wrote, and the turn reader joined the rejected text to every retry. Codex marks its row with harness provenance and lost it the same way. Both row shapes were read from real transcripts, and `action_turn.rs` replays them through the installed hook command.
+
+The adapters now attach the hook's answer to the assistant text that follows it. The reader starts again only after this check's own answer: a Stop sent back because the controller timed out has not judged the request, so its text is kept. The retry count and the fixed withdrawal sentence are gone. The hook remembers which text was rejected, which bounds repeated requests without blocking new text.
+
+These tests exercise hook output with a mock judge. They do not establish live classifier accuracy or that a disabled or timed-out hook runs.

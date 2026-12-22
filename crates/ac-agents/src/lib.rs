@@ -82,7 +82,9 @@ pub struct Hook {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Turn {
-    pub request: Option<String>,
+    pub at: Option<String>,
+    /// What Stop hooks said to send the session back just before this assistant text.
+    pub feedback: String,
     pub origin: &'static str,
     pub text: String,
 }
