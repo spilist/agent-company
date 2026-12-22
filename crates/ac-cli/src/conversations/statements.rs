@@ -6,6 +6,10 @@ use crate::workspace::{
 use serde::Serialize;
 use std::path::Path;
 
+mod fresh;
+
+pub use fresh::{read_fresh, status, warnings};
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Statement {
     pub time: String,
@@ -13,7 +17,16 @@ pub struct Statement {
     pub text: String,
 }
 
-fn text(event: &Event) -> String {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchivedUser {
+    pub event: String,
+    pub time: String,
+    pub text: String,
+    pub sender: Sender,
+    sources: Vec<(String, String)>,
+}
+
+pub(super) fn text(event: &Event) -> String {
     let parts: Vec<&str> = event
         .content
         .iter()
@@ -28,6 +41,7 @@ pub struct Found {
     pub statements: Vec<Statement>,
     pub deliveries_read: bool,
     pub archived_through: Option<String>,
+    pub archived_users: Vec<ArchivedUser>,
 }
 
 /// The archived user messages of `session` attributed to `sender`, in archive order, rewound
@@ -38,7 +52,15 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
     let entries: Vec<_> = conversation.entries.iter().filter(user).collect();
     let events: Vec<&Event> = entries.iter().map(|entry| &entry.event).collect();
     let texts: Vec<String> = events.iter().map(|event| text(event)).collect();
-    let archived_through = events.iter().map(|event| event.timestamp.clone()).max();
+    let archived_through = events
+        .iter()
+        .enumerate()
+        .max_by(|(left_at, left), (right_at, right)| {
+            super::reader::instant(&left.timestamp)
+                .cmp(&super::reader::instant(&right.timestamp))
+                .then(left_at.cmp(right_at))
+        })
+        .map(|(_, event)| event.timestamp.clone());
     let (deliveries_read, mentions) = delivery_mentions(deliveries, session, &texts)?;
     let rows: Vec<origin::Row> = entries
         .iter()
@@ -66,7 +88,24 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
             }
         })
         .collect();
-    let statements = attribute_all(&rows)
+    let attributed = attribute_all(&rows);
+    let archived_users = entries
+        .iter()
+        .zip(&texts)
+        .zip(&attributed)
+        .map(|((entry, text), sender)| ArchivedUser {
+            sources: entry
+                .sources
+                .iter()
+                .filter_map(|source| Some((source.agent.clone()?, source.path.clone()?)))
+                .collect(),
+            event: entry.event.id.clone(),
+            time: entry.event.timestamp.clone(),
+            text: text.clone(),
+            sender: *sender,
+        })
+        .collect();
+    let statements = attributed
         .into_iter()
         .zip(events)
         .zip(texts)
@@ -81,6 +120,7 @@ pub fn statements(root: &Path, deliveries: &Path, session: &str, sender: Sender)
         statements,
         deliveries_read,
         archived_through,
+        archived_users,
     })
 }
 

@@ -201,6 +201,7 @@ fn routine_integration_needs_the_illustrated_answer_for_changed_pixels() {
     };
     let candidate = Integration {
         final_check: true,
+        resumed: false,
         work: &work,
         head: HEAD,
         base: BASE,

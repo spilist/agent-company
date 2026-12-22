@@ -62,8 +62,16 @@ fn github(dir: &Path, args: &[&str]) {
         exit(1);
     }
     let key = match (*method, path, rest) {
-        ("GET", "pulls/7/reviews?per_page=1", ["--jq", "map({id})"]) => "reviews",
-        ("GET", "pulls/7/comments?per_page=1", ["--jq", "map({id})"]) => "inline",
+        (
+            "GET",
+            "pulls/7/reviews?per_page=1" | "pulls/8/reviews?per_page=1",
+            ["--jq", "map({id})"],
+        ) => "reviews",
+        (
+            "GET",
+            "pulls/7/comments?per_page=1" | "pulls/8/comments?per_page=1",
+            ["--jq", "map({id})"],
+        ) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
             if let Ok(phase) = fs::read_to_string(dir.join("advance-on")) {
                 let git = |args: &[&str]| {
@@ -91,6 +99,7 @@ fn github(dir: &Path, args: &[&str]) {
             if let Ok(pr) = fs::read_to_string(dir.join(branch)) {
                 print!("[{pr}]");
             } else {
+                writeln!(append(&dir.join("missing-pr")), "{branch}").unwrap();
                 print!("[]");
             }
             return;
@@ -103,7 +112,7 @@ fn github(dir: &Path, args: &[&str]) {
         {
             "ci"
         }
-        ("GET", "pulls/7", []) => {
+        ("GET", "pulls/7" | "pulls/8", []) => {
             if dir.join("sent").exists() {
                 "merged"
             } else {
@@ -113,12 +122,12 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "git/commits/3333333333333333333333333333333333333333", []) => "commit",
         (
             "GET",
-            "pulls/7/files?per_page=100&page=1",
+            "pulls/7/files?per_page=100&page=1" | "pulls/8/files?per_page=100&page=1",
             ["--jq", "map({filename, previous_filename, status})"],
         ) => "files",
         (
             "GET",
-            "issues/7/comments?per_page=100&page=1",
+            "issues/7/comments?per_page=100&page=1" | "issues/8/comments?per_page=100&page=1",
             [
                 "--jq",
                 "map({id, body, updated_at, html_url, user: {login: .user.login}})",
@@ -389,14 +398,19 @@ fn main() {
         "git" if args.starts_with(&["remote", "get-url"]) => {
             println!("https://github.com/spilist/agent-company.git")
         }
-        "git" => exit(
-            std::process::Command::new("/usr/bin/git")
-                .args(&args)
-                .status()
-                .unwrap()
-                .code()
-                .unwrap(),
-        ),
+        "git" => {
+            if args.contains(&"push") {
+                writeln!(append(&path.parent().unwrap().join("pushes")), "push").unwrap();
+            }
+            exit(
+                std::process::Command::new("/usr/bin/git")
+                    .args(&args)
+                    .status()
+                    .unwrap()
+                    .code()
+                    .unwrap(),
+            )
+        }
         "fake-systemd-run" => landing_cases::launch(path.parent().unwrap(), &args),
         "gh-response" => {
             let dir = path.parent().unwrap();
