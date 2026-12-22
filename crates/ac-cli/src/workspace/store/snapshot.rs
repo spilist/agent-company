@@ -14,6 +14,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 use std::path::Path;
 
+mod pending;
 mod tag;
 use tag::tag;
 
@@ -204,11 +205,7 @@ fn project(
     let asked = (questions.as_slice(), all_asked.as_slice());
     board::pulse(rev, asked, &mut goals, &every, &journal, tx, &reviewers)?;
     let decisions = board::decisions(&journal, &every, all_asked);
-    let commander_questions: Vec<_> = conversation::questions(tx, &every, Some("commander"))?
-        .into_iter()
-        .filter(|q| q.state == board::generated::Asking::Yours)
-        .collect();
-    let commander_pending = board::decisions(&journal, &every, &commander_questions).len();
+    let commander_pending = pending::commander(tx, &journal, &every)?;
     let mut conditions = observed.conditions;
     let own_report_sequence = viewer
         .map(|actor| readings::report_sequence(tx, actor))
