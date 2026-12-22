@@ -6,7 +6,13 @@ fn provider_exit_and_pipe_eof_are_independent() {
     let run = |mode: &str| {
         let mut command = Command::new(crate::process_support::fixture_binary());
         command.arg(mode);
-        bounded_diagnostic_for(command, &[], std::time::Duration::from_secs(2), None)
+        bounded_diagnostic_for(
+            "screen build",
+            command,
+            &[],
+            std::time::Duration::from_secs(2),
+            None,
+        )
     };
     // An inherited writer keeps the pipe open past the leader's exit.
     let start = std::time::Instant::now();

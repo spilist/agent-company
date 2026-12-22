@@ -249,14 +249,9 @@ fn summary(line: &str) -> Option<String> {
         | "upgrade cleanup" => (),
         _ => return None,
     }
-    let kind = match kind {
-        "missing" => ", a file or directory was missing",
-        "denied" => ", permission was denied",
-        "space" => ", the disk was full",
-        "memory" => ", memory ran out",
-        "network" => ", the network failed",
-        _ => "",
-    };
+    let kind = serde_json::from_value(kind.into())
+        .unwrap_or(crate::host_output::Kind::Other)
+        .phrase();
     if code == "unknown" {
         return Some(format!("{step} (exit status unavailable{kind})"));
     }

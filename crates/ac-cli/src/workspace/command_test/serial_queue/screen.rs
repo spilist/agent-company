@@ -328,7 +328,7 @@ pub(super) fn web_trial_build_failure(root: &Path, repo: &Path, merged: &str, ci
     let saved: Value = serde_json::from_slice(&fs::read(&evidence).unwrap()).unwrap();
     let reason = saved["reason"].as_str().unwrap();
     assert!(
-        reason.contains("Screen build failed at cargo build"),
+        reason.contains("Screen build at cargo build failed"),
         "{saved}"
     );
     assert!(!saved.to_string().contains("fixture_private_123"));
@@ -371,7 +371,7 @@ pub(super) fn handoff(
         row["standing"].as_str().unwrap().contains(if failure {
             "screen unavailable: Screen browser failed"
         } else {
-            "screen unavailable: Screen build failed at cargo build"
+            "screen unavailable: Screen build at cargo build failed"
         }),
         "{row}"
     );
@@ -379,7 +379,7 @@ pub(super) fn handoff(
         row["standing"]
             .as_str()
             .unwrap()
-            .contains("environment unavailable), local log capture-"),
+            .contains("raw output stays on this host as host-output-"),
         "{row}"
     );
     assert!(!row.to_string().contains("missing npm dependency"));
@@ -427,7 +427,7 @@ pub(super) fn handoff(
         row["standing"]
             .as_str()
             .unwrap()
-            .contains("environment unavailable), local log capture-"),
+            .contains("raw output stays on this host as host-output-"),
         "{row}"
     );
     assert!(!row.to_string().contains("missing npm dependency"));
@@ -448,9 +448,9 @@ pub(super) fn assert_record(path: &Path, merged: &str, failure: Option<bool>) {
     assert_eq!(screens["merge"], merged);
     assert_eq!(screens["outcome"], "capture unavailable");
     let expected = if failure == Some(true) {
-        "Screen browser failed (environment unavailable), local log capture-"
+        "Screen browser failed; raw output stays on this host as host-output-"
     } else {
-        "Screen build failed at cargo build (environment unavailable), local log capture-"
+        "Screen build at cargo build failed; raw output stays on this host as host-output-"
     };
     assert!(screens["reason"].as_str().unwrap().contains(expected));
 }
@@ -460,9 +460,9 @@ pub(super) fn assert_installed(store: &Path, installed: Option<&str>, failure: O
         return;
     };
     let expected = if failure {
-        "Screen browser failed (environment unavailable), local log capture-"
+        "Screen browser failed; raw output stays on this host as host-output-"
     } else {
-        "Screen build failed at cargo build (environment unavailable), local log capture-"
+        "Screen build at cargo build failed; raw output stays on this host as host-output-"
     };
     let db = rusqlite::Connection::open(store.join("journal.sqlite3")).unwrap();
     let mut installed_detail = db
