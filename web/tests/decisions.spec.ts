@@ -958,4 +958,16 @@ test.describe('answering where the grounds are open', () => {
     await card(page, question).getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).tap();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('textbox', { name: 'Your answer', exact: true })).toHaveValue('전력부터 확인하고');
   });
+
+  test('words saved in another tab while the card is open are kept from being skipped by a choice', async ({ page, workspace: f }) => {
+    const { question } = await asked(f), sent: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/api/commands')) sent.push(r.url()); });
+    await f.openAuthenticated(page);
+    await card(page, question).getByRole('link', { name: 'Open decision' }).tap();
+    await expect(choice(page, question, '오늘 밤 켠다')).toBeEnabled();
+    await page.evaluate(id => localStorage.setItem(`ac.answer.${id}`, '전력부터 확인하고'), question);
+    await choice(page, question, '오늘 밤 켠다').tap();
+    await expect(card(page, question)).toContainText('Your saved answer is waiting in the conversation.');
+    expect(sent).toEqual([]);
+  });
 });

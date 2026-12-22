@@ -7,7 +7,6 @@
   import TargetLinks from './TargetLinks.svelte';
   import Notice from './Notice.svelte';
   import { actorName, hasGrounds, type Listing, type Question, type Target } from './workspace.ts';
-  // `answer` is given where this card is only read: `choose` sends a choice from there, and anything else is written in the conversation.
   let { root, reading, data, question, disabled, visit, loadImage, loadEvidence, choose, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; choose?: (option: string) => Promise<boolean>; question: Question; disabled: boolean; visit: (target: Target) => void; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   const answers = answerTarget();
   let problem = $state(''), settling = $state(true), looked = $state(0);
