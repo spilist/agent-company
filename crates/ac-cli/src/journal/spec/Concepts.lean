@@ -396,19 +396,14 @@ def named (ids : List String) : String :=
   let found := (concepts.filter (ids.contains ·.id)).map (·.name)
   if found.isEmpty then "none" else String.intercalate ", " found
 
-/-- An arrow points at what is needed. Line breaks, node order and spacing keep it clear on a phone:
-a concept with no arrow is declared after the arrows, so that it takes no column of its own. -/
+/-- An arrow points at what is needed. To stay clear on a phone, a concept with no arrow is declared last. -/
 def needsMermaid : String :=
   let alone (c : Concept) := c.needs.isEmpty && !concepts.any (·.needs.any (·.name == c.id))
-  let draw (c : Concept) :=
-    let label := "[\"" ++ c.name.replace " " "<br/>" ++ "\"]"
+  let draw (c : Concept) := let label := "[\"" ++ c.name.replace " " "<br/>" ++ "\"]"
     "    " ++ c.id ++ (if c.needs.isEmpty then "(" ++ label ++ ")" else label) ++ "\n"
-  "%%{init: {\"flowchart\": {\"rankSpacing\": 50}}}%%\nflowchart TD\n" ++
-  String.join ((concepts.reverse.filter (!alone ·)).map draw) ++
-  String.join (concepts.flatMap fun c => c.needs.map fun n => "    " ++ c.id ++ " --> " ++ n.name ++ "\n") ++
-  String.join ((concepts.filter alone).map draw) ++
-  "    classDef smallest fill:#d8e6f7,stroke:#2f5d8d,stroke-width:3px\n" ++
-  "    class " ++ String.intercalate "," (smallest.map (·.id)) ++ " smallest\n"
+  "%%{init: {\"flowchart\": {\"rankSpacing\": 50}}}%%\nflowchart TD\n" ++ String.join ((concepts.reverse.filter (!alone ·)).map draw) ++
+  String.join (concepts.flatMap fun c => c.needs.map fun n => "    " ++ c.id ++ " --> " ++ n.name ++ "\n") ++ String.join ((concepts.filter alone).map draw) ++
+  "    classDef smallest fill:#d8e6f7,stroke:#2f5d8d,stroke-width:3px\n" ++ "    class " ++ String.intercalate "," (smallest.map (·.id)) ++ " smallest\n"
 
 def needsText : String :=
   "An arrow points from a concept to one it cannot do without in this product, after the dependency diagram in Daniel Jackson’s *The Essence of Software*.\n" ++
