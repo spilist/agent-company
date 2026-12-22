@@ -11,6 +11,7 @@ pub(super) struct Selection {
     session: Option<String>,
     seat: Option<bool>,
     workers: Option<bool>,
+    wake: Option<bool>,
     omit: Option<String>,
     pub task: Option<String>,
     status: Option<String>,
@@ -112,9 +113,6 @@ pub(super) fn build(
         scope,
         brief: _,
     } = screen.clone();
-    // The board's statistics follow the clock: this view's tag changes once per refresh
-    // interval and with nothing else, so an unchanged interval answers 304 without reading
-    // the store, and a store change still reaches the page through the board's own tag.
     if kind == "stats" {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
         let bucket = now.as_secs() / stats_refresh_seconds();
@@ -381,6 +379,7 @@ pub(super) async fn snapshot(
     if let Some(omit) = &selection.omit {
         let whole = selection.seat != Some(true)
             && selection.workers != Some(true)
+            && selection.wake != Some(true)
             && selection.task.is_none()
             && !headers.contains_key("ac-view");
         let named = |name: &str| {
@@ -406,6 +405,9 @@ pub(super) async fn snapshot(
         return blocking(move || store::workers_view(&app.root, &actor.0))
             .await
             .map(IntoResponse::into_response);
+    }
+    if selection.wake == Some(true) {
+        return share::wake(app, actor, &headers).await;
     }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match (

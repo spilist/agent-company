@@ -329,10 +329,12 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
             .any(|row| row["task"] == REPORTED && row["state"] == "stopped"),
         "{blocked:?}"
     );
+    let commit = "1".repeat(40);
+    std::fs::write(root.join("report-commit-fixture"), []).unwrap();
     apply(
         "report",
         "worker",
-        json!({"operation":"report","task":REPORTED,"expected":expected(REPORTED),"sortie":sortie(&db, REPORTED),"summary":"Done","evidence":evidence}),
+        json!({"operation":"report","task":REPORTED,"expected":expected(REPORTED),"sortie":sortie(&db, REPORTED),"summary":"Done","commit":commit,"evidence":evidence}),
     );
     check("report");
     apply(
@@ -398,6 +400,44 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
     let last = &own["seat"]["machines"][0]["agents"];
     assert!(last.to_string().contains("ws-quiet-task"), "{last}");
     assert_eq!(own["home"]["recent"]["task"], REPORTED);
+    let beside = apply(
+        "beside",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"task","id":REPORTED},"body":"About its review","session":null}),
+    );
+    let beside = beside["result"]["thread"].as_str().unwrap();
+    apply(
+        "proposed",
+        "second",
+        json!({"operation":"propose","thread":beside,"basis":basis(beside),"title":"Conclusion","markdown":"It works.","critique":{"required":1,"reason":"Fixture","exception":"One reader is enough"}}),
+    );
+    let proposal: String = db
+        .query_row(
+            "SELECT document FROM workspace_proposals WHERE id='proposed'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let proposal: Value = serde_json::from_str(&proposal).unwrap();
+    apply(
+        "reviewed",
+        "second",
+        json!({"operation":"review","thread":beside,"proposal":"proposed","review":{"digest":proposal["digest"],"basis":proposal["basis"],"context":"fresh","lens":"intent","evidence":evidence,"verdict":"pass","complete":true,"available":true,"unread":"Nothing","findings":[],"commit":commit,"receipt":"kept-review"}}),
+    );
+    check("review beside");
+    let board = answer(
+        &app(root),
+        "commander",
+        Read::Board("other", Some(REPORTED)),
+        false,
+    );
+    let cards = board["wiki"]["report_reviews"].as_array().unwrap();
+    assert!(
+        cards
+            .iter()
+            .any(|card| card["task"] == REPORTED && card["status"] == "pass"),
+        "{cards:?}"
+    );
     apply(
         "reopened",
         "commander",

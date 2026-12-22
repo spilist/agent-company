@@ -203,19 +203,13 @@ pub(super) fn tick(
     if fs::canonicalize(state)?.starts_with(fs::canonicalize(slots::root()?)?) {
         return Err("Cron STATE must be outside the slot root so logs survive release".into());
     }
-    let mut board = client::board_call(endpoint, key)?;
+    let board = client::wake_call(endpoint, key)?;
     let recovery = super::cron_recovery::recover()?;
     let early = super::cron_work::give_back(endpoint, key, &board);
     let early = match early {
         Ok((_, refused)) => refused,
         Err(error) => vec![error.to_string()],
     };
-    let start = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .subsec_micros() as usize;
-    let unread = super::cron_work::read_waiting(&mut board, start, |task| {
-        client::task_call(endpoint, key, task)
-    });
     let mut tasks = ready(&board);
     let stopped = continuable(&recovery, &board);
     let mut opened = Value::Null;
@@ -228,7 +222,7 @@ pub(super) fn tick(
         return Ok(json!({
             "act": if tasks.is_empty() { "idle" } else { "covered" }, "ready": tasks.len(),
             "live": recovery.live, "unknown": recovery.unknown, "pending": recovery.pending, "recovered": recovery.released, "held": recovery.held,
-            "route_return": early, "opened": opened, "unread": unread,
+            "route_return": early, "opened": opened,
         }));
     }
     let cursor = read_cursor(state);
@@ -238,7 +232,7 @@ pub(super) fn tick(
     let usable = |cli: &str| on_path(cli) && !super::cron_limit::limited(state, cli, now);
     let Some((index, cli)) = choose(clis, cursor, &usable) else {
         return Ok(
-            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early, "opened": opened, "unread": unread}),
+            json!({"act": "no_cli", "ready": tasks.len(), "wanted": clis, "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "route_return": early, "opened": opened}),
         );
     };
     let ac = std::env::current_exe()?;
@@ -248,7 +242,7 @@ pub(super) fn tick(
         Err(error) => {
             return Ok(json!({
                 "act": "unobservable", "ready": tasks.len(), "recovered": recovery.released,
-                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early, "opened": opened, "unread": unread,
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "route_return": early, "opened": opened,
             }));
         }
     };
@@ -262,7 +256,7 @@ pub(super) fn tick(
         {
             return Ok(json!({
                 "act": "no_slot", "ready": tasks.len(), "recovered": recovery.released,
-                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "opened": opened, "unread": unread,
+                "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held, "reason": error.to_string(), "opened": opened,
             }));
         }
         Err(error) => return Err(error),
@@ -352,10 +346,10 @@ pub(super) fn tick(
     };
     let disposition =
         super::cron_recovery::lock().and_then(|_guard| super::cron_recovery::settle(&token));
-    let returned = client::board_call(endpoint, &key)
+    let returned = client::wake_call(endpoint, &key)
         .and_then(|board| super::cron_work::give_back(endpoint, &key, &board));
     Ok(json!({
-        "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened, "unread": unread,
+        "act": "ran", "cli": cli, "limited_until": limit, "ready": tasks.len(), "log": log, "opened": opened,
         "live": recovery.live, "unknown": recovery.unknown, "held": recovery.held,
         "routes_returned": returned.as_ref().ok().map(|(count, _)| count),
         "route_return": returned.as_ref().map_or_else(|error| vec![error.to_string()], |(_, refused)| early.iter().chain(refused).cloned().collect()),

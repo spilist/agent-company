@@ -20,6 +20,7 @@ mod standing;
 #[path = "store_task.rs"]
 mod task_view;
 mod uncertain;
+mod wake_view;
 mod workers_view;
 pub(super) use comments::{comments_for, read_comments, said_about_wait};
 pub(super) use history::journal as read_journal;
@@ -43,6 +44,7 @@ use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;
 pub use uncertain::ReceiptUncertain;
+pub(super) use wake_view::WakeReads;
 pub(super) use workers_view::workers_view;
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
@@ -85,7 +87,8 @@ pub fn initialize(root: &Path) -> Result<()> {
          WHERE json_extract(request,'$.command.request_reply')=1",
     )?;
     tx.execute_batch(
-        "DROP INDEX IF EXISTS workspace_commander_comments;
+        "CREATE INDEX IF NOT EXISTS workspace_commander_comments
+         ON workspace_comments(thread,sequence) WHERE actor='commander';
          CREATE INDEX IF NOT EXISTS workspace_commander_comments_read ON workspace_comments(
              thread,sequence,id,actor,json_extract(source,'$.kind'),
              json_extract(source,'$.record.main'),recorded_at,digest) WHERE actor='commander'",

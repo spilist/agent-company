@@ -93,12 +93,13 @@ impl<'a> Narrow<'a> {
         let mut wanted = self
             .reach
             .threads(tx, every, goal_of, asked, moving, named)?;
-        let of_linked_work = |thread: &&Thread| {
+        let of_shown_work = |thread: &&Thread| {
             let goal = goal_of.get(thread.id.as_str());
             matches!(&thread.target, Target::Task { id } if self.linked.contains(id))
+                || matches!(self.chosen, Some(Target::Task { .. }) if self.chosen == Some(&thread.target))
                 || matches!(self.chosen, Some(Target::Mission { id }) if goal == Some(&id.as_str()))
         };
-        wanted.extend(every.iter().filter(of_linked_work).map(|t| t.id.clone()));
+        wanted.extend(every.iter().filter(of_shown_work).map(|t| t.id.clone()));
         Ok(wanted)
     }
 
