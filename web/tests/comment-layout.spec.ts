@@ -743,6 +743,11 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(message(page), 'the draft kept apart is back and unsent').toHaveValue('UNFINISHED');
       await message(page).fill('');
       await shot(page, info, `w${width}-after-${how.split(' ')[0]!.toLowerCase()}`);
+      if (answered) {
+        await ask('And the next one?');
+        await expect(pane(page).getByRole('button', { name: 'Answer the decision', exact: true }), 'a later decision is offered again').toHaveAccessibleDescription('And the next one?');
+        await expect(message(page)).toBeVisible();
+      }
     } finally { await f.close(); }
   });
 
