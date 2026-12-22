@@ -1,6 +1,6 @@
 use super::{Result, command, env, fs, generated::browser_workers};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Condvar, Mutex, mpsc},
     time::{Duration, Instant},
@@ -16,6 +16,13 @@ pub struct Check {
     pub workers: usize,
     pub browsers: usize,
     pub shares: usize,
+    pub suite: String,
+    pub owed: Vec<String>,
+}
+
+pub struct Suite {
+    pub name: String,
+    pub owed: Vec<String>,
 }
 
 struct Queue {
@@ -43,6 +50,36 @@ impl Queue {
         self.free += check.shares.min(self.budget);
         self.browsers -= check.browsers;
     }
+}
+
+fn reported(text: &str) -> BTreeSet<String> {
+    let rust = |line: &str| {
+        let (name, _) = line.strip_prefix("test ")?.split_once(" ... ")?;
+        Some(name.trim_end_matches(" - should panic").to_owned())
+    };
+    let browser = |line: &str| {
+        let (mark, rest) = line.trim().split_once(' ')?;
+        let (at, rest) = rest.trim_start().split_once(' ')?;
+        if !["✓", "✘", "-"].contains(&mark) || at.parse::<usize>().is_err() {
+            return None;
+        }
+        let (place, _) = rest.trim_start().split_once(" › ")?;
+        Some(place.rsplitn(3, ':').nth(2)?.to_owned())
+    };
+    text.lines()
+        .filter_map(|line| rust(line).or_else(|| browser(line)))
+        .collect()
+}
+
+fn missing(owed: &[String], reported: &BTreeSet<String>) -> Vec<String> {
+    let absent = owed.iter().filter(|name| !reported.contains(*name));
+    absent.cloned().collect()
+}
+
+struct Outcome {
+    passed: bool,
+    reported: BTreeSet<String>,
+    unrun: Vec<String>,
 }
 
 fn unrun(text: &str) -> Vec<String> {
@@ -91,7 +128,7 @@ fn overdue(running: &BTreeMap<String, Instant>, now: Instant, after: Duration) -
         .collect()
 }
 
-fn attempt(check: &Check, launcher: &Path) -> Result<(bool, Vec<String>)> {
+fn attempt(check: &Check, launcher: &Path) -> Result<Outcome> {
     let done = command(launcher.to_str().ok_or("Invalid checkout path")?)
         .current_dir(&check.dir)
         .env("RUST_TEST_THREADS", check.workers.to_string())
@@ -100,10 +137,20 @@ fn attempt(check: &Check, launcher: &Path) -> Result<(bool, Vec<String>)> {
         .output()?;
     let text = [done.stdout, b"\n".to_vec(), done.stderr].concat();
     let text = String::from_utf8_lossy(&text);
-    if !done.status.success() {
+    let reported = reported(&text);
+    let missing = missing(&check.owed, &reported);
+    let passed = done.status.success() && missing.is_empty();
+    if !passed {
         eprintln!("{text}");
     }
-    Ok((done.status.success(), unrun(&text)))
+    if !missing.is_empty() {
+        eprintln!("{} did not report {}", check.name, missing.join(", "));
+    }
+    Ok(Outcome {
+        passed,
+        reported,
+        unrun: unrun(&text),
+    })
 }
 
 fn durations(dir: &Path) -> BTreeMap<String, f64> {
@@ -120,7 +167,12 @@ fn learn(dir: &Path, passed: BTreeMap<String, f64>) -> Result {
     Ok(())
 }
 
-pub fn run(mut checks: Vec<Check>, budget: usize, mut skipped: Vec<String>) -> Result {
+pub fn run(
+    mut checks: Vec<Check>,
+    suites: &[Suite],
+    budget: usize,
+    mut skipped: Vec<String>,
+) -> Result {
     let launcher = env::current_dir()?.join("target/isolated");
     let dir = super::verify::machine_dir();
     let known = durations(&dir);
@@ -136,6 +188,7 @@ pub fn run(mut checks: Vec<Check>, budget: usize, mut skipped: Vec<String>) -> R
     let freed = Condvar::new();
     let ended = Mutex::new(Vec::new());
     let running = Mutex::new(BTreeMap::new());
+    let everything = Mutex::new(BTreeMap::<String, BTreeSet<String>>::new());
     let work = || {
         loop {
             let mut state = queue.lock().unwrap();
@@ -152,10 +205,21 @@ pub fn run(mut checks: Vec<Check>, budget: usize, mut skipped: Vec<String>) -> R
             let start = Instant::now();
             eprintln!("started {}", check.name);
             running.lock().unwrap().insert(check.name.clone(), start);
-            let (passed, unrun) = attempt(&check, &launcher).unwrap_or_else(|error| {
+            let Outcome {
+                passed,
+                reported,
+                unrun,
+            } = attempt(&check, &launcher).unwrap_or_else(|error| {
                 eprintln!("{error}");
-                (false, Vec::new())
+                Outcome {
+                    passed: false,
+                    reported: BTreeSet::new(),
+                    unrun: Vec::new(),
+                }
             });
+            let mut all = everything.lock().unwrap();
+            all.entry(check.suite.clone()).or_default().extend(reported);
+            drop(all);
             running.lock().unwrap().remove(&check.name);
             let seconds = start.elapsed().as_secs_f64();
             let word = if passed { "passed" } else { "FAILED" };
@@ -212,6 +276,14 @@ pub fn run(mut checks: Vec<Check>, budget: usize, mut skipped: Vec<String>) -> R
         )
         .into());
     }
+    let gaps = gaps(suites, &everything.into_inner().unwrap());
+    if !gaps.is_empty() {
+        return Err(format!(
+            "Every check passed, but these did not run: {}",
+            gaps.join(", ")
+        )
+        .into());
+    }
     eprintln!(
         "Passed {total} checks; {} tests or files not run",
         skipped.len()
@@ -219,8 +291,68 @@ pub fn run(mut checks: Vec<Check>, budget: usize, mut skipped: Vec<String>) -> R
     Ok(())
 }
 
+fn gaps(suites: &[Suite], reported: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
+    let none = BTreeSet::new();
+    let gap = |suite: &Suite| {
+        let reported = reported.get(&suite.name).unwrap_or(&none);
+        let missing = missing(&suite.owed, reported).into_iter();
+        missing
+            .map(|test| format!("{} {test}", suite.name))
+            .collect::<Vec<_>>()
+    };
+    suites.iter().flat_map(gap).collect()
+}
+
+fn gap_cases() -> Result {
+    let said = |line: &str, owed: &str| {
+        attempt(
+            &Check {
+                name: format!("playwright {owed}"),
+                dir: PathBuf::from("."),
+                program: "%s\\n".into(),
+                args: vec![line.into()],
+                workers: 2,
+                browsers: 2,
+                shares: 4,
+                suite: "playwright".into(),
+                owed: vec![owed.into()],
+            },
+            Path::new("printf"),
+        )
+    };
+    let ran = "  ✓  1 tests/theme.spec.ts:3:1 › the plus file stays out (1.0s)";
+    assert!(said(ran, "tests/theme.spec.ts")?.passed);
+    assert!(
+        !said(ran, "tests/theme+.spec.ts")?.passed,
+        "another file ran"
+    );
+    assert!(!said("", "tests/theme.spec.ts")?.passed, "nothing ran");
+    assert!(said("test a::b ... ok", "a::b")?.passed);
+    assert!(!said("test a::bc ... ok", "a::b")?.passed);
+
+    let parts = [
+        "Part 1/2: 2 of 4 tests\ntest a::b ... ok\ntest c - should panic ... ok\n",
+        "Part 2/2: 1 of 4 tests\ntest d ... ignored, by hand\n",
+    ];
+    let ran = |parts: &[&str]| {
+        let ran = parts.iter().flat_map(|part| reported(part)).collect();
+        BTreeMap::from([("ac_cli".to_owned(), ran)])
+    };
+    let suite = |owed: &[&str]| Suite {
+        name: "ac_cli".into(),
+        owed: owed.iter().map(ToString::to_string).collect(),
+    };
+    assert!(gaps(&[suite(&["a::b", "c", "d"])], &ran(&parts)).is_empty());
+    let owed = [suite(&["a::b", "c", "d", "e"])];
+    assert_eq!(gaps(&owed, &ran(&parts)), ["ac_cli e"]);
+    assert_eq!(gaps(&owed, &ran(&parts[..1])), ["ac_cli d", "ac_cli e"]);
+    assert_eq!(gaps(&owed, &BTreeMap::new()).len(), 4);
+    Ok(())
+}
+
 pub(super) fn cases() -> Result {
     super::passed::cases()?;
+    gap_cases()?;
     let check = |name: &str, browsers: usize, shares| Check {
         name: name.into(),
         dir: PathBuf::new(),
@@ -229,6 +361,8 @@ pub(super) fn cases() -> Result {
         workers: 1,
         browsers,
         shares,
+        suite: String::new(),
+        owed: Vec::new(),
     };
     let mut specs: Vec<_> = ["a", "b", "c", "d", "e"]
         .map(|name| check(name, 2, 4))

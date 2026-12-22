@@ -1,7 +1,7 @@
 use super::{
     Command, Result, command, env, hook, isolation, main_receiver, output, overlord, phase, run,
     rust_suite,
-    suites::{Check, SHARES},
+    suites::{Check, SHARES, Suite},
     together,
 };
 use std::path::{Path, PathBuf};
@@ -73,12 +73,12 @@ fn built() -> Result<Vec<Built>> {
     Ok(found)
 }
 
-pub fn checks(skipped: &mut Vec<String>) -> Result<Vec<Check>> {
+pub fn checks(suites: &mut Vec<Suite>, skipped: &mut Vec<String>) -> Result<Vec<Check>> {
     let helper = env::current_dir()?.join("target/test-output");
     let helper = helper.to_str().ok_or("Invalid checkout path")?;
     let mut found = Vec::new();
     for test in built()? {
-        let mut add = |part: &str, program: &str, args: &[&str]| {
+        let mut add = |part: &str, program: &str, args: &[&str], owed: &[String]| {
             found.push(Check {
                 name: format!("{} {part}", test.name),
                 dir: test.dir.clone(),
@@ -87,33 +87,56 @@ pub fn checks(skipped: &mut Vec<String>) -> Result<Vec<Check>> {
                 workers: 1,
                 browsers: 0,
                 shares: if test.process { 1 } else { SHARES },
+                suite: test.binary.clone(),
+                owed: owed.to_vec(),
             });
         };
+        let mut owed = names(&test.binary, false)?;
         if !test.process {
             for part in 1..=UNIT_PARTS {
                 let part = format!("--part={part}/{UNIT_PARTS}");
-                add(&part, helper, &[&part, &test.binary]);
+                add(&part, helper, &[&part, &test.binary], &[]);
             }
+            suites.push(Suite {
+                name: test.binary,
+                owed,
+            });
             continue;
         }
         let ignored = names(&test.binary, true)?;
-        for name in names(&test.binary, false)? {
-            if ignored.contains(&name) {
+        for name in &owed {
+            if ignored.contains(name) {
                 skipped.push(format!("{} {name}", test.name));
             } else {
-                add(&name, &test.binary, &["--exact", &name]);
+                add(
+                    name,
+                    &test.binary,
+                    &["--exact", name],
+                    std::slice::from_ref(name),
+                );
             }
         }
+        owed.retain(|name| !ignored.contains(name));
+        suites.push(Suite {
+            name: test.binary,
+            owed,
+        });
     }
     Ok(found)
 }
 
 pub fn local(budget: usize, named: &[&str]) -> Result {
     let mut skipped = Vec::new();
-    let mut all = checks(&mut skipped)?;
-    all.extend(super::web::spec_checks(&mut skipped)?);
+    let mut suites = Vec::new();
+    let mut all = checks(&mut suites, &mut skipped)?;
+    all.extend(super::web::spec_checks(&mut suites, &mut skipped)?);
     if !named.is_empty() {
         let holds = |name: &str| named.iter().any(|text| name.contains(text));
+        let whole = |suite: &Suite| {
+            let mut own = all.iter().filter(|check| check.suite == suite.name);
+            own.all(|check| holds(&check.name))
+        };
+        suites.retain(whole);
         all.retain(|check| holds(&check.name));
         skipped.retain(|name| holds(name));
         if all.is_empty() {
@@ -121,7 +144,7 @@ pub fn local(budget: usize, named: &[&str]) -> Result {
         }
     }
     phase("Rust and browser tests", || {
-        super::suites::run(all, budget, skipped)
+        super::suites::run(all, &suites, budget, skipped)
     })?;
     if !named.is_empty() {
         return Ok(());

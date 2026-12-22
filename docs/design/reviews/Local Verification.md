@@ -81,6 +81,8 @@ Unit tests take milliseconds, so [eight launchers](../../../tools/test-output.rs
 The [checks that took longest last time](../../../tools/xtask/suites.rs#run) start first, and a check without a known time comes before them.
 The times are kept beside the lane locks for every checkout on the machine: in a run without them, two long tests started last and held the lane for its final two minutes.
 Every check runs even after another failed. A failed one prints its whole output.
+A successful exit is not enough. Each spec file must [report a test under its own path](../../../tools/xtask/suites.rs#reported), and the names all parts of a Rust binary report must cover its full list.
+The run fails and names whatever is missing. A spec file named `theme+.spec.ts` once matched `theme.spec.ts` as a pattern, so its own test never ran and both checks passed.
 The hosted jobs keep their parts.
 
 Local test builds also [optimize the few libraries](../../../tools/test-profile.toml) that take the most time in process tests, which cut the CPU time of the 40 tests by 18 percent.

@@ -2,7 +2,7 @@ use super::{
     Result, ac, cargo, command, env, fs, output,
     pins::NPM,
     prepare, run, suite,
-    suites::{Check, SHARES},
+    suites::{Check, SHARES, Suite},
 };
 use std::{io::Seek, path::Path, sync::OnceLock};
 
@@ -151,11 +151,7 @@ const PLAYWRIGHT_OUTPUT: &str = "--output=../target/web-test-results/playwright"
 pub(super) fn playwright_arguments(hosted: bool, scope: &str) -> Vec<String> {
     let mut args = vec!["test".to_string()];
     if !matches!(scope, "all" | "") {
-        args.extend(
-            scope
-                .split(' ')
-                .map(|p| format!("{}$", p.replace('.', r"\."))),
-        );
+        args.extend(scope.split(' ').map(|p| format!("{}$", literal(p))));
     }
     if !hosted {
         args.push(format!("--workers={}", super::generated::browser_workers()));
@@ -178,6 +174,14 @@ pub(super) fn cases() -> Result {
             Some(Path::new("../target/web-test-results"))
         );
     }
+    assert_eq!(
+        only(Path::new("/w (1)/web"), "tests/theme+.spec.ts")?,
+        r"/^/w \(1\)/web/tests/theme\+\.spec\.ts$/"
+    );
+    assert_eq!(
+        literal(r"\^$.*+?()[]{}|a/-_"),
+        r"\\\^\$\.\*\+\?\(\)\[\]\{\}\|a/-_"
+    );
     let local = playwright_arguments(false, "tests/a.spec.ts");
     assert!(
         local.iter().any(|arg| arg.starts_with("--workers=")),
@@ -220,7 +224,27 @@ fn specs(dir: &Path, found: &mut Vec<String>) -> Result {
     Ok(())
 }
 
-pub(super) fn spec_checks(skipped: &mut Vec<String>) -> Result<Vec<Check>> {
+fn literal(text: &str) -> String {
+    let mut pattern = String::new();
+    for letter in text.chars() {
+        if r"\^$.*+?()[]{}|".contains(letter) {
+            pattern.push('\\');
+        }
+        pattern.push(letter);
+    }
+    pattern
+}
+
+fn only(web: &Path, spec: &str) -> Result<String> {
+    let file = web.join(spec);
+    let file = file.to_str().ok_or("Invalid spec path")?;
+    Ok(format!("/^{}$/", literal(file)))
+}
+
+pub(super) fn spec_checks(
+    suites: &mut Vec<Suite>,
+    skipped: &mut Vec<String>,
+) -> Result<Vec<Check>> {
     const WORKERS: usize = 2;
     let mut all = Vec::new();
     specs(Path::new("web/tests"), &mut all)?;
@@ -237,21 +261,29 @@ pub(super) fn spec_checks(skipped: &mut Vec<String>) -> Result<Vec<Check>> {
         skipped.push(format!("playwright {spec} (no changed path reaches it)"));
     }
     let dir = env::current_dir()?.join("web");
-    let check = |spec: String| Check {
-        name: format!("playwright {spec}"),
-        dir: dir.clone(),
-        program: "node_modules/.bin/playwright".into(),
-        args: vec![
-            "test".into(),
-            format!("{}$", spec.replace('.', r"\.")),
-            format!("--workers={WORKERS}"),
-            format!("{PLAYWRIGHT_OUTPUT}/{}", spec.replace('/', "-")),
-        ],
-        workers: WORKERS,
-        browsers: WORKERS,
-        shares: WORKERS * SHARES,
+    suites.push(Suite {
+        name: "playwright".into(),
+        owed: chosen.clone(),
+    });
+    let check = |spec: String| -> Result<Check> {
+        Ok(Check {
+            name: format!("playwright {spec}"),
+            dir: dir.clone(),
+            program: "node_modules/.bin/playwright".into(),
+            args: vec![
+                "test".into(),
+                only(&dir, &spec)?,
+                format!("--workers={WORKERS}"),
+                format!("{PLAYWRIGHT_OUTPUT}/{}", spec.replace('/', "-")),
+            ],
+            workers: WORKERS,
+            browsers: WORKERS,
+            shares: WORKERS * SHARES,
+            suite: "playwright".into(),
+            owed: vec![spec],
+        })
     };
-    Ok(chosen.into_iter().map(check).collect())
+    chosen.into_iter().map(check).collect()
 }
 
 pub fn playwright(hosted: bool) -> Result {
