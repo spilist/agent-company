@@ -295,7 +295,6 @@ async fn authenticate(
     let writes = !request.method().is_safe();
     request.extensions_mut().insert(Actor(actor.clone()));
     let response = next.run(request).await;
-    // Whatever the answer says, its writer may have been told that the write stands.
     if writes {
         app.views.wrote(&actor);
     }

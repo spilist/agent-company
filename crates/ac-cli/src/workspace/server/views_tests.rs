@@ -6,7 +6,6 @@ use std::sync::{
 
 const LONG: Duration = Duration::from_secs(60);
 
-/// A store whose state is one number, and a source that counts its builds and can hold them.
 struct Fake {
     views: Arc<Views>,
     state: Arc<AtomicI64>,
@@ -131,7 +130,6 @@ fn an_unchanged_store_is_built_once_however_often_it_is_read() {
         for _ in 0..20 {
             assert_eq!(fake.read("k").await, Ok((1, false)));
         }
-        // A write that changed nothing is answered by the check that followed it.
         fake.views.wrote("reader");
         assert_eq!(fake.read("k").await, Ok((1, false)));
         assert_eq!(fake.builds.load(SeqCst), 1);
@@ -168,7 +166,6 @@ fn a_slow_build_shows_the_held_answer_and_a_reader_that_has_it_gets_the_next() {
         fake.state.store(2, SeqCst);
         assert_eq!(fake.read("k").await, Ok((1, true)));
         fake.built(2).await;
-        // The store moves on during the build: its answer is still newer than the one shown.
         fake.state.store(3, SeqCst);
         let drawn = fake.ask("k", Some("\"1\""), Wait::Held);
         until(|| lock(&fake.views.0)["k"].requested == 3).await;
@@ -217,13 +214,11 @@ fn a_writer_never_gets_an_older_answer_and_waits_for_one_build() {
         assert_eq!(fake.read("k").await, Ok((1, true)));
         fake.views.wrote("reader");
         let writer = fake.ask("k", Some("\"1\""), Wait::Held);
-        // Its build starts beside the one already held up, and no third one does.
         fake.built(3).await;
         let again = fake.ask("k", None, Wait::Held);
         pause().await;
         assert_eq!(fake.builds.load(SeqCst), 3);
         assert!(!writer.is_finished() && !again.is_finished());
-        // One release lets either build end; the writer takes only the newer.
         fake.free();
         fake.free();
         assert_eq!(writer.await.unwrap(), Ok((3, false)));
@@ -285,7 +280,6 @@ fn a_failed_build_is_told_until_one_succeeds() {
         fake.free();
         fake.read("k").await.unwrap();
         fake.state.store(-2, SeqCst);
-        // Nobody has seen the failure yet when the held answer is given for the last time.
         assert_eq!(fake.read("k").await, Ok((1, true)));
         fake.free();
         fake.finished(2).await;
@@ -355,7 +349,6 @@ fn a_build_that_hangs_does_not_hide_behind_the_held_answer() {
         let reader = fake.ask("k", None, Wait::Held);
         pause().await;
         assert!(!reader.is_finished(), "a hung build was hidden");
-        // Another build starts beside it, so that one hang does not hold every reader.
         until(|| lock(&fake.views.0)["k"].flights.len() == 2).await;
         fake.free();
         fake.free();

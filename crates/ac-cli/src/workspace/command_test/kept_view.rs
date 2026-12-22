@@ -1,4 +1,3 @@
-// Views the server keeps built, read over HTTP while no wait hides an older answer.
 use super::*;
 
 #[test]
@@ -37,12 +36,10 @@ fn a_kept_view_is_its_readers_own_and_always_holds_what_that_reader_wrote() {
         let (theirs, own) = (format!("theirs-{round}"), format!("own-{round}"));
         say(&theirs, "worker-a");
         let (old, board) = read("commander", "board");
-        // Without a wait the held answer comes back, and says that it is the older one.
         assert!(old || holds(&board, &theirs));
         say(&own, "commander");
         let (_, board) = read("commander", "board");
         assert!(holds(&board, &own) && holds(&board, &theirs));
-        // A draft reaches the store by another route than a request.
         let id = format!("0f8fad5b-d9cb-469f-a165-7086772895{round}e");
         let kept = w
             .http
@@ -54,7 +51,6 @@ fn a_kept_view_is_its_readers_own_and_always_holds_what_that_reader_wrote() {
         let (_, first) = read("commander", "first");
         assert_eq!(first["written"], round + 1);
     }
-    // A page opened at an address looks for it once, in the first board it reads.
     let task = create_work(&w, &main).1;
     read("commander", "board");
     let asked = question(&w, &task, "commander");

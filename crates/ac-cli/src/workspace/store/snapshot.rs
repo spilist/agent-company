@@ -471,7 +471,6 @@ fn tag(
     let late = schedule::goal_check::reading_tag(tx)?;
     let perf = serde_json::to_string(&observed.performance)?;
     let machines = worker::machines::tag(root);
-    // Only the full view reads the terminals' logs, which grow while the store stands still.
     let archive = (kind == SnapshotKind::Full).then(|| history::terminal::stamps(root));
     let devices = &observed.devices;
     let catalogs = observed.repositories.catalog_stamp();

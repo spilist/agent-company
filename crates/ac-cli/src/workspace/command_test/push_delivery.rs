@@ -145,7 +145,6 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         question(&w, &task, "commander"),
     );
     until(|| !stand.lock().unwrap().sends.is_empty());
-    // The page that the notification opens reads once: the kept board must name the question.
     let mut opened = w
         .http
         .get(format!("{}/api/state", w.endpoint))

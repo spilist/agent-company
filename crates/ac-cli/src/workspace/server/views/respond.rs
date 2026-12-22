@@ -1,4 +1,3 @@
-//! A kept answer on the wire: its tag, its held gzip bytes, or the plain ones for other codings.
 use super::{Arc, Failure, IntoResponse, Ready, Response, StatusCode, broken};
 
 pub(super) fn takes_gzip(headers: &axum::http::HeaderMap) -> bool {
@@ -35,7 +34,6 @@ pub(in crate::workspace::server) async fn respond(
         fields.append("vary", "accept-encoding".parse().map_err(broken)?);
         return Ok(response);
     }
-    // The compression layer answers any other coding, or refuses it, as for every other read.
     let raw = tokio::task::spawn_blocking(move || ready.raw())
         .await
         .map_err(broken)?

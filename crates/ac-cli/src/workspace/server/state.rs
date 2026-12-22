@@ -24,7 +24,6 @@ fn stats_refresh_seconds() -> u64 {
         .unwrap_or(STATS_REFRESH_SECONDS)
 }
 
-/// One view of the store and its tag, or the tag alone when `known` already names it.
 pub(super) fn build(
     app: &App,
     actor: &Actor,

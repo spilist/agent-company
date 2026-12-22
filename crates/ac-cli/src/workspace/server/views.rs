@@ -1,6 +1,3 @@
-//! The answers of the board's own reads, kept built. A read checks the held answer against the
-//! store and builds only when its tag has changed; the build runs outside the request, so a
-//! reader that leaves never restarts it.
 use super::state::{Selection, build};
 use super::{Actor, App, Arc, IntoResponse, Json, Response, StatusCode, Value, json};
 use axum::body::Bytes;
@@ -14,10 +11,8 @@ use std::{
 mod respond;
 pub(super) use respond::respond;
 
-/// An answer nobody has confirmed for this long is not shown again.
 const MAX_STALE: Duration = Duration::from_secs(600);
 const REBUILD_WAIT: Duration = Duration::from_millis(100);
-/// A reader that already shows the held answer gains nothing from it, so it waits for the next.
 const DRAWN_WAIT: Duration = Duration::from_secs(2);
 const MAX_IDLE_ENTRIES: usize = 128;
 const MAX_IDLE_BYTES: usize = 128 << 20;
@@ -32,9 +27,7 @@ fn broken(error: impl std::fmt::Display) -> Failure {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Wait {
-    /// Take the held answer when the build is slow.
     Held,
-    /// Take only what was checked after this request arrived.
     Fresh,
 }
 
@@ -42,7 +35,6 @@ pub(super) enum Wait {
 pub(super) struct Ready {
     pub tag: String,
     pub gzip: Bytes,
-    /// The conversations, questions, boards and repositories an address can name in it.
     names: HashSet<String>,
 }
 
@@ -76,7 +68,6 @@ impl Ready {
     }
 }
 
-/// Builds the answer, or `None` when the given tag still names the current state.
 type Build = dyn Fn(Option<&str>) -> Result<Option<Ready>, Failure> + Send + Sync;
 
 struct Source {
@@ -85,7 +76,6 @@ struct Source {
 }
 
 struct Held {
-    /// When the check that last confirmed this answer began and ended.
     began: Instant,
     at: Instant,
     answer: Arc<Ready>,
@@ -106,7 +96,6 @@ impl Flight {
 
 struct Slot {
     held: Option<Held>,
-    /// The build in progress, and at most one more that a reader's own write called for.
     flights: Vec<Flight>,
     requested: u64,
     finished: u64,
@@ -138,8 +127,6 @@ impl Slot {
         }
     }
 
-    /// The held answer, unless it predates the reader's own write, went unconfirmed for too
-    /// long, or a later build failed or has run for a twentieth of that.
     fn usable(&self, floor: Option<Instant>, expiry: Duration) -> Option<&Arc<Ready>> {
         if self.flights.iter().any(|flight| flight.hung(expiry)) {
             return None;
@@ -162,7 +149,6 @@ impl Slot {
 
 struct Inner {
     slots: Mutex<HashMap<String, Slot>>,
-    /// When each identity's latest write ended.
     writes: Mutex<HashMap<String, Instant>>,
     wake: tokio::sync::Notify,
     wait: Duration,
@@ -176,7 +162,6 @@ pub(super) struct Views(Arc<Inner>);
 
 impl Default for Views {
     fn default() -> Self {
-        // Tests choose the wait, so that how quick a build is decides nothing.
         let wait = std::env::var("AC_VIEW_WAIT_MS").ok();
         let wait = wait.and_then(|value| value.parse().ok());
         let wait = wait.map_or(REBUILD_WAIT, Duration::from_millis);
@@ -221,8 +206,6 @@ fn start(inner: &Arc<Inner>, key: &str, source: &Arc<Source>, slot: &mut Slot, c
     tokio::task::spawn_blocking(move || run(&inner, &key, &source, covers, began));
 }
 
-/// A request that arrives during a build it cannot use is covered by the next one. Only a build
-/// that covers more than the entry already has is kept, so an older one never replaces a newer.
 fn run(inner: &Inner, key: &str, source: &Source, mut covers: u64, mut began: Instant) {
     loop {
         let known = lock(inner)
@@ -294,11 +277,9 @@ impl Drop for Waiting<'_> {
     }
 }
 
-/// Who reads: the identity whose writes the answer must hold, and the tag it already shows.
 struct Reader<'a> {
     actor: &'a str,
     known: Option<&'a str>,
-    /// The entry whose names this reader can follow here: a held answer must have them all.
     after: Option<&'a str>,
     patience: Wait,
 }
@@ -317,22 +298,17 @@ impl Views {
         }))
     }
 
-    /// Record that a write by `actor` has ended: no answer checked before now is theirs to read.
     pub(super) fn wrote(&self, actor: &str) {
         let mut writes = self.0.writes.lock().unwrap_or_else(|e| e.into_inner());
-        // No answer outlives its expiry by a whole one more, so older writes decide nothing.
         writes.retain(|_, at| at.elapsed() < 2 * self.0.expiry);
         writes.insert(actor.to_owned(), Instant::now());
     }
 
-    /// Tell `actor` of something: from now on only answers that can hold it are theirs to read,
-    /// and the kept ones are built again at once.
     pub(super) fn announce(&self, actor: &str) {
         self.wrote(actor);
         self.0.wake.notify_one();
     }
 
-    /// A page is being opened at `uri` and will look for what it names once, in its first board.
     pub(super) fn opened(&self, uri: &axum::http::Uri) {
         let last = uri.path().rsplit('/').find(|part| !part.is_empty());
         let named = format!(
@@ -360,7 +336,6 @@ impl Views {
         }
     }
 
-    /// The answer, and whether the store has moved on since it was built.
     async fn read(
         &self,
         key: &str,
@@ -397,8 +372,6 @@ impl Views {
             let ticket = covering.map_or(slot.requested + 1, |flight| flight.covers);
             if covering.is_none() {
                 slot.requested = ticket;
-                // A writer waits for one build, not for the rest of an older one as well,
-                // and nobody for one that hangs.
                 let outrun = matches!(&slot.flights[..], [flight] if Some(flight.began) < floor || flight.hung(inner.expiry));
                 if slot.flights.is_empty() || outrun {
                     start(inner, key, &source, slot, ticket);
@@ -459,7 +432,6 @@ pub(super) async fn read(
                 .map_err(|e| super::failure(e.as_ref()))
         }),
     });
-    // A page opened from its first view reads the board next.
     let first = format!("first {}", actor.0);
     let reader = Reader {
         actor: &actor.0,
@@ -472,14 +444,11 @@ pub(super) async fn read(
         .await
 }
 
-/// Keep the commander's two opening views built while nobody looks, so that opening the board
-/// after a long absence waits for no build. Slow builds stretch the interval to stay a small load.
 pub(super) async fn keep_open(app: Arc<App>) {
     let commander = Actor("commander".into());
     loop {
         let began = Instant::now();
         for kind in ["board", "first"] {
-            // A failure stays in the entry, where the next reader is told of it.
             let _ = read(&app, &commander, kind, None, Wait::Fresh).await;
         }
         let rest = WARM_EVERY.max(10 * began.elapsed());
@@ -487,7 +456,6 @@ pub(super) async fn keep_open(app: Arc<App>) {
     }
 }
 
-/// The refusal as the other reads give it.
 pub(super) fn refuse((status, body): Failure) -> (StatusCode, Json<Value>) {
     (status, Json(body))
 }

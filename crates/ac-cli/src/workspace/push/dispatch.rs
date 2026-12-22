@@ -183,7 +183,6 @@ fn next_delay(db: &Connection) -> Result<Duration> {
 
 /// One bounded pass. The lock is shared with settings writes and is held from route selection
 /// through the send, so a successful route switch cannot race an already selected old route.
-/// `announce` runs before the send: whoever opens the address must find what it names.
 /// Call on a background thread; network waits never hold the workspace database transaction.
 pub(in crate::workspace) fn tick(
     root: &Path,
