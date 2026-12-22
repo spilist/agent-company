@@ -143,9 +143,6 @@ impl Controller<'_> {
                 named(&self.view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
             let entry =
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
-            if !survey.platform_fits(entry) {
-                continue;
-            }
             let basis = crate::workspace::worker::seat_policy::attempt_basis(entry);
             if resume::pending_deadline(self.root, &task, basis, TRIGGER)?.is_some() {
                 backoff = true;

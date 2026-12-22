@@ -240,7 +240,8 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
             out.push(id.to_owned());
         }
     }
-    super::seat_policy::sort_tasks(&mut out, tasks);
+    let order = view["order"].as_array().map_or(&[][..], Vec::as_slice);
+    out.sort_by_key(|id| order.iter().position(|o| o == id).unwrap_or(usize::MAX));
     out
 }
 pub(super) fn landing_full(db: &Connection) -> Result<bool> {

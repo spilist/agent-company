@@ -26,7 +26,7 @@ impl Reader {
         })
     }
 
-    fn rows<C>(
+    pub(super) fn rows<C>(
         &self,
         journal: &Journal,
         (goals, sessions): (&[board::Goal], &[Session]),

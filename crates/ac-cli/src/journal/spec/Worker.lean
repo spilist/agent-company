@@ -108,15 +108,6 @@ theorem an_enabled_loop_with_slot_and_work_starts (enabled freeSlot hasWork : Bo
 def gateRetryAllowed (attempts : Nat) : Bool := attempts < 1
 theorem gate_retry_allowed_iff (attempts : Nat) :
     gateRetryAllowed attempts = true ↔ attempts = 0 := by simp [gateRetryAllowed]
-def platformAdmits (needsLinux linux known : Bool) : Bool := !needsLinux || (known && linux)
-theorem platform_admits_iff (needsLinux linux known : Bool) :
-    platformAdmits needsLinux linux known = true ↔ (needsLinux = false ∨ (known = true ∧ linux = true)) := by
-  cases needsLinux <;> cases linux <;> cases known <;> decide
-def taskPriority (visible : Bool) : Nat := if visible then 2 else 1
-def priorityBefore (a b : Nat) : Bool := b < a
-theorem higher_priority_comes_first (a b : Bool) :
-    priorityBefore (taskPriority a) (taskPriority b) = true ↔ a = true ∧ b = false := by
-  cases a <;> cases b <;> decide
 
 theorem retry_delay_is_bounded (failures : Nat) : retryDelay failures ≤ 8 := by
   unfold retryDelay
@@ -457,9 +448,6 @@ rust_module rules where
   emit_fn loadAdmits
   emit_fn loadFresh
   emit_fn gateRetryAllowed
-  emit_fn platformAdmits
-  emit_fn taskPriority
-  emit_fn priorityBefore
   emit_type Facts
   emit_fn restartKey
   emit_fn idle
