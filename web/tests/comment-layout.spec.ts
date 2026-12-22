@@ -803,11 +803,12 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
         (el as HTMLElement).click();
         for (;;) {
           const found = [...document.querySelectorAll<HTMLButtonElement>('.pane > .composer .send, .pane .options button')];
-          if (found.length === 3) { const off = found.map(button => button.disabled); for (const button of found) button.click(); return off; }
+          if (found.length === 3) { const off = found.map(button => button.matches('.send') && button.disabled); for (const button of found) button.click(); return off; }
           await new Promise(requestAnimationFrame);
         }
       });
-      expect(met).toEqual([true, true, true]);
+      expect(met.filter(Boolean)).toHaveLength(1);
+      await expect(pane(page).getByText('The page just moved. Choose again.')).toBeVisible();
       await expect(send(page)).toBeEnabled();
       await quiet(page);
       expect(await said()).toEqual(['Alpha plan']);
