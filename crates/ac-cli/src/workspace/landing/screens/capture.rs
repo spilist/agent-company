@@ -419,7 +419,10 @@ fn compare(
                 });
                 continue;
             }
-            if out_path.join("before").is_dir()
+            let observed = super::invalid::read(&repo.join(".git"), pair)
+                .map_err(|e| CaptureFailure::unavailable(repo, e))?;
+            if observed.is_none()
+                && out_path.join("before").is_dir()
                 && let CaptureFailure::Unavailable(reason) = failure
             {
                 let _ = tmp.close();

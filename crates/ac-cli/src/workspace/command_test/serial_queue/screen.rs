@@ -144,10 +144,21 @@ pub(super) fn web_trial_success(
     unsent();
     assert!(!fenced());
     assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    let drivers = root.join("failed-drivers");
+    fs::write(root.join("later-browser-failure"), "").unwrap();
+    fs::remove_file(root.join("product-observation")).unwrap();
+    wait(root, "capture again after the browser failure", || {
+        captures.join(merged).exists()
+            || fs::read_to_string(&drivers).is_ok_and(|runs| runs.lines().count() > 1)
+    });
+    assert!(!captures.join(merged).exists());
+    assert!(observed("expected region missing"));
+    unsent();
+    assert!(!fenced());
     let failed = log()
         .matches(&format!("Screen comparison for {merged} failed"))
         .count();
-    fs::remove_file(root.join("product-observation")).unwrap();
+    fs::remove_file(root.join("later-browser-failure")).unwrap();
     wait(root, "fatal malformed screen record", || {
         log()
             .matches(&format!("Screen comparison for {merged} failed"))
@@ -160,6 +171,7 @@ pub(super) fn web_trial_success(
     unsent();
     assert!(!fenced());
     assert_eq!(run(repo, &["rev-parse", "main"]), main);
+    fs::remove_file(&drivers).unwrap();
     fs::remove_file(root.join("malformed-after")).unwrap();
     let failed = log()
         .matches(&format!("Screen comparison for {merged} failed"))
