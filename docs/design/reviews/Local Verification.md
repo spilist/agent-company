@@ -54,3 +54,24 @@ With CPU affinity set to ten, twelve and sixteen, six, eight and twelve tests re
 Nine CPUs, an injected CPU query error and an explicit setting of three kept the suites serial. The explicit run had three Rust tests in the first wave.
 A failing Rust test and a failing browser test in separate runs each let the other suite finish and stopped before the daemon and successful timing markers.
 The restored fixture reached both markers. The hosted command, targeted runs and native observers keep their previous settings.
+
+## Two Rust launchers
+
+Each launcher sends every file and connection call of its processes through one strace process, so all its test threads wait on a single tracer.
+In one launcher with eight threads, that tracer used about half a CPU for as long as the tests ran.
+The [runner](../../../tools/xtask/rust_parts.rs#local) divides the Rust threads between two launchers and gives each a matching share of every test binary. The thread budget is unchanged.
+
+Over the same 150 workspace command tests with eight threads, run in the order one, two, two, one, a single launcher took 389 and 355 seconds and two launchers took 260 and 304.
+The first of these started under the highest load. The later pair, 304 and 355 seconds, ran under similar load.
+
+Each row below ran the complete suites with seven Rust threads and four browser workers on the shared host, without a reserved lane.
+
+| Arrangement | Rust tests (s) | Playwright (s) | Load average, start to end |
+| --- | ---: | ---: | --- |
+| One launcher | 860 | 344 | 49 to 23 |
+| Two launchers | 742 | 298 | 23 to 44 |
+| Two launchers, earlier run | 897 | 484 | up to 77 |
+| Two, then a third for two ninths of the tests after Playwright | 746 | 391 | 37 to 26 |
+
+These are single runs, and machine load changes them as much as the arrangement does.
+Playwright leaves four workers unused for several minutes. The third launcher used them but showed no gain over two, so it was not kept.

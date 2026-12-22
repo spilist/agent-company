@@ -15,6 +15,7 @@ mod platform;
 #[path = "../prepare.rs"]
 mod prepare;
 mod reuse;
+mod rust_parts;
 mod verify;
 mod verify_run;
 mod web;
@@ -169,6 +170,7 @@ fn helper(name: &str) -> Result {
     ];
     if tests {
         inputs.extend([
+            "tools/test-output.rs",
             "tools/isolated/tests.rs",
             "tools/isolated/portable_tests.rs",
         ]);
@@ -226,15 +228,15 @@ fn suite(program: &str, hosted: bool) -> Result<Command> {
     Ok(cmd)
 }
 
-fn rust_tests(args: &[&str], hosted: bool) -> Result {
-    run(rust_suite(hosted)?.args(args))
+fn rust_tests(args: &[&str]) -> Result {
+    run(rust_suite(false, &[])?.args(args))
 }
 
-fn rust_suite(hosted: bool) -> Result<Command> {
+fn rust_suite(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     phase("Landing test fixture build", || {
         tools("build", &["--bin", "landing-fixture"])
     })?;
-    test_command(hosted, &[])
+    test_command(hosted, wrapper)
 }
 fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     if hosted && env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
@@ -301,44 +303,31 @@ fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Se
     })
 }
 
-fn verify_suites(local_ac: Option<&str>) -> Result {
-    let hosted = local_ac.is_none();
-    let hooks = || {
+fn verify_suites(binary: &str) -> Result {
+    phase("CI plan self-test", ci::local_cases)?;
+    let models = || phase("TLC models and broken variants", formal::models);
+    let checks = || {
         main_receiver::cases()?;
-        phase("Hook tests", || hook::test(hosted))
+        phase("Hook tests", || hook::test(false))?;
+        phase("Context hook", || context_with(binary))?;
+        phase("Clippy", clippy)?;
+        web::checks_with(binary)
     };
-    let rust = || phase("Rust tests", || rust_tests(&[], hosted));
-    let daemon = || phase("Native daemon", || overlord::prepare(hosted));
-    if let Some(binary) = local_ac {
-        phase("CI plan self-test", ci::local_cases)?;
-        let models = || phase("TLC models and broken variants", formal::models);
-        let checks = || {
-            hooks()?;
-            phase("Context hook", || context_with(binary))?;
-            phase("Clippy", clippy)?;
-            web::checks_with(binary)
-        };
-        let browser = || web::playwright(false);
-        let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
-        let threads = generated::parallel_rust(cpus);
-        if generated::overlap_suites(env::var_os("RUST_TEST_THREADS").is_some(), threads) {
-            // TLC reads checked-in models and has private scratch space per JVM.
-            together(checks, models)?;
-            let suite = || run(rust_suite(false)?.env("RUST_TEST_THREADS", threads.to_string()));
-            together(|| phase("Rust tests", suite), browser)?;
-        } else {
-            models()?;
-            checks()?;
-            rust()?;
-            browser()?;
-        }
-        daemon()?;
+    let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
+    let threads = generated::parallel_rust(cpus);
+    if generated::overlap_suites(env::var_os("RUST_TEST_THREADS").is_some(), threads) {
+        // TLC reads checked-in models and has private scratch space per JVM.
+        together(checks, models)?;
+        let suite = || phase("Rust tests", || rust_parts::local(threads));
+        together(suite, || web::playwright(false))?;
     } else {
-        hooks()?;
-        // Separate Cargo workspaces. Only the ignored seat tests below need both builds.
-        together(rust, daemon)?;
+        models()?;
+        checks()?;
+        phase("Rust tests", || rust_tests(&[]))?;
+        web::playwright(false)?;
     }
-    phase("Native worker observers", || overlord::observers(hosted))
+    phase("Native daemon", || overlord::prepare(false))?;
+    phase("Native worker observers", || overlord::observers(false))
 }
 
 fn verify_docs(hosted: bool) -> Result<String> {
@@ -370,7 +359,7 @@ fn verify_local() -> Result {
     let binary = verify_docs(false)?;
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
-    verify_suites(Some(&binary))?;
+    verify_suites(&binary)?;
     if !cfg!(target_os = "linux") {
         eprintln!("Passed {}", reuse::full_scope());
     }
@@ -396,7 +385,7 @@ fn dispatch(args: &[&str]) -> Result {
     match args {
         [] | ["verify"] => verify::run(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
-        ["rust-test", args @ ..] => rust_tests(args, false),
+        ["rust-test", args @ ..] => rust_tests(args),
         ["isolation-test"] => isolation(false),
         ["isolated"] => helper("isolated"),
         ["hook-test"] => hook::test(false),
@@ -478,10 +467,7 @@ fn dispatch(args: &[&str]) -> Result {
         ["ci-isolation"] => ci_isolation::prepare(),
         ["ci-lean"] => phase("Lean toolchain setup", pins::lean),
         ["ci-prune"] => ci::prune(),
-        ["ci-rust"] => {
-            phase("Isolation setup", || isolation(true))?;
-            verify_suites(None)
-        }
+        ["ci-rust"] => rust_parts::verify(),
         ["ci-static"] => phase("Rust format", format_rust)
             .and_then(|()| phase("Context hook", context))
             .and_then(|()| phase("Clippy", clippy)),
