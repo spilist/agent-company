@@ -30,7 +30,9 @@ pub(super) use seat_view::seat_view;
 pub use session_list::load_session;
 pub(super) use session_list::schema;
 pub(super) use session_list::sessions;
-pub(super) use snapshot::{Screen, Selection, SnapshotKind, conditional_snapshot, snapshot};
+pub(super) use snapshot::{
+    Screen, Selection, SnapshotKind, TaskReads, conditional_snapshot, snapshot,
+};
 use standing::standing;
 pub(in crate::workspace) use task_view::CommentFacts;
 pub(super) use task_view::reviewers;
@@ -152,6 +154,7 @@ pub(crate) fn apply_with_gh(
     }
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
+    let _recovery_guard = super::perf::recovery_guard(root, request)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     if let Command::Report {
         task,
@@ -206,6 +209,7 @@ pub(crate) fn apply_with_gh(
         }
         return Ok(receipt);
     }
+    super::perf::check_recovery(root, request)?;
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
         row.get(0)
     })?;

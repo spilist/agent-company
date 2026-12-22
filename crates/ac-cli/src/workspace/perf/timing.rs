@@ -1,12 +1,12 @@
-use super::{super::store, Result};
-use serde::Serialize;
+use super::{super::store, Result, confirmation};
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     path::Path,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(in crate::workspace) enum Phase {
     Open,
@@ -20,7 +20,7 @@ pub(in crate::workspace) enum Phase {
     Finish,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Build {
     started_unix_ms: Option<u64>,
     run_queue_us: Option<u64>,
@@ -29,6 +29,118 @@ pub(super) struct Build {
     proposals: usize,
     wall_us: BTreeMap<Phase, u64>,
     thread_cpu_us: BTreeMap<Phase, Option<u64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<confirmation::Confirmation>,
+}
+
+impl Build {
+    #[cfg(test)]
+    pub(super) fn fixture(reproduced: bool) -> Self {
+        Self {
+            started_unix_ms: None,
+            run_queue_us: None,
+            threads: 0,
+            comments: 0,
+            proposals: 0,
+            wall_us: BTreeMap::new(),
+            thread_cpu_us: BTreeMap::new(),
+            confirmation: Some(confirmation::Confirmation::paired(
+                100_000,
+                if reproduced { 200_000 } else { 100_000 },
+            )),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn paired(previous_us: u64, current_us: u64) -> Self {
+        let mut build = Self::fixture(false);
+        build.confirmation = Some(confirmation::Confirmation::paired(previous_us, current_us));
+        build
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture_profile(slow_wiki: bool) -> Self {
+        let phases = [
+            Phase::Open,
+            Phase::Journal,
+            Phase::Conversations,
+            Phase::Wiki,
+            Phase::Board,
+            Phase::History,
+            Phase::Delivery,
+            Phase::Finish,
+        ];
+        let mut wall_us = BTreeMap::new();
+        let mut thread_cpu_us = BTreeMap::new();
+        for phase in phases {
+            let value = if slow_wiki && phase == Phase::Wiki {
+                4_000
+            } else {
+                1_000
+            };
+            wall_us.insert(phase, value);
+            thread_cpu_us.insert(phase, Some(value));
+        }
+        Self {
+            started_unix_ms: None,
+            run_queue_us: Some(32),
+            threads: 1,
+            comments: 1,
+            proposals: 0,
+            wall_us,
+            thread_cpu_us,
+            confirmation: Self::fixture(slow_wiki).confirmation,
+        }
+    }
+
+    pub(super) fn diagnosis(&self, baseline: &Self) -> String {
+        let mut cpu = Vec::new();
+        for phase in self.wall_us.keys() {
+            if let (Some(current_cpu), Some(base_cpu)) = (
+                self.thread_cpu_us.get(phase).copied().flatten(),
+                baseline.thread_cpu_us.get(phase).copied().flatten(),
+            ) && base_cpu >= 100
+            {
+                let ratio = current_cpu as f64 / base_cpu as f64;
+                cpu.push((*phase, ratio));
+            }
+        }
+        cpu.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let peak = cpu.first().copied();
+        let median = cpu.get(cpu.len() / 2).map(|(_, ratio)| *ratio);
+        let queue = match (self.run_queue_us, baseline.run_queue_us) {
+            (Some(current), Some(base)) => format!(
+                "run queue {:.1}ms vs {:.1}ms",
+                base as f64 / 1000.0,
+                current as f64 / 1000.0
+            ),
+            (Some(current), None) => {
+                format!(
+                    "run queue {:.1}ms (baseline unavailable)",
+                    current as f64 / 1000.0
+                )
+            }
+            _ => "run queue unavailable".into(),
+        };
+        let wall_total: u64 = self.wall_us.values().sum();
+        let small_queue = self
+            .run_queue_us
+            .is_some_and(|queue| queue.saturating_mul(20) <= wall_total);
+        let raised = cpu.iter().filter(|(_, ratio)| *ratio >= 1.25).count();
+        let signal = match (peak, median) {
+            (Some((phase, ratio)), Some(median))
+                if ratio >= 1.5 && raised <= 2 && ratio >= median * 1.25 =>
+            {
+                format!("specific phase {phase:?} CPU {ratio:.2}x vs phase median {median:.2}x")
+            }
+            _ if raised >= 5 && small_queue => {
+                "phase clocks rose broadly with a small run queue, contention-like".into()
+            }
+            _ if raised >= 5 => "phase clocks rose broadly; run queue was not small".into(),
+            _ => "mixed phase clocks".into(),
+        };
+        format!("{signal}; {queue}")
+    }
 }
 
 fn thread_cpu() -> Option<Duration> {
@@ -118,8 +230,51 @@ fn snapshot(root: &Path) -> Result<(f64, Build)> {
             proposals: view.wiki.proposals.len(),
             wall_us,
             thread_cpu_us,
+            confirmation: None,
         },
     ))
+}
+
+#[cfg(test)]
+mod diagnosis_tests {
+    use super::*;
+
+    fn build(scale: impl Fn(Phase) -> u64, queue: u64) -> Build {
+        let phases = [
+            Phase::Open,
+            Phase::Journal,
+            Phase::Conversations,
+            Phase::Wiki,
+            Phase::Board,
+            Phase::History,
+            Phase::Delivery,
+            Phase::Finish,
+        ];
+        let mut wall_us = BTreeMap::new();
+        let mut thread_cpu_us = BTreeMap::new();
+        for phase in phases {
+            let value = scale(phase) * 1_000;
+            wall_us.insert(phase, value);
+            thread_cpu_us.insert(phase, Some(value));
+        }
+        Build {
+            started_unix_ms: None,
+            run_queue_us: Some(queue),
+            threads: 1,
+            comments: 1,
+            proposals: 0,
+            wall_us,
+            thread_cpu_us,
+            confirmation: None,
+        }
+    }
+
+    #[test]
+    fn broad_slow_cpu_with_small_queue_is_contention_like() {
+        let baseline = build(|_| 1, 1_000);
+        let current = build(|_| 2, 32);
+        assert!(current.diagnosis(&baseline).contains("contention-like"));
+    }
 }
 
 #[cfg(test)]

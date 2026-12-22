@@ -1,4 +1,4 @@
-use super::{Scope, next};
+use super::{QUIET_SECONDS, Scope, TIMED_OUT, next, settled};
 
 fn held(ids: &[&str]) -> Vec<String> {
     ids.iter().map(|id| (*id).to_owned()).collect()
@@ -40,4 +40,34 @@ fn a_silent_route_check_only_prunes() {
     );
     assert_eq!(text, "stop route B\n");
     assert!(fresh.is_empty());
+}
+
+#[test]
+fn alternating_timeouts_are_one_fault_until_a_success_after_a_quiet_time() {
+    let timeout = held(&[TIMED_OUT]);
+    let at = |old: &str, details: &[String], now| {
+        settled(old, "tool", "input", details, Scope::Channel, now)
+    };
+    let (mut text, fresh) = at("", &timeout, 1000);
+    assert_eq!(fresh, timeout);
+    for now in [1001, 1300, 1800] {
+        text = at(&text, &[], now).0;
+        let (next, fresh) = at(&text, &timeout, now + 1);
+        assert!(fresh.is_empty(), "{now}: {text}");
+        text = next;
+    }
+    let (kept, fresh) = at(&text, &held(&["Controller returned HTTP 502."]), 1802);
+    assert_eq!(fresh.len(), 1, "a different fault is told");
+    assert!(at(&kept, &timeout, 1803).1.is_empty(), "{kept}");
+    let (cleared, _) = at(&text, &[], 1801 + QUIET_SECONDS);
+    assert_eq!(cleared, "");
+    assert_eq!(at(&cleared, &timeout, 3000).1, timeout);
+}
+
+#[test]
+fn a_refused_check_clears_at_the_next_success() {
+    let refused = held(&["Controller returned HTTP 409."]);
+    let (text, _) = settled("", "tool", "input", &refused, Scope::Channel, 1000);
+    let (text, _) = settled(&text, "tool", "input", &[], Scope::Channel, 1001);
+    assert_eq!(text, "");
 }

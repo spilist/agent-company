@@ -1,0 +1,164 @@
+use super::{Goal, ThreadView};
+use crate::journal::{Journal, generated::Phase};
+use crate::workspace::types::{Target, Thread};
+
+pub(super) const NO_REVIEWER: &str =
+    "Waiting for a designated reviewer with current assessment authority";
+pub const UNKNOWN: &str = "Unknown · ";
+
+pub fn stops(
+    db: &rusqlite::Connection,
+    goals: &mut [Goal],
+    threads: &[Thread],
+    journal: &Journal,
+    asked: &[super::QuestionView],
+    delivery: &crate::workspace::delivery::Projection,
+    mut delays: std::collections::BTreeMap<String, String>,
+) -> super::Result<()> {
+    for work in goals.iter_mut().flat_map(|g| &mut g.work) {
+        if work.undecided {
+            continue;
+        }
+        if work.held {
+            let paused = threads.iter().find(|t| {
+                crate::workspace::threads::own_task(t) == Some(&work.task) && t.hold_seconds > 0
+            });
+            if let Some(thread) = paused {
+                work.why = crate::workspace::threads::hold_detail(db, &thread.id)?
+                    .map(|(reason, by)| format!("{reason} · {by}"));
+            } else if work.phase == Phase::Reported {
+                work.why = held_report(db, asked, journal, &work.task)?;
+            }
+        } else if work.phase == Phase::Ready && work.start.is_none() {
+            work.why = delays.remove(&work.task);
+        } else if work.phase == Phase::Running {
+            work.why = running_stop(db, work, journal, delivery)?;
+        }
+    }
+    Ok(())
+}
+
+fn running_stop(
+    db: &rusqlite::Connection,
+    work: &super::GoalWork,
+    journal: &Journal,
+    delivery: &crate::workspace::delivery::Projection,
+) -> super::Result<Option<String>> {
+    use crate::workspace::delivery::generated::Receiver;
+    use rusqlite::OptionalExtension;
+    let task = journal.tasks.iter().find(|t| t.id == work.task);
+    let Some(sortie) = task.and_then(|t| {
+        let sortie = t.current_sortie.as_ref()?;
+        t.sorties.iter().find(|s| &s.id == sortie)
+    }) else {
+        return Ok(None);
+    };
+    let owner = &sortie.owner;
+    let observed_now = delivery.pending.iter().any(|p| {
+        &p.session == owner
+            && p.count > 0
+            && p.due_at
+                .as_ref()
+                .is_none_or(|due| *due <= journal.observed_at)
+    });
+    let receiver = delivery
+        .receivers
+        .iter()
+        .find(|r| observed_now && &r.session == owner);
+    let stop = receiver.and_then(|r| match r.receiver {
+        Receiver::Question => Some("its terminal has a question open".to_owned()),
+        Receiver::Unanswered => Some(format!(
+            "{UNKNOWN}Overlord did not answer, so whether it still runs cannot be read"
+        )),
+        Receiver::Unmatched | Receiver::Ambiguous => {
+            Some(r.label.trim_start_matches("Waiting: ").to_owned())
+        }
+        _ => None,
+    });
+    if stop.is_some() {
+        return Ok(stop);
+    }
+    let Some(key) = crate::workspace::worker::outcome::Episode::notice(db, &work.task, &sortie.id)?
+    else {
+        return Ok(None);
+    };
+    let notice: Option<(String, String)> = db
+        .query_row(
+            "SELECT body,recorded_at FROM workspace_comments WHERE thread=?1 AND id=?2",
+            [&work.task, &key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(notice.map(|(body, at)| {
+        let now = journal.observed_at.as_str().into();
+        let ago = crate::workspace::board_time::waited(&at.into(), &now);
+        let prefix = format!("Task {} worker ", work.task);
+        let event = body.strip_prefix(&prefix).unwrap_or(&body);
+        format!("last notice {ago} ago · {event}")
+    }))
+}
+
+fn held_report(
+    db: &rusqlite::Connection,
+    asked: &[super::QuestionView],
+    journal: &Journal,
+    task: &str,
+) -> super::Result<Option<String>> {
+    use rusqlite::OptionalExtension;
+    let record = journal.tasks.iter().find(|t| t.id == task);
+    let Some(report) = record.and_then(|t| t.latest_report.as_deref()) else {
+        return Ok(None);
+    };
+    let Some(wait) = super::recorded_wait(db, asked, task, report)? else {
+        return Ok(None);
+    };
+    let who = wait["respondent"].as_str().unwrap_or_default();
+    let Some(answer) = wait["answer"].as_str() else {
+        let question = asked
+            .iter()
+            .find(|q| wait["question"] == q.question.id.as_str());
+        return Ok(question.map(|q| format!("{who} has not answered: {}", q.question.body)));
+    };
+    let body: Option<String> = db
+        .query_row(
+            "SELECT body FROM workspace_comments WHERE id=?1",
+            [answer],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(body.map(|body| format!("{who} answered: {body}")))
+}
+
+pub fn requests(
+    db: &rusqlite::Connection,
+    threads: &[ThreadView],
+    questions: &[super::QuestionView],
+) -> super::Result<Vec<String>> {
+    let mut said = db.prepare(
+        "SELECT max(max(c.recorded_at,coalesce((SELECT max(a.recorded_at)
+         FROM workspace_amendments a WHERE a.comment=c.id),'')))
+         FROM workspace_comments c WHERE c.thread=?1 AND c.actor='commander'",
+    )?;
+    let mut found = Vec::new();
+    for view in threads.iter().rev() {
+        let id = &view.thread.id;
+        let asked =
+            |q: &super::QuestionView| q.current && q.answer.is_none() && &q.question.thread == id;
+        if view.finished
+            || matches!(view.thread.target, Target::Task { .. })
+            || questions.iter().any(asked)
+        {
+            continue;
+        }
+        let latest: Option<String> = said.query_row([id], |r| r.get(0))?;
+        let unworked = latest.is_some_and(|at| {
+            view.derived
+                .iter()
+                .all(|d| d.interpretation.at.as_ref().is_none_or(|made| *made < at))
+        });
+        if unworked {
+            found.push(id.clone());
+        }
+    }
+    Ok(found)
+}

@@ -117,7 +117,17 @@ fn recent_keeps_the_newest_accepted_result_after_its_goal_closes() {
         ),
     ];
     let (boards, brief, wip) = context();
-    let view = home(&goals, &[], &[], &[], &boards, &brief, &wip, None);
+    let view = home(
+        &goals,
+        &[],
+        &[],
+        &[],
+        &boards,
+        &brief,
+        &wip,
+        None,
+        &reviewers(),
+    );
     let recent = view.recent.as_ref().expect("newest accepted result");
     assert_eq!(recent.mission, "closed-goal");
     assert_eq!(recent.title, "Closed goal accepted result");
@@ -163,7 +173,17 @@ fn gate_failed_and_queue_blocked_reports_show_reason_on_home() {
         pulse: pulse(None),
     };
     let (boards, brief, wip) = context();
-    let view = home(&[goal], &[], &[], &[], &boards, &brief, &wip, None);
+    let view = home(
+        &[goal],
+        &[],
+        &[],
+        &[],
+        &boards,
+        &brief,
+        &wip,
+        None,
+        &reviewers(),
+    );
     let failed = view
         .blocked
         .iter()
@@ -223,7 +243,17 @@ fn blocked_rows_beyond_pulse_turns_still_name_the_holder_from_their_record() {
         pulse: pulse(None),
     };
     let (boards, brief, wip) = context();
-    let view = home(&[goal], &[], &[], &[], &boards, &brief, &wip, None);
+    let view = home(
+        &[goal],
+        &[],
+        &[],
+        &[],
+        &boards,
+        &brief,
+        &wip,
+        None,
+        &reviewers(),
+    );
     let row = |task: &str| view.blocked.iter().find(|row| row.task == task).unwrap();
     assert_eq!(row("queued").state, "queued");
     assert_eq!(row("queued").who.as_deref(), Some("judge-a"));
@@ -287,6 +317,7 @@ fn stalled_facts_come_from_brief_wip_conditions_and_boards() {
         &brief,
         &wip,
         Some(&installed),
+        &reviewers(),
     );
     assert!(view.stalled.main_missing);
     assert!(view.stalled.wip_full);
@@ -315,7 +346,17 @@ fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed
         observed_at: "2026-12-19T00:00:00Z".into(),
     });
     brief.waiting_delivery = vec![serde_json::json!({"thread":"t","session":"main","count":2})];
-    let view = home(&[], &[], &[], &[], &boards, &brief, &wip, None);
+    let view = home(
+        &[],
+        &[],
+        &[],
+        &[],
+        &boards,
+        &brief,
+        &wip,
+        None,
+        &reviewers(),
+    );
     let stalled = view.stalled.main_receiver.expect("main receiver stall");
     assert_eq!(
         stalled.receiver,
@@ -329,19 +370,53 @@ fn main_receiver_stall_passes_reason_action_and_pending_when_attention_is_needed
     assert_eq!(stalled.action, "Reopen this session exactly");
     brief.waiting_delivery.clear();
     assert!(
-        home(&[], &[], &[], &[], &boards, &brief, &wip, None)
-            .stalled
-            .main_receiver
-            .is_none()
+        home(
+            &[],
+            &[],
+            &[],
+            &[],
+            &boards,
+            &brief,
+            &wip,
+            None,
+            &reviewers()
+        )
+        .stalled
+        .main_receiver
+        .is_none()
     );
     brief.waiting_delivery = vec![serde_json::json!({"thread":"t","session":"main","count":2})];
     let waiting = brief.main_receiver.as_mut().unwrap();
     waiting.receiver = crate::workspace::delivery::generated::Receiver::Busy;
     waiting.blocked = false;
     assert!(
-        home(&[], &[], &[], &[], &boards, &brief, &wip, None)
-            .stalled
-            .main_receiver
-            .is_none()
+        home(
+            &[],
+            &[],
+            &[],
+            &[],
+            &boards,
+            &brief,
+            &wip,
+            None,
+            &reviewers()
+        )
+        .stalled
+        .main_receiver
+        .is_none()
     );
+}
+
+fn reviewers() -> std::collections::HashMap<String, String> {
+    ["failed", "blocked", "queued", "held-report"]
+        .map(|task| (task.to_owned(), "judge-a".to_owned()))
+        .into()
+}
+
+#[test]
+fn a_cut_reason_is_marked_as_cut() {
+    assert_eq!(shortened("Whole reason"), "Whole reason");
+    let cut = shortened(&"가".repeat(181));
+    assert_eq!((cut.chars().count(), cut.ends_with('…')), (181, true));
+    assert_eq!(shortened(&"가".repeat(180)), "가".repeat(180));
 }

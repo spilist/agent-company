@@ -72,12 +72,10 @@ fn journal_wait_belongs_to_open() -> super::Result<()> {
 
 #[test]
 fn noisy_installs() -> super::Result<()> {
-    use super::super::{append, read_rows, series_file};
+    use super::super::{append_with_validation, read_rows, series_file};
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     fs::create_dir_all(root.join("runtime/current"))?;
-    let single = tempfile::tempdir()?;
-    fs::create_dir_all(single.path().join("runtime/current"))?;
     let samples = [
         2111, 2618, 2778, 4161, 3706, 3567, 3147, 3210, 4163, 2867, 4567, 4366,
     ];
@@ -87,13 +85,6 @@ fn noisy_installs() -> super::Result<()> {
             _ => index,
         }
         .to_string();
-        fs::write(single.path().join("runtime/current/revision"), &rev)?;
-        append(single.path(), &rev, f64::from(ms), Some("origin"))?;
-        if index == 10 {
-            let old = read_rows(&series_file(single.path()))?;
-            let state = serde_json::to_value(&old.last().unwrap().state)?;
-            assert_eq!(state["pending"].as_array().unwrap().len(), 1);
-        }
         fs::write(root.join("runtime/current/revision"), &rev)?;
         let mut reads = [ms, 2800, ms, 2700, 2900].into_iter().enumerate();
         let chosen = super::median(|| {
@@ -103,7 +94,8 @@ fn noisy_installs() -> super::Result<()> {
         if index >= 10 {
             assert_eq!(chosen, (2900.0, (f64::from(ms), 4)));
         }
-        append(root, &rev, chosen.0, Some("origin"))?;
+        let build = Some(super::Build::fixture(false));
+        append_with_validation(root, &rev, chosen.0, Some("origin"), false, false, build)?;
         let rows = read_rows(&series_file(root))?;
         let state = serde_json::to_value(&rows.last().unwrap().state)?;
         assert!(state["active"].is_null() && state["pending"].as_array().unwrap().is_empty());

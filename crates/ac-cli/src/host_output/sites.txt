@@ -30,7 +30,7 @@ workspace/promise_outcomes.rs	commit_on_main:ec0aea8a	exit status only
 workspace/reply_command.rs	ask:f5754d8a conflict:506e6c98	test-only module declared by command_test.rs
 workspace/report_commit.rs	rev_parse:0073891a	rev-parse stdout only compared with the resolved commit
 workspace/settings.rs	tailscale_fact:c12a12db	tailscale JSON parsed; mismatch printed by the local check command
-workspace/upgrade.rs	run:972d2c8b systemctl:aead589c	local upgrade CLI; unit names parsed
+workspace/upgrade.rs	run:e023e9f3 systemctl:aead589c	local upgrade CLI; unit names parsed
 workspace/watch.rs	finish:7ae0f645	declared publication: a watch check prints one summary line that is its published reading
 workspace/worker/free_check.rs	check:8b1692ec	model listing matched against pinned names; failure is a runner error
 workspace/worker/machines/facts.rs	hardware:b7e0eef3	pmset parsed to battery enums

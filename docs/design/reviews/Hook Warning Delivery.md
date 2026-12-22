@@ -90,3 +90,13 @@ The options then are a larger read budget only at Stop, or a backup that does no
 The previous process fixture began with a listening server, so it could not show the gap.
 Follow-up: main should compare the next live replacement with a continuously available controller.
 Post-header failures other than a stall, remote proxies and concurrent marker races remain unqualified.
+
+## Repeated input check timeouts
+
+While the reply check succeeded, “Workspace input check failed. Controller timed out after 2 seconds.” returned after ordinary tool calls.
+The input claim was the one failure that [ask](../../../crates/ac-cli/src/workspace/delivery/hook.rs) reported without recording it as a fault, so every slow claim warned again.
+Recording it alone would still repeat, because a slow controller answers some claims between timeouts and each success cleared the memory.
+A timeout now ends only at a success with no recorded timeout in the preceding ten minutes. Other failures still end at the next success.
+At Stop this failure no longer asks for the continuation described above. The claim may have taken effect, the hook does not send it again, and an extra turn cannot settle it.
+The [process test](../../../crates/ac-cli/src/workspace/command_test/hook_input_fault.rs) alternates timeouts and answers, then checks recovery, recurrence, one request per hook and an uninterrupted Stop.
+Sessions with calls more than ten minutes apart can hide a recurrence behind the first notice until one quiet success. The slow read itself is outside this repair.
