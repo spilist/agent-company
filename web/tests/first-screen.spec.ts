@@ -1445,7 +1445,9 @@ test('a message whose conversation closed while it was being saved is sent once 
     let release = () => {}; const gate = new Promise<void>(done => { release = done; });
     let saving = 0;
     await page.route('**/api/drafts**', async route => { if (route.request().method() === 'PUT') { saving++; await gate; } await route.continue(); });
-    const editor = pane(page).getByRole('textbox').last();
+    const toMessage = () => pane(page).getByRole('button', { name: 'Write a message', exact: true }).tap();
+    const editor = pane(page).getByRole('textbox', { name: 'Message', exact: true });
+    await toMessage();
     await editor.fill('Send this once.');
     await pane(page).getByRole('button', { name: 'Send', exact: true }).last().tap();
     await expect.poll(() => saving).toBe(1);
@@ -1458,7 +1460,8 @@ test('a message whose conversation closed while it was being saved is sent once 
     for (const n of [1, 2, 3, 4]) await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: `Later ${n} ${'x'.repeat(30000)}` });
     await page.goto(`${f.origin}${address}`);
     await expect(pane(page)).toContainText('Said later on the desktop.');
-    await expect(pane(page).getByRole('textbox').last()).toHaveValue('');
+    await toMessage();
+    await expect(editor).toHaveValue('');
     expect(await page.evaluate(() => Object.values(localStorage).filter(v => v.includes('Send this once.')).length)).toBe(0);
   } finally { await context.close(); await f.close(); }
 });
