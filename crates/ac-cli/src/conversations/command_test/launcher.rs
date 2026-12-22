@@ -1,4 +1,4 @@
-use super::recent;
+use super::{executable, recent};
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -130,7 +130,9 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         failure.push(b'\n');
     }
     let install = |content: &[u8]| {
-        std::fs::write(&binary, content).unwrap();
+        let source = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(source.path(), content).unwrap();
+        executable::install(source.path(), &binary);
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
     };
     install(&success);
@@ -148,7 +150,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     assert!(root.join(".tools/context-verified").exists());
     install(&success);
     assert!(run("codex", &first).contains("failed verification"));
-    std::fs::copy(env!("CARGO_BIN_EXE_ac"), &binary).unwrap();
+    executable::install(env!("CARGO_BIN_EXE_ac"), &binary);
     assert!(
         Command::new("strip")
             .arg(&binary)

@@ -372,5 +372,8 @@ fn a_held_slot_does_not_stop_the_next_wake_and_a_finished_turn_returns_its_route
     assert_eq!(fs::read_to_string(&held).unwrap(), "keep me");
 }
 
+#[path = "company_pickup_routes.rs"]
+mod routes;
+
 #[path = "company_pickup_narrow.rs"]
 mod narrow;

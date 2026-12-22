@@ -25,6 +25,10 @@ inherits = "dev"
 debug = 0
 incremental = false
 
+# The fingerprint of a passing tree reads the installed browser; unoptimized that takes 20 seconds a pass.
+[profile.dev.package.sha2]
+opt-level = 3
+
 [dependencies]
 rustix = { version = "=1.1.6", features = ["fs", "process", "thread"] }
 serde_json = "=1.0.157"

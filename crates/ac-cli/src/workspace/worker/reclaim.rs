@@ -284,7 +284,8 @@ pub(super) fn return_to_ready(
     name: &str,
     id: &Value,
 ) -> Result<()> {
-    let view = client::json_call(endpoint, starter, client::WORKERS, None)?;
+    let mine = client::worker_rows(name, id.as_str().unwrap_or_default());
+    let view = client::json_call(endpoint, starter, &mine, None)?;
     let Some(task) = named(&view["journal"]["tasks"], "id", id) else {
         return Ok(());
     };
@@ -314,7 +315,7 @@ pub(super) fn return_to_ready(
 /// Returns every conversation routed to NAME, read fresh, to the current main as KEY.
 /// A route that moved before this read is someone else's and is left alone.
 pub(super) fn return_threads(endpoint: &str, key: &Path, name: &str) -> Result<()> {
-    let view = client::json_call(endpoint, key, client::WORKERS, None)?;
+    let view = client::json_call(endpoint, key, &client::worker_rows(name, ""), None)?;
     for thread in view["threads"]
         .as_array()
         .into_iter()

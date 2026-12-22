@@ -63,6 +63,11 @@ fn lock(files: &Path) -> Option<fs::File> {
     Some(file)
 }
 
+fn rows(ctx: &Context<'_>, work: &str) -> super::Result<Value> {
+    let route = client::worker_rows(ctx.name, work);
+    client::json_call(ctx.endpoint, ctx.key, &route, None)
+}
+
 fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
     state.reason = reason.to_owned();
     state.condition = true;
@@ -70,7 +75,7 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
     if !save(ctx, state) {
         return false;
     }
-    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, client::WORKERS, None) else {
+    let Ok(view) = rows(ctx, "") else {
         return true;
     };
     let summary = format!("Worker {}: OpenCode free limit (429); {reason}", ctx.name);
@@ -86,7 +91,7 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
 }
 
 fn clear_board(ctx: &Context<'_>) -> bool {
-    let Ok(view) = client::json_call(ctx.endpoint, ctx.key, client::WORKERS, None) else {
+    let Ok(view) = rows(ctx, "") else {
         return false;
     };
     reclaim::clear_limit_stop(ctx.endpoint, ctx.key, ctx.name, &view).is_ok()
@@ -159,7 +164,7 @@ pub(super) fn cleanup(ctx: &Context<'_>) {
     }
 }
 
-fn authorize(
+pub(super) fn authorize(
     view: &Value,
     task: &str,
     sortie: Option<&str>,
@@ -248,9 +253,9 @@ fn ready(
         serde_json::from_value(record["account_binding"].clone())
             .map_err(|_| "no automatic OpenCode login is recorded")?;
     let snapshot = super::overlord::quotas(ctx.base).ok();
-    let view = client::json_call(ctx.endpoint, ctx.key, client::WORKERS, None)
-        .map_err(|_| "the workspace state could not be read before recovery")?;
     let task = record["task"].as_str().ok_or("the worker has no task")?;
+    let view =
+        rows(ctx, task).map_err(|_| "the workspace state could not be read before recovery")?;
     authorize(&view, task, sortie["id"].as_str(), ctx.name)?;
     binding
         .verify(super::rotation::PROVIDER_KEYS)
