@@ -70,6 +70,23 @@ pub(super) fn comment(
     submit(db, root, &request)
 }
 
+pub(super) fn install_notices(db: &Connection, work: &Work, observed: &Value) -> Result<()> {
+    for row in observed["install_notices"].as_array().into_iter().flatten() {
+        let (Some(key), Some(text)) = (row["key"].as_str(), row["text"].as_str()) else {
+            continue;
+        };
+        let sent: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1)",
+            [key],
+            |r| r.get(0),
+        )?;
+        if !sent {
+            notice(db, work, key.to_owned(), text)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn progress(
     db: &Connection,
     root: &Path,

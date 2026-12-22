@@ -7,6 +7,11 @@ pub(super) fn build(program: &str, args: &[&str]) {
     let outcome = env::var("OUTCOME").unwrap_or_default();
     let fail_after_output = |step: &str| {
         if outcome == step {
+            if step == "release" {
+                eprintln!("error: No such file or directory (os error 2) at /srv/SYNTHETIC/x");
+            } else {
+                eprintln!("npm ERR! token=SYNTHETIC");
+            }
             exit(1);
         }
     };
@@ -40,6 +45,11 @@ pub(super) fn build(program: &str, args: &[&str]) {
                     Path::new(&env::var_os("AC_SETTINGS").unwrap()),
                     store.parent().unwrap().join("nondefault-settings.env")
                 );
+            }
+            if store.join("fail-upgrade").is_file() {
+                eprintln!("No such file or directory (os error 2)");
+                fs::write(store.join("upgrade-failed"), &rev).unwrap();
+                exit(2);
             }
             fs::create_dir_all(store.join("runtime/current")).unwrap();
             fs::write(store.join("runtime/current/revision"), rev).unwrap();
