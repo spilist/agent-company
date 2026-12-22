@@ -181,6 +181,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(writing).toBeVisible();
       await expect(answering).toHaveCount(0);
       await message(page).fill('Words not yet sent');
+      await message(page).blur();
       const where = await rect(writing);
       expect(where.bottom, 'the conversation input is inside the screen').toBeLessThanOrEqual(height);
 
@@ -229,7 +230,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const inset = (box: DOMRect) => [Math.round(box.left - r.left), Math.round(r.right - box.right)];
       return {
         display: cs.display, columns: cs.gridTemplateColumns.split(' ').filter(Boolean).length,
-        padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(Number), gap: [cs.rowGap, cs.columnGap].map(Number),
+        padding: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(parseFloat), gap: [cs.rowGap, cs.columnGap].map(parseFloat),
         stacked: w.top >= t.bottom - 1, textFill: inset(t), rowFill: inset(w),
       };
     });
@@ -354,6 +355,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await writing.getByRole('button', { name: 'Write', exact: true }).click();
       await expect(kept(page)).toHaveCount(1);
       await message(page).fill('Half a thought');
+      await message(page).blur();
       await ask();
       await expect(answering).toBeVisible();
       await expect(writing).toBeHidden();
@@ -364,7 +366,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(answering).toHaveCount(0);
       await expect(message(page)).toHaveValue('Half a thought');
       await shot(page, info, `w${width}-message-beside-decision`);
-      const back = writing.getByRole('button', { name: 'Back to the decision · answer not sent yet', exact: true });
+      const back = writing.getByRole('button', { name: 'Answer the decision · not sent yet', exact: true });
       for (const control of [message(page), send(page), back, kept(page).getByRole('button', { name: 'Edit', exact: true }), kept(page).getByRole('button', { name: 'Delete', exact: true })]) {
         expect(await onScreen(page, control)).toBe(true);
         await control.click({ trial: true });
@@ -393,12 +395,60 @@ test('opening a conversation with a decision is ready to type on a keyboard devi
     await open(page, 'Alpha plan');
     const answer = pane(page).getByLabel('Your answer', { exact: true });
     await expect(answer).toBeFocused();
-    // Words being typed to Message never run on into an answer that takes the slot.
-    await pane(page).getByRole('button', { name: 'Later', exact: true }).click();
-    await message(page).fill('Mid-sentence');
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'And this page?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
-    await expect(answer).toBeVisible();
+    // The send keys reach main from here too, with whatever is written.
+    await page.keyboard.type('From the keyboard');
+    await page.keyboard.press('Control+Shift+Enter');
+    await expect.poll(async () => (await f.state()).comments.filter(c => c.thread === thread).map(c => c.body)).toContain('From the keyboard');
+    expect((await f.state()).questions.find(q => q.thread === thread)?.state).toBe('yours');
+  } finally { await f.close(); }
+});
+
+test('words being typed go on in their own input when a decision arrives or is replaced', async ({ page }) => {
+  const f = await started(page, ['Alpha plan']);
+  try {
+    const thread = (await f.state()).comments[0].thread;
+    await f.enroll();
+    const ask = async (body: string, options: string[]) => f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options, respondent: 'commander', affects: [], supersedes: null });
+    const choice = (name: string) => pane(page).getByRole('button', { name, exact: true });
+    await open(page, 'Alpha plan');
+    await message(page).click();
+    await page.keyboard.type('Mid-sentence');
+    await ask('First?', ['One']);
+    await expect(choice('One')).toBeVisible();
     await page.keyboard.type(' goes on');
-    await expect(answer).toHaveValue('');
+    await ask('Second?', ['Two']);
+    await expect(choice('Two')).toBeVisible();
+    await page.keyboard.type(' to the end');
+    await expect(message(page)).toHaveValue('Mid-sentence goes on to the end');
+    await choice('Answer the decision').click();
+    const answer = pane(page).getByLabel('Your answer', { exact: true });
+    await expect(answer).toBeFocused();
+    await page.keyboard.type('About the second');
+    await ask('Third?', ['Three']);
+    await expect(choice('Three')).toBeVisible();
+    await page.keyboard.type(' only');
+    await expect(answer, 'an answer never runs on into another question').toHaveValue('');
+  } finally { await f.close(); }
+});
+
+test('a choice shows the written answer it carries before it is sent', async ({ page }) => {
+  const f = await started(page, ['Alpha plan']);
+  try {
+    const thread = (await f.state()).comments[0].thread;
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Now?', options: ['Later'], respondent: 'commander', affects: [], supersedes: null });
+    await open(page, 'Alpha plan');
+    const answer = pane(page).getByLabel('Your answer', { exact: true }), later = pane(page).getByRole('button', { name: 'Later', exact: true });
+    const state = async () => (await f.state()).questions.find(q => q.thread === thread)?.state;
+    await answer.fill('Forgotten words');
+    await pane(page).getByRole('button', { name: 'Write a message', exact: true }).click();
+    await expect(answer).toHaveCount(0);
+    await later.click();
+    await expect(answer).toHaveValue('Forgotten words');
+    await expect(pane(page).getByText('What you wrote here goes with your choice.')).toBeVisible();
+    expect(await state()).toBe('yours');
+    await later.click();
+    await expect.poll(state).toBe('answered');
+    expect((await f.state()).comments.at(-1)!.body).toBe('Later\n\nForgotten words');
   } finally { await f.close(); }
 });

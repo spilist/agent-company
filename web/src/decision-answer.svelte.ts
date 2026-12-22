@@ -72,5 +72,7 @@ export class DecisionAnswer {
 
 export class DecisionDock {
   model = $state.raw<DecisionAnswer>();
+  /** The open decision that waits while the person writes to Message. */
+  aside = $state.raw<DecisionAnswer>();
 }
 export const decisionDock = () => getContext<DecisionDock | undefined>(DecisionDock);

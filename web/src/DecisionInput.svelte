@@ -4,17 +4,25 @@
   import AnswerInput from './AnswerInput.svelte';
   import HideKeyboard from './HideKeyboard.svelte';
   import Notice from './Notice.svelte';
+  import { pressed } from './workspace.ts';
   import type { DecisionAnswer } from './decision-answer.svelte.ts';
   let { model, loadImage, thread = true, turn }: { model: DecisionAnswer; loadImage: (id: string) => Promise<string>; thread?: boolean; turn?: Snippet } = $props();
   let open = $state(false);
   $effect(() => { model.keyboard = open; return () => { model.keyboard = false; }; });
   let files: HTMLInputElement;
+  // The send keys send the words to main, as in Message; the answer is kept as typed, so the write keys have nothing to add.
+  function keyed(e: KeyboardEvent) {
+    const action = pressed(e);
+    if (action === 'nothing') return;
+    e.preventDefault();
+    if (action === 'send' && !model.cannotPost) void model.postComment(false);
+  }
   const plus = 'M12 5v14M5 12h14';
 </script>
 <ComposerFrame label="Decision answer" {thread} {open} decision submit={() => { model.input?.flush(); void model.respond(model.answer); }}>
   {#snippet top()}{@render turn?.()}{/snippet}
   {#snippet field()}
-    <AnswerInput bind:this={model.input} bind:value={model.answer} bind:composing={model.composing} bind:draft={model.draft} bind:open label="Your answer" placeholder="Your opinion (optional)" rows={1} controls={false} editorClass="text" fieldClass="main-field" onpaste={model.paste} />
+    <AnswerInput bind:this={model.input} bind:value={model.answer} bind:composing={model.composing} bind:draft={model.draft} bind:open label="Your answer" placeholder="Your opinion (optional)" rows={1} controls={false} editorClass="text" fieldClass="main-field" onpaste={model.paste} onkeydown={keyed} />
   {/snippet}
   {#snippet between()}
     {#if model.uploading}<Notice id="composer-uploading" class="composer-uploading">Uploading image {model.uploadIndex} of {model.uploadTotal}…</Notice>{/if}

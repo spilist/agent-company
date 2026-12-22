@@ -23,22 +23,31 @@
   const dock = keyboardDock();
   let mode = $state('conversation');
   const decision = setContext(DecisionDock, new DecisionDock());
-  // The one bottom slot goes to an open decision until the person turns to Message; a new decision takes it again.
-  let setAside = $state.raw<DecisionAnswer>();
-  let unsent = $state(false);
+  // The one bottom slot goes to an open decision unless the person is writing to Message or turns to it.
+  let unsent = $state('');
   const asking = $derived(mode === 'conversation' ? decision.model : undefined);
-  const answering = $derived(asking === setAside ? undefined : asking);
+  const answering = $derived(asking === decision.aside ? undefined : asking);
   const coarse = () => matchMedia('(pointer: coarse)').matches;
   const slot = (part: string) => pane?.querySelector<HTMLElement>(`:scope > .composer:not(.inactive) ${part}`);
   async function takeTurn() {
-    setAside = answering;
+    decision.aside = answering;
     await tick();
     slot(coarse() ? '.turn' : 'textarea.text')?.focus({ preventScroll: true });
   }
-  // A decision that arrives while an empty Message has the cursor passes it on; words being typed never run on into the answer.
+  // A decision never takes the slot from words being written; an empty Message passes it the cursor.
+  let asked: DecisionAnswer | undefined;
   $effect.pre(() => {
-    if (!answering || untrack(() => unsent || !!dock.current) || coarse() || !pane || document.activeElement !== slot('textarea.text')) return;
-    void tick().then(() => slot('textarea.text')?.focus({ preventScroll: true }));
+    const next = asking;
+    if (next === asked) return;
+    asked = next;
+    untrack(() => {
+      const form = pane?.querySelector(':scope > .composer:not([data-decision-composer], .inactive)');
+      if (!next || !form) return;
+      const typing = form.contains(dock.current?.editor ?? null);
+      if (!typing && !form.contains(document.activeElement)) return;
+      if (typing || unsent) decision.aside = next;
+      else if (!coarse()) void tick().then(() => slot('textarea.text')?.focus({ preventScroll: true }));
+    });
   });
   const references = $derived(readerLinks(data, root));
   const repo = $derived(productOfThread(data, thread.id));
@@ -133,7 +142,7 @@
   {/if}
 {/snippet}
 {#snippet turn()}
-  {#if !dock.current}<button type="button" class="turn" onclick={() => void takeTurn()}>{answering ? (unsent ? 'Message · not sent yet' : 'Write a message') : asking?.unsent ? 'Back to the decision · answer not sent yet' : 'Back to the decision'}</button>{/if}
+  {#if !dock.current}<button type="button" class="turn" onclick={() => void takeTurn()}>{answering ? (unsent ? `Message · ${unsent}` : 'Write a message') : asking?.unsent ? 'Answer the decision · not sent yet' : 'Answer the decision'}</button>{/if}
 {/snippet}
 <aside class="pane" aria-label="Selected conversation" bind:this={pane!}>
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>

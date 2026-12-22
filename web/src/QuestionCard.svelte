@@ -40,6 +40,13 @@
     });
     return () => { cancelAnimationFrame(frame); pinned = false; };
   });
+  // A choice carries the written answer with it, so an answer waiting out of sight is shown before it is sent.
+  function choose(option: string) {
+    if (dock && dock.aside === m && m.unsent) {
+      dock.aside = undefined;
+      m.problem = 'What you wrote here goes with your choice. Check it, then choose again.';
+    } else void m.respondWithSelection(option);
+  }
   const id = $derived(question.id);
   let showGrounds = $state(false);
   let evidence = $state('');
@@ -115,7 +122,7 @@
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}
     <p class="muted">Answers close this decision. Main reviews comments. Notes keep it open.</p>
-    <div class="options" class:pinned bind:this={options}>{#each question.options as option}<button disabled={disabled} onclick={() => void m.respondWithSelection(option)}>{option}</button>{/each}</div>
+    <div class="options" class:pinned bind:this={options}>{#each question.options as option}<button disabled={disabled} onclick={() => choose(option)}>{option}</button>{/each}</div>
     {#if !docked || (dock?.model && dock.model !== m)}<DecisionInput model={m} {loadImage} thread={false} />{/if}
     {/if}
   {/if}
