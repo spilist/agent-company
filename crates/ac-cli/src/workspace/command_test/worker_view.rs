@@ -34,7 +34,10 @@ const KEYS: [&str; 11] = [
 
 #[test]
 fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_does() {
-    let w = Workspace::new();
+    let mut w = Workspace::new();
+    w.stop();
+    fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
+    w.start();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
     w.apply("ask", "worker-a", question(&w, &task, "commander"));
@@ -83,11 +86,8 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
         ] {
             assert_eq!(narrow[key], full[key], "{actor} {key}");
         }
-        assert!(full["seat"]["automatic_queue"].is_boolean());
-        assert_eq!(
-            narrow["seat"],
-            json!({"automatic_queue": full["seat"]["automatic_queue"]})
-        );
+        assert_eq!(full["seat"]["automatic_queue"], true);
+        assert_eq!(narrow["seat"], json!({"automatic_queue": true}));
         assert!(!full["conditions"].as_array().unwrap().is_empty());
         assert!(!full["questions"].as_array().unwrap().is_empty());
         let revoked = |view: &Value| {

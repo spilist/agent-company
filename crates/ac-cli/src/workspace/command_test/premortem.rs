@@ -299,10 +299,19 @@ fn premortem_has_no_baseline_or_wake_from_an_empty_timer_receipt() {
     let check = sample(&mut w, 4);
     let notice = &check["checks"]["ws-begin"]["notice"];
     assert_eq!(notice, "premortem-ws-begin");
+    let shown = w.show();
+    let mut comments = shown["comments"].as_array().unwrap().iter();
+    let posted = comments.find(|c| c["id"] == *notice).unwrap();
+    let body = posted["body"].as_str().unwrap();
+    assert!(body.contains("sortie ws-begin owned by worker-a"), "{body}");
     let again = sample(&mut w, 5);
     assert_eq!(again["checks"]["ws-begin"]["notice"], *notice);
     let pending_before_report = main_pending(&w);
     assert!(pending_before_report > 0);
+    w.apply("ask-again", "worker-a", question(&w, task, "commander"));
+    assert_eq!(main_pending(&w) + 1, pending_before_report);
+    w.apply("go-on","commander",json!({"operation":"answer","thread":task,"question":"ask-again","basis":thread(&w,task)["basis"],"body":"Installation"}));
+    assert_eq!(main_pending(&w), pending_before_report);
     assert_eq!(
         w.show()["comments"]
             .as_array()
@@ -313,6 +322,7 @@ fn premortem_has_no_baseline_or_wake_from_an_empty_timer_receipt() {
         1
     );
     w.read_message("worker-a", "release", "Installation");
+    w.read_message("worker-a", "go-on", "Installation");
     w.apply("progress","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":"ws-begin","summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}],"commit":"0123456789abcdef0123456789abcdef01234567"}));
     assert_eq!(main_pending(&w) + 1, pending_before_report);
     let progressed = sample(&mut w, 6);
