@@ -44,5 +44,6 @@ Main adds a line whenever it answers the same question for a second worker.
 - Worker CLIs start in their no-ask mode.
 - Folder trust for slot folders applies only where that machine has recorded consent, which `ac slot trust status` shows.
 - Choose available workers under the [automatic rotation contract](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
-- A paid model experiment needs the commander's approval with a stated budget.
-  The budget covers fallback, retries and judging, and the run stops when it is reached.
+- A paid model experiment needs the commander's approval with a stated budget before it starts.
+  Record with it the provider's price, the model and route, and who stops the run and how.
+  The budget covers fallback, retries, judging and discarded attempts, and the run stops when it is reached.

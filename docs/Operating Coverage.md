@@ -44,10 +44,17 @@ A limit names what the evidence does not cover, so do not promise it.
 | The separate goal picker and watchers | An experiment that was stopped; ordinary work selection covers its purpose. |
 | Chat messages for waiting decisions | Web push from the workspace. |
 | A separate sign-in for the page | The [tailnet identity](<design/reviews/Tailnet Identity.md>). |
-| Automatic tuning of prompts against an evaluation set | Deferred until observed cases justify it; keep policy and held-out cases away from the optimizer. Until then, adopt an instruction change on test results only when the old and new wording ran on the same recorded failure and protected cases with the same model, route and settings; a case that did not run proves nothing. |
+| Automatic tuning of prompts against an evaluation set | Deferred until observed cases justify it; keep policy and held-out cases away from the optimizer. Until then follow [the rule below](#adopting-an-instruction-change-on-test-results). |
 
 Smaller devices were not carried over either: design atlas publishing, translated issue titles, repository repacking and log rotation.
 Reopen one when somebody needs its result.
+
+### Adopting an instruction change on test results
+
+- Change one instruction, and fix the protected cases, the number of attempts and the acceptance rule before the first try.
+- Run the old and the new wording on the same recorded failure and protected cases, with the same input, tools, repository state, acceptance procedure, model, account route and settings. A fallback or any other difference between the two makes the pair invalid; repeat an attempt only for a declared infrastructure fault.
+- Adopt only an improvement that was seen in a run, with no protected case worse. For a judgment of quality, a named accountable person decides on the kept outputs.
+- A pair speaks only for its own case. A case that did not run, or whose original is unavailable, proves nothing.
 
 ## Still missing
 
