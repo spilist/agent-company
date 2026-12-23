@@ -109,8 +109,8 @@ That version stops on a second lane.
 
 ## When no worker resumes a repair
 
-A repair request names the reported commit. A conflict is sent back at most three times per task and a review blocker twice; after that one notice says so and restarts nothing.
-A stored retry with neither gets its [missing notice](repair.rs#progress), and its wait [starts then](<../../../../../docs/design/reviews/Legacy Landing Retry.md>).
+A repair request names the reported commit. A conflict is sent back at most three times per task and a review blocker twice; after that the queue posts one last comment on the task instead, and the task still reopens as below.
+A stored retry with neither gets its [missing comment](repair.rs#progress), and its wait [starts then](<../../../../../docs/design/reviews/Legacy Landing Retry.md>).
 
 The [handoff](handoff.rs) then reopens the task as the current main, by rejecting the report with the request and the checkpoint commit. It waits longer while someone may still be working:
 
@@ -208,7 +208,7 @@ Qualify repository protection and operating conditions before enabling it; the t
 An opt-in independent review of each integration before it is published.
 All existing external checks still apply.
 
-To opt in, set absolute paths to trusted, noninteractive review executables in the service environment: `AC_LANDING_ARRIVAL_CODEX`, `AC_LANDING_ARRIVAL_CLAUDE`, `AC_LANDING_ARRIVAL_PI`, `AC_LANDING_ARRIVAL_OPENCODE` and `AC_LANDING_ARRIVAL_AGY`.
+To opt in, set absolute paths to trusted, noninteractive review executables in a separate systemd drop-in, not the settings file: `AC_LANDING_ARRIVAL_CODEX`, `AC_LANDING_ARRIVAL_CLAUDE`, `AC_LANDING_ARRIVAL_PI`, `AC_LANDING_ARRIVAL_OPENCODE` and `AC_LANDING_ARRIVAL_AGY`.
 
 - Set at least two, because the report author's own engine is skipped.
 - Any variable starting with `AC_LANDING_ARRIVAL_` opts the store in for good through its `arrival-required` file. Keep that file across restarts and restores. A missing or unusable route then holds new reviews until the settings are restored.

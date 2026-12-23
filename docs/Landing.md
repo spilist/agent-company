@@ -13,7 +13,7 @@ Local queue settings cannot establish the controller's choice.
 - With a missing or invalid field, main can explicitly direct a queue handoff for the task instead.
 - Work that must not be public follows [workspace delivery](#workspace-delivery).
 - Use one main and one checkout for all merges and installations, including after relief.
-- Never run manual land or install alongside the queue. The one exception is an [installation the queue gave up](#the-queue-holds-a-failed-installation).
+- Never run manual land or install alongside the queue. The one exception is an [installation the queue gave up or whose unit state is unknown](#the-queue-holds-a-failed-installation).
 
 ## Automatic queue handoff
 
@@ -45,7 +45,7 @@ Main's report notice names the same state. When the receipt or notice carries `n
 | `handoff_recorded` | The queue will take it. It is not yet a queue result. | Main follows the task |
 | `outside_queue` | Held for the stated reason | Main delivers it by hand or returns it, respecting the hold |
 | `not_queued` | The gate did not pass or the commit is missing | Main returns the task, unless the retry below applies |
-| `not_applicable` | Nothing to queue | Main returns it only if the task required a repository change |
+| `not_applicable` | The queue does not apply; read `reason` | With the queue off, main lands the PR by hand. Without a commit, main returns it only if the task required a repository change |
 
 A "Report not sent" refusal records nothing and keeps the take open. Correct the rows and resend with the same key.
 
@@ -88,7 +88,7 @@ AC="$STORE/runtime/current/ac"
 ```
 
 Then check the live board and any holds.
-If the controller is down, [restore service](#the-upgrade-failed) first.
+If the controller is down, go to [The upgrade failed](#the-upgrade-failed) first.
 
 ```sh
 "$AC" workspace look "$ENDPOINT" "$KEY"
@@ -97,7 +97,7 @@ for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$ho
 
 - Resolve a pending merge under [Installation and recovery](#installation-and-recovery) before starting another landing.
 - While workers link to the primary checkout, do not run `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there: both replace its installed packages. For captures that need new dependencies, point `AC_LOOK_WEB_DIR` at the web directory of a separately prepared slot.
-- To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass`, as `"$AC" worker --help` describes. A released slot is not a delivered report.
+- To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report.
 
 ## Review decision
 
@@ -114,7 +114,7 @@ Then judge the review:
 1. Save the JSON evidence object as `review.json` outside the checkout. The queue's is in main's notice; a manual PR's is in the worker's report.
 2. Read the linked review and all later issue comments. Check authors, edit times, each finding and whether the evidence answers it. The reviewer's account also publishes PRs, so check who wrote what.
 3. Check the diff yourself against the task requirements, tests and worker evidence on that revision.
-4. While the PR is open, compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading. If anything differs, start again from the new evidence.
+4. For an external review, while the PR is open, set `PR` and `head` from the evidence and compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading. If anything differs, start again from the new evidence.
 5. Choose `pass` only if every blocking concern is resolved, `blocker` for unresolved findings and `unknown` for uncertainty.
 
 Never attach a previous judgment to newly collected evidence.
@@ -201,7 +201,7 @@ A direct answer must be exactly `Install <head>`.
 Main can also [record a commander comment](../web/Workspace.md#reply-from-a-delegated-cli) choosing that option:
 
 - Judge the original comment in context and record why it directs installation of that version. No phrase automatically approves a version.
-- Include every later commander message in the review, resolve any further instruction and explain why the decision still holds.
+- List every later commander message in that procedure's `REVIEWED`, resolve any further instruction and explain why the decision still holds.
 - Leave ambiguous, conditional or retracted instructions open.
 
 The latest unreplaced commander question offering the exact install option on this report decides.
@@ -227,7 +227,7 @@ Identical stills cannot establish how a tap behaves or how a transition looks.
 | `capture unavailable` | Explain the reason in `GROUNDS` and record a choice without pictures. Never treat it as identical pixels. |
 
 - A failed rule or a confirmed server exit on the candidate side stops the landing, even with approval. So does a missing or damaged record, or one for another integration.
-- A failure of only the baseline side makes the capture unavailable.
+- A baseline that cannot be built or photographed makes the capture unavailable. A failed rule on the baseline alone is only recorded.
 - To diagnose a failure, read the named `host-output-*.log` in the [host output directory](<../crates/ac-cli/src/workspace/Workspace Contract.md#host-output>) on the capture host. Keep command output off the board and out of comments, even if writing the log fails.
 
 ### Show the difference to the decider
@@ -238,7 +238,7 @@ Red on the map marks changed pixels plus three pixels around them, so a small te
 In `GROUNDS`, put this legend before the first image, identify the affected screens and describe the actual effect on reading or interaction.
 For effects outside the stills, add pictures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")` when captures exist, up to eight images in all.
 
-For a queued report, set `trial` to the merge ID the hold names, then run the block under [Compare the screens](#compare-the-screens) from its `dir=` line. The queue already fetched and captured.
+For a queued report, set `pictures=()` and `trial` to the merge ID the hold names, then run the block under [Compare the screens](#compare-the-screens) from its `dir=` line. The queue already fetched and captured.
 
 ## Hold or disable
 
@@ -269,7 +269,7 @@ A failed Verify run gets one rerun of its failed jobs first. Main investigates o
 
 If no worker resumes within five minutes, the supervisor returns the task to ready; it waits longer while a worker still holds or is starting it.
 The next worker continues from that commit: merge current main, resolve, verify and repeat the handoff.
-After three conflict repairs or two review repairs on a task, the queue asks for no more and tells main once.
+After three conflict repairs or two review repairs on a task, the queue posts one last comment on the task instead, and the task still reopens if no worker resumes.
 
 Leave an uncertain merge with main even if a later review blocks it.
 
@@ -307,8 +307,9 @@ As a [standing condition](../web/Workspace.md#show-standing-conditions), `--chec
 ### Pause or stop the queue
 
 For normal shutdown drain the queue before removing the settings.
+The block below deletes every `AC_LANDING_` line, so save those lines first; to resume, put the same lines back and restart the service, because the first-time block refuses while a hold exists.
 A launched installer runs independently, so wait for its result before changing the checkout or switching workflows.
-Keep the same main and resume with the same settings to reconcile held effects.
+Keep the same main, so that resuming reconciles held effects.
 
 ```sh
 sed -i '/^AC_LANDING_/d' "$AC_SETTINGS"
@@ -528,24 +529,24 @@ If the original push proof is failed or unavailable, main keeps the reservation 
 
 The queue reruns the same failed installation at most twice, and a notice on the task says so. Do not start a manual install while a rerun is running.
 
-When a second notice says the installation is held:
+When a notice says the installation is held:
 
 1. Use the notice's journalctl command on the install host to read the diagnostic. Raw output and checkout paths stay on that host.
 2. Fix the cause, then run only the block under [Install the held merge](#install-the-held-merge) for the same merge, not its cleanup.
 3. Leave the holds alone; nothing clears them by hand. The queue confirms the installation once `runtime/current/revision` names the merge, `runtime/upgrade-pending` is gone and the unit is not running.
 
-`$STORE/landing-install.json` names the unit for `systemctl --user status`. A unit in an unknown state also waits for main.
+`$STORE/landing-install.json` names the unit for `systemctl --user status`. For a unit in an unknown state no notice comes: confirm that no installer is running, then run the same block, and the queue confirms it the same way.
 
 ### The upgrade failed
 
 The **Workspace upgrade** condition follows `runtime/upgrade-pending` until an upgrade of the intended revision succeeds.
 
 1. Preserve the hold.
-2. If the controller itself is down, restore service first and inspect `$STORE/runtime/upgrade-pending` locally.
+2. If the controller itself is down, inspect `$STORE/runtime/upgrade-pending` locally and restore service with the rollback below, or with the install block, which works while the controller is down if `runtime/upgrade-units` names its service.
 3. Resolve missing units or dependencies. The installer refuses to switch unless `agent-company-workspace.service` is active or in its saved list `runtime/upgrade-units`.
 4. Repeat the block for the held merge. Leave the primary checkout on that merge.
 
-To go back to the previous release, follow the [rollback instructions](../web/Workspace.md). Keep the landing hold and any red marker, and preserve newer writes in the journal.
+To go back to the previous release, follow the [rollback steps](../web/Workspace.md#run-behind-tailscale). Keep the landing hold and any red marker, and preserve newer writes in the journal.
 
 ### Workers already running
 
