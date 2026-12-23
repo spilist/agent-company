@@ -635,6 +635,7 @@ A command to copy still appears below the controls; there is no temporary termin
 A stored path opens in the same tab with the same `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
 The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes only when a conversation's chosen pane does, and the page only draws it.
+Every identity that can read a conversation in the state also sees its receiver's host and pane.
 A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
 A pane overlord is not certain of gets no link, as it gets no typed input.
 `AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
