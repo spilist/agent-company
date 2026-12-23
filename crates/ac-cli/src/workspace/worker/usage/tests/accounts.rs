@@ -12,6 +12,8 @@ fn account_samples_survive_reopening_and_never_span_a_reset() -> Result<()> {
             &json!({"accounts":[
                 {"provider":"codex","id":"private-one","updated_at":at,"windows":[{"label":"7d","remaining":remaining,"resets_at":end}]},
                 {"provider":"codex","id":"private-two","updated_at":at,"windows":[{"label":"7d","remaining":90,"resets_at":null}]},
+                {"provider":"codex","id":"private-twice","updated_at":at,"windows":[{"label":"7d","remaining":70,"resets_at":end},{"label":"weekly","remaining":20,"resets_at":end}]},
+                {"provider":"google","gemini":true,"id":"private-google","updated_at":at,"windows":[{"label":"5h","remaining":50,"resets_at":end - 600},{"label":"7d","remaining":70,"resets_at":end}]},
                 {"provider":"claude","id":"private-error","updated_at":at,"error":"failed","windows":[{"label":"7d","remaining":0,"resets_at":end}]}
             ]}),
             now,
@@ -22,7 +24,15 @@ fn account_samples_survive_reopening_and_never_span_a_reset() -> Result<()> {
     collect(now - 2000, 5, reset)?;
     collect(now - 3000, 1, reset + 1)?;
     let rows = weekly(&database(root)?, now - 5000, now)?;
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
+    let google = rows.iter().find(|r| r["provider"] == "google").unwrap();
+    assert_eq!(
+        *google,
+        json!({
+            "provider":"google", "number":3, "at":now - 2000, "start":now - 4000,
+            "reset":reset * 1000, "used":30.0, "delta":0.0, "stale":false
+        })
+    );
     let second = rows.iter().find(|r| r["used"] == 10.0).unwrap();
     let panel = machines::limits::panel(
         root,
