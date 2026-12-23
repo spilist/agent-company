@@ -413,7 +413,7 @@ test('a failed version check retries, and a new edit during a slow check protect
   } finally { await f.close(); }
 });
 
-test('an open written edit defers reload and a conversation has no manual Done control', async ({ page }) => {
+test('an open written edit defers reload, a search does not, and a conversation has no manual Done control', async ({ page }) => {
   const f = await started(page);
   try {
     await open(page, 'Alpha plan');
@@ -432,6 +432,7 @@ test('an open written edit defers reload and a conversation has no manual Done c
     await wake();
     await page.waitForTimeout(200);
     await expect(edit).toHaveValue('Final draft');
+    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('Alpha'); // Search words hold nothing.
     const loaded = page.waitForEvent('load');
     await form.getByRole('button', { name: 'Save', exact: true }).click();
     await loaded;

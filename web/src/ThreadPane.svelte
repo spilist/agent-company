@@ -59,26 +59,24 @@
       destroy: reader.destroy,
     };
   }
-  let opened = $state(false), firstOpen = true, marked = '', failed = '', tries = 0, retry: ReturnType<typeof setTimeout> | undefined;
+  let opened = $state(false), firstOpen = true, marked = '', retry: ReturnType<typeof setTimeout> | undefined;
   async function markSeen(force = false) {
     if (!opened || !available || mode !== 'conversation' || document.hidden || data.actor !== 'commander' || !thread.finished || thread.done) return;
     const key = `${thread.coverage.digest}:${thread.fold_revision ?? 0}`;
     if (marked === key) return;
-    if (!force && failed !== key) {
+    if (!force) {
       const latest = data.comments.filter(c => c.thread === thread.id && !c.report && !isLandingRecord(c)).at(-1);
       if (!latest || latest.actor === data.actor) return;
     }
     clearTimeout(retry); marked = key;
     const speculative = observedSpeculatively;
-    try {
-      const response = await fetch(`${root.replace(/\/$/, '')}/api/conversation-fold`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0 }),
-        signal: AbortSignal.timeout(15000)
-      });
-      if (response.ok) await refresh(speculative);
-      else if (response.status === 409) marked = '';
-    } catch { marked = ''; if (failed !== key) tries = 0; failed = key; if (tries < 5) retry = setTimeout(() => void markSeen(force), 3000 * 2 ** tries++); }
+    const response = await fetch(`${root.replace(/\/$/, '')}/api/conversation-fold`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ thread: thread.id, digest: thread.coverage.digest, revision: thread.fold_revision ?? 0 }),
+      signal: AbortSignal.timeout(15000)
+    }).catch(() => null);
+    if (response?.ok) return refresh(speculative);
+    marked = ''; retry = setTimeout(() => void markSeen(force), 30000);
   }
   function acknowledge() {
     if (!opened || !available || filling || mode !== 'conversation' || document.hidden) return;
@@ -184,7 +182,7 @@
       <Conversation {root} links={references} {repo} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {loadImage} {loadEvidence} {visit} />
       {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       </div>
-    {:else if mode === 'knowledge'}<WikiPanel {root} {token} {data} {thread} {disabled} {download} {send} {open} />
+    {:else if mode === 'knowledge'}<WikiPanel {root} {token} {data} {thread} {disabled} {download} />
     {/if}
   </div>
   {#if mode === 'conversation' && filling}

@@ -101,7 +101,7 @@ fn context() -> (Boards, Brief, Wip) {
 }
 
 #[test]
-fn recent_keeps_the_newest_accepted_result_after_its_goal_closes() {
+fn a_settled_closed_goal_leaves_the_home() {
     let goals = vec![
         accepted(
             "closed-goal",
@@ -130,11 +130,6 @@ fn recent_keeps_the_newest_accepted_result_after_its_goal_closes() {
         None,
         &reviewers(),
     );
-    let recent = view.recent.as_ref().expect("newest accepted result");
-    assert_eq!(recent.mission, "closed-goal");
-    assert_eq!(recent.title, "Closed goal accepted result");
-    assert_eq!(recent.thread.as_deref(), Some("thread-closed-goal"));
-    assert_eq!(recent.at.as_deref(), Some("2026-12-19T01:00:00Z"));
     assert_eq!(view.goals.len(), 1);
     assert_eq!(view.goals[0].mission, "open-goal");
 }

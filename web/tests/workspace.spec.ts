@@ -71,7 +71,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
   page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') submissions.push(request.postDataJSON()); });
   try {
     await f.start(); await f.connect(page);
-    await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
+    await page.route('**/api/commands', async route => { await route.fetch(); await route.fulfill({ status: 502, body: 'Bad Gateway' }); }, { times: 1 });
     await (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true }).fill('Retain the ordinary words even when the receipt is lost.');
     await (await f.fresh(page)).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Written message', exact: true })).toContainText('Sending');
@@ -84,9 +84,12 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     const held = (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true });
     await held.fill('Held back'); await expect((await f.fresh(page)).getByRole('button', { name: 'Send', exact: true })).toBeDisabled(); await held.fill('');
     await page.reload();
+    await page.route('**/api/commands', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }), { times: 1 }); // Neither 5xx nor 401 says it was not recorded.
+    await page.getByRole('button', { name: 'Retry saved submission' }).click();
+    await expect.poll(() => submissions.length).toBe(2);
     await page.getByRole('button', { name: 'Retry saved submission' }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
-    expect(submissions).toHaveLength(2); expect(submissions[1]).toEqual(submissions[0]);
+    expect(submissions).toEqual(Array(3).fill(submissions[0]));
     expect((await f.state()).threads).toHaveLength(1); expect((await f.state()).comments).toHaveLength(1); expect((await f.state()).journal.tasks).toHaveLength(0);
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
@@ -94,7 +97,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await f.stop();
     // A short outage stays quiet: the alert needs a missed poll plus 9s of failed ones, so it can take ~15s.
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 25000 });
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     await f.restart();
     await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0, { timeout: 15000 });
     await page.reload();
@@ -582,7 +585,7 @@ test('merging a preview keeps the full message and report text already held', ()
 
 
 test('a refresh without the page file keeps the decisions already read with it', () => {
-  const board = (page: Record<string, unknown>) => ({ comments: [], wiki: { proposals: [], publications: [{ id: 'p', digest: 'd', raised: [], ...page }] } } as unknown as Workspace & { screen: true });
+  const board = (page: Record<string, unknown>) => ({ comments: [], wiki: { proposals: [], publications: [{ id: 'p', digest: 'd', ...page }] } } as unknown as Workspace & { screen: true });
   const read = board({ html: '<p>Kept.</p>', decisions: [{ question: 'q', question_body: 'Which?', answer_body: 'This.' }] });
   expect(mergeScreen(read, board({ decisions: [] })).wiki.publications[0]!.decisions).toHaveLength(1);
   expect(mergeScreen(read, board({ html: '<p>Kept.</p>', decisions: [] })).wiki.publications[0]!.decisions).toEqual([]);
@@ -660,7 +663,7 @@ test('screen previews keep held full question, proposal content and decisions', 
     questions: [{ id: 'q', state: 'answered', body: longBody, grounds: longBody, body_html: '<p>full</p>', grounds_html: '<p>grounds</p>' }],
     wiki: {
       proposals: [{ id: 'p', digest: 'd', content: longBody, html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }] }],
-      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }], raised: [], decisions_old: 1 }],
+      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }], decisions_old: 1 }],
       owed: [], decisions_made: [],
     },
   } as unknown as Workspace;
@@ -670,7 +673,7 @@ test('screen previews keep held full question, proposal content and decisions', 
     questions: [{ id: 'q', state: 'answered', body: 'q'.repeat(512) + '…', body_preview: true, grounds: 'q'.repeat(512) + '…', grounds_preview: true }],
     wiki: {
       proposals: [{ id: 'p', digest: 'd', content: '', html: '', content_omitted: true, html_omitted: true, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }] }],
-      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }], raised: [] }],
+      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }] }],
       owed: [], decisions_made: [],
     },
   } as unknown as Workspace & { screen: true };
