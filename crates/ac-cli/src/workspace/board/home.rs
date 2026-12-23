@@ -125,25 +125,16 @@ impl Home {
     pub(crate) fn company(
         &mut self,
         goals: &[Goal],
-        journal: &crate::journal::Journal,
         machines: &[crate::workspace::worker::machines::Machine],
         mut requests: Vec<String>,
     ) {
-        let linux = journal.tasks.iter().filter(|t| {
-            let rev = t.requirements();
-            t.state.phase == Phase::Ready
-                && crate::workspace::worker::seat_policy::requires_linux(
-                    &serde_json::json!({"title":rev.title,"requirements":rev.requirements}),
-                )
-        });
-        let linux = linux.count();
         let unplaced = goals
             .iter()
             .flat_map(|g| &g.work)
             .filter(|w| w.phase == Phase::Running)
             .filter(|w| !machines.iter().any(|m| m.names(&w.task)))
             .count();
-        self.machines = machines.iter().map(|m| m.activity(linux)).collect();
+        self.machines = machines.iter().map(|m| m.activity()).collect();
         if unplaced > 0 {
             let tasks = if unplaced == 1 {
                 "task has"

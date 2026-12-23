@@ -282,9 +282,6 @@ pub(in crate::workspace::worker) fn pull(
                 return Err("Seat settings or main changed during pickup".into());
             }
             let entry = named(&view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
-            if !offer.survey.platform_fits(entry) {
-                continue;
-            }
             let slug = repository(&view, &json!(task))?;
             if seat_policy::report_commit(entry)
                 .is_some_and(|commit| commit != "HEAD" && !offered_commit(&offer, &slug, commit))

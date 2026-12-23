@@ -92,7 +92,6 @@ fn the_document_contract_lists_every_counted_tool_directive() {
         .lines()
         .find_map(|line| line.split_once("one of these tool directives: "))
         .unwrap();
-    let named: std::collections::BTreeSet<&str> = listed.split('`').skip(1).step_by(2).collect();
-    let counted = generated::comment_directives();
-    assert_eq!(named, counted.iter().map(String::as_str).collect());
+    let named: Vec<&str> = listed.split('`').skip(1).step_by(2).collect();
+    assert_eq!(named, generated::comment_directives());
 }

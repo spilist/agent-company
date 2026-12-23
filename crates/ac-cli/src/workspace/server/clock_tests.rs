@@ -66,7 +66,7 @@ fn a_rest_ends_when_anything_the_resume_tick_reads_beside_the_store_changes() {
         ledger
             .execute_batch(
                 "CREATE TABLE attempts(task TEXT,report TEXT,trigger TEXT,last TEXT,count INTEGER);
-                 CREATE TABLE retry_after(task TEXT,report TEXT,trigger TEXT,deadline INTEGER,failures INTEGER);
+                 CREATE TABLE start_waits(task TEXT,report TEXT,trigger TEXT,deadline INTEGER,cause TEXT);
                  CREATE TABLE peer_starts(name TEXT,task TEXT,host TEXT,generation INTEGER,state TEXT);
                  CREATE TABLE seat_state(key TEXT,value TEXT);",
             )
@@ -88,7 +88,7 @@ fn a_rest_ends_when_anything_the_resume_tick_reads_beside_the_store_changes() {
                 write("INSERT INTO attempts VALUES('t','r','m','1',1)")
             }),
             ("a retry is set", &|| {
-                write("INSERT INTO retry_after VALUES('t','r','m',9,1)")
+                write("INSERT INTO start_waits VALUES('t','r','m',9,'')")
             }),
             ("a peer reserves", &|| {
                 write("INSERT INTO peer_starts VALUES('n','t','h',1,'reserved')")
