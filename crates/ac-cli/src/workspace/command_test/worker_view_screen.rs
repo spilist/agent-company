@@ -307,7 +307,6 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
             .is_none()
     );
     assert_eq!(screen["panes"], full["panes"]);
-    assert_eq!(screen["terminal_openings"], full["terminal_openings"]);
     assert_eq!(screen["read_publications"], full["read_publications"]);
 }
 

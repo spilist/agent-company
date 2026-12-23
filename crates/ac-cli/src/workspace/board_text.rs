@@ -9,7 +9,7 @@
 //! What it carries (same source as the human level-0 page): decisions with per-item respondent and waited, owed counts, goals and their
 //! home summaries, conditions, open promise counts/ids/threads/deadlines/overdue flags, the recent accepted change, stalled flags,
 //! blocked/waiting rows, waiting tasks, held work, active sessions (workers and main split), gate counts, installed state-build level
-//! (`perf`; its hash stays in the drill), unclosed rows (terminal tasks, main excluded, pane shown), unknown rows, push devices, live panes, openings.
+//! (`perf`; its hash stays in the drill), unclosed rows (terminal tasks, main excluded, pane shown), unknown rows, push devices, live panes.
 //!
 //! What it omits and where: question and owed bodies (`.questions`,
 //! `.owed_replies`), boards, threads, comments, delivery, promise bodies,
@@ -407,9 +407,6 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     });
 
     let panes = view["panes"].as_object();
-    let openings = view["terminal_openings"]
-        .as_array()
-        .map_or("기록 없음".to_owned(), |s| s.len().to_string());
     // The main pane can outlive every task on it. Without its identity no other role is certain.
     if panes.is_none() {
         lines.push(format!(
@@ -471,10 +468,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             map.values().filter_map(|v| v["pane"].as_str()).collect();
         format!("{} live ({} thread keys)", shown.len(), map.len())
     });
-    lines.push(format!(
-        "panes {observed} terminal_openings {openings} {}",
-        drill("{panes, terminal_openings}")
-    ));
+    lines.push(format!("panes {observed} {}", drill(".panes")));
     let machines = view["seat"]["machines"]
         .as_array()
         .map_or("기록 없음".to_owned(), |list| list.len().to_string());

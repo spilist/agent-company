@@ -97,17 +97,6 @@ theorem revised_mission_owns_its_title (revision current : Nat) (display : Optio
 /-- File access requires the commander and a registered, locally mapped checkout. -/
 def fileAccess (commander registered checkout : Bool) : Bool := commander && registered && checkout
 
-/-- A new temporary terminal is limited to the commander, a single resolved registered
-repository, its local checkout and a local Overlord daemon. Existing receipts are read separately. -/
-def terminalAccess (commander registered checkout localDaemon unambiguous : Bool) : Bool :=
-  commander && registered && checkout && localDaemon && unambiguous
-
-theorem terminal_access_requires_commander (registered checkout localDaemon unambiguous : Bool) :
-    terminalAccess false registered checkout localDaemon unambiguous = false := by simp [terminalAccess]
-
-theorem terminal_access_requires_a_local_daemon (commander registered checkout unambiguous : Bool) :
-    terminalAccess commander registered checkout false unambiguous = false := by simp [terminalAccess]
-
 /-- Each filesystem component is normal and visible; the OS must separately refuse symlinks. -/
 def fileComponent (normal hidden : Bool) : Bool := normal && !hidden
 
@@ -119,7 +108,6 @@ theorem a_hidden_component_is_denied (normal : Bool) :
 
 rust_module rules where
   emit_fn fileAccess
-  emit_fn terminalAccess
   emit_fn fileComponent
   emit_fn home
   emit_fn reservedSlug

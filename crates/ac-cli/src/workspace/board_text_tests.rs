@@ -34,8 +34,7 @@ fn fixture() -> Value {
         "push_devices": 0,
         "push_decisions": 0,
         "push_delivery": {"retrying":1,"uncertain":2,"rejected":3},
-        "panes": {"a": {}, "b": {}},
-        "terminal_openings": [{}]
+        "panes": {"a": {}, "b": {}}
     })
 }
 
@@ -65,7 +64,7 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
     assert!(all.contains("sessions unclosed 0 threads 0 sessions pane 0"));
     assert!(all.contains("sessions unknown 0 threads"));
     assert!(!all.contains("unknown task"));
-    assert!(all.contains("panes 0 live (2 thread keys) terminal_openings 1"));
+    assert!(all.contains("panes 0 live (2 thread keys)"));
     assert!(lines.last().unwrap().starts_with("omitted:"));
     // Header prints the full show command once.
     assert!(lines[0].starts_with("situation board viewer"));
@@ -121,7 +120,6 @@ fn missing_optional_fields_print_as_unknown() {
     view["push_decisions"] = Value::Null;
     view["push_delivery"] = Value::Null;
     view["panes"] = Value::Null;
-    view["terminal_openings"] = Value::Null;
     view["sessions"] = Value::Null;
     let lines = board_lines(&view, "E", "K");
     let all = lines.join("\n");
@@ -132,7 +130,7 @@ fn missing_optional_fields_print_as_unknown() {
             "sessions unknown 0 threads (terminal task, pane not observed, main excluded)"
         )
     );
-    assert!(all.contains("panes 기록 없음 terminal_openings 기록 없음"));
+    assert!(all.contains("panes 기록 없음"));
     assert!(all.contains("registered 기록 없음"));
 }
 
