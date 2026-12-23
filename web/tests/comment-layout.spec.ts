@@ -1121,6 +1121,20 @@ test.describe('at a desk', () => {
       await expect(pane(late).getByText('Retry the saved submission first.')).toBeVisible();
       await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
       await expect(pane(late).getByText('Retry the saved submission first.')).toHaveCount(0);
+      await retry.click();
+      await expect(retry).toHaveCount(0);
+      // Words refused in one tab and sent again there do not go out a second time from the other.
+      let tries = 0;
+      await page.route('**/api/commands', route => ++tries === 1 ? route.abort() : tries === 2 ? route.fulfill({ status: 403, json: { error: 'Not now' } }) : route.continue());
+      for (const tab of [page, late]) { await answerInput(tab).fill('Only once'); await pane(tab).getByRole('button', { name: 'Comment', exact: true }).click(); await expect(pane(tab).getByRole('button', { name: 'Retry saved submission', exact: true })).toBeVisible(); }
+      await retry.click();
+      await expect(retry).toHaveCount(0);
+      await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect.poll(said).toEqual(['Alpha plan', 'Because of cost', 'Once more', 'Only once']);
+      await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
+      await expect(pane(late).getByRole('button', { name: 'Retry saved submission', exact: true })).toHaveCount(0);
+      await late.waitForTimeout(500);
+      expect(await said()).toEqual(['Alpha plan', 'Because of cost', 'Once more', 'Only once']);
     } finally { await f.closeRouted(page); }
   });
 

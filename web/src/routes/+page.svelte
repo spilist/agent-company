@@ -241,6 +241,7 @@
   }
   const repeats = $derived(!!pending && !pending.committed && (!!pending.draft || !['comment', 'discuss'].includes(String(pending.input.command.operation)) || outbox.posted(pending.input.key) || written.some(w => w.id === pending!.input.key))); $effect(() => { if (token && !busy && repeats) { const timer = setTimeout(() => void retry(undefined, true), 30000); return () => clearTimeout(timer); } });
   async function retry(openFrom?: string, quiet = false) {
+    const at = pending, seen = lastObservationAt; if (at && !at.committed && loadPending(at.actor)?.input.key !== at.input.key && !outbox.posted(at.input.key)) { await refresh('confirm'); if (!outbox.posted(at.input.key)) { if (pending === at && !refreshing && lastObservationAt > seen) pending = null; return false; } }
     if (!pending || pending.committed || busy || pending.actor !== shown?.actor) return false;
     busy = true; error = '';
     const epoch = connection, submission = pending; if (!quiet) activeSubmission = `${submission.actor}:${submission.input.key}`;
