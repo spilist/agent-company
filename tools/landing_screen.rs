@@ -22,7 +22,7 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             if !root.join("screen-ac").exists() {
                 writeln!(append(&root.join("failed-builds")), "build").unwrap();
                 println!("TOKEN=fixture_private_123");
-                eprintln!("fixture build unavailable: missing npm dependency");
+                eprintln!("fixture build unavailable: missing web dependency");
                 exit(1);
             }
             fs::create_dir_all("target/debug").unwrap();
@@ -40,8 +40,10 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 fs::set_permissions(binary, fs::Permissions::from_mode(0o600)).unwrap();
             }
         }
-        ("npm", ["ci", "--ignore-scripts"]) => (),
-        ("npm", ["run", "workspace"]) => {
+        ("cargo", ["xtask", "web-bootstrap"]) => fs::write("web/packages", "").unwrap(),
+        ("cargo", ["xtask", "workspace-view"]) => {
+            env::set_current_dir("web").unwrap();
+            fs::remove_file("packages").unwrap();
             fs::create_dir_all("dist/workspace").unwrap();
             if Path::new("second").is_file()
                 && let Ok(mode) = fs::read_to_string(root.join("output-mode"))

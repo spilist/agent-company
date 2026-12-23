@@ -69,6 +69,17 @@ fn private_classes_are_named_without_echoing_values() {
         ("home", concat!("/Users/", "sample/x")),
         ("home", concat!("/Users/", "\u{d14c}\u{c2a4}\u{d2b8}/x")),
         ("email", concat!("user+tag@", "example.invalid")),
+        ("email", concat!("_user@", "example.invalid_")),
+        ("email", concat!("user@", "example.invalid9")),
+        ("email", concat!("user@", "1.2.3.example.invalid")),
+        (
+            "email",
+            concat!("tool", "@7.1.0-beta.next.", "user@", "example.invalid"),
+        ),
+        (
+            "email",
+            concat!("tool", "@7.1.0-beta.next user@", "example.invalid"),
+        ),
         ("machine", "ssh DESK-42"),
         ("tailnet", concat!("node.sample.", "ts.net:42")),
     ] {
@@ -77,6 +88,8 @@ fn private_classes_are_named_without_echoing_values() {
         assert_eq!(hits[0].1, kind);
         assert!(!hits[0].2.contains(text));
     }
+    let package = concat!("tool", "@7.1.0-beta.next.9");
+    assert!(scanner.inspect(package.as_bytes()).is_empty());
 }
 
 #[test]

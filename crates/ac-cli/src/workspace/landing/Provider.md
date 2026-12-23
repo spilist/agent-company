@@ -41,7 +41,7 @@ The [Lean rules](../../journal/spec/Landing.lean) own these choices.
 
 - A failed or cancelled integration run gets [one rerun](rerun.rs) of its failed jobs. A rerun unseen after half an hour is spent, and only then is repair requested.
 - After that rerun the `docs` job may come from an earlier attempt of the same run, while `verify` must come from the current one, so the older `docs` result is not stale evidence.
-- Each Cargo or npm step of a screen comparison has fifteen minutes and each browser run five.
+- Each build step of a screen comparison has fifteen minutes and each browser run five.
 - The screen check stops a PR with more than 3,000 changed files, or with a page of 100 file names whose output exceeds 65,536 bytes, however green CI is.
 - The [silence sample](absence.rs) lives in `.git/ac-review-wait-*`. A failed read, any entry, a pending Verify run, another revision, a reboot or a lost sample starts the interval again.
 

@@ -215,6 +215,8 @@ fn summary(line: &str) -> Option<String> {
         | "formal verification"
         | "cargo build"
         | "npm run workspace"
+        | "pnpm install --frozen-lockfile"
+        | "pnpm run workspace"
         | "workspace upgrade"
         | "upgrade checks"
         | "clear upgrade stage"
