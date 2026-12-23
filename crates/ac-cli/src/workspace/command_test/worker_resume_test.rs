@@ -136,24 +136,23 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         "z-main",
         json!({"operation":"comment","thread":TASK,"body":"Please continue"}),
     );
-    until("two unavailable quota observations", || {
+    let last_refused = || {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
-        let failures: i64 = db
-            .query_row(
-                "SELECT failures FROM retry_after WHERE task=?1",
-                [TASK],
-                |r| r.get(0),
-            )
-            .ok()?;
-        (failures >= 2).then_some(())
-    });
+        db.query_row(
+            "SELECT last FROM attempts WHERE task=?1 AND count=0",
+            [TASK],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    };
+    assert_eq!(until("the refused start", last_refused), "3");
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    assert_eq!(last_refused().unwrap(), "3", "the refusal rests");
     assert!(
         stand.posts(201).is_empty(),
         "unavailable quota cannot create a window"
     );
-    w.stop();
     stand.quota_exhausted(false);
-    w.start();
     let (created, record) = super::super::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["resume_report"], "ws-old-wait");
     assert_eq!(record["resume_trigger"], "resume-answer");
@@ -172,7 +171,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         .unwrap();
     assert_eq!(String::from_utf8(head.stdout).unwrap().trim(), checkpoint);
     let entered = super::super::worker_helpers::worker_entry(&stand);
-    assert!(entered["text"].as_str().unwrap().ends_with("-5"));
+    assert!(entered["text"].as_str().unwrap().ends_with("-4"));
     let name = entered["text"]
         .as_str()
         .unwrap()

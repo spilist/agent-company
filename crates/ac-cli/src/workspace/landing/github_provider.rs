@@ -417,10 +417,6 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
         repository: &config.repo,
         executable: &config.gh,
     };
-    if request["operation"].as_str() == Some("main_state") {
-        let (main_ci, main_head, main_run) = gh.main_state()?;
-        return Ok(json!({"main_ci":main_ci,"main_head":main_head,"main_run":main_run}));
-    }
     let work: Work = serde_json::from_value(request["work"].clone())?;
     crate::journal::store::validate_key(&work.task)?;
     crate::journal::store::validate_key(&work.report)?;

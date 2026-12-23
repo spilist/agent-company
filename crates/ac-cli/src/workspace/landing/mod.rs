@@ -188,11 +188,6 @@ pub fn observe(store: &Path, provider: &Path, work: &Work) -> Result<Value> {
         &json!({"operation":"observe", "work":work}),
     )
 }
-/// Main-only state for the red-main board reading. Only the built-in GitHub
-/// provider implements it; other providers leave the board to their own observe.
-pub fn observe_main(store: &Path, provider: &Path) -> Result<Value> {
-    invoke(store, provider, &json!({"operation":"main_state"}))
-}
 struct LandingLock(std::fs::File);
 
 impl Drop for LandingLock {

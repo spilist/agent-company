@@ -44,11 +44,22 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
     stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     stand.draft("human is typing");
     let refused = stand.post(409, 0);
+    let since = Instant::now();
     assert_eq!(refused["expect_idle"], true);
     assert_eq!(refused["expect_session_id"], OWN);
-    assert!(stand.posts(200).is_empty());
     stand.draft("");
-    let sent = stand.post(200, 0);
+    stand.rounds();
+    assert!(stand.posts(200).is_empty(), "a refusal waits like a reminder");
+    say(&w, "commander", &thread, "after-refusal");
+    let message = stand.post(200, 0);
+    assert!(message["text"].as_str().unwrap().contains("> after-refusal"));
+    assert!(since.elapsed() < Duration::from_secs(30), "a refusal holds no message");
+    sql(&w, "UPDATE workspace_deliveries SET seen_at=sent_at");
+    sql(
+        &w,
+        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds')",
+    );
+    let sent = stand.post(200, 1);
     assert!(
         sent["text"]
             .as_str()
@@ -56,7 +67,7 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
             .contains(&format!("ac workspace reply '{thread}'"))
     );
     stand.rounds();
-    assert_eq!(stand.posts(200).len(), 1, "same debt is throttled");
+    assert_eq!(stand.posts(200).len(), 2, "same debt is throttled");
     sql(
         &w,
         "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-31 seconds')",
@@ -77,7 +88,7 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
         "INSERT INTO workspace_acknowledgements(session,comment,recorded_at,amendment) SELECT 'worker-a',id,recorded_at,0 FROM workspace_comments WHERE id='second-request'",
     );
     stand.set(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
-    let changed = stand.post(200, 1);
+    let changed = stand.post(200, 2);
     let text = changed["text"].as_str().unwrap();
     assert!(text.contains(&second));
     assert!(
@@ -88,11 +99,11 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
         &w,
         "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds')",
     );
-    let _ = stand.post(200, 2);
+    let _ = stand.post(200, 3);
     say(&w, "worker-a", &thread, "answered-nudge");
     say(&w, "worker-a", &second, "answered-second");
     std::thread::sleep(Duration::from_secs(5));
-    assert_eq!(stand.posts(200).len(), 3, "replies clear the debts");
+    assert_eq!(stand.posts(200).len(), 4, "replies clear the debts");
 }
 
 #[test]

@@ -70,7 +70,6 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         "delivery",
         "links",
         "message_outcomes",
-        "message_partitions",
         "schema",
         "drafts",
         "promises",
