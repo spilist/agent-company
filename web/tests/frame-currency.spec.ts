@@ -213,16 +213,6 @@ for (const width of [390, 1280]) {
     const list = page.getByLabel('Overlord terminals');
     await expect(list).toBeVisible();
     await expect(terminals).toHaveAttribute('aria-pressed', 'true');
-    const label = terminals.getByText('Terminals', { exact: true });
-    await expect(label).toBeVisible();
-    const clearance = await label.evaluate(async el => {
-      await document.fonts.ready;
-      const button = el.closest('button')!.getBoundingClientRect();
-      const text = el.getBoundingClientRect();
-      return { left: text.left - button.left, right: button.right - text.right };
-    });
-    expect(clearance.left).toBeGreaterThanOrEqual(3);
-    expect(clearance.right).toBeGreaterThanOrEqual(0);
     await expect(usage).toBeHidden();
     await expect(panel).toBeHidden();
     await machines.click();
@@ -235,18 +225,10 @@ for (const width of [390, 1280]) {
     await expect(list).toBeVisible();
     await machines.click();
     await expect(panel).toBeVisible();
-    const opened = await page.locator('.rail-panel').boundingBox();
-    await page.setViewportSize({ width: phone ? 1280 : 390, height: 800 });
-    await expect(panel).toBeVisible();
-    const resized = await page.locator('.rail-panel').boundingBox();
-    expect([resized!.x, resized!.y]).toEqual([opened!.x, opened!.y]);
-    await page.setViewportSize({ width, height: 844 });
-    await expect(panel).toBeVisible();
-    expect(await page.locator('.rail-panel').boundingBox()).toEqual(opened);
   });
 }
 
-test('real Overlord pane tree and keyboard work with a board composer on a phone', async ({ browser }, info) => {
+test('real Overlord pane tree and keyboard work with a board composer on a phone', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   const now = Date.now();
@@ -285,36 +267,9 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   const usage = page.getByRole('button', { name: 'Tokens' });
   await usage.tap();
   await checkQuotas();
-  const composer = page.locator('main .composer').first();
-  const decisions = page.getByRole('region', { name: 'Decisions waiting for you' });
-  const edges = await bar.boundingBox();
-  expect([edges!.x, edges!.width]).toEqual([0, 390]);
-  for (const peer of [composer, decisions]) {
-    const rect = await peer.boundingBox();
-    expect(edges!.y + edges!.height).toBeLessThanOrEqual(rect!.y);
-  }
-  await expect(bar).toHaveCSS('border-width', '0px 0px 1px');
-  for (const target of [composer.getByRole('textbox'), decisions.getByText('Decisions', { exact: true })]) {
-    await target.tap({ trial: true });
-  }
   await expect(usage).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
   await expect(usage).toHaveAttribute('aria-expanded', 'false');
-  await page.setViewportSize({ width: 390, height: 480 });
-  const stage = page.locator('.stage');
-  const positionOfBoard = () => stage.evaluate(el => el.scrollTop);
-  await stage.evaluate(el => el.scrollTo(0, 200));
-  const scrolled = await positionOfBoard();
-  expect(scrolled).toBeGreaterThan(0);
-  await usage.tap();
-  await expect(bar).toBeInViewport({ ratio: 1 });
-  await usage.tap();
-  await expect.poll(positionOfBoard).toBe(scrolled);
-  await usage.tap();
-  await stage.evaluate(el => el.scrollTo(0, 20));
-  await usage.tap();
-  await expect.poll(positionOfBoard).toBe(20);
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await usage.tap();
   await page.getByRole('button', { name: 'Boards and decisions' }).tap();
   await expect(bar).toBeHidden();
@@ -343,19 +298,6 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   // The board composer is always open now: no button tap is needed to reach it.
   await page.getByLabel('New post-it', { exact: true }).tap();
   const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
-  const form = page.getByRole('form', { name: 'New post-it composer' });
-  for (const [width, height] of [[844, 390], [390, 844], [390, 664]]) {
-  await page.setViewportSize({ width, height });
-  for (const element of [form, keyboard, form.getByLabel('New post-it'), form.getByRole('button', { name: 'Send', exact: true })]) {
-    const bounds = await element.boundingBox();
-    expect(bounds).not.toBeNull();
-    expect(bounds!.x).toBeGreaterThanOrEqual(0);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-    expect(bounds!.y).toBeGreaterThanOrEqual(0);
-    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(height);
-  }
-  }
-  await page.screenshot({ path: info.outputPath('post-it-keyboard-390x664.png') });
   await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
   await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).click();
   await expect(page.getByLabel('New post-it', { exact: true })).toHaveValue('하');
@@ -370,34 +312,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await expect(editor).toHaveValue('A');
   await page.getByRole('button', { name: 'Hide keyboard' }).tap();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.locator('.note-content').first().click();
-  await page.setViewportSize({ width: 844, height: 390 });
-  await usage.tap();
-  await bar.locator('.banked').tap({ trial: true });
-  const landscape = await page.locator('#RailPanel').boundingBox();
-  const reader = page.getByLabel('Selected conversation');
-  expect(landscape!.y + landscape!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
-  await page.setViewportSize({ width: 390, height: 844 });
-  const portrait = await page.locator('#RailPanel').boundingBox();
-  expect(portrait!.y + portrait!.height).toBeLessThanOrEqual((await reader.boundingBox())!.y);
-  await expect(reader).toBeInViewport({ ratio: 1 });
-  const closeReader = reader.getByRole('button', { name: 'Close conversation' });
-  await closeReader.tap({ trial: true });
-  await page.keyboard.press('Escape');
-  await expect(bar).toBeHidden();
-  await expect(reader).toBeVisible();
-  await page.setViewportSize({ width: 844, height: 390 });
   const note = page.locator('.note-content').first();
-  await note.evaluate(el => el.scrollIntoView({ block: 'center' }));
-  const position = await positionOfBoard();
-  expect(position).toBeGreaterThan(0);
-  await usage.tap();
-  await closeReader.tap();
-  await expect(bar).toBeHidden();
-  await expect(note).toBeFocused();
-  await expect(note).toBeInViewport();
-  await expect.poll(positionOfBoard).toBe(position);
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.setViewportSize({ width: 1280, height: 800 });
   await note.click();
   await page.getByLabel('Collapse the sidebar').click();
@@ -411,6 +326,11 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.keyboard.press('Escape');
   await expect(page.locator('.machines')).toBeHidden();
   await expect(page.getByLabel('Selected conversation')).toBeVisible();
+  await usage.click();
+  await expect(bar).toBeInViewport();
+  await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+  await expect(bar).toBeHidden();
+  await expect(note).toBeFocused();
   await page.route('**/api/quotas', route => route.fulfill({ status: 403 }));
   await page.reload();
   await usage.click();

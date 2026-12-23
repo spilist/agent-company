@@ -473,12 +473,6 @@
     "where": "ThreadPane.svelte and Conversation.svelte receipt line: Message delivery or Latest input delivery",
     "disappears": "Cause: a newer delivery observation arrives or the message record is replaced"
   },
-  "waiting-unavailable": {
-    "role": "status",
-    "lifetime": { "kind": "cause" },
-    "where": "Waiting.svelte: waiting list unavailable on this server",
-    "disappears": "Cause: the server starts returning the waiting list"
-  },
   "decision-subject-unavailable": {
     "role": "status",
     "lifetime": { "kind": "cause" },

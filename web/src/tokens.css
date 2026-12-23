@@ -55,29 +55,6 @@
     --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.18);
   }
 }
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --termbg: oklch(0.155 0.008 250);
-  --bg: oklch(0.175 0.009 250);
-  --row: oklch(0.205 0.011 250);
-  --surface: oklch(0.24 0.013 250);
-  --surface-hi: oklch(0.285 0.015 250);
-  --line: oklch(0.265 0.013 250);
-  --line-strong: oklch(0.355 0.017 250);
-  --fg: oklch(0.925 0.008 250);
-  --fg-muted: oklch(0.79 0.01 250);
-  --dim: oklch(0.62 0.013 250);
-  --need: oklch(0.7 0.17 25);
-  --need-bg: oklch(0.22 0.028 25);
-  --err: oklch(0.7 0.17 25);
-  --accent-bg: oklch(0.32 0.075 250);
-  --accent-fg: oklch(0.95 0.025 250);
-  --prose: oklch(0.85 0.006 250);
-  --sel: oklch(0.24 0.025 250);
-  --on: oklch(0.32 0.06 250);
-  --page: oklch(0.13 0.008 250);
-  --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.6);
-}
 :root[data-theme='light'] {
   color-scheme: light;
   --termbg: oklch(0.955 0.005 250);
@@ -121,7 +98,6 @@
   --r-s: 5px; /* .file-banner button */
   --r: 6px; /* .link-menu button */
   --r-l: 8px; /* .link-menu, .swatch-card */
-  --ctl: 28px; /* .file-preview footer button */
   --ctl-l: 34px; /* .paste-go */
   --tap: 44px; /* .row, and every control under pointer: coarse */
   --g0: 2px;
@@ -172,7 +148,6 @@
   --width-reader: calc(var(--width-reading) + var(--width-outline) + var(--g12));
   --width-rule-name: 22%;
   --width-rule-case: 34%;
-  --width-wiki: 200px;
   --width-wiki-enlarged: 125%;
   --width-welcome: 880px;
   --width-login: 430px;

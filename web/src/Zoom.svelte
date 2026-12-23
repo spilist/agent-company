@@ -3,7 +3,7 @@
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
-  import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, inside, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
   import { goalOutcomeLabel } from './outcome.ts';
   let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
@@ -19,7 +19,6 @@
   });
   const ago = (at: string) => new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
   const firstLine = (text: string) => text.trim().split('\n')[0].replace(/\s+/g, ' ').trim();
-  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
 </script>
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>

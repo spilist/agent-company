@@ -8,6 +8,7 @@
   import { clockedStats } from './statsView.svelte.ts';
   import { openLists, reopen } from './release.svelte.ts';
   import SNAPSHOT from './company-stats.json';
+  const GITHUB = 'https://github.com/spilist/agent-company';
   import Notice from './Notice.svelte';
   let { data, root, endpoint, token, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
   const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
@@ -155,7 +156,7 @@
               <td>{sample.ms.toFixed(1)}</td>
               <td>{sample.local_ms == null ? '—' : sample.local_ms < 1000 ? sample.local_ms + 'ms' : fmt(Math.round(sample.local_ms / 1000))}</td>
               <td>{sample.ci ? fmt(sample.ci.queue_seconds) : '—'}</td>
-              <td>{#if sample.ci}<a href={`https://github.com/spilist/agent-company/actions/runs/${sample.ci.run}`} aria-label={`PR #${sample.ci.pr} · run ${sample.ci.run} · ${fmt(sample.ci.run_seconds)}`}>{fmt(sample.ci.run_seconds)}</a>{:else}—{/if}</td>
+              <td>{#if sample.ci}<a href={`${GITHUB}/actions/runs/${sample.ci.run}`} aria-label={`PR #${sample.ci.pr} · run ${sample.ci.run} · ${fmt(sample.ci.run_seconds)}`}>{fmt(sample.ci.run_seconds)}</a>{:else}—{/if}</td>
             </tr>
           {/each}
         </tbody>
@@ -260,12 +261,12 @@
     <p class="muted">{SNAPSHOT.scope} No revert commits exist in the range, so every pull request below has reverts 0; refresh counts are the merge-into-branch commits behind it.</p>
     {#each SNAPSHOT.ci as pr (pr.pr)}
       <details class="task">
-        <summary><a href={pr.url}>PR #{pr.pr}</a> {pr.title}<span class="muted">{pr.state} · {pr.branch} · {pr.runs.length} runs · reverts 0 · {pr.refresh_commits.length} refresh commits</span></summary>
+        <summary><a href={`${GITHUB}/pull/${pr.pr}`}>PR #{pr.pr}</a> {pr.title}<span class="muted">{pr.state} · {pr.branch} · {pr.runs.length} runs · reverts 0 · {pr.refresh_commits.length} refresh commits</span></summary>
         {#each pr.runs as run (run.id)}
-          <p class="item"><span><a href={run.url}>run {run.id}</a></span><span>{run.conclusion} · queue {fmt(run.queue_seconds)} · run {fmt(run.run_seconds)}</span></p>
+          <p class="item"><span><a href={`${GITHUB}/actions/runs/${run.id}`}>run {run.id}</a></span><span>{run.conclusion} · queue {fmt(run.queue_seconds)} · run {fmt(run.run_seconds)}</span></p>
         {/each}
         {#each pr.refresh_commits as commit (commit.commit)}
-          <p class="item"><span><a href={commit.url}>refresh {commit.commit.slice(0, 7)}</a></span><span>{commit.at}</span></p>
+          <p class="item"><span><a href={`${GITHUB}/commit/${commit.commit}`}>refresh {commit.commit.slice(0, 7)}</a></span><span>{commit.at}</span></p>
         {/each}
       </details>
     {/each}

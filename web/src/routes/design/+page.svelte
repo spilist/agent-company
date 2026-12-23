@@ -37,7 +37,6 @@
   const noop = () => {};
   const value = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   let pressed = $state(true);
-  let conditions = $state<HTMLElement>();
   </script>
 <svelte:head><title>Board design atlas · AC</title></svelte:head>
 {#snippet head(id: string, title: string)}<div class="atlas-sec-head"><h2>{title}</h2>{#if !only}<button type="button" onclick={() => focusArea(id)}>Focus</button>{/if}</div>{/snippet}
@@ -87,7 +86,7 @@
       <div class="frame"><Zoom data={ATLAS} root={resolve('/')} board={ATLAS.boards.list[0]} up={noop} selected="" open={noop} outbox={none} {upload} {loadImage} connected={true} pending={null} busy={false} /></div>
     </section>{/if}
     {#if visible('conditions')}<section class="atlas-section" data-area="conditions">{@render head('conditions', 'Condition Lines')}
-      <div class="frame narrow" bind:this={conditions}><Conditions data={ATLAS} /></div>
+      <div class="frame narrow"><Conditions data={ATLAS} /></div>
     </section>{/if}
     {#if visible('conversation')}<section class="atlas-section" data-area="conversation">{@render head('conversation', 'Messages, Written Text & Input')}
       <div class="phone-frame"><div class="phone-scroll"><Conversation root={resolve('/')} data={ATLAS} thread={decision} {send} disabled={false} {loadImage} {loadEvidence} visit={noop} /></div><Composer context="thread.atlas-decision" thread="atlas-decision" target={decision.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" /></div>

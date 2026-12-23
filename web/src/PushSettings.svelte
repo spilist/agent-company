@@ -27,12 +27,10 @@
         if (!overlord) throw new Error('Overlord is not configured for enrollment.');
         const destination = await enrollOverlord(overlord);
         settings = await savePushSettings(endpoint, root, token, device, next, destination);
-        notice = 'Notification settings saved for this device.';
-        noticeRevision += 1;
-        return;
+      } else {
+        settings = await savePushSettings(endpoint, root, token, device, next);
+        transportError = '';
       }
-      settings = await savePushSettings(endpoint, root, token, device, next);
-      transportError = '';
       if (next.route === 'ac') subscriptionMissing = false;
       notice = 'Notification settings saved for this device.';
       noticeRevision += 1;

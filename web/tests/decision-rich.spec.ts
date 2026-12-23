@@ -59,6 +59,7 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     await post.tap();
     await expect(hide).toHaveCount(0);
     await expect(field).toHaveValue('');
+    await expect(pane.locator('.target .aim')).toBeFocused();
     const kept = await f.state();
     const keptQuestion = kept.questions.find(q => q.id === secondId)!;
     expect(keptQuestion.answer).toBeNull();

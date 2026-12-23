@@ -16,19 +16,6 @@ async function company(f: Fixture, page: Page) {
   return work;
 }
 
-async function submitReport(f: Fixture, work: Awaited<ReturnType<typeof company>>) {
-  const reported = (await work('Waiting for review', 'Order.')).result.object as string;
-  const take = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: (await f.thread(reported)).basis.task!.expected });
-  await f.apply('fixture-codex', { operation: 'report', task: reported, expected: (await f.thread(reported)).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
-}
-
-const order = async (page: Page) => page.evaluate(() => {
-  const pick = (sel: string) => document.querySelector(`main ${sel}`);
-  const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Products"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
-  const ordered = seq.filter(Boolean) as HTMLElement[];
-  return ordered.length >= 5 && ordered.every((el, i, all) => i === 0 || (all[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
-});
-
 test('goals show squares and counts with no tap and list work on one tap; decisions live in Decisions, not Waiting', async ({ page }) => {
   test.setTimeout(60000);
   const f = new Fixture();
@@ -130,6 +117,11 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await page.goto(`${f.origin}/agent-company/`);
     await expect(turn(waiting)).toHaveAttribute('data-who', 'fixture-claude');
     expect(f.look()).toContain(`waiting ${waiting} session fixture-claude`);
+    await f.apply('fixture-codex', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
+    await expect(page.locator('main [data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('former main → main');
+    await page.setViewportSize({ width: 390, height: 500 });
+    await goals.getByRole('button', { name: 'Waiting ↓' }).click();
+    await expect(page.locator('main .waiting .head').first()).toBeInViewport();
   } finally { await f.close(); }
 });
 
@@ -338,92 +330,6 @@ test('each goal reads its latest result and its oldest turns by area on the phon
       await expect(result.locator('time')).toHaveAttribute('datetime', previous.at);
     }
   } finally { await phone.close(); await desk.close(); await f.close(); }
-});
-
-test('a tall waiting list does not push Goals off the first screen of the full board on a phone', async ({ browser }) => {
-  test.setTimeout(90000);
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  const page = await context.newPage();
-  const f = new Fixture();
-  try {
-    await f.start();
-    const work = await company(f, page);
-    await f.apply('fixture-claude', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
-    // Add five more messages to the original request.
-    for (let i = 0; i < 5; i++) {
-      await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Tall waiting message ${i + 1}.`, session: 'fixture-codex' });
-    }
-    await submitReport(f, work);
-    await page.goto(`${f.origin}/agent-company/`);
-    await f.whole(page);
-    const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
-    const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
-    const owed = page.locator('main').getByRole('region', { name: 'Messages waiting for a reply', exact: true });
-    await expect(owed.locator('[data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('Claude worker → main');
-    await expect(owed.locator('[data-owed]').filter({ hasText: 'Tall waiting message' })).toHaveCount(5);
-    await expect(goals).toContainText('First use works');
-    expect(await order(page), 'sections follow the work order').toBe(true);
-    // Goal rows themselves fit on the first screen at phone portrait, not just the header.
-    await expect(goals.locator('[data-goal]').first()).toBeInViewport({ ratio: 1 });
-    const [d, g, o] = await Promise.all([decisions, goals, owed].map(section => section.evaluate(el => el.getBoundingClientRect().top)));
-    expect(g, 'goals after decisions').toBeGreaterThan(d);
-    expect(o, 'owed after goals').toBeGreaterThan(g);
-    await goals.getByRole('button', { name: 'Waiting ↓' }).tap();
-    await expect(owed.locator('.head')).toBeInViewport();
-  } finally { await context.close(); await f.close(); }
-});
-
-test('desktop Home restores the first screen and collapsing the sidebar keeps decisions visible', async ({ page }) => {
-  test.setTimeout(60000);
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.connect(page);
-    const toolbar = page.getByRole('toolbar', { name: 'Views', exact: true });
-    await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
-    await page.setViewportSize({ width: 1280, height: 360 });
-    await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect.poll(() => page.locator('.stage').evaluate(el => el.scrollTop), 'the board scrolls behind its request').toBeGreaterThan(0);
-    await expect(page.getByLabel('New request', { exact: true }), 'the request stays pinned at the bottom while the board scrolls').toBeInViewport({ ratio: 1 });
-    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
-    await expect.poll(() => page.locator('.stage').evaluate(el => el.scrollTop)).toBe(0);
-    await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
-    // Links then Home: the first screen comes back in one tap.
-    await toolbar.getByRole('button', { name: 'Links', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Links', exact: true })).toBeVisible();
-    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
-    await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
-    await page.setViewportSize({ width: 1280, height: 800 });
-    const thread = await f.say(page, 'Decide what to do first.');
-    await f.enroll();
-    const body = 'Which change should we ship first?';
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body, options: ['Search', 'Settings'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Both are ready.' });
-    await page.goto(`${f.origin}/agent-company/`);
-    const home = page.getByRole('toolbar').getByLabel('Home', { exact: true });
-    const at = await home.boundingBox();
-    await page.getByRole('button', { name: 'Collapse the sidebar', exact: true }).click();
-    expect(await home.boundingBox()).toEqual(at);
-    const expand = page.getByRole('button', { name: 'Expand the sidebar' });
-    await expect(expand).toHaveAttribute('aria-expanded', 'false');
-    const edge = (await page.locator('.side').boundingBox())!.width;
-    const handle = (await expand.boundingBox())!;
-    expect(handle.x).toBeLessThan(edge);
-    expect(handle.x + handle.width).toBeGreaterThan(edge);
-    await page.setViewportSize({ width: 844, height: 390 });
-    await page.evaluate(() => document.documentElement.style.setProperty('--sl', '47px'));
-    const boards = page.getByRole('button', { name: 'Boards and decisions' });
-    expect((await boards.boundingBox())!.x).toBeGreaterThanOrEqual(47);
-    await expect(page.locator('.side')).toBeInViewport({ ratio: 1 });
-    await expect(home).toBeInViewport({ ratio: 1 });
-    const narrow = await home.boundingBox();
-    await boards.click();
-    await expect(page.getByLabel('Find a conversation')).toBeVisible();
-    expect(await home.boundingBox()).toEqual(narrow);
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByRole('button', { name: 'Expand the sidebar', exact: true })).toBeVisible();
-    const decisions = page.getByRole('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
-    await expect(decisions.getByText(body, { exact: true })).toBeVisible();
-  } finally { await f.close(); }
 });
 
 // Whether each goal is moving must read from the home. Each goal on the

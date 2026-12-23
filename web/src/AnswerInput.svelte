@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import { keyboardDock, keyboardSurface } from './keyboard.svelte.ts';
+  import { boundary, keyboardDock, keyboardSurface, moveCaret } from './keyboard.svelte.ts';
   import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import Notice from './Notice.svelte';
@@ -40,25 +40,9 @@
     }
     if (key === 'C-v') { pasteClipboard(); control = false; return; }
     if (key.startsWith('C-')) { control = false; return; }
-    const bounds = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(value)].map(part => part.index).concat(value.length);
-    if (key === 'BSpace') { if (start === end && start > 0) start = bounds.filter(i => i < start).at(-1) ?? 0; insert(''); }
+    if (key === 'BSpace') { if (start === end && start > 0) start = boundary(value, start, -1); insert(''); }
     else if (key === 'Enter') insert('\n');
-    else {
-      const shifted = key.startsWith('S-'), direction = shifted ? key.slice(2) : key;
-      if (!['Left', 'Right', 'Up', 'Down'].includes(direction)) return;
-      const at = editor.selectionDirection === 'backward' ? start : end;
-      let next = at;
-      if (direction === 'Left') next = bounds.filter(i => i < at).at(-1) ?? 0;
-      if (direction === 'Right') next = bounds.find(i => i > at) ?? value.length;
-      if (direction === 'Up' || direction === 'Down') {
-        const line = value.lastIndexOf('\n', at - 1) + 1, column = at - line;
-        if (direction === 'Up' && line > 0) { const previous = value.lastIndexOf('\n', line - 2) + 1; next = Math.min(line - 1, previous + column); }
-        if (direction === 'Down') { const after = value.indexOf('\n', at); if (after >= 0) { const finish = value.indexOf('\n', after + 1); next = Math.min(finish < 0 ? value.length : finish, after + 1 + column); } }
-      }
-      const anchor = editor.selectionDirection === 'backward' ? end : start;
-      start = shifted ? Math.min(anchor, next) : next; end = shifted ? Math.max(anchor, next) : next;
-      editor.setSelectionRange(start, end, shifted && next < anchor ? 'backward' : 'forward');
-    }
+    else [start, end] = moveCaret(editor, value, start, end, key);
   }
   let gone = false;
   function pasteClipboard() { void navigator.clipboard.readText().then(text => { if (gone) return; if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); }
