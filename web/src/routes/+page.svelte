@@ -77,7 +77,7 @@
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false, keyRefused = $state(false), observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
   let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, filling = '', held: Held = {}, base: { tag: string; answer?: unknown } = { tag: 'none' };
-  const wants = wantedThreads(thread => { if (!data || scope || thread === selected || data.threads.some(t => t.id === thread) && !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
+  const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));

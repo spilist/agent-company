@@ -7,7 +7,6 @@
   import OverlordSidebar from './OverlordSidebar.svelte';
   import Notice from './Notice.svelte';
   import Recent from './Recent.svelte';
-  import { wantThreads } from './wants.svelte.ts';
   import { findMessages, heard as heardIn, type FoundMessage } from './find.ts';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, inside, type First, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
@@ -24,8 +23,7 @@
   const connected = getContext<(() => boolean) | undefined>('connected'), online = $derived(connected?.() ?? true), searchable = $derived(!!full);
   const heard = $derived(q && full ? heardIn(full) : '');
   let answered = $state.raw<{ q: string; heard?: string; rows?: FoundMessage[] }>(), again = $state(0), asked = '';
-  const found = $derived(answered?.q === q ? answered : undefined), unknown = $derived(full ? found?.rows?.map(row => row.thread).filter(id => !full.threads.some(t => t.id === id)) ?? [] : []), complete = $derived(!!found?.rows && found.heard === heard && !unknown.length), there = $derived(new Map(found?.rows?.map(row => [row.thread, row.text])));
-  wantThreads(() => unknown);
+  const found = $derived(answered?.q === q ? answered : undefined), complete = $derived(!!found?.rows && found.heard === heard), there = $derived(new Map(found?.rows?.map(row => [row.thread, row.text])));
   $effect(() => {
     const text = q, state = heard;
     void again;
