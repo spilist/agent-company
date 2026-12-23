@@ -104,8 +104,8 @@ for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$ho
 - Resolve a pending merge under [Installation and recovery](#installation-and-recovery) before starting another landing.
 - While workers link to the primary checkout, avoid running `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there: both replace its installed packages. For captures that need new dependencies, point `AC_LOOK_WEB_DIR` at the web directory of a separately prepared slot.
 - Use `ac workspace show` to inspect existing reports, questions, assignments and worker names.
-- To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report.
-- For an existing worker run only the loop with its registered name, once per worker.
+- To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` every few seconds until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report.
+- For an existing worker run only `pass` with its registered name, once per worker.
 - On refusal inspect the [worker standing](<../crates/ac-cli/src/workspace/worker/Worker Contract.md>) and `ac slot list`, fix the reported condition and resume pass.
   A lost reply may already have released the slot.
 
@@ -123,7 +123,7 @@ In that comparison:
 
 Then judge the review:
 
-1. Save the JSON evidence object as `review.json` outside the checkout. The queue's is in main's notice; a manual PR's is in the worker's report.
+1. Save the JSON evidence object in a file outside the checkout and set `REVIEW` to its path. The queue's is in main's notice; a manual PR's is in the worker's report.
 2. Read the linked review and all later issue comments. Check authors, edit times, each finding and whether the evidence answers it. The reviewer's account also publishes PRs, so check who wrote what.
 3. Check the diff yourself against the task requirements, tests and worker evidence on that revision.
 4. For an external review, while the PR is open, set `PR` and `head` from the evidence and compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading. If anything differs, start again from the new evidence.
@@ -136,7 +136,7 @@ Set `REPORT` to the report ID, `VERDICT` to that choice, `REQUEST` to a fresh ke
 ```sh
 jq -e --arg key "$REQUEST" --arg task "$TASK" --arg report "$REPORT" --arg verdict "$VERDICT" '
   {key:$key,command:{operation:"comment",thread:$task,report:$report,landing_review:true,
-    body:({review:.,verdict:$verdict}|tojson)}}' review.json > "$FILE"
+    body:({review:.,verdict:$verdict}|tojson)}}' "$REVIEW" > "$FILE"
 "$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
 ```
 
@@ -360,10 +360,11 @@ Main alone merges and installs.
 - Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
 - If the hook refuses, preserve workspace content privately, start a clean branch from current main and carry over only public edits. Deleting the draft in a later commit leaves it in history.
 - Leave already published history intact and tell main privately about any incident.
-- Push the [handoff branch](<../crates/ac-cli/src/workspace/Workspace Contract.md>) your take receipt names, normally `worker/NAME@TASK`. The reported commit must be its tip. Never move a branch another member pushed.
+- Push the [handoff branch](<../crates/ac-cli/src/workspace/Workspace Contract.md>) your take receipt names, normally `worker/NAME@TASK`; create it with `git switch -c` before committing. The reported commit must be its tip. Never move a branch another member pushed.
 
 ### Open the PR
 
+If the slot has no `.worker`, run `mkdir -p .worker && echo '*' > .worker/.gitignore`.
 Write `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
 Set `AC` to the executable from the worker prompt and `HANDOFF` to the receipt's `handoff`, and run in Bash from the worker checkout:
 
@@ -385,7 +386,7 @@ Reuse the open PR for fixes.
 
 ### Answer the review
 
-Run this check with the PR number as `PR` on each new head. It waits up to 15 minutes for a complete review.
+Run this check on each new head, with `AC` as above and the PR number as `PR`. It waits up to 15 minutes for a complete review.
 
 ```sh
 head=$(git rev-parse HEAD)
@@ -405,7 +406,7 @@ done
 2. For each blocking finding, regardless of wording or formatting, fix and push a new commit, or give evidence in a PR author comment created after the latest review edit, one numbered answer per line. Only use an answer that the evidence supports.
 
    ```sh
-   gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
+   gh pr comment "$PR" --repo spilist/agent-company --body-file .worker/answers.md
    ```
 
 3. Repeat the check and append its successful JSON object unchanged to the report evidence. Report the blocker count and answers separately.
@@ -480,7 +481,7 @@ If the same reviewer comment covers the same head, main can supply a fresh recei
 The existing installation decision and screen checks still apply.
 
 ```sh
-"$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE" --review "$REPORT" review.json
+"$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE" --review "$REPORT" "$REVIEW"
 ```
 
 For any other stale receipt, follow the next section.
@@ -499,11 +500,11 @@ The consumer returns the task:
 The replacement worker reads the prior report and begins with the steps below.
 It continues from the checkpoint:
 
-1. Fetch the old PR branch if needed and run `git switch -C "$HANDOFF" "$CHECKPOINT"`. When Git refuses because another worktree has the branch checked out, report a `wait` naming it rather than moving the branch.
+1. Fetch the old PR branch if needed and run `git switch -C "$HANDOFF" "$CHECKPOINT"` with the receipt's `handoff` and that full commit. When Git refuses because another worktree has the branch checked out, report a `wait` naming it rather than moving the branch.
 2. For a conflict or changed base, [merge main](#workers-already-running).
 3. Open a fresh PR and report. Main closes the superseded PR after confirming the replacement contains the work. When only the review was missing and the commit is unchanged, recover the review on the original PR and report its evidence.
 
-For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`. Return test failures to the worker.
+For a runner failure on PR CI, set `RUN` to its run ID, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`. Return test failures to the worker.
 
 ## Installation and recovery
 

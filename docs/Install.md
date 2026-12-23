@@ -18,6 +18,7 @@ The [operations guide](../web/Workspace.md) owns running the workspace as a serv
 | `TAILNET` | The `MagicDNSSuffix` that `tailscale status --json` prints. |
 | `STORE` | The workspace's data folder, outside every repository, such as `~/.local/share/agent-company`. |
 | `ENDPOINT` | `http://127.0.0.1:4817/agent-company` on `MAIN`; `https://MAIN.TAILNET/agent-company` from `NEW`. |
+| `MAIN_KEY` | The credential file of main's session, `STORE/credentials/` and its name with `.key`. |
 | `TARGET` | A live tmux pane ID, such as `%0`. |
 | `SESSION` | A new session name for the coding CLI on `NEW`. |
 
@@ -179,6 +180,7 @@ Everything here runs on one Linux machine over loopback.
 Export these in every terminal you use below:
 
 ```sh
+export PATH="$HOME/.cargo/bin:$PATH"
 export STORE="$HOME/.local/share/agent-company"
 export ENDPOINT=http://127.0.0.1:4817/agent-company
 export AC_OVERLORD=http://127.0.0.1:7378
@@ -187,6 +189,7 @@ export AC_OVERLORD=http://127.0.0.1:7378
 ### Start the workspace
 
 ```sh
+cd ~/codes/agent-company
 cargo xtask web-bootstrap
 cargo xtask workspace-view
 ac workspace serve "$STORE" "$PWD/web/dist/workspace" 127.0.0.1:4817 http://127.0.0.1:4817
@@ -216,14 +219,14 @@ Save this as `open.json` and apply it the same way.
 The receipt's `result.object` is the task ID, `TASK` below.
 
 ```json
-{"key": "open-first", "command": {"operation": "open", "repository": "mine", "title": "Add a greeting file", "body": "The repository needs a first file.", "requirements": "1. A file hello.txt containing the line `hello` is committed on a branch in the slot.", "session": null, "consumer": "commander"}}
+{"key": "open-first", "command": {"operation": "open", "repository": "mine", "title": "Add a greeting file", "body": "The repository needs a first file. Register `starter` to start its worker.", "requirements": "1. A file hello.txt containing the line `hello` is committed on a branch in the slot.", "session": null, "consumer": "commander"}}
 ```
 
 ### Register who starts workers
 
 A worker is started by a registered session that may `manage` the task; the commander's own key is refused.
 This makes one for a person at a terminal.
-Replace `COMMENT` with the ID of the commander's message that asks for this starter:
+Replace `COMMENT` with the ID of the commander's message that asks for this starter, here `open-first`:
 
 ```sh
 echo '{"key":"register-starter","command":{"operation":"register","session":"starter","engine":"terminal","provider_session":"starter-terminal","label":"Starts workers"}}' > register.json
@@ -298,8 +301,8 @@ This is the manual fallback and the way to try a machine before enrolling it; `a
    curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq '.sessions[] | select(.tmux_session=="factory") | .session_id'
    ```
 
-2. Give main the session name, that ID and the task. `ac workspace reach ENDPOINT KEY NEW` on `MAIN` shows whether the ID is exact enough to receive input.
-3. Landing runs on `MAIN`. On `MAIN`, main applies `register` with that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
+2. Give main the session name, that ID and the task. `ac workspace reach ENDPOINT MAIN_KEY NEW` on `MAIN` shows whether the ID is exact enough to receive input.
+3. Landing runs on `MAIN`. On `MAIN`, main applies `register` with `engine` `codex`, a label and that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
 
    Send `register` and `grant` with `ac workspace apply ENDPOINT STORE/administration.key REQUEST.json MAIN_KEY`, naming main's session in the request's `acting` field beside `key`. Send `assign` with `MAIN_KEY` alone.
    The grant's `source` is a preserved user source `{session,event,snapshot}` from the conversation or applicable creation grant or commission; an assistant message is not a source.
@@ -308,11 +311,22 @@ This is the manual fallback and the way to try a machine before enrolling it; `a
 4. On `MAIN`, mint the session's key and send it straight to `NEW` without storing it anywhere else:
 
    ```sh
-   ac workspace key "$STORE" SESSION | ssh NEW 'umask 077; mkdir -p ~/.local/share/agent-company/credentials; cat > ~/.local/share/agent-company/credentials/SESSION.key'
+   ac workspace key STORE SESSION | ssh NEW 'umask 077; mkdir -p ~/.local/share/agent-company/credentials; cat > ~/.local/share/agent-company/credentials/SESSION.key'
    ```
 
-5. On `NEW`, check that `ac workspace show ENDPOINT KEY` answers with it. Write `$TREE/.worker/prompt.txt` with the session name, the task, the paths of `ac` and the key, `ENDPOINT`, and the instruction to follow `.agents/skills/member/SKILL.md`.
-6. Type one line that tells the session to read that file. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box and the pane shows no trust question.
+5. On `NEW`, check that `ac workspace show ENDPOINT ~/.local/share/agent-company/credentials/SESSION.key` answers. In the shell of step 1, write the prompt and type it:
+
+   ```sh
+   mkdir -p "$TREE/.worker" && echo '*' > "$TREE/.worker/.gitignore"
+   printf '%s\n' \
+     "You are worker session SESSION of the workspace of the repository checked out at $TREE, started for task TASK. AC is $HOME/.cargo/bin/ac, ENDPOINT is ENDPOINT, KEY is $HOME/.local/share/agent-company/credentials/SESSION.key and TASK is TASK." \
+     "Write request files in $TREE/.worker." \
+     "Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout." > "$TREE/.worker/prompt.txt"
+   tmux send-keys -t factory -l "Read the file $TREE/.worker/prompt.txt and do what it says."
+   tmux send-keys -t factory Enter
+   ```
+
+6. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box and the pane shows no trust question.
 
 After it has reported, wait for the CLI's turn to finish and exit the session; confirm the tmux target is the one created for this task before closing it.
 Release the slot with its token on `NEW`; main revokes the grant.

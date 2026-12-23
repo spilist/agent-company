@@ -9,7 +9,7 @@ The [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md#c
 On Linux, the [MCP unit](../deploy/agent-company-mcp@.service) runs an entry from the installed release, and each upgrade restarts it.
 An entry started by hand can keep running a deleted executable.
 
-1. Install the unit in `~/.config/systemd/user/`.
+1. Run `mkdir -p ~/.config/systemd/user ~/.config/agent-company/mcp` and install the unit in the first.
 2. Write `~/.config/agent-company/mcp/NAME.env`, readable only by its owner, with the entry's existing values.
    Use absolute file paths and preserve the existing mode, session and loopback address.
 
@@ -49,6 +49,7 @@ A request log, account setting or Bot-side 404 cannot establish that result.
 ## Publish a fixed address
 
 A Tailscale Service gives the client `https://ac.TAILNET:10000/mcp`, whichever machine serves it.
+The names below are those of [Install](Install.md#names-used-below); `KEY` is main's credential file and `THREAD` the conversation ID.
 `ac tailscale url svc:ac 10000 TAILNET` prints the address.
 
 1. Run `ac tailscale service propose ENDPOINT KEY THREAD svc:ac 10000 TAILNET`. It opens a commander decision with the exact setup steps.
