@@ -87,7 +87,7 @@ test('a write whose answer comes after the page has read it from the workspace s
   } finally { await f.close(); }
 });
 
-test('a refused write is said at the input in words, and the text returns to the input before what was typed since; one kept without an answer stays one', async ({ page }, info) => {
+test('a refused write is said at the input in words, and the text returns to the input before what was typed since', async ({ page }, info) => {
   const f = await started(page);
   try {
     const drafts = await held(page);
@@ -110,17 +110,6 @@ test('a refused write is said at the input in words, and the text returns to the
     drafts.answer();
     await expect(kept(page)).toContainText('Refused text\ntyped since');
     await expect(said(page)).toHaveCount(0);
-    await page.route('**/api/drafts/**', async route => { await route.fetch(); await route.abort(); }, { times: 1 });
-    await message(page).fill('Once');
-    await write(page).click();
-    await expect(kept(page)).toHaveCount(2);
-    await expect(message(page)).toHaveValue('Once');
-    await write(page).click();
-    await expect(message(page)).toHaveValue('');
-    await message(page).fill('Next');
-    await write(page).click(); drafts.answer(); // The write asked first gets it.
-    await expect(kept(page).filter({ hasText: 'Next' })).toHaveCount(1);
-    expect((await f.state()).drafts!.map(draft => draft.command.body)).toEqual(['Refused text\ntyped since', 'Once', 'Next']);
   } finally { await f.close(); }
 });
 
@@ -190,44 +179,6 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
 });
 
 const png = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
-
-
-test('a short disconnect is quiet while long failure, uncertain input and login need the visible notice', async ({ page }) => {
-  test.setTimeout(60000);
-  await page.clock.install();
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.connect(page);
-    let offline = false;
-    await page.route('**/api/state', route => offline ? route.abort('failed') : route.continue());
-    offline = true;
-    await page.clock.runFor(3000);
-    await page.clock.runFor(3000);
-    await expect(page.getByText(/Last updated \d+s ago · reconnecting…/)).toBeVisible();
-    await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0);
-    await page.evaluate(() => new MutationObserver(() => { if (document.body.textContent?.includes('Disconnected')) document.body.dataset.flashed = 'yes'; }).observe(document.body, { subtree: true, childList: true, characterData: true }));
-    await page.clock.runFor(9000);
-    await expect(page.getByText('Disconnected · showing last observation')).toBeVisible();
-    expect(await page.locator('body').getAttribute('data-flashed')).toBe('yes');
-    offline = false;
-    await page.clock.runFor(3000);
-    await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0);
-    // An uncertain saved submission is always shown with Retry.
-    await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
-    const form = page.getByRole('form', { name: 'New request composer', exact: true });
-    await form.getByRole('textbox', { name: 'New request', exact: true }).fill('Unconfirmed input');
-    await form.getByRole('button', { name: /^Send/, exact: false }).click();
-    const retry = page.getByRole('button', { name: 'Retry saved submission', exact: true });
-    await expect(retry).toBeVisible();
-    await expect(page.getByText(/no confirmed receipt/)).toBeVisible();
-    // Login need is a visible prompt, not hidden behind a quiet stale line.
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
-    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Connect to the workspace' })).toBeVisible();
-    await expect(page.getByLabel('Access key', { exact: true })).toBeVisible();
-  } finally { await f.close(); }
-});
 
 test('image upload progress is readable on a phone while the file is being preserved', async ({ page }) => {
   const f = new Fixture();

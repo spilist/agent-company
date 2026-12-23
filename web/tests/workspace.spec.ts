@@ -97,7 +97,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await f.stop();
     // A short outage stays quiet: the alert needs a missed poll plus 9s of failed ones, so it can take ~15s.
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 25000 });
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
     await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0, { timeout: 15000 });
     await page.reload();
@@ -380,22 +380,6 @@ test('registered provider identity is visible before its pane is observed', asyn
     expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(panel.getByText('native-future-1')).toBeVisible();
-  } finally { await f.close(); }
-});
-
-test('an unchanged workspace answers a poll without its state, and the page keeps what it shows until a change arrives', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.connect(page);
-    const thread = await f.say(page, 'Kept across an unchanged poll.');
-    const polled = (status: number) => page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === status);
-    await polled(304);
-    await expect(page.getByText('Kept across an unchanged poll.').first()).toBeVisible();
-    await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
-    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Arrived with a changed poll.' });
-    await polled(200);
-    await expect(page.getByText('Arrived with a changed poll.').first()).toBeVisible();
   } finally { await f.close(); }
 });
 

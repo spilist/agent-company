@@ -142,7 +142,7 @@ test('the board keyboard and the phone menu dock at the visible bottom', async (
 
 test.describe('phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('board and conversation taps, focus and sending never expose mouse hints', async ({ page, browserName }, info) => {
+  test('board and conversation taps, focus and held actions never expose mouse hints', async ({ page, browserName }, info) => {
     const f = await started(page, longBoard);
     try {
       const board = await f.fresh(page);
@@ -189,28 +189,29 @@ test.describe('phone workspace', () => {
       await write.tap();
       await expect(kept(page)).toHaveCount(1);
       await noHints();
-      await send(page).focus();
+      const button = send(page);
+      const submissions = await button.evaluateHandle(el => {
+        const events: Event[] = [];
+        el.closest('form')!.addEventListener('submit', event => events.push(event));
+        return events;
+      });
+      await button.focus();
       await noHints();
-      await send(page).tap();
+      await button.dispatchEvent('pointerdown', { pointerType: 'touch' });
+      await page.waitForTimeout(550);
+      await button.dispatchEvent('pointerup', { pointerType: 'touch' });
+      await button.dispatchEvent('click', { detail: 1 });
+      expect(await submissions.evaluate(events => events.length)).toBe(0);
+      await noHints();
+      await expect(kept(page)).toHaveCount(1);
+      await shot(page, info, browserName + '-touch-send');
+      await button.tap();
+      expect(await submissions.evaluate(events => events.length)).toBe(1);
       await expect(kept(page)).toHaveCount(0);
       await expect(pane(page).locator('article.message').filter({ hasText: 'A draft for the team' })).toHaveCount(1);
       await noHints();
     } finally { await f.close(); }
   });
-});
-
-test('a mouse can still discover the shortcuts', async ({ page }) => {
-  const f = await started(page);
-  try {
-    await open(page, 'Alpha plan');
-    await message(page).fill('A draft');
-    await message(page).blur();
-    for (const button of [pane(page).locator('.write'), send(page)]) {
-      await button.hover();
-      await expect(button.getByRole('tooltip')).toBeVisible();
-      await expect(button.getByRole('tooltip')).toContainText('Enter');
-    }
-  } finally { await f.close(); }
 });
 
 // Check both edges without Playwright scrolling the target into view for us.

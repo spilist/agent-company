@@ -160,7 +160,7 @@ export class PageRelease {
       if (!this.ready || this.press.down || this.choosing || this.uploads || this.writing()) return;
       const active = document.activeElement;
       if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
-      if ([...document.querySelectorAll<HTMLInputElement>('textarea, input')].some(field => this.touched.has(field) && field.value && !field.matches('.composer .text, .find input, [type=search]'))) return;
+      if ([...document.querySelectorAll<HTMLInputElement>('textarea, input')].some(field => this.touched.has(field) && (field.value || field.closest('.company-settings, .amend')) && !field.matches('.composer .text, .find input, [type=search]'))) return;
       if (document.querySelector('[aria-busy=true]')) return;
       sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, actor: this.actor() ?? null, view: this.view(),
         stage: position('.stage'), pane: position('.pane-body') }));
@@ -168,6 +168,11 @@ export class PageRelease {
       this.navigating = true;
       location.reload();
     } catch { /* @recovery The next poll retries after a restart or an incomplete response. */ }
+  }
+
+  async saving(form: HTMLFormElement, result: Promise<boolean>) {
+    const fields = [...form.elements].filter(field => this.touched.delete(field));
+    if (!await result) for (const field of fields) this.touched.add(field);
   }
 
   settled(sent = false) {
@@ -183,20 +188,14 @@ export class PageRelease {
     const edit = (event: Event) => {
       const field = event.target;
       if (!(field instanceof Element) || !field.matches('textarea, input:not([type=file])')) return;
-      this.editor = field;
-      this.touched.add(field);
+      this.touched.add(this.editor = field);
     };
-    document.addEventListener('input', edit, options);
+    for (const type of ['input', 'keydown', 'compositionstart', 'pointerdown']) document.addEventListener(type, edit, options);
     document.addEventListener('click', event => {
       if (event.target instanceof HTMLInputElement && event.target.type === 'file') this.choosing = true;
       else edit(event);
     }, options);
-    const picked = () => { this.choosing = false; };
-    document.addEventListener('change', picked, options);
-    document.addEventListener('cancel', picked, options);
-    document.addEventListener('keydown', edit, options);
-    document.addEventListener('compositionstart', edit, options);
-    document.addEventListener('pointerdown', edit, options);
+    for (const type of ['change', 'cancel']) document.addEventListener(type, () => { this.choosing = false; }, options);
     document.addEventListener('focusout', () => { if (!this.press.down) this.settled(); }, options);
     document.addEventListener('visibilitychange', wake, options);
     window.addEventListener('pageshow', wake, options);

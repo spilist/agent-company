@@ -20,6 +20,19 @@
   }
   const dock = keyboardDock();
   const keyboardOpen = $derived(dock.current?.flush === finishInput);
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
+  function press(e: PointerEvent) {
+    release();
+    held = false;
+    if (e.pointerType === 'touch') holdTimer = setTimeout(() => held = true, 500);
+  }
+  function release() { clearTimeout(holdTimer); }
+  function activate(e: MouseEvent, action?: () => void) {
+    if (held) e.preventDefault();
+    else action?.();
+    held = false;
+  }
   let composing = $state('');
   let control = $state(false);
   let keyboard: VirtualKeyboard | undefined = $state();
@@ -156,7 +169,7 @@
     void navigator.clipboard.readText().then(text => { if (!loaded || visit !== from) return; if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError);
   }
 
-  onDestroy(() => { loaded = false; dock.release(finishInput); flushDraft(); detach(); });
+  onDestroy(() => { loaded = false; dock.release(finishInput); release(); flushDraft(); detach(); });
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let draftProblem = $state('');
@@ -193,11 +206,11 @@
   const sendHint = $derived(`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`);
   // What this editor restored and the record it last read or wrote, kept until the editor is edited.
   let restored: { key: string; body: string; images: ImageRef[]; keeping: Held | null; original: string | null; lost?: string; failed: string } | undefined;
-  let resumed: Held | null = null, tried: Held | undefined;
+  let resumed: Held | null = null;
   let detach = () => {}, visit = 0;
   function open(key: string) {
     finishInput(); detach(); loaded = false; visit += 1;
-    body = ''; images = []; keeping = previousKeep = null; tried = undefined; unkept = failed = draftProblem = '';
+    body = ''; images = []; keeping = previousKeep = null; unkept = failed = draftProblem = '';
     let original: string | null = null;
     try {
       const raw = record(key, actor);
@@ -296,8 +309,7 @@
   }
   async function keep(posting: boolean) {
     if (!ready) return !uploading;
-    const same = tried?.body === body && tried.images.length === images.length && tried.images.every((one, i) => one.id === images[i]?.id);
-    const held = { id: same ? tried!.id : crypto.randomUUID(), body, images }, at = key, owner = actor, files = { ...attachments(images), ...(replying ? { report: replying } : {}) };
+    const held = { id: crypto.randomUUID(), body, images }, at = key, owner = actor, files = { ...attachments(images), ...(replying ? { report: replying } : {}) };
     keeping = held; cursorStart = cursorEnd = 0; body = ''; images = []; unkept = failed = ''; uploads.delete(key);
     const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, ...files } : { operation: 'discuss', target, body: held.body, session: null, ...files }, held.id, posting);
     outbox.writes.set(held.id, writing);
@@ -313,7 +325,7 @@
     const from = visit, kept = await writing;
     if (!loaded || visit !== from) return kept;
     keeping = null; decision?.saved();
-    if (kept) { removed = null; tried = undefined; }
+    if (kept) removed = null;
     else {
       keyboard?.clearActiveChars();
       const prefix = held.body && shown ? held.body + '\n' : held.body;
@@ -325,7 +337,7 @@
         editor.setSelectionRange(cursorStart + inline.length, (inline ? cursorStart : cursorEnd) + inline.length, direction);
       }
       images = [...held.images, ...images];
-      failed = refused(); tried = held;
+      failed = refused();
     }
     // Settling a Write resumed by an unedited editor is still restoration, so it keeps the same check.
     if (resumed === held) { if (restored) Object.assign(restored, { body: shown, images, keeping, failed }); resumed = null; }
@@ -448,10 +460,11 @@
     <button type="submit" class="send labeled" aria-label="Send answer ↗" aria-describedby={hint + '-target'} disabled={!sendable}>Answer ↗</button>
     {:else}
     <button class="write action" type="button" aria-label="Write" aria-describedby={hint + "-write"} disabled={!ready}
-      onclick={() => { take(); void write(); }}>
+      onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => { take(); void write(); })}>
       <span aria-hidden="true">{#if !grouped}✎{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z"/></svg>{/if}</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
     </button>
-    <button class="send action" type="submit" aria-label={replying ? 'Send reply' : 'Send'} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}>
+    <button class="send action" type="submit" aria-label={replying ? 'Send reply' : 'Send'} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}
+      onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e)}>
       <span aria-hidden="true">{#if !grouped}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
     {/if}

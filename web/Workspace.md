@@ -27,10 +27,10 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Only the composer stores its words here, so text typed in any other field but a search holds the reload until you clear or close that field.
+Only the composer stores its words here, so text typed in any other field but a search holds the reload until you clear or close that field. In Settings and an open message edit an emptied field holds it too, until you save or close.
 The page waits for uploads and writes and checks the version again before reloading.
 While a finger or a mouse button is down, no [answer of the server](src/press.ts) reaches the page until the click has been handled, so a control stays under the finger that presses it. An answer waits for at most a second. A press without a click, such as a scroll or a key of the on-screen keyboard, is over a tenth of a second after it lifts. Only the first finger counts.
-A read that fails does not stop a press already made: the write is sent and says itself how it went.
+A read that fails under a finger does not stop that press: its words are sent, or stay written until the workspace answers again.
 The [arrival check](tests/send-shift.spec.ts) puts a finger on a control of each kind of screen, on a phone and a desktop, lets an answer in and fails when anything moves or the press is lost.
 If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
 Refresh manually after the server finishes switching builds.
@@ -65,7 +65,7 @@ The send button of an input says what it will do, **Send**, **Write and send all
 It, **Send N written** in the header at desktop width, and Ctrl/⌘+Shift+Enter anywhere on the page send everything written, on every post-it, in the order written; an open edit of a written message is saved first, and in an input that key first keeps the text being typed.
 When an open edit cannot be saved, nothing is sent and its input says so.
 A message the workspace refuses stays written with the reason shown, and the others still leave.
-When the workspace cannot be reached or refuses, Write keeps nothing: the text returns to its input, before anything typed since, and the input says beneath it that the text was not kept and is still there. Writing it again unchanged keeps one message, even if the first was kept after all; edited words, or a conversation opened again, count as another.
+When the workspace cannot be reached or refuses, Write keeps nothing: the text returns to its input, before anything typed since, and the input says beneath it that the text was not kept and is still there.
 Text typed and not yet written is remembered by that browser alone and shows nowhere once its conversation is closed.
 A key that ends an input-method composition writes and sends nothing.
 The [comment writing review](<../docs/design/reviews/Comment Writing.md>) records what two independent reviews found in these steps and how each finding was settled.
@@ -312,7 +312,7 @@ When the browser resizes the whole page the frame already fits the shorter page.
 At normal scale the fit also corrects browser focus panning in standalone mode or while editing a system field.
 
 Mouse hover styles and shortcut hints require a fine hover pointer and no coarse pointer.
-A touch that stays on Write or Send for long acts when it lifts and shows no hint; sliding off the button before lifting cancels it.
+Touch releases after a hold cancel the action without showing a hint.
 Write and Send expose their shortcuts through accessible descriptions.
 The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records the observations and emulation limits.
 

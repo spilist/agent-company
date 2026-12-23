@@ -185,6 +185,7 @@ pub struct PublicationView {
     pub observation: String,
     pub html: Option<String>,
     pub decisions: Vec<DecisionMade>,
+    pub raised: [(); 0],
 }
 #[derive(Serialize)]
 pub struct Wiki {

@@ -80,13 +80,13 @@ for (const width of [390, 1280]) test(`${width} px: what the server answers wait
       if (!how || how === 'fails') { await hold(); if (!how) await news(); await page.evaluate(() => dispatchEvent(new Event('online'))); }
       await asked.promise;
       await page.waitForTimeout(700); // A choice counts only once it has stood still.
-      await target(page).evaluate(e => e.addEventListener('click', () => { Object.assign(window, { pressed: true }); }));
+      await target(page).evaluate(e => { e.addEventListener('click', () => { Object.assign(window, { pressed: true }); }); addEventListener('pointerdown', ({ pointerId }) => { Object.assign(window, { finger: pointerId }); }, { capture: true, once: true }); });
       await finger('touchStart', await middle(target(page)));
       const before = await look();
-      await page.evaluate(() => { for (const type of ['pointerdown', 'pointerup']) dispatchEvent(new PointerEvent(type, { pointerId: 900 })); }); // A second finger comes and goes.
+      await page.evaluate(() => { for (const type of ['pointerdown', 'pointerup']) dispatchEvent(new PointerEvent(type, { pointerId: 900 })); dispatchEvent(new PointerEvent('pointermove', { pointerId: 901, pointerType: 'mouse', isPrimary: true })); }); // A second finger comes and goes.
       gate.resolve();
       await page.waitForTimeout(550);
-      await page.evaluate(() => { for (const type of ['pointerup', 'pointerdown']) dispatchEvent(new PointerEvent(type, { isPrimary: true })); });
+      await page.evaluate(() => { for (const type of ['pointerup', 'pointerdown']) dispatchEvent(new PointerEvent(type, { pointerId: (window as unknown as { finger: number }).finger, isPrimary: true })); });
       await page.waitForTimeout(550);
       expect(await look(), 'a press again at once holds what the first one held').toBe(before);
       await finger('touchEnd');
@@ -98,7 +98,7 @@ for (const width of [390, 1280]) test(`${width} px: what the server answers wait
   } finally { await context.close(); await f.close(); }
 });
 
-test('a finger that stays lets the page go on, one that slides off Send sends nothing, and words stay when read and post both fail', async ({ browser }) => {
+test('a finger that stays lets the page go on, one that slides off Send sends nothing, and words stay when the post fails', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), page = await context.newPage(), f = await started(page, ['Plan today']);
   try {
     await open(page, 'Plan today');
@@ -115,12 +115,8 @@ test('a finger that stays lets the page go on, one that slides off Send sends no
     await finger('touchEnd');
     await page.waitForFunction(() => !('stayed' in window)); // It reloads once the finger lifts.
     await expect(message(page)).toHaveValue('Words');
-    await page.route('**/api/state*', route => route.fulfill({ status: 500, body: '{}' }));
     await page.route('**/api/commands', route => route.abort());
-    await finger('touchStart', await middle(send(page)));
-    await page.evaluate(() => dispatchEvent(new Event('online')));
-    await page.waitForTimeout(600); // A long touch is a press too.
-    await finger('touchEnd');
+    await send(page).tap();
     const retry = page.getByRole('button', { name: 'Retry saved submission', exact: true }).first();
     await expect(retry).toBeVisible();
     await expect(pane(page).getByText('Words', { exact: true })).toBeVisible();

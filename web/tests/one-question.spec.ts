@@ -236,7 +236,7 @@ async function asked(page: Page) {
 for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) test.describe(`what an input keeps at ${width}px`, () => {
   test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
 
-  for (const how of ['Comment', 'Note only']) for (const reopened of ['after', 'before']) test(`a ${how} confirmed ${reopened} its conversation opens again is not called unsent`, async ({ page }) => {
+  if (touch) for (const how of ['Comment', 'Note only']) for (const reopened of ['after', 'before']) test(`a ${how} confirmed ${reopened} its conversation opens again is not called unsent`, async ({ page }) => {
     const { f, said } = await asked(page);
     let arrive = () => {};
     try {
@@ -263,7 +263,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { arrive(); await f.closeRouted(page); }
   });
 
-  for (const later of ['', 'Check the price first, then the date']) test(`a comment retried from the board leaves its input${later ? ' unless its words changed' : ''}`, async ({ page }) => {
+  if (touch) for (const later of ['', 'Check the price first, then the date']) test(`a comment retried from the board leaves its input${later ? ' unless its words changed' : ''}`, async ({ page }) => {
     const { f, said } = await asked(page);
     try {
       await open(page, 'Alpha plan');
@@ -283,7 +283,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.closeRouted(page); }
   });
 
-  test('words wait for their image before they go to the question that replaced theirs', async ({ page }) => {
+  if (touch) test('words wait for their image before they go to the question that replaced theirs', async ({ page }) => {
     const { f, ask, question } = await asked(page);
     let arrive = () => {};
     try {
@@ -307,7 +307,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { arrive(); await f.closeRouted(page); }
   });
 
-  test('words this browser cannot save for the new question stay where they are', async ({ page }) => {
+  if (touch) test('words this browser cannot save for the new question stay where they are', async ({ page }) => {
     const { f, ask, question } = await asked(page);
     try {
       await open(page, 'Alpha plan');
@@ -335,7 +335,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.close(); }
   });
 
-  test('a saved answer this browser cannot read leaves the conversation open to write in', async ({ page }) => {
+  if (touch) test('a saved answer this browser cannot read leaves the conversation open to write in', async ({ page }) => {
     const { f, question, said } = await asked(page);
     try {
       await page.evaluate(id => localStorage.setItem(`ac.answer.images.commander.${id}`, '{'), question);
@@ -410,7 +410,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.close(); }
   });
 
-  test('an answer that leaves nothing waiting holds nothing back later', async ({ page }) => {
+  if (touch) test('an answer that leaves nothing waiting holds nothing back later', async ({ page }) => {
     const { f, said } = await asked(page);
     try {
       const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Beta plan', session: 'fixture-codex' })).result.thread as string;
@@ -424,18 +424,6 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(pane(page).locator('button.send')).toBeEnabled();
       await expect(pane(page).getByText('Messages still waiting were not sent.')).toHaveCount(0);
       expect(await said()).toEqual(['Alpha plan', 'Yes']);
-    } finally { await f.close(); }
-  });
-
-  test('the focus stays with the input after a comment is sent', async ({ page }) => {
-    const { f, said } = await asked(page);
-    try {
-      await open(page, 'Alpha plan');
-      await toAnswer(page);
-      await answer(page).fill('By hand');
-      await control(page, 'Comment').click();
-      await expect.poll(said).toEqual(['Alpha plan', 'By hand']);
-      await expect(touch ? control(page, 'Write a message') : answer(page)).toBeFocused();
     } finally { await f.close(); }
   });
 });

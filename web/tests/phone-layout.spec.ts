@@ -160,6 +160,12 @@ test('installed PWA keeps its bars at the real bottom when no keyboard is up', a
       return r ? Math.round(r.bottom) : null;
     });
     expect(bar).toBe(844);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => {
+      const bar = document.querySelector('.side .toolbar')!.getBoundingClientRect();
+      return Array.from(document.querySelectorAll('.stage :is(a, button, h1, h2, p)')).map(el => el.getBoundingClientRect())
+        .some(r => r.width && r.height && r.bottom > bar.top && r.top < bar.bottom && r.right > bar.left && r.left < bar.right);
+    }), 'the side bar must not cover board content').toBe(false);
     // A real keyboard-height occlusion with a system field focused must still dock the bars.
     await page.evaluate(() => {
       const view = window.visualViewport as unknown as { height: number; offsetTop: number };
@@ -177,29 +183,6 @@ test('installed PWA keeps its bars at the real bottom when no keyboard is up', a
     expect(menu?.y).toBe(51);
     expect(menu?.height).toBe(544);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  } finally { await context.close(); await f.close(); }
-});
-
-/** The narrow phone layout must not overflow or push its bar over the content. */
-test('the phone board has no horizontal overflow or bar overlap', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  const page = await context.newPage();
-  const f = await started(page);
-  try {
-    const layout = await page.evaluate(() => {
-      const toolbar = document.querySelector('.side .toolbar');
-      const tr = toolbar ? toolbar.getBoundingClientRect() : null;
-      const stage = document.querySelector('.stage');
-      const hit = stage ? Array.from(stage.querySelectorAll('a, button, h1, h2, p')).some((el) => {
-        const r = (el as HTMLElement).getBoundingClientRect();
-        if (!tr || r.width === 0 || r.height === 0) return false;
-        return r.bottom > tr.top && r.top < tr.bottom && r.right > tr.left && r.left < tr.right;
-      }) : false;
-      return { overflow: document.documentElement.scrollWidth - window.innerWidth, toolbarBottom: tr ? Math.round(tr.bottom) : null, hit };
-    });
-    expect(layout.overflow).toBeLessThanOrEqual(0);
-    expect(layout.toolbarBottom).toBeLessThanOrEqual(844);
-    expect(layout.hit, 'the side bar must not cover board content').toBe(false);
   } finally { await context.close(); await f.close(); }
 });
 
