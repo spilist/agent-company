@@ -163,9 +163,11 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         shape("typed", uuid, second, &text.join(" "))
     };
     let busy = |uuid, second, id: &str| shape("queued-attachment", uuid, second, &notice(id));
-    // No such row was seen; it holds that a human origin does not carry a meta row in.
+    // No such rows were seen; they hold that a human origin carries in no meta or summary row.
     let mut marked = shape("meta", "marked", 26, "A meta row beside a human origin.");
     marked["origin"] = json!({"kind": "human"});
+    let mut summary = shape("summary", "summary", 8, &notice("delivery-a"));
+    summary["origin"] = json!({"kind": "human"});
     let mut rows = vec![
         shape("meta", "meta", 0, "<local-command-caveat>Neutral caveat."),
         shape(
@@ -185,7 +187,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
             "<task-notification>done",
         ),
         shape("queued-attachment", "attached", 7, "Sent while a turn ran."),
-        shape("summary", "summary", 8, &notice("delivery-a")),
+        summary,
         print,
         sent("repeated", 10, &["a"]),
         sent("foreign", 11, &["b"]),

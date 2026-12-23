@@ -285,10 +285,8 @@ mod tests {
             let log = root.join(format!("{source}.jsonl"));
             write_rows(&log, rows);
             names.push(log.to_str().unwrap().to_owned());
-            assert_eq!(
-                catch_up(root, "claude", &names[source], SESSION).0.error,
-                None
-            );
+            let (state, _) = catch_up(root, "claude", &names[source], SESSION);
+            assert_eq!(state.error, None);
             evidence.push(evidence::read("claude", &log));
             for (second, text) in *receipts {
                 received.push(hook(received.len() + 1, source, *second, text));
@@ -392,11 +390,8 @@ mod tests {
 
     #[test]
     fn a_typed_command_matches_only_its_own_arguments() {
-        let xml = |args: &str| {
-            format!(
-                "<command-message>demo</command-message>\n<command-name>/demo</command-name>\n<command-args>{args}</command-args>"
-            )
-        };
+        let name = "<command-message>demo</command-message>\n<command-name>/demo</command-name>";
+        let xml = |args: &str| format!("{name}\n<command-args>{args}</command-args>");
         for text in [
             "/demo before".to_owned(),
             "Use /demo after in prose.".to_owned(),
