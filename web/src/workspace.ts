@@ -124,7 +124,7 @@ export interface HomeGoal { mission: string; repository: string; title: string; 
 export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'verify_failed' | 'queue_blocked' | 'stopped' | 'unknown'; reason: string; who: string | null; main: boolean; former: boolean; since: string | null }
 export interface HomeMainReceiver { session: string; receiver: string; label: string; detail: string; action: string; pending: number; observed_at: string }
 export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null; attention?: string[] }
-export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null; machines?: string[]; requests?: string[]; requests_more?: number }
+export interface Home { promises: HomePromise[]; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null; machines?: string[]; requests?: string[]; requests_more?: number }
 export interface Workspace {
   labels?: Labels; amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;
@@ -413,10 +413,9 @@ export interface RecordedReview { id: string; proposal: string; recorder: string
 /** The review status the server computed (Board.lean reviewStatus) for one report's own commit. */
 export interface ReportReview { task: string; report: string; status: 'unknown' | 'pass' | 'overruled' | 'blocked'; receipt: string | null }
 export interface DecisionMade { thread: string; question: string; question_body: string; answer: string; answer_body: string }
-export interface Raised { thread: string; kind: string; reference: string }
 export interface OwedWiki { thread: string; task: string | null; owner: string; label: string; needs_new_proposal: boolean }
-export interface Proposal { content_omitted?: boolean; html_omitted?: boolean; id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; progress: boolean; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews_digest?: string; reviews?: RecordedReview[]; html: string; decisions: DecisionMade[]; raised: Raised[] }
-export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null; decisions?: DecisionMade[]; raised: Raised[] }
+export interface Proposal { content_omitted?: boolean; html_omitted?: boolean; id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; progress: boolean; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews_digest?: string; reviews?: RecordedReview[]; html: string; decisions: DecisionMade[] }
+export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null; decisions?: DecisionMade[] }
 
 /** A landing review record, marked by the workspace as one, is a record and not something said in the conversation. */
 export const isLandingRecord = (comment: Pick<Comment, 'landing_review'>) => comment.landing_review != null;

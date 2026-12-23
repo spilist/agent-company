@@ -33,6 +33,10 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
       ? focused
       : document.elementsFromPoint(rect.left + rect.width / 2, rect.top + 24)
           .find(el => el !== content && content.contains(el));
+    if (anchor?.closest('[data-preview="true"]')) anchor = [...content.querySelectorAll('.options')].find(row => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return top < rect.bottom && bottom > rect.top;
+    }) ?? anchor;
     top = anchor?.getBoundingClientRect().top ?? 0;
   }
 

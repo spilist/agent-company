@@ -148,13 +148,6 @@ pub struct DecisionMade {
     pub answer_body: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
-pub struct Raised {
-    pub thread: String,
-    pub kind: String,
-    pub reference: String,
-}
-
 #[derive(Debug, Serialize)]
 pub struct Owed {
     pub thread: String,
@@ -177,7 +170,6 @@ pub struct ProposalView {
     pub reviews: Vec<RecordedReview>,
     pub html: String,
     pub decisions: Vec<DecisionMade>,
-    pub raised: Vec<Raised>,
 }
 #[derive(Serialize)]
 pub struct PublicationView {
@@ -193,7 +185,7 @@ pub struct PublicationView {
     pub observation: String,
     pub html: Option<String>,
     pub decisions: Vec<DecisionMade>,
-    pub raised: Vec<Raised>,
+    pub raised: [(); 0],
 }
 #[derive(Serialize)]
 pub struct Wiki {

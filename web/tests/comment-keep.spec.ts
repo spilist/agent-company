@@ -72,8 +72,7 @@ test('a slow write shows its text as being written at once, keeps what is typed 
 test('a write whose answer comes after the page has read it from the workspace shows once', async ({ page }) => {
   const f = await started(page);
   try {
-    let answer = () => {};
-    const answered = new Promise<void>(done => { answer = done; });
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
     await page.route('**/api/drafts/**', async route => { const response = await route.fetch(); await answered; return route.fulfill({ response }); });
     await open(page, 'Alpha plan');
     await message(page).fill('Kept before its answer');
