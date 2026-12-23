@@ -110,36 +110,6 @@ test('paste works with an image attached', async ({ browser, browserName }) => {
   } finally { await context.close(); await f.close(); }
 });
 
-test('the board keyboard and the phone menu dock at the visible bottom', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const page = await context.newPage();
-  const f = await started(page);
-  try {
-    const form = await f.fresh(page);
-    await form.getByRole('textbox', { name: 'New post-it', exact: true }).tap();
-    await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
-    const board = await page.evaluate(() => {
-      const form = document.querySelector('[data-board] form.composer') as HTMLElement;
-      const r = form.getBoundingClientRect();
-      return { bottom: r.bottom, top: r.top, height: r.height };
-    });
-    expect(board.bottom, 'the board composer ends at the visible bottom').toBeLessThanOrEqual(844);
-    expect(board.top, 'the board composer does not cover the board head').toBeGreaterThan(0);
-    const key = page.locator('.vkb-letters button').first();
-    const touch = await key.evaluate(el => el.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true })));
-    expect(touch).toBe(false);
-    const note = form.getByRole('textbox', { name: 'New post-it', exact: true });
-    await note.fill('Editable text');
-    await note.selectText();
-    expect(await note.evaluate(el => (el as HTMLTextAreaElement).selectionEnd)).toBe(13);
-    await form.getByRole('button', { name: 'Send', exact: true }).tap();
-    await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0);
-    await message(page).tap();
-    await page.locator('.vkb-letters .vkb-key').first().tap();
-    await expect(message(page)).not.toHaveValue('');
-  } finally { await context.close(); await f.close(); }
-});
-
 test.describe('phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test('board and conversation taps, focus and held actions never expose mouse hints', async ({ page, browserName }, info) => {

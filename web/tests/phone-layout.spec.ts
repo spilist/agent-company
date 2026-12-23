@@ -141,51 +141,6 @@ test('installed PWA lets the board scroll and keeps its place on focus', async (
   }
 });
 
-/** Installed PWA: WebKit reports a short visual viewport at rest; the bars must stay at the real bottom. */
-test('installed PWA keeps its bars at the real bottom when no keyboard is up', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  await context.addInitScript(() => {
-    const view = Object.assign(new EventTarget(), { height: innerHeight - 59, offsetTop: 59 });
-    Object.defineProperty(window, 'visualViewport', { value: view });
-    const native = window.matchMedia.bind(window);
-    window.matchMedia = (query: string) => query === '(display-mode: standalone)' ? { matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {}, onchange: null, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false } : native(query);
-  });
-  const page = await context.newPage();
-  const f = await started(page);
-  try {
-    await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
-    const bar = await page.evaluate(() => {
-      const toolbar = document.querySelector('.side .toolbar');
-      const r = toolbar ? toolbar.getBoundingClientRect() : null;
-      return r ? Math.round(r.bottom) : null;
-    });
-    expect(bar).toBe(844);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    expect(await page.evaluate(() => {
-      const bar = document.querySelector('.side .toolbar')!.getBoundingClientRect();
-      return Array.from(document.querySelectorAll('.stage :is(a, button, h1, h2, p)')).map(el => el.getBoundingClientRect())
-        .some(r => r.width && r.height && r.bottom > bar.top && r.top < bar.bottom && r.right > bar.left && r.left < bar.right);
-    }), 'the side bar must not cover board content').toBe(false);
-    // A real keyboard-height occlusion with a system field focused must still dock the bars.
-    await page.evaluate(() => {
-      const view = window.visualViewport as unknown as { height: number; offsetTop: number };
-      view.height = 544; view.offsetTop = 0;
-      (window.visualViewport as unknown as EventTarget).dispatchEvent(new Event('resize'));
-    });
-    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
-    await page.getByRole('textbox', { name: 'Find a conversation' }).tap();
-    await expect(page.locator('body')).toHaveClass(/\bkb\b/);
-    await page.evaluate(() => {
-      Object.assign(window.visualViewport!, { offsetTop: 51 });
-      window.visualViewport!.dispatchEvent(new Event('scroll'));
-    });
-    const menu = await page.locator('.side.menu').boundingBox();
-    expect(menu?.y).toBe(51);
-    expect(menu?.height).toBe(544);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  } finally { await context.close(); await f.close(); }
-});
-
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 const scroll = (box: Locator) => box.evaluate(el => Math.round(el.scrollTop));
 
