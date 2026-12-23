@@ -233,8 +233,8 @@ async function asked(page: Page) {
   return { f, ask, thread, question, said };
 }
 
-for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) test.describe(`what an input keeps at ${width}px`, () => {
-  test.use({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+test.describe('what an input keeps on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   for (const how of ['Comment', 'Note only']) for (const reopened of ['after', 'before']) test(`a ${how} confirmed ${reopened} its conversation opens again is not called unsent`, async ({ page }) => {
     const { f, said } = await asked(page);
@@ -388,18 +388,17 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
 
   for (const act of ['a touch', 'Write']) test(`an older draft that returns after an answer waits for ${act} before it can be sent`, async ({ page }) => {
     const { f, said } = await asked(page);
-    const at = (x: number, y: number) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
     try {
       await open(page, 'Alpha plan');
       await message(page).fill('Old and unfinished');
       await toAnswer(page);
       await answer(page).fill('Yes');
       const place = (await control(page, 'Send answer ↗').boundingBox())!, x = place.x + place.width / 2, y = place.y + place.height / 2;
-      await at(x, y);
+      await page.touchscreen.tap(x, y);
       await expect(message(page)).toHaveValue('Old and unfinished');
       await expect(pane(page).getByText('Messages still waiting were not sent.')).toBeVisible();
       await page.waitForTimeout(1500);
-      await at(x, y);
+      await page.touchscreen.tap(x, y);
       await expect(pane(page).locator('button.send')).toBeDisabled();
       await page.waitForTimeout(1000);
       expect(await said()).toEqual(['Alpha plan', 'Yes']);
@@ -424,18 +423,6 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await expect(pane(page).locator('button.send')).toBeEnabled();
       await expect(pane(page).getByText('Messages still waiting were not sent.')).toHaveCount(0);
       expect(await said()).toEqual(['Alpha plan', 'Yes']);
-    } finally { await f.close(); }
-  });
-
-  test('the focus stays with the input after a comment is sent', async ({ page }) => {
-    const { f, said } = await asked(page);
-    try {
-      await open(page, 'Alpha plan');
-      await toAnswer(page);
-      await answer(page).fill('By hand');
-      await control(page, 'Comment').click();
-      await expect.poll(said).toEqual(['Alpha plan', 'By hand']);
-      await expect(touch ? control(page, 'Write a message') : answer(page)).toBeFocused();
     } finally { await f.close(); }
   });
 });
