@@ -46,7 +46,7 @@
     {:else}{#if covers(data, thread)}<p>No messages.</p>{/if}{/each}
   {/if}
   <a data-sveltekit-reload href={source.href}>Open in conversation ↗</a>
-{:else if !covers(data, thread)}<Rest {data} {thread} />{:else}
+{:else if decision && !question ? data.scope : !covers(data, thread)}<Rest {data} {thread} />{:else}
   <Notice id="reader-not-found">Record not found.</Notice>
 {/if}
 <style>

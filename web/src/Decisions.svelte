@@ -6,11 +6,11 @@
   import { onMount, untrack, type Snippet } from 'svelte';
   import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
-  let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
+  let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
   export function showHistory() { expanded = true; }
   const reviewing = $derived(expanded && !!archive);
-  $effect(() => { if (reviewing) return untrack(() => fresh?.()); });
+  $effect(() => { if (reviewing) untrack(() => fresh?.()); });
   let opened = $state<string[]>([]);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });

@@ -493,30 +493,22 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
       const id = `slow-bulk-${n}`;
       const body = randomBytes(48 * 1024).toString('base64');
       const event = structuredClone(template);
-      event.id = id; event.timestamp = '2026-12-19T11:00:00.000Z';
-      event.content = [{ type: 'text', text: body }];
-      event.record = { ...event.record, parent: thread, body, actor: 'commander', main: true };
+      Object.assign(event, { id, timestamp: '2026-12-19T11:00:00.000Z', content: [{ type: 'text', text: body }], record: { ...event.record, parent: thread, body, actor: 'commander', main: true } });
       const encoded = JSON.stringify(event);
       insert.run(id, thread, 'commander', body, '2026-12-19T11:00:00.000Z', encoded, createHash('sha256').update(encoded).digest('hex'));
     }
     db.close();
-    const fullStarted = Date.now();
     const fullResponse = await page.request.get(`${f.origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${f.token}`, 'AC-View': 'board', 'AC-Refresh': '0' } });
     const fullBody = await fullResponse.body();
-    const fullMs = Date.now() - fullStarted;
-    expect(fullMs).toBeGreaterThan(0);
     expect(fullResponse.ok()).toBe(true);
     expect(fullBody.length).toBeGreaterThan(10_000_000);
-    const reads: { refresh: boolean; thread: string | undefined; bytes: number; ms: number; status: number }[] = [];
+    const reads: { refresh: boolean; thread: string | undefined; bytes: number; status: number }[] = [];
     await page.route('**/api/state', async route => {
       const response = await route.fetch();
       const body = await response.body();
-      const startedAt = Date.now();
-      reads.push({ refresh: route.request().headers()['ac-refresh'] === '1', thread: route.request().headers()['ac-thread'], bytes: body.length, ms: 0, status: response.status() });
+      reads.push({ refresh: route.request().headers()['ac-refresh'] === '1', thread: route.request().headers()['ac-thread'], bytes: body.length, status: response.status() });
       // 1 MB/s link: the delay follows the bytes the server returned.
-      const ms = Math.round(body.length / (1024 * 1024) * 1000);
-      if (ms > 0) await new Promise(resolve => setTimeout(resolve, ms));
-      reads.at(-1)!.ms = Date.now() - startedAt;
+      await new Promise(resolve => setTimeout(resolve, body.length / (1024 * 1024) * 1000));
       await route.fulfill({ response, body });
     });
     await f.apply('commander', { operation: 'comment', thread, body: 'A board change crosses the slow link' });
@@ -537,12 +529,20 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
     const opened = reads.filter(read => read.refresh && read.thread === thread);
     expect(opened.length).toBeGreaterThan(0);
     expect(Math.max(...opened.map(read => read.bytes))).toBeLessThan(300_000);
+    // A page without data reads the screen too, never the whole board.
+    reads.length = 0;
+    await page.reload();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('A change inside the open conversation', { timeout: 20000 });
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    await expect(page.locator('[data-recent]').first()).toBeVisible();
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.filter(read => !read.refresh)).toEqual([]);
+    expect(Math.max(...reads.map(read => read.bytes))).toBeLessThan(300_000);
   } finally {
     await page.unrouteAll({ behavior: 'wait' }).catch(() => undefined);
     await f.close();
   }
 });
-
 
 test('merging a preview keeps the full message and report text already held', () => {
   const long = 'x'.repeat(700);
@@ -567,14 +567,12 @@ test('merging a preview keeps the full message and report text already held', ()
   expect(merged.comment_cursors).toEqual({ t: '4' });
 });
 
-
 test('a refresh without the page file keeps the decisions already read with it', () => {
   const board = (page: Record<string, unknown>) => ({ comments: [], wiki: { proposals: [], publications: [{ id: 'p', digest: 'd', ...page }] } } as unknown as Workspace & { screen: true });
   const read = board({ html: '<p>Kept.</p>', decisions: [{ question: 'q', question_body: 'Which?', answer_body: 'This.' }] });
   expect(mergeScreen(read, board({ decisions: [] })).wiki.publications[0]!.decisions).toHaveLength(1);
   expect(mergeScreen(read, board({ html: '<p>Kept.</p>', decisions: [] })).wiki.publications[0]!.decisions).toEqual([]);
 });
-
 
 test('screen headers take the last full comment cursor, not a preview row', () => {
   const data = {
@@ -585,7 +583,6 @@ test('screen headers take the last full comment cursor, not a preview row', () =
   expect(screenHeaders(data, 't')).toMatchObject({ 'AC-After': '4', 'AC-After-Amendment': '2' });
   expect(screenHeaders({ comments: data.comments } as unknown as Workspace, 't')).not.toHaveProperty('AC-After');
 });
-
 
 test('merge keeps backfilled task revisions in chronological order', () => {
   const board = (revisions: Record<string, unknown>[]) => ({
@@ -672,7 +669,6 @@ test('screen previews keep held full question, proposal content and decisions', 
   expect(merged.wiki.proposals[0]!.decisions[0]!.answer_body).toBe(longAnswer);
   expect(merged.wiki.publications[0]!.decisions![0]!.answer_body).toBe(longAnswer);
 });
-
 
 test('screen discards a held proposal body when an omitted version changes digest', () => {
   const base = { comment_cursors: {}, journal: { tasks: [], missions: [] }, wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, questions: [], threads: [], comments: [] } as unknown as Workspace;

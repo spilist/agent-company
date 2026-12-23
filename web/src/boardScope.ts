@@ -1,5 +1,5 @@
 import { unsent } from './publicationReading.ts';
-import { isSettled, screenHeaders, type First, type Listing, type Workspace } from './workspace.ts';
+import { isSettled, type First, type Listing, type Workspace } from './workspace.ts';
 
 export type Intent = { kind: 'scope'; key: string; thread?: string } | { kind: 'whole' } | null;
 
@@ -13,11 +13,6 @@ export const boardKeyOf = (source: First | Workspace, id: string) => source.boar
 const isBoard = (part: string) => part === 'other' || part.includes(':');
 export const scopeOfPath = (parts: string[]) => parts.find(isBoard) ?? '';
 export const threadOfPath = (parts: string[]) => { const at = parts.findIndex(isBoard); return at >= 0 ? parts[at + 1] || undefined : undefined; };
-
-export function scopeHeaders(key: string, held: Workspace | null, heldScope: string, selected: string, wanted: Intent): Record<string, string> {
-  const own = held && heldScope === key ? screenHeaders(held, selected) : wanted?.kind === 'scope' && wanted.thread ? { 'AC-Refresh': '1', 'AC-Thread': wanted.thread, 'AC-After-Amendment': '0' } : { 'AC-Refresh': '1' };
-  return { ...own, 'AC-Scope': key, 'AC-Wait': 'bounded' };
-}
 
 export async function stillBuilding(response: Response): Promise<number | null> {
   if (response.status !== 503 || (await response.clone().json().catch(() => null))?.building !== true) return null;
@@ -35,15 +30,14 @@ const lacks = (held: Held, data: Workspace) => {
   const cut = new Set([...data.comments.filter(c => c.preview), ...data.wiki.publications.filter(unsent), ...data.wiki.proposals.filter(p => !p.reviews)].map(row => row.thread));
   return (t: Workspace['threads'][number]) => held[t.id] !== stateOf(t) || cut.has(t.id);
 };
-export function nextThread(data: Workspace, held: Held, selected: string, spanning: boolean, search: URLSearchParams): string {
+export function nextThread(data: Workspace | null, held: Held, selected: string, wants: Iterable<string>, search: URLSearchParams): string {
   const id = search.get('id') ?? '', wiki = search.get('wiki');
-  const reading = wiki ? data.wiki.publications.find(p => p.id === wiki)?.thread : search.get('read') === 'thread' ? id : search.get('read') === 'decision' ? data.questions.find(q => q.id === id)?.thread : undefined;
+  const reading = wiki ? data?.wiki.publications.find(p => p.id === wiki)?.thread : search.get('read') === 'thread' ? id : search.get('read') === 'decision' ? data?.questions.find(q => q.id === id)?.thread : undefined;
   const shown = reading || selected;
-  if (!spanning) return shown;
-  const lacking = data.threads.filter(lacks(held, data));
+  if (!data) return shown;
+  const wanted = new Set(wants), lacking = data.threads.filter(lacks(held, data)).filter(t => t.id === shown || wanted.has(t.id));
   return lacking.some(t => t.id === shown) ? shown : lacking[0]?.id ?? shown;
 }
-export const recentLacks = (data: Workspace) => [...data.lacking ?? []].some(id => data.actor !== 'commander' || data.comments.some(c => c.thread === id && c.actor === data.actor) || data.owed_replies?.some(r => r.thread === id && !data.comments.some(c => c.id === r.comment)));
 export const lacking = (held: Held, data: Workspace) => new Set(data.threads.filter(lacks(held, data)).map(t => t.id));
 export const covers = (data: Workspace, thread?: string) => thread ? !data.lacking?.has(thread) && (!data.scope || data.threads.some(t => t.id === thread)) : !data.scope && !data.lacking?.size;
 
