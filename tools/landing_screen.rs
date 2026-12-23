@@ -78,9 +78,9 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
             );
             let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
             let mark = std::path::PathBuf::from(env::var_os("AC_LOOK_COMPLETE").unwrap());
-            let mode = |dir| std::os::unix::fs::MetadataExt::mode(&fs::metadata(dir).unwrap());
-            let modes = format!("{:o} {:o}", mode(mark.parent().unwrap()), mode(&out));
-            fs::write(root.join("look-modes"), modes).unwrap();
+            let scratch = fs::metadata(mark.parent().unwrap()).unwrap();
+            let mode = std::os::unix::fs::MetadataExt::mode(&scratch);
+            fs::write(root.join("look-mode"), format!("{mode:o}")).unwrap();
             if root.join("product-observation").exists() {
                 fs::write(
                     env::var_os("AC_LOOK_OBSERVATION").unwrap(),

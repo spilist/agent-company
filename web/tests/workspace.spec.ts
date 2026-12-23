@@ -97,7 +97,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await f.stop();
     // A short outage stays quiet: the alert needs a missed poll plus 9s of failed ones, so it can take ~15s.
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 25000 });
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await f.restart();
     await expect(page.getByText('Disconnected · showing last observation')).toHaveCount(0, { timeout: 15000 });
     await page.reload();

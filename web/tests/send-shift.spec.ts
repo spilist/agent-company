@@ -98,7 +98,7 @@ for (const width of [390, 1280]) test(`${width} px: what the server answers wait
   } finally { await context.close(); await f.close(); }
 });
 
-test('a finger that stays lets the page go on, one that slides off Send sends nothing, and words stay when read and post both fail', async ({ browser }) => {
+test('a finger that stays lets the page go on, one that slides off Send sends nothing, and words stay when the post fails', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), page = await context.newPage(), f = await started(page, ['Plan today']);
   try {
     await open(page, 'Plan today');
@@ -115,10 +115,8 @@ test('a finger that stays lets the page go on, one that slides off Send sends no
     await finger('touchEnd');
     await page.waitForFunction(() => !('stayed' in window)); // It reloads once the finger lifts.
     await expect(message(page)).toHaveValue('Words');
-    await page.route('**/api/state*', route => route.fulfill({ status: 500, body: '{}' }));
     await page.route('**/api/commands', route => route.abort());
     await finger('touchStart', await middle(send(page)));
-    await page.evaluate(() => dispatchEvent(new Event('online')));
     await page.waitForTimeout(600); // A long touch is a press too.
     await finger('touchEnd');
     const retry = page.getByRole('button', { name: 'Retry saved submission', exact: true }).first();

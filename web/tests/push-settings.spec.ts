@@ -708,7 +708,7 @@ test.describe('push notification open', () => {
       await sent;
       held.resolve();
       await expect.poll(() => reads).toBe(2);
-      await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
+      await expect(pane.locator('form[aria-label="Message composer"]').getByRole('button', { name: 'Attach an image', exact: true })).toBeDisabled();
       await page.unroute('**/api/state');
     } finally { await f.close(); }
   });
