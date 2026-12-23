@@ -386,7 +386,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.close(); }
   });
 
-  for (const act of touch ? ['a touch', 'Write'] : ['a touch']) test(`an older draft that returns after an answer waits for ${act} before it can be sent`, async ({ page }) => {
+  for (const act of ['a touch', 'Write']) test(`an older draft that returns after an answer waits for ${act} before it can be sent`, async ({ page }) => {
     const { f, said } = await asked(page);
     const at = (x: number, y: number) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
     try {

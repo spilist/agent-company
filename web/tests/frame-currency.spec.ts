@@ -488,6 +488,9 @@ test('the terminal list distinguishes empty, unknown and stale hosts', async ({ 
   await expect(terminalHost(page, 'far')).toContainText('unavailable');
   await expect(list.locator('[data-tree-id="far|%1"]')).toHaveClass(/stale/);
   await expect(list.locator('[data-tree-id="here|%1"]')).not.toHaveClass(/stale/);
+  hosts.push({ name: 'late', sessions: [] });
+  await page.clock.runFor(5000);
+  await expect(terminalHost(page, 'late')).toBeVisible();
 });
 
 test('the same pane number on two hosts opens each host inside the board and returns, with no credential sent', async ({ page }) => {
