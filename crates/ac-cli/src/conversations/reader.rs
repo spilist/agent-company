@@ -36,21 +36,83 @@ pub fn history(root: &Path, session: &str, around: Option<&str>) -> Result<Conve
     read_view(root, session, around, true)
 }
 
+fn open(root: &Path) -> Result<Connection> {
+    let path = root.join("conversations.sqlite3");
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
+    Ok(Connection::open_with_flags(path, flags)?)
+}
+
+fn supported(db: &Connection) -> Result<u32> {
+    let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if !matches!(version, 1 | 2) {
+        return Err(format!("unsupported conversation schema version {version}").into());
+    }
+    Ok(version)
+}
+
+type Log = (Option<String>, Option<String>);
+
+pub(super) fn said(root: &Path, session: &str) -> Result<Vec<(Event, Vec<Log>)>> {
+    let mut connection = open(root)?;
+    let db = connection.transaction()?;
+    supported(&db)?;
+    let mut said = db
+        .prepare(
+            "SELECT sequence, event_json FROM events WHERE session_id = ?1
+             AND json_extract(event_json,'$.role') = 'user'
+             AND json_extract(event_json,'$.kind') = 'message' ORDER BY sequence",
+        )?
+        .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .map(|row| {
+            let (sequence, encoded): (i64, String) = row?;
+            Ok((sequence, serde_json::from_str::<Event>(&encoded)?))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if said.is_empty() {
+        drop(db);
+        history(root, session, None)?;
+        return Ok(Vec::new());
+    }
+    said.sort_by_cached_key(|(_, event)| instant(&event.timestamp));
+    let (log, same) = match names_agents(&db)? {
+        true => (
+            "agent, original_path",
+            "s.agent IS ?2 AND s.original_path IS ?3",
+        ),
+        false => ("NULL, NULL", "?2 IS ?3"),
+    };
+    let logs = db
+        .prepare(&format!(
+            "SELECT DISTINCT {log} FROM snapshots WHERE session_id = ?1"
+        ))?
+        .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<Log>>>()?;
+    let mut holds = db.prepare(&format!(
+        "SELECT 1 FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot
+         WHERE o.event_sequence = ?1 AND {same}"
+    ))?;
+    said.into_iter()
+        .map(|(sequence, event)| {
+            let mut of = Vec::new();
+            for (agent, path) in &logs {
+                if holds.exists((sequence, agent, path))? {
+                    of.push((agent.clone(), path.clone()));
+                }
+            }
+            Ok((event, of))
+        })
+        .collect()
+}
+
 fn read_view(
     root: &Path,
     session: &str,
     around: Option<&str>,
     archive: bool,
 ) -> Result<Conversation> {
-    let mut connection = Connection::open_with_flags(
-        root.join("conversations.sqlite3"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
+    let mut connection = open(root)?;
     let transaction = connection.transaction()?;
-    let version: u32 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if !matches!(version, 1 | 2) {
-        return Err(format!("unsupported conversation schema version {version}").into());
-    }
+    let version = supported(&transaction)?;
     let head: Option<String> = if version == 2 {
         transaction
             .query_row(
@@ -86,9 +148,9 @@ fn read_view(
         let (sequence, encoded) = row?;
         let event: Event = serde_json::from_str(&encoded)?;
         let mut sources = transaction.prepare(if named {
-            "SELECT o.snapshot, o.line, s.agent, s.original_path FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1 ORDER BY o.snapshot, o.line"
+            "SELECT o.snapshot, o.line, s.agent FROM occurrences o JOIN snapshots s ON s.digest = o.snapshot WHERE o.event_sequence = ?1 ORDER BY o.snapshot, o.line"
         } else {
-            "SELECT snapshot, line, NULL, NULL FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line"
+            "SELECT snapshot, line, NULL FROM occurrences WHERE event_sequence = ?1 ORDER BY snapshot, line"
         })?;
         let sources = sources
             .query_map([sequence], |row| {
@@ -96,7 +158,6 @@ fn read_view(
                     snapshot: row.get(0)?,
                     line: row.get(1)?,
                     agent: row.get(2)?,
-                    path: row.get(3)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
