@@ -99,7 +99,7 @@
     get actor() { return shown!.actor; }, get connection() { return connection; },
     writes: new Map(), posted: id => !!data?.comments.some(c => c.id === id),
     get outgoing() { return outgoing; }, get failures() { return failures; },
-    get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
+    get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get unconfirmed() { const at = pending ?? loadPending(shown!.actor); return at && !at.committed ? at.draft ?? null : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
     write: (command, id = crypto.randomUUID(), posting) => settle(async () => { carried = [];
       if (posting) departing = [{ key: id, command, saving: true }];
       const kept = await draft(id, 0, command);
