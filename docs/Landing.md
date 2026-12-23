@@ -383,7 +383,7 @@ while true; do
 done
 ```
 
-1. Ready means the reviewer finished writing. Read the full body and subsequent comments.
+1. Ready means the reviewer finished writing. Read the full body and subsequent comments before reporting.
 2. For each blocking finding, regardless of wording or formatting, fix and push a new commit, or give evidence in a PR author comment created after the latest review edit, one numbered answer per line. Only use an answer that the evidence supports.
 3. Repeat the check and append its successful JSON object unchanged to the report evidence. Report the blocker count and answers separately.
 

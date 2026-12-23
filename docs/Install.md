@@ -166,7 +166,7 @@ ac workspace serve "$STORE" "$PWD/web/dist/workspace" 127.0.0.1:4817 http://127.
 
 Leave it running and open `ENDPOINT/` in a browser.
 Enter the key that `ac workspace key "$STORE"` prints.
-`STORE/commander.key` is the commander's credential file; keep it private.
+`STORE/commander.key` is the commander's credential file.
 
 ### Add your repository
 
