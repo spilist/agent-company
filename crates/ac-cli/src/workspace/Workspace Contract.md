@@ -46,14 +46,15 @@ The ETag includes that status.
 A measurement failure is printed and never fails the install.
 Each new install has a random attempt ID.
 A confirmed slowdown of the installed release, measured after a sample of at least 100 ms, opens one task under the performance origin task's mission, with the bound main as consumer and the main role as route.
-The row keeps the origin, and the request key is `state-build-` with the sample ID. A controller clock reads the series and sends the request again at each tick until the journal holds its receipt, so a crash or a lost reply opens neither a second task nor none.
-ac adds nothing to that task afterwards: main or its worker judges recovery and closes it by hand. A later release that is again confirmed slower than the one before it opens its own task.
+The row keeps the origin, and the request key is `state-build-` with the measured revision, so one release opens at most one task however often it is installed. A controller clock reads the series and sends the request again at each tick until the journal holds its receipt, so a crash or a lost reply opens neither a second task nor none.
+A row that leaves the series after 30 days or 500 newer lines before its request was accepted opens nothing.
+ac adds nothing to that task afterwards: main or its worker judges recovery and closes it by hand. Another release that is confirmed slower than the one before it opens its own task.
 Set `AC_PERF_ORIGIN` to an existing task ID in the settings file passed to `ac workspace upgrade`.
 The value follows systemd EnvironmentFile quoting and escapes; the upgrade reads it as data and never executes or expands the settings file.
 The task must have a source conversation targeting that same task. The upgrade names an invalid setting and retains the measurement, and that sample opens no work; correcting the setting affects later samples only. Without the setting no work opens and the performance line still shows the slowdown.
 Rows of older releases carry incident state that is no longer read; it is dropped at the next install and opens nothing.
 After main rotation the role follows the new main. Changing the named consumer requires an explicit task revision.
-An unavailable main, credentials or authority leaves the opening to the next tick and logs a controller error. It does not hold back a later opening. An origin that could not be checked at the install because the journal was unreadable is kept and tried the same way.
+An unavailable main, credentials or right to create work leaves the opening to the next tick while its row is kept and logs a controller error. ac does not check that main may also assess the task; without that right someone who holds it must. A refused opening does not hold back a later opening. An origin that could not be checked at the install because the journal was unreadable is kept and tried the same way.
 A measurement supplies historical evidence only. The consumer still verifies and assesses the work.
 The most recent twelve samples appear newest first in `perf.history`, even when no sample represents the current install.
 Local verification time comes from a successful local run on the same tree, when recorded in the installation checkout.

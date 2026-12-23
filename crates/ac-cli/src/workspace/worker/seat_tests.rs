@@ -15,6 +15,10 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
         ("wb-undecided", None),
         ("wb-routed", Some("someone")),
         ("wb-main", Some("main-1")),
+        (
+            "ws-state-build-0123456789abcdef0123456789abcdef01234567",
+            None,
+        ),
         ("wb-ended", Some("ghost-1")),
     ] {
         tasks.push(
@@ -35,7 +39,12 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
     });
     assert_eq!(
         candidates(&view, "main-1"),
-        vec!["wb-main", "wb-ready", "wb-ended"]
+        vec![
+            "wb-main",
+            "wb-ready",
+            "wb-ended",
+            "ws-state-build-0123456789abcdef0123456789abcdef01234567"
+        ]
     );
     let db = Connection::open_in_memory().unwrap();
     assert!(!landing_full(&db).unwrap());

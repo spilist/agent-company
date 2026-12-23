@@ -1,5 +1,5 @@
 use super::*;
-use crate::{delivery::until, upgrade_test::fixture_link};
+use crate::{delivery::until, success, upgrade_test::fixture_link};
 #[path = "performance/delay.rs"]
 mod delay;
 use std::{
@@ -10,18 +10,23 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-fn install(w: &Workspace, origin: &str) -> String {
-    install_confirmation(w, 850, 0, origin)
+fn next_build() -> String {
+    static NEXT_BUILD: AtomicU64 = AtomicU64::new(1);
+    format!("{:012x}", NEXT_BUILD.fetch_add(1, Ordering::Relaxed))
+}
+
+fn install(w: &Workspace, build: &str, delays: [u64; 5], origin: &str) -> String {
+    install_confirmation(w, build, delays, 850, 0, origin)
 }
 
 fn install_confirmation(
     w: &Workspace,
+    build: &str,
+    delays: [u64; 5],
     current_confirmation_ms: u64,
     previous_confirmation_ms: u64,
     origin: &str,
 ) -> String {
-    static NEXT_BUILD: AtomicU64 = AtomicU64::new(1);
-    let build = NEXT_BUILD.fetch_add(1, Ordering::Relaxed);
     let root = w.directory.path();
     let settings = root.join("workspace.env");
     fs::write(
@@ -52,12 +57,12 @@ fn install_confirmation(
         .arg(settings)
         .arg(root.join("assets"))
         // Consecutive upgrades can share a backup timestamp. Give each build a distinct prefix.
-        .arg(format!("{build:012x}"))
+        .arg(build)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    delay::snapshots(&marker, &mut process, &[Duration::from_millis(850); 5]);
+    delay::snapshots(&marker, &mut process, &delays.map(Duration::from_millis));
     let out = process.wait_with_output().unwrap();
     assert!(
         out.status.success() && !w.store.join("evidence/perf-pending.json").exists(),
@@ -88,13 +93,17 @@ fn a_confirmed_slowdown_opens_one_task_across_a_lost_reply_and_main_rotation() {
         "pending":[{"id":"a".repeat(32),"rev":"previous","at":old["at"],"ms":550.0,
             "baseline":baseline,"recovered":false}]});
     fs::write(&series, format!("{old}\n")).unwrap();
-    install(&w, &origin);
+    let build = next_build();
+    let delays = [500, 2500, 1000, 1000, 1000];
+    install(&w, &build, delays, &format!("\"{origin}\""));
 
     let slow = latest(&series);
+    let median = slow["ms"].as_f64().unwrap();
+    assert!((1000.0..2500.0).contains(&median), "{slow}");
     let wall = &slow["build"]["wall_us"];
     let cpu = &slow["build"]["thread_cpu_us"];
     let used = cpu["inputs"].as_u64().unwrap();
-    assert!(wall["inputs"].as_u64().unwrap() > used + 825_000, "{slow}");
+    assert!(wall["inputs"].as_u64().unwrap() > used + 975_000, "{slow}");
     // A missing boundary silently rolls its time into the next interval.
     let phases = [
         "open",
@@ -107,22 +116,33 @@ fn a_confirmed_slowdown_opens_one_task_across_a_lost_reply_and_main_rotation() {
         "delivery",
         "finish",
     ];
-    let total: u64 = phases
-        .map(|name| wall[name].as_u64().expect(name))
-        .iter()
-        .sum();
+    let sum = |clock: &Value| -> u64 {
+        phases
+            .map(|name| clock[name].as_u64().expect(name))
+            .iter()
+            .sum()
+    };
+    let total = sum(wall);
+    assert!(sum(cpu) > 0, "{slow}");
     // Each interval drops less than a microsecond at the storage boundary.
     let elapsed = (slow["ms"].as_f64().unwrap() * 1000.0).round() as u64;
     assert!(elapsed.abs_diff(total) <= phases.len() as u64, "{slow}");
 
-    let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
+    let task = format!("ws-state-build-{build}");
+    let published = fs::read(&series).unwrap();
+    fs::remove_file(&series).unwrap();
     w.start();
+    assert_eq!(w.show()["perf"]["level"], "unknown");
+    let next = series.with_extension("next");
+    fs::write(&next, published).unwrap();
+    fs::rename(next, &series).unwrap();
     until("the slowdown opens work", || {
         tasks(&w.show())
             .iter()
             .any(|t| t["id"] == task)
             .then_some(())
     });
+    assert_eq!(latest(&series), slow);
     let opened = w.show();
     assert_eq!(opened["perf"]["level"], "attention");
     let public = &opened["perf"]["history"][0];
@@ -136,15 +156,25 @@ fn a_confirmed_slowdown_opens_one_task_across_a_lost_reply_and_main_rotation() {
     );
     w.apply("rotate", "worker-b", binding(1, "worker-b"));
     w.stop();
+    install(&w, &build, [850; 5], &origin);
+    let again = latest(&series);
+    assert_eq!(again["origin"], json!(origin));
+    assert_ne!(again["id"], slow["id"]);
     let mut later = slow.clone();
-    (later["id"], later["origin"]) = (json!("b".repeat(32)), json!(task));
-    fs::write(&series, format!("{old}\n{slow}\n{later}\n")).unwrap();
+    (later["rev"], later["origin"]) = (json!("b".repeat(12)), json!(task));
+    fs::write(&series, format!("{old}\n{slow}\n{again}\n{later}\n")).unwrap();
     w.start();
     until("the next slowdown opens work after the settled one", || {
-        let id = format!("ws-state-build-{}", "b".repeat(32));
+        let id = format!("ws-state-build-{}", "b".repeat(12));
         tasks(&w.show()).iter().any(|t| t["id"] == id).then_some(())
     });
-    let view = w.show();
+    let view = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "show", &w.endpoint])
+            .arg(w.credential("worker-b"))
+            .output()
+            .unwrap(),
+    );
     let log = fs::read_to_string(w.directory.path().join("server.stderr")).unwrap_or_default();
     assert!(
         !log.contains("could not deliver installation evidence"),
@@ -157,9 +187,17 @@ fn a_confirmed_slowdown_opens_one_task_across_a_lost_reply_and_main_rotation() {
     assert_eq!(work["state"]["phase"], "ready");
     let asked = work["revisions"][0]["requirements"].as_str().unwrap();
     assert!(
-        asked.contains("against previous at") && asked.contains("550.000 ms"),
+        asked.contains(&format!("measured {median:.3} ms against previous at"))
+            && asked.contains("550.000 ms"),
         "{asked}"
     );
+    assert_eq!(work["assessments"], json!([]));
+    assert_eq!(work["revisions"][0]["consumer"], "worker-a");
+    let routed = view["threads"].as_array().unwrap().iter();
+    let mut routed = routed.filter(|t| t["id"] == task).map(|t| &t["session"]);
+    assert_eq!(routed.next(), Some(&json!("worker-b")));
+    let take = json!({"operation":"take","task":task,"expected":w.basis_for(&task)});
+    w.apply("own", "worker-b", take);
 }
 
 #[test]
@@ -169,9 +207,12 @@ fn a_slowdown_the_previous_release_shares_or_cannot_disprove_opens_no_work() {
         if missing {
             fs::remove_file(w.store.join("runtime/current")).unwrap();
         }
-        install_confirmation(&w, 850, 850, &origin);
+        install_confirmation(&w, &next_build(), [850; 5], 850, 850, &origin);
         let row = latest(&series);
         assert_eq!(row["build"].get("confirmation").is_none(), missing, "{row}");
+        if !missing {
+            assert_eq!(row["build"]["confirmation"]["reproduced"], false, "{row}");
+        }
         assert!(row.get("origin").is_none(), "{row}");
         w.start();
         let view = w.show();
@@ -182,20 +223,48 @@ fn a_slowdown_the_previous_release_shares_or_cannot_disprove_opens_no_work() {
 
 #[test]
 fn a_wrong_origin_is_named_and_the_corrected_one_opens_work() {
-    let (mut w, _, origin, series) = prepare("origin");
-    let error = install(&w, "missing-task");
-    assert!(error.contains("Invalid AC_PERF_ORIGIN"), "{error}");
-    assert!(latest(&series).get("origin").is_none());
-    install(&w, &origin);
-    let task = format!("ws-state-build-{}", latest(&series)["id"].as_str().unwrap());
+    let (mut w, mission, origin, series) = prepare("origin");
+    let own = json!({"kind":"task","id":origin});
+    let point = |target: &Value| {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+        let changed = db.execute(
+            "UPDATE workspace_threads SET target=?1 WHERE id=?2",
+            [&target.to_string(), &origin],
+        );
+        assert_eq!(changed.unwrap(), 1);
+    };
+    for (wrong, target) in [
+        ("missing-task", &own),
+        (origin.as_str(), &json!({"kind":"mission","id":mission})),
+        ("", &own),
+    ] {
+        point(target);
+        let error = install(&w, &next_build(), [850; 5], wrong);
+        assert_eq!(
+            error.contains("Invalid AC_PERF_ORIGIN"),
+            !wrong.is_empty(),
+            "{error}"
+        );
+        assert!(latest(&series).get("origin").is_none());
+    }
+    w.start();
+    let view = w.show();
+    assert_eq!(view["perf"]["level"], "attention", "{}", view["perf"]);
+    assert_eq!(tasks(&view).len(), 1);
+    w.stop();
+    let build = next_build();
+    let quoted = format!("wrong\rAC_PERF_ORIGIN='{origin}'");
+    install(&w, &build, [850; 5], &quoted);
     w.start();
     until("the corrected origin opens work", || {
-        tasks(&w.show())
-            .iter()
-            .any(|t| t["id"] == task)
-            .then_some(())
+        (tasks(&w.show()).len() == 2).then_some(())
     });
-    assert_eq!(tasks(&w.show()).len(), 2);
+    let view = w.show();
+    assert_eq!(view["perf"]["level"], "attention", "{}", view["perf"]);
+    assert!(view["perf"]["ratio"].as_f64().unwrap() < 1.5);
+    let id = format!("ws-state-build-{build}");
+    let work = tasks(&view).iter().find(|t| t["id"] == id).unwrap();
+    assert_eq!(work["reference"], format!("ac:thread:{origin}"));
 }
 
 fn prepare(key: &str) -> (Workspace, String, String, std::path::PathBuf) {

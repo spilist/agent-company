@@ -28,7 +28,7 @@ fn open(root: &Path, endpoint: &str, row: &Row, before: Option<&Row>) -> Result<
         return Ok(());
     };
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let key = format!("state-build-{}", row.id);
+    let key = format!("state-build-{}", row.rev);
     if db
         .prepare("SELECT 1 FROM workspace_requests WHERE key=?1")?
         .exists([&key])?

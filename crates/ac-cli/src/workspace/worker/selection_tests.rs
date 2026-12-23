@@ -212,24 +212,25 @@ fn an_assignment_that_keeps_the_text_does_not_answer_the_commander() {
 
 #[test]
 fn a_full_landing_queue_offers_new_ac_work_last() {
+    let plain = "ws-state-build-0123456789abcdef0123456789abcdef01234567";
     let mut board = Board::new(
         vec![
             reported(task("repair", "x", OLD), OLD),
-            task("plain", "x", OLD),
+            task(plain, "x", OLD),
             task("web", "x", NEW),
         ],
-        vec![goal(&["repair", "plain", "web"])],
+        vec![goal(&["repair", plain, "web"])],
     );
     board.goals[0].work[2].repository = "web".into();
     board.landing = 3;
     let rows = board.rows(Taker::Member);
-    assert_eq!(candidates(&rows), ["repair", "web", "plain"]);
-    assert_eq!(row(&rows, "plain")["last"], "3 landings wait");
+    assert_eq!(candidates(&rows), ["repair", "web", plain]);
+    assert_eq!(row(&rows, plain)["last"], "3 landings wait");
     assert!(row(&rows, "repair")["last"].is_null());
     board.landing = 2;
     assert_eq!(
         candidates(&board.rows(Taker::Member)),
-        ["repair", "plain", "web"]
+        ["repair", plain, "web"]
     );
 }
 
