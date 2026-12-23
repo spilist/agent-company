@@ -77,6 +77,10 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
                 root.join("builtin-checkout/web/playwright.config.ts")
             );
             let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
+            let mark = std::path::PathBuf::from(env::var_os("AC_LOOK_COMPLETE").unwrap());
+            let scratch = fs::metadata(mark.parent().unwrap()).unwrap();
+            let mode = std::os::unix::fs::MetadataExt::mode(&scratch);
+            fs::write(root.join("look-mode"), format!("{mode:o}")).unwrap();
             if root.join("product-observation").exists() {
                 fs::write(
                     env::var_os("AC_LOOK_OBSERVATION").unwrap(),
