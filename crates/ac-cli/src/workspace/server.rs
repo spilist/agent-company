@@ -156,17 +156,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         "retros",
         5,
         state.clone(),
-        "write daily retros and watch linked issue comments",
-        move |store| {
-            let retro = super::retro::tick(store)?;
-            let watch = super::issue_watch::tick(store)?;
-            Ok(match (retro, watch) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (Some(a), None) => Some(a),
-                (None, Some(b)) => Some(b),
-                (None, None) => None,
-            })
-        },
+        "write daily retros",
+        super::retro::tick,
     );
     let login_base = state.overlord.as_ref().map(|(base, _)| base.clone());
     let login_page = (!terminals.is_empty()).then_some(terminals);

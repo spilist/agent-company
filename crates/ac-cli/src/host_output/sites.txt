@@ -15,7 +15,7 @@ workspace/delivery/hook/capability.rs	probe_escape:ce95095c	stdout compared with
 workspace/landing/absence.rs	boot_id:3f5c8fab collect:eb46af60	macOS boot id is only digested into evidence
 workspace/landing/arrival.rs	review:58f889fc	clone error stays in local hold output; provider JSON parsed, failure fixed
 workspace/landing/bounded.rs	bounded:ae533c65 bounded_diagnostic_for:dd3847b5 bounded_for:22806829 bounded_mode:fcdfb63a bounded_nested:ca7cfe80 bounded_nested_limit:590cdd58 key_output:f64d3f8e remember:692ce3ae	the runners; errors pass runner_output_tests, kept output goes through HostFailure, other stderr is discarded
-workspace/landing/github.rs	cancel:30d3318b issue:538fa503 jobs:7a2c014f list:da074cb6 mutation:2143b5bb projected:d08608d7 request:c640d8a5 rerun:0f5e08a9	gh JSON parsed; rerun and cancel replies discarded; errors are runner errors kept off shared text by runner_output_tests
+workspace/landing/github.rs	cancel:30d3318b jobs:7a2c014f list:da074cb6 mutation:2143b5bb projected:d08608d7 request:c640d8a5 rerun:0f5e08a9	gh JSON parsed; rerun and cancel replies discarded; errors are runner errors kept off shared text by runner_output_tests
 workspace/landing/github_provider.rs	diff_for:1aef1c2a git:55690cf8 run_reviewer:d85ea87f	diff goes to the reviewer; git lines compared; launch errors are runner errors
 workspace/landing/github_publish.rs	run:17c302e4	runner error only, kept free of child output by runner_output_tests
 workspace/landing/handoff.rs	git:195cf106	git stdout is only compared or tested for emptiness and stderr is discarded; the fetch error in the handoff text is a runner error

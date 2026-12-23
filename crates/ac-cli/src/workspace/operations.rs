@@ -19,13 +19,7 @@ pub(super) use support::{
     event, nonblank, validate_consumer,
 };
 
-pub fn execute(
-    db: &Connection,
-    root: &Path,
-    request: &Request,
-    at: &str,
-    issue_baseline: Option<Result<super::issue_watch::Baseline>>,
-) -> Result<Value> {
+pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
     if request.key.len() > 96 {
         return Err("Workspace request keys must be at most 96 bytes".into());
     }
@@ -104,9 +98,7 @@ pub fn execute(
         | Command::Interpret { .. }
         | Command::Work { .. }
         | Command::Reconcile { .. }
-        | Command::ConcludeGoal { .. } => {
-            super::conversation::execute(db, root, request, at, issue_baseline)
-        }
+        | Command::ConcludeGoal { .. } => super::conversation::execute(db, root, request, at),
         Command::Grant { .. } | Command::Revoke { .. } => authority::execute(db, root, request, at),
         Command::Propose { .. }
         | Command::Review { .. }
