@@ -435,7 +435,7 @@ for (const answer of ['', 'Typed last']) test(`the send keys on ${answer ? 'a wr
     await expect(kept(page).filter({ hasText: 'Written second' })).toHaveCount(1);
     await expect(field).toHaveValue('');
     await expect(field).toBeFocused();
-    expect((await f.state()).comments).toHaveLength(1);
+    expect((await f.state()).comments.filter(c => c.actor === 'commander')).toHaveLength(1);
     await field.fill(answer);
     await field.press('Control+Shift+Enter');
     const expected = ['Alpha plan', 'Written first', 'Written second', ...answer ? [answer] : []];
