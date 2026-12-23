@@ -1,4 +1,4 @@
-Two independent reviews blocked the initial long-session target (`2026-12-07-conversation-scaling-review.tar`), SHA-256 `8e24c97933edd5ce18ac28eab1f993001116a6907b36cd5986359ca679802400`.
+Two independent reviews blocked the initial [long-session](<../../../crates/ac-cli/src/conversations/Conversation Contract.md>) target (`2026-12-07-conversation-scaling-review.tar`), SHA-256 `8e24c97933edd5ce18ac28eab1f993001116a6907b36cd5986359ca679802400`.
 The original verdicts remain blocks; neither review established live performance or production readiness.
 
 | Finding | Disposition |

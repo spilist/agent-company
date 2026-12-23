@@ -83,7 +83,7 @@ Response delay and idle cost still count as costs to reduce.
 | Grok Bot acts as officer while main is closed | Wanted, not adopted. |
 
 Waking a closed main, or handing its duty to Grok Bot, needs a separate decision of the commander and a safe trial.
-The [end picture design](<design/End Picture.md>) and [schedule durability](<design/Schedule Durability.md>) hold the present choice that periodic devices do not wake main.
+The [end picture design](<design/End Picture.md>) holds the present choice that periodic devices do not wake main.
 
 A wake takes at most one task that completes an open goal, removes a bottleneck or continues interrupted work.
 When none is useful, performance or code quality work is allowed only inside an open goal.

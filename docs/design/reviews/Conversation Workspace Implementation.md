@@ -1,4 +1,4 @@
-Two independent contexts reviewed the executable [conversation workspace](<../Conversation Workspace Contract.md>) before installed pilot promotion.
+Two independent contexts reviewed the executable conversation workspace before installed pilot promotion.
 Fresh-Eye Satisfaction: parent-delegated.
 The parent received and read both judgments; source review does not establish installed operation or human acceptance.
 

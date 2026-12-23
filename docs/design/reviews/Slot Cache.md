@@ -1,4 +1,4 @@
-The [slot limit](<../Slots Less.md>) protects disk space between claims.
+The slot limit protects disk space between claims.
 On Linux, preparing the CLI, tests and daemon with ordinary profiles occupied 6,900 MiB by apparent size.
 The root `target/` accounted for 4,791 MiB.
 Even a separate preparation with debug information and incremental builds disabled reached 3,404 MiB before test execution.
