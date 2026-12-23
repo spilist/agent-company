@@ -210,7 +210,8 @@
   let resumed: Held | null = null;
   let detach = () => {}, visit = 0;
   function open(key: string) {
-    detach(); loaded = false; visit += 1;
+    // A syllable still composing stays with the draft that shows it.
+    finishInput(); detach(); loaded = false; visit += 1;
     body = ''; images = []; keeping = previousKeep = null; unkept = failed = draftProblem = '';
     let original: string | null = null;
     try {
