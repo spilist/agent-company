@@ -49,6 +49,7 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
     );
     assert!(!retry("r2", &first, &item), "same commit is capped");
     assert!(retry("r2", &second, &item), "new commit resets the cap");
+    assert!(!retry("r3", &second, &item), "a later report is capped too");
     let third = "3".repeat(40);
     assert!(
         !retry("r3", &third, &json!({"evidence":[]})),
@@ -73,7 +74,7 @@ fn a_stored_failed_gate_gets_one_retry_per_task_and_commit() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(spent, 1, "the capped second gate failure says so");
+    assert_eq!(spent, 2, "each capped report says so");
 }
 
 #[test]

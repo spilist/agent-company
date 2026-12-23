@@ -154,15 +154,22 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
     assert_eq!(scoped_receiver["pending"], waiting_count, "{}", scoped["home"]);
     assert_eq!(scoped_receiver["action"], observation["action"]);
 
-    let narrowed = success(
+    let [narrowed, own] = ["worker-b", "worker-c"].map(|session| success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "inbox", &w.endpoint])
-            .arg(w.credential("worker-b"))
-            .args(["worker-b", "0"])
+            .arg(w.credential(session))
+            .args([session, "0"])
             .output()
             .unwrap(),
-    );
+    ));
     assert!(narrowed["main_brief"]["main_receiver"].is_null());
+    let counts = |view: &Value| -> Vec<Value> {
+        let rows = view["main_brief"]["waiting_delivery"].as_array().unwrap();
+        rows.iter().map(|r| json!([r["session"], r["count"]])).collect()
+    };
+    assert_eq!(counts(&narrowed), counts(&view));
+    let own_waiting = own["main_brief"]["waiting_delivery"].as_array().unwrap();
+    assert!(own_waiting.iter().map(|row| &row["messages"]).eq(waiting.iter().map(|row| &row["messages"])));
     for row in narrowed["main_brief"]["waiting_delivery"].as_array().unwrap() {
         assert!(row["messages"].is_null(), "{row}");
     }
@@ -176,6 +183,11 @@ fn approximate_main_shows_pending_originals_reason_and_action_and_recovers_by_ma
         "ack-stale",
         "worker-c",
         json!({"operation":"acknowledge","thread":main_thread,"comment":"main-intent","digest":original}),
+    );
+    w.reject(
+        "ack-unknown",
+        "worker-c",
+        json!({"operation":"acknowledge","thread":main_thread,"comment":"main-intent","digest":"0".repeat(64)}),
     );
     let stale = w.show();
     let stale_views = main_pending(&stale);

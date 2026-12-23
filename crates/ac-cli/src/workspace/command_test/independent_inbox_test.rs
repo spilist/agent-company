@@ -58,6 +58,11 @@ fn a_reviewer_finds_the_report_to_judge_in_its_inbox_only_while_designation_and_
     assert_eq!(inbox_tasks(&w, "reviewer-1"), std::slice::from_ref(&id));
     let blocked = || w.show()["home"]["blocked"].clone();
     assert_eq!(blocked(), json!([]), "a judge who can act is not blocked");
+    let next = w.show()["next"].clone();
+    assert_eq!(
+        [&next["action"], &next["actor"], &next["task"]],
+        ["assess", "reviewer-1", &id]
+    );
     assert_eq!(
         inbox_tasks(&w, "reviewer-2"),
         none,

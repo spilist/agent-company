@@ -229,22 +229,16 @@ impl Pair {
         })
     }
 
-    pub(super) fn entry_fallback(
-        &self,
-        binding: &ac_agents::account::Binding,
-        listed: bool,
-        snapshot: Option<&Value>,
-    ) -> bool {
-        rotation_generated::go_fallback(listed, go_credit(binding, snapshot).positive)
-    }
-
     pub(super) fn entry_config(
         &self,
         binding: &ac_agents::account::Binding,
         listed: bool,
         snapshot: Option<&Value>,
     ) -> Value {
-        self.config(self.entry_fallback(binding, listed, snapshot))
+        self.config(rotation_generated::go_fallback(
+            listed,
+            go_credit(binding, snapshot).positive,
+        ))
     }
 
     pub(super) fn go_ref(&self) -> (&'static str, &str) {
@@ -271,10 +265,6 @@ impl Pair {
             json!(["opencode"])
         };
         json!({"model": self.free, "small_model": self.free, "enabled_providers": providers})
-    }
-
-    pub(super) fn go_config(&self) -> Value {
-        json!({"model": self.go, "small_model": self.go, "enabled_providers": ["opencode-go"]})
     }
 }
 
@@ -410,14 +400,7 @@ pub(super) fn entry_config(
 ) -> Option<Value> {
     let binding = binding?;
     let pair = pair?;
-    let go_fallback = record["go_fallback"] == true;
-    let fallback = pair.entry_fallback(binding, go_fallback, snapshot);
-    let go_first = rotation_generated::go_first(false, fallback);
-    Some(if go_first {
-        pair.go_config()
-    } else {
-        pair.entry_config(binding, go_fallback, snapshot)
-    })
+    Some(pair.entry_config(binding, record["go_fallback"] == true, snapshot))
 }
 
 pub(super) fn record_fallback(
@@ -456,15 +439,8 @@ pub(super) fn begin(
         )
         .map_err(|e| format!("This automatic OpenCode start has no valid model pair: {e}"))?;
         // The v2 interactive command has no --model; the configuration names it.
-        let go_first = rotation_generated::go_first(
-            record["free_exhausted"] == true,
-            record["go_fallback"] == true,
-        );
-        let argument = (record["account_binding"]["opencode_db"] != true).then_some(if go_first {
-            pair.go.as_str()
-        } else {
-            pair.free.as_str()
-        });
+        let argument =
+            (record["account_binding"]["opencode_db"] != true).then_some(pair.free.as_str());
         return Ok((worker.start(tree, &prompt, argument, profile), Some(pair)));
     }
     Ok((worker.start(tree, &prompt, model, profile), None))

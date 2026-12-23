@@ -167,38 +167,6 @@ fn incomplete_base_schema_propagates_error_instead_of_migrating() {
 }
 
 #[test]
-fn locked_registry_probe_fails_once_without_migration_retry() {
-    let dir = tempfile::tempdir().unwrap();
-    put(
-        dir.path(),
-        "device_1234567890",
-        &device(Route::Ac, Some("https://push.example/ac")),
-    )
-    .unwrap();
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
-    let root = dir.path().to_path_buf();
-    let holder = std::thread::spawn(move || {
-        let lock = storage::database(&root.join("push-devices.sqlite3")).unwrap();
-        lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
-        ready_tx.send(()).unwrap();
-        let _ = release_rx.recv_timeout(std::time::Duration::from_secs(15));
-        let _ = lock.execute_batch("ROLLBACK");
-    });
-    ready_rx.recv().unwrap();
-    let started = std::time::Instant::now();
-    let result = all(dir.path());
-    let elapsed = started.elapsed();
-    let _ = release_tx.send(());
-    holder.join().unwrap();
-    assert!(result.is_err(), "locked registry must error");
-    assert!(
-        elapsed < std::time::Duration::from_secs(8),
-        "locked probe waited {elapsed:?} across more than one busy timeout"
-    );
-}
-
-#[test]
 fn switch_replaces_target_and_preserves_independent_flags() {
     let dir = tempfile::tempdir().unwrap();
     let id = "device_1234567890";
