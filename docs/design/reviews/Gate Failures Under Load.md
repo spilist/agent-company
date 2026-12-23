@@ -91,7 +91,7 @@ With the repairs in place and the following defects injected into the product, e
 ## What stays open
 
 - A report recorded one pass after another waits for the earlier report's install when a generic provider installs inside the pass.
-  The [provider contract](<../../../crates/ac-cli/src/workspace/landing/Provider.md>) says merges for different reports run concurrently.
+  The [provider contract](<../../../crates/ac-cli/src/workspace/landing/Provider.md>) states this delay.
   The built-in adapter launches its install as a separate unit and is not affected.
 - The daily retro writes a comment and a conversation at its hour, so a before-and-after comparison of `comments` or `threads` that spans that moment differs.
 - The launcher waits three seconds of wall-clock time for leftover processes after a test exits.
@@ -113,6 +113,6 @@ The delays that reproduce the drafts and landing failures need no second gate, s
 ## Detection gap
 
 Nothing ran a test beside a delayed or busy sibling, so a dependence on the two-second clocks or on another thread's child processes surfaced only as a failed gate on an unrelated change.
-[Development](<../../Development.md#setup>) now says that such a failure shows a defect in the test, its fixture or the product and is recorded before the gate runs again.
+[Development](<../../Development.md#when-a-check-fails>) now says that such a failure shows a defect in the test, its fixture or the product and is recorded before the gate runs again.
 
 The later [duty timing origin](<Duty Timing Origin.md>) review records the remaining receipt timing mismatch.
