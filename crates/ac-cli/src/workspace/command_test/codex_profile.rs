@@ -125,8 +125,13 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     let account = found["account"].as_str().unwrap();
     let own = "codex:1a40d318853e04e906f7";
     assert_ne!(account, own);
-    vault(&root, &format!("export GATE_KEY='{KEY}' # note\n"));
-    assert_eq!(told(&root, profile).0["account"], account);
+    for line in [
+        format!("GATE_KEY={KEY} # note\n"),
+        format!("export GATE_KEY='{KEY}'\n"),
+    ] {
+        vault(&root, &line);
+        assert_eq!(told(&root, profile).0["account"], account, "{line}");
+    }
     assert_eq!(told(&root, Some("-")).0["account"], own);
     assert_eq!(unlisted["profile"], "recognized");
     assert_eq!(unlisted["configured"], false);
