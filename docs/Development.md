@@ -175,6 +175,7 @@ A design states:
 
 Use the critique skill in `.agents/skills/critique` before a consequential design, specification or shipment.
 Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR; a worker keeps them as review records on its task, which the report card reads for the reported commit.
+
 Approval of an earlier revision does not cover changed content, so recheck the candidate just before merging.
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
