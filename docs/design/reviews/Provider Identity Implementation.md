@@ -1,4 +1,4 @@
-Two independent contexts reviewed the provider registration implementation before installation.
+Two independent contexts reviewed the [provider registration](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#provider-identity>) implementation before installation.
 Fresh-Eye Satisfaction: parent-delegated.
 
 The intent context `/root/provider_impl_intent` and state context `/root/provider_impl_state` blocked `aef8c646a15cc53218a45eb389740367af649d45`.

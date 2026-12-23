@@ -14,6 +14,7 @@ Differential tests compare generated execution with the Lean reference; boundary
 The optional metadata profile knows no ADR fields; the ADR profile composes common mapping requirements with decision requirements.
 The files profile describes selected files by name and byte size, and refuses archive names and sizes above the declared limit.
 With `--lengths`, it also counts repository source lines and refuses growth against the merge-base record using the generated admission rule; vendored files under `vendor/` are counted but not length-enforced.
+The owner of each file over 500 lines splits it along its existing concern the next time that file is meaningfully changed.
 The same run reads every comment line in Rust (`rust`, and `rust-doc` for documentation comments and attributes carrying `doc = "..."` or `reason = "..."`) and in TypeScript (`.ts`) and Svelte (`.svelte`) files under `web/src/` (`web`).
 The [Rust lexer](comments.rs#rust_lines) is `ra_ap_rustc_lexer` from the compiler; the [web tokenizers](comments/node.rs#web_lines) are the existing web TypeScript compiler, Svelte compiler and CSS Syntax tokenizer. Hand-written language scanners and other languages are outside this check.
 Without a readable repository-relative path prefix, a path not under `web/` is read as if it were under `web/`.
@@ -29,7 +30,8 @@ The base is `--base REV` or the one the [source check](sources.rs#base) uses: th
 Without a base every comment line counts as new, so a checkout whose history cannot be read is refused while it holds any.
 The run prints the totals by kind, the number of files still holding comments and how to list them, and for each compared file how its count changed, so a reviewer can tick removed comments against the commit that says where their knowledge went.
 With `--lengths` and `--comments` (with `--base REV` or the default base), the run also prints every remaining file and kind as `path<TAB>kind<TAB>count`, including files unchanged since the base, so the remaining scope is measured rather than hidden by the new-comment comparison; in the path, a backslash, tab, newline and carriage return are written as `\\`, `\t`, `\n` and `\r`.
-The [comment inventory](<../../../../docs/design/qualification/Comment Inventory.md>) records how to read that list and the next owned area to reduce.
+Do not copy hand-written totals here because the check owns the current count.
+The reduction commit that removes an area names where each removed comment's knowledge moved, and leaves the total lower than the parent commit.
 The tokenizers decide what is a comment: strings, regular expressions, templates and other literals are not comments, Svelte markup and script comments come from its compiler's parse, and CSS comments in a Svelte style come from the CSS Syntax tokenizer.
 Only Rust files and `web/src/` TypeScript and Svelte files are read; other languages, configuration files and extensions, including HTML, CSS and JSX TypeScript/JavaScript (`.tsx`, `.jsx`), are unread.
 Prose moved into a string constant, a test name or another attribute argument, such as `note = "..."` of `deprecated` or the text of `must_use`, is not a comment and is left to review.

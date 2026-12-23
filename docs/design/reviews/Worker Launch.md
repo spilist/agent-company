@@ -3,15 +3,16 @@ Review of branch `worker-launch-fixes` at `db574dc` against `origin/main`, writt
 Verdict: merge after named fixes.
 Fixes 1 and 2 decide whether the authority part may merge at all; without them, merge only the launch behaviour and leave the commander key in place.
 
-One independent reviewer read the diff, the [worker sessions design](<../Worker Sessions.md>), the [workspace authority design](<../Workspace Authority.md>), the worker contract and the two Lean files, then ran probes as extra process tests in a claimed slot: a throwaway store, a server on a free port, its own runtime folder and the stand-in overlord.
+One independent reviewer read the diff, the designs it followed, the worker contract and the two Lean files, then ran probes as extra process tests in a claimed slot: a throwaway store, a server on a free port, its own runtime folder and the stand-in overlord.
 The probes were removed afterwards and are not on the branch.
 
 ## Findings
 
 Ordered by consequence.
 
-1. The new principal passes `assign`, which the accepted design refuses to administration.
-   The design says administration "passes exactly register, grant, revoke, commission, revoke commission and bind" and that "context, assign, revise, cancel and hold need `manage` and are likewise refused".
+1. The new principal passes `assign`, which an earlier proposal that was not built refuses to administration.
+   That proposal says administration "passes exactly register, grant, revoke, commission, revoke commission and bind" and that "context, assign, revise, cancel and hold need `manage` and are likewise refused".
+   The [workspace contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) passes only register, grant and revoke.
    The branch lets `controller` assign any conversation to any session or to nobody.
    Observed with `controller.key`: the task's conversation was taken from the session that held it, then unrouted, and a conversation whose target is `main` was assigned to a session the same key had just registered; each returned 0.
    It does so by overwriting the `manage` fact in handwritten code (`operations.rs`, `manage: generated::assignment_authority(...)`), so the Lean table, `RULES` and `COMMAND_DESCRIPTIONS` still print `assign | manage` while an actor with no `manage` grant passes.
@@ -23,8 +24,8 @@ Ordered by consequence.
    Commission, comment, open, discuss, revise, cancel, hold and take were refused, as claimed, but three mutants that remove those limits pass every test (M1 to M3 below), and two Lean mutants build: commission moved to the administrator's row, and `assignmentAuthority` returning `administrator || manage` for every action.
    No theorem mentions `assignmentAuthority` or `nameAvailable`.
 3. The name `controller` is already the server's own.
-   The duty rule posts into main's conversation with actor `controller` (`duty/mod.rs:203`), and the design reserves `administration` for the key holder as a separate name.
-   A grant now reads "issued by controller" whether the server or any holder of the file made it, and the design's "names the registered session that is acting" is absent, so the record still does not say who started the worker.
+   The duty rule posts into main's conversation with actor `controller` (`duty/mod.rs:203`), and that proposal reserves `administration` for the key holder as a separate name.
+   A grant now reads "issued by controller" whether the server or any holder of the file made it, and the proposal's "names the registered session that is acting" is absent, so the record still does not say who started the worker.
 4. The key separates names, not holders.
    `controller.key` is created by the server beside `commander.key`, both mode 600 in a 700 store, owned by the user every agent runs as.
    The worker's prompt names `STORE/credentials/NAME.key`, so the store path is known to it; neither key is in the prompt or the kept environment, and both are one folder above the worker's own credential.
@@ -82,9 +83,9 @@ About 45 of the added lines can go.
 
 ## Fixes before merge
 
-1. Decide assign with the commander or main: remove it from the principal and have the starter assign under its own name, or amend the authority design and bound it to the task conversation of a worker this principal registered.
+1. Decide assign with the commander or main: remove it from the principal and have the starter assign under its own name, or amend the authority rule and bound it to the task conversation of a worker this principal registered.
 2. State in Lean what an administrator without capabilities passes, and add process refusals for commission, comment, open, revise, cancel and hold, so that M1 to M3 and both Lean mutants fail.
-3. Use the design's reserved name, or record why `controller` is shared with the server's own posts, and carry the acting session in the request.
+3. Use the proposal's reserved name, or record why `controller` is shared with the server's own posts, and carry the acting session in the request.
 4. Refuse or announce a start on a task that another session has taken.
 5. Treat a refused connection as nothing created, and retry an uncertain create with the recorded request; say in the contract what a person does otherwise.
 6. Pin the uncertain case and the credential order with assertions that kill M11 and M13.
@@ -108,8 +109,8 @@ By finding:
 2. The principal is bounded in proof and in test.
    `administration_passes_exactly_register_grant_and_revoke` in `Workspace.lean` states what an administrator that is no commander, session, participant, capability holder or party to a commission passes.
    One process test has the key refused comment, discuss, hold, take, assign, revise, cancel and open, then has the same eight requests accepted from the commander or the assigned session, so a refusal is not a malformed request.
-   Commission stays the commander's, which is narrower than the design's six; its refusal is proved and not pinned by a process test.
-   Grant and revoke are not bounded by scope or issuer, as the accepted design leaves them; whether the reviewer's probes of a company-scope grant and of revoking a commander's grant should be refused was asked on the task's conversation and is not decided here.
+   Commission stays the commander's, which is narrower than the proposal's six; its refusal is proved and not pinned by a process test.
+   Grant and revoke are not bounded by scope or issuer, as that proposal leaves them; whether the reviewer's probes of a company-scope grant and of revoking a commander's grant should be refused was asked on the task's conversation and is not decided here.
 3. The key's actor is `administration`, in `administration.key`; `controller` stays the server's own name, and the three reserved names are one Lean rule, `reserved`, used by registration and by credentials.
    A request made with the key may carry `acting`, which only that key may send and which must name a registered session; the receipt and the grant record it, and `pass` sends the session named by KEY.
 4. The limit that the key separates names and not holders is unchanged and is in the contract.

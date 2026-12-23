@@ -3,7 +3,7 @@ Independent review of the [duty run design](<../Duty Run.md>) at its design boun
 ## Duty run
 
 One fresh read-only reviewer examined commit `9ca5303` and blocked.
-A second reviewer was not used: the other fresh context at this boundary reviewed the [original statements design](<../Original Statements.md>) written in the same change.
+A second reviewer was not used: the other fresh context at this boundary reviewed another design written in the same change.
 Fresh-Eye Satisfaction: parent-delegated.
 
 The reviewer verified the legacy counts, red main's once-per-revision posting, the job unit shape and the single-flight review against the legacy runtime.
