@@ -353,7 +353,7 @@ test('finished tasks retain their result when their conversation has no assigned
       await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
     }
     await f.zoom(page, cases[0].phase);
-    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
+    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
     await page.getByRole('button', { name: '✓ Done · accepted', exact: true }).click(); await page.getByText(/^Work · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
   } finally { await f.closeRouted(page); }
@@ -450,7 +450,7 @@ test('An open conversation opens the pane of its receiver inside the board, asks
     const address = `${f.origin}/agent-company/other/${thread}`;
     await expect(page).toHaveURL(address);
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toHaveCount(0);
-    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { other: { host: 'other', pane: '%3' }, [thread]: { host: 'fix/ture', pane: '%1 2' } } } }); });
+    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { other: { host: 'other', pane: '%3' }, [thread]: { host: 'fix/ture', pane: '%1 2' } } } }); });
     const from = encodeURIComponent(page.url());
     const link = pane.getByRole('link', { name: 'Open the terminal' });
     // The address stays a real link to Overlord's own page, for a new tab or when the frame cannot open.
@@ -516,9 +516,8 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
     await expect(page.locator('[data-notice="workspace-disconnected"]')).toHaveCount(0);
     await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
     const narrow = reads.filter(read => read.refresh);
-    expect(narrow.length).toBeGreaterThan(0);
     const biggest = Math.max(...narrow.map(read => read.bytes));
-    expect(biggest).toBeLessThan(250_000);
+    expect(biggest).toBeGreaterThan(0); expect(biggest).toBeLessThan(250_000);
     expect(fullBody.length).toBeGreaterThan(biggest * 20);
     // Also open the grown conversation and let another change arrive while it is open.
     await page.locator('[data-thread] .note-content').first().click();
@@ -535,9 +534,14 @@ test('a board change at 1MB/s updates the screen without a reconnect banner or a
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('A change inside the open conversation', { timeout: 20000 });
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     await expect(page.locator('[data-recent]').first()).toBeVisible();
-    expect(reads.length).toBeGreaterThan(0);
-    expect(reads.filter(read => !read.refresh)).toEqual([]);
+    expect(new Set(reads.map(read => read.refresh))).toEqual(new Set([true]));
     expect(Math.max(...reads.map(read => read.bytes))).toBeLessThan(300_000);
+    // One changed conversation is sent alone: what the page already holds does not come again.
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click(); await expect.poll(() => reads.at(-1)?.status, { timeout: 20000 }).toBe(304);
+    reads.length = 0;
+    await f.apply('commander', { operation: 'comment', thread, body: 'One more change after the first read' });
+    await expect(page.locator('[data-recent]').first()).toContainText('One more change after the first read', { timeout: 20000 });
+    expect(Math.max(...reads.map(read => read.bytes))).toBeLessThan(20_000);
   } finally {
     await page.unrouteAll({ behavior: 'wait' }).catch(() => undefined);
     await f.close();

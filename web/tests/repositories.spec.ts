@@ -994,7 +994,7 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       const proposal = await f.apply('fixture-codex', { operation: 'propose', thread: work, basis: (await f.thread(work)).basis, title: 'Architecture', markdown: 'How it fits together.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
       await f.apply('fixture-codex', { operation: 'publish', thread: work, proposal: proposal.key, digest: proposal.result.digest });
       const document = await f.apply('commander', { operation: 'discuss', target: { kind: 'document', id: 'architecture-rule', reference, version: 'fixture-v1', anchor: null }, body: 'One shared rule.', session: 'fixture-codex' });
-      await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
+      await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
       await f.connect(page);
       const target = `https://overlord.test/f/fixture?file=${encodeURIComponent(path)}&line=12&from=`;
       await page.goto(`${f.origin}/agent-company/ac/mission:${mission}/${work}`);

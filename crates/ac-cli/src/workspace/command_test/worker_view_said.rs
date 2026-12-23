@@ -96,3 +96,24 @@ fn the_latest_reply_is_an_ordinary_one_behind_a_relay_and_its_answer() {
         assert!(shown.contains(&id), "{id} in {shown:?}");
     }
 }
+
+#[test]
+fn a_change_is_sent_only_to_the_reader_of_the_answer_it_starts_from() {
+    let w = Workspace::new();
+    w.open();
+    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
+    let read = |actor: &str, base: &str| -> (String, Value) {
+        let headers = [("ac-view", "board"), ("ac-refresh", "1"), ("ac-base", base)];
+        let mut response = with_headers(&w, actor, "state", &headers);
+        let name = response.headers()["ac-base"].to_str().unwrap().to_owned();
+        (name, response.body_mut().read_json().unwrap())
+    };
+    let (base, whole) = read("commander", "none");
+    assert_eq!(whole["screen"], true);
+    let body = json!({"operation":"comment","thread":thread,"body":"One more"});
+    w.apply("one-more", "commander", body);
+    assert_eq!(read("worker-a", &base).1["screen"], true);
+    let (next, changed) = read("commander", &base);
+    assert!(changed["change"]["o"]["comments"].is_object(), "{changed}");
+    assert_ne!(next, base);
+}

@@ -34,6 +34,7 @@ pub(in crate::workspace::server) async fn respond(
 ) -> Result<Response, Failure> {
     let tag = [
         ("etag", ready.tag.clone()),
+        ("ac-base", ready.body.clone()),
         ("vary", super::super::state::VARY.into()),
     ];
     if known.is_some_and(|known| known.contains(&ready.tag)) {
