@@ -433,6 +433,11 @@ test('Recent shows its rows before the rest of the board and they stay as they a
     await expect(phone.getByText('Nothing matches.')).toHaveCount(0);
     await phone.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('');
     await expect.poll(() => whole.bases.at(-1) ?? '').toMatch(/^\w{64}$/);
+    await phone.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await expect(rows(phone)).toHaveCount(0);
+    await phone.getByRole('button', { name: 'Recent', exact: true }).tap();
+    await expect(rows(phone).locator('[data-recent]')).toHaveCount(2);
+    await phone.waitForTimeout(500);
     expect(whole.bases).toHaveLength(1);
     const rest = phone.waitForResponse(response => response.url().endsWith('/api/state') && response.request().headers()['ac-base'] === whole.bases[0] && response.status() === 200);
     whole.release();
