@@ -85,11 +85,11 @@
   @media (max-height: 740px) and (max-width: 899px) {
     .composer.keyboard-open .words { flex-direction: row; }
     .composer.keyboard-open .words > :global(.text) { flex: 1; }
-    .composer.keyboard-open .words > :global(.thumbs) { flex: none; width: calc(var(--width-thumb) + var(--space-thumb)); }
+    .composer.keyboard-open .words > :global(.thumbs) { flex: 0 0 calc(var(--width-thumb) + var(--space-thumb)); }
   }
   @media (max-height: 500px) and (min-width: 651px) and (max-width: 899px) {
     .composer.keyboard-open .dock { flex-direction: row; align-items: end; min-height: var(--tap); }
-    .composer.keyboard-open .words { flex: 1; min-width: 62%; }
+    .composer.keyboard-open .words { flex: 1 0 62%; min-width: 0; }
     .composer.keyboard-open .row { min-width: 0; }
     :global(:is(.board-stack, .pane)) > .composer.keyboard-open .row > :global(button.labeled:not(.send)) { white-space: normal; }
   }
