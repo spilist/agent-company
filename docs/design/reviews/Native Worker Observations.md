@@ -314,7 +314,7 @@ On Linux an idle standalone OpenCode session can also receive ac messages throug
 Run `cargo xtask worker-observers` for the native tests and the daemon-to-seat checks.
 They exercise independent Go balances, Muse failure after success, profile replacement and recovery.
 The provider commands and worker processes there are fixtures.
-The earlier [worker discovery trials](<Worker Discovery.md>) covered real Codex, Claude and Muse pickup on the preceding implementation.
+The earlier worker discovery trials covered real Codex, Claude and Muse pickup on the preceding implementation.
 
 ## Guarded input regression
 

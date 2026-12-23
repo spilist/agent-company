@@ -43,6 +43,7 @@ The only exception is a started worker's own new key, which [peer starts](#let-t
 
 A worker's CLI runs as you, without permission prompts or a sandbox.
 Use an account whose files and logins a mistaken agent may reach.
+On a Mac use a machine with no other users' accounts: Overlord cannot refuse them there (`vendor/overlord/SECURITY.md`, "Limits of the peer check and login allowlist"), and whoever reaches its port can type into your agents.
 
 Install what is missing and leave existing tools alone:
 
@@ -72,6 +73,7 @@ Keep the clone as well.
 ### Overlord
 
 Overlord finds and types into the coding CLIs in tmux.
+It sees only the default tmux server.
 It runs once per machine and listens on `127.0.0.1:7378`.
 
 Before installing, look for an existing `~/.local/bin/overlord`, service, drop-in or `7377` mapping in `tailscale serve status`.
@@ -147,6 +149,7 @@ Anyone may read the answers with `ac slot trust status`.
 
 For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once in the repository and does the following by hand.
 Choose a theme, continue past the security notes, trust the folder and accept Bypass Permissions, then type `/exit`.
+Overlord accepts Claude Code's session file only when it starts within ten seconds of the process, so a session that waited at these dialogs never gets an id, and waiting longer does not help.
 
 ### Check what a worker will find
 
@@ -178,7 +181,7 @@ Keep account choices local and preserve explicit exclusions.
 
 ## First machine
 
-This route is a draft until someone other than its author has followed it; it follows the [onboarding walk](<design/qualification/Onboarding Walk.md>).
+This route is a draft until someone other than its author has followed it.
 Everything here runs on one Linux machine over loopback.
 
 Export these in every terminal you use below:

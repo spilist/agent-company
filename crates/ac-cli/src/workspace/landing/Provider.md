@@ -11,9 +11,13 @@ Landing never accepts the work: acceptance remains the consumer's decision.
 
 ## Order and lanes of the ac queue
 
-The [Lean rules](../../journal/spec/Landing.lean) own these choices and the [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) explains them.
+The [Lean rules](../../journal/spec/Landing.lean) own these choices.
 
-- Up to two integrations are published at once, each on the current base. One merges at a time, and a merge or installation in flight pauses the other, which is then integrated, checked and reviewed again on the new main. `AC_LANDING_LANES=1` allows one.
+- Up to two integrations are published at once, each on the current base. One merges at a time, and a merge or installation in flight pauses the other, which is then integrated, checked and reviewed again on the new main. `AC_LANDING_LANES=1` allows one. If main's verdicts regularly take longer than Verify, return to `AC_LANDING_LANES=1`. In a simulation fed with measured failure times, a third lane added few merges for much more CI and review. Building the second integration on the first was rejected because more than half of the first ones failed, which discards the second.
+- Known defect: when a withdrawn report's commit is reported again on the same base, both PRs share one head. Verification reads only the newest run of that head, so the new report can wait until main moves.
+- Closing a PR before GitHub lists its run frees the lane at once, so that run can start unowned. It can never merge.
+- A creation file's age is its modification time. A time in the future holds the lane until half an hour after the clock passes it.
+- A screen comparison runs inside the supervisor pass, so a slow build delays both lanes.
 - A ready report goes first, then one recheck for an explicit installation choice whose review and base are current, then the rest in journal order. A claim moves a report behind the current waiters.
 - For 90 seconds after an installation request to main, fresh starts wait, so that main can decide before another merge invalidates the integration.
 
@@ -21,8 +25,8 @@ The [Lean rules](../../journal/spec/Landing.lean) own these choices and the [que
 
 - A run, merge, installation, uncertain publication, incomplete external review or explicit `unknown` verdict keeps its lane.
 - A report that waits for an installation choice, for repair, or for main's decision on a complete and stable external review frees it. A new pass or blocker makes the queue read that discussion once more, and counts only if it names what was read.
-- When main records a blocker or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane. It keeps the lane while GitHub refuses, has not listed the run, or has not shown a rerun the queue requested. The hold log names which.
-- A withdrawn report whose PR was requested keeps its lane until that PR is listed and its run stopped. A PR that is still not listed after half an hour frees the lane, and its `landing-github-pr-create-*` file stays for inspection.
+- When main records a blocker or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane. GitHub may still be stopping that run, so more than two can run for a short time. It keeps the lane while GitHub refuses, has not listed the run, or has not shown a rerun the queue requested. The hold log names which.
+- A withdrawn report whose PR was requested keeps its lane until that PR is listed and its run stopped. A PR that is still not listed after half an hour frees the lane, and its `landing-github-pr-create-*` file stays for inspection. If that PR appears later, its run is unowned but can never merge. The half-hour limit is only for a PR never confirmed; a confirmed PR that leaves the listing keeps the lane for reconciliation. A listed PR that has had no Verify run half an hour after its creation is treated as having none, which frees the lane.
 - A publication recorded without its integration identity needs reconciliation before the queue publishes again.
 - A superseded PR that was merged keeps the lane for reconciliation.
 
@@ -35,7 +39,9 @@ The [Lean rules](../../journal/spec/Landing.lean) own these choices and the [que
 ### Reruns and limits
 
 - A failed or cancelled integration run gets [one rerun](rerun.rs) of its failed jobs. A rerun unseen after half an hour is spent, and only then is repair requested.
+- After that rerun the `docs` job may come from an earlier attempt of the same run, while `verify` must come from the current one, so the older `docs` result is not stale evidence.
 - Each Cargo or npm step of a screen comparison has fifteen minutes and each browser run five.
+- The screen check stops a PR with more than 3,000 changed files, or with a page of 100 file names whose output exceeds 65,536 bytes, however green CI is.
 - The [silence sample](absence.rs) lives in `.git/ac-review-wait-*`. A failed read, any entry, a pending Verify run, another revision, a reboot or a lost sample starts the interval again.
 
 ### Closing a superseded integration
@@ -141,6 +147,7 @@ Set it in `AC_LANDING_PROVIDER`. `AC_LANDING_PROVIDER_SECONDS` limits each call 
 
 Reports progress independently, and only one installation runs at a time.
 A provider that installs inside the call delays the reports after it.
+For every provider except the ac queue, a step error in one report skips the reports after it in that pass.
 
 ### What an observation says
 
