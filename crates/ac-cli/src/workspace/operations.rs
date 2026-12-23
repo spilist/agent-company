@@ -135,8 +135,7 @@ pub fn execute(
         Command::Propose { .. }
         | Command::Review { .. }
         | Command::Dispose { .. }
-        | Command::Publish { .. }
-        | Command::Dismiss { .. } => wiki::execute(db, request, at),
+        | Command::Publish { .. } => wiki::execute(db, request, at),
         Command::Register {
             session,
             engine,
