@@ -730,7 +730,7 @@ The journal model governs task transitions; the publication model and its limits
 They reject duplicate review contexts, insufficient perspectives, unexplained exceptions, unresolved findings and reuse across changed coverage or context.
 [Browser observations](../../../../web/tests/workspace.spec.ts) exercise original text, drafts, independent evidence, authenticated adoption, mobile layout and visible invalidation after new input.
 Synthetic fixtures do not establish a production human decision or autonomous terminal wake.
-The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps live delivery, main handoff, remote lifecycle and legacy cutover distinct from this repair.
+The [operating coverage map](<../../../../docs/Operating Coverage.md>) lists the limits of live delivery, main handoff and remote work, and what is still missing.
 
 ## Host output
 

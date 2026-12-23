@@ -54,7 +54,7 @@ The assessment cites the independent implementation judgments, exact core CI rev
 It does not establish human acceptance, automatic wake or source-code activity having started under the new grant.
 Its immutable knowledge proposal binds the four-message prefix and accepted task/report basis.
 Two new independent contexts reviewed that exact conclusion before adoption, as recorded below.
-The [operating coverage map](<../Operating Coverage.md>) continues to track automatic wake, main handoff, remote lifecycle and old-trigger retirement separately.
+The [operating coverage map](<../Operating Coverage.md>) lists who owns automatic wake, main handoff and remote work, and the rule for retiring an old trigger.
 
 ## Actual-store migration and restoration
 
