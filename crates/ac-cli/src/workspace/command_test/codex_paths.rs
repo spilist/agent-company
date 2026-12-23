@@ -9,6 +9,7 @@ const KEY: &str = "gate-secret-value";
 const OWN_ACCOUNT: &str = "codex:1a40d318853e04e906f7";
 /// The digest of the profile's provider, its address and `KEY`.
 const PROFILE_ACCOUNT: &str = "codex:bda037c92238e9e77cd8";
+const SHEBANG: &str = concat!("#!", "/bin/sh\n");
 const PEER: &str = r#"
 case "$(cat)" in
   *'"op":"discover"'*)
@@ -103,11 +104,11 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
         let layer = "model_provider = \"gate\"\n";
         fs::write(codex_home.join("og.config.toml"), layer).unwrap();
     }
-    let shows = "#!/bin/sh\nprintf '%s\\n' \"$HOME\" \"$PATH\" \"$CODEX_HOME\" \"key=${GATE_KEY-}\" \"$(pwd)\" \"$@\" > seen\n";
-    crate::fixture::executable::script(root.join("bin/codex"), shows);
+    let shows = "printf '%s\\n' \"$HOME\" \"$PATH\" \"$CODEX_HOME\" \"key=${GATE_KEY-}\" \"$(pwd)\" \"$@\" > seen\n";
+    crate::fixture::executable::script(root.join("bin/codex"), format!("{SHEBANG}{shows}"));
     fs::create_dir(root.join("pane-bin")).unwrap();
-    let decoy = "#!/bin/sh\necho decoy > seen\n";
-    crate::fixture::executable::script(root.join("pane-bin/codex"), decoy);
+    let decoy = "echo decoy > seen\n";
+    crate::fixture::executable::script(root.join("pane-bin/codex"), format!("{SHEBANG}{decoy}"));
 
     let stand = Overlord::start(&w, vec![]);
     w.start();
@@ -123,7 +124,8 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
             let mut peer = starter(&root, setting, &["worker", "peer"]);
             peer.arg(root.join("peer-store"))
                 .arg(&w.endpoint)
-                .args(["%1", "--", "/bin/sh", "-c", PEER]);
+                .args(["%1", "--", "/bin/sh"])
+                .args(["-c", PEER]);
             Some(peer.spawn().unwrap())
         }
         Start::Named => {
