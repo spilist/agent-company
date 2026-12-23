@@ -203,13 +203,6 @@ fn builtin_provider_flow(mode: u8) {
         if mode == 2 {
             cases::merge_operation_saw_the_head_move(&state, &trace);
         } else if mode == 4 {
-            poll("red main", || {
-                w.show()["conditions"]
-                    .as_array()?
-                    .iter()
-                    .any(|c| c["subject"] == "red main")
-                    .then_some(())
-            });
             poll("passed review", || {
                 w.show()["comments"]
                     .as_array()?

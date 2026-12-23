@@ -23,13 +23,11 @@ pub(super) fn read(
     acknowledgements(tx, comments)?;
     let owed_replies = owed_replies(tx, session)?;
     let message_outcomes = workspace::promises::outcomes(tx, threads)?;
-    let message_partitions = workspace::partition::project(tx, threads)?;
     Ok(History {
         work_sources: workspace::work_sources::project(tx, interpretations)?,
         owed_replies,
         promises,
         message_outcomes,
-        message_partitions,
         terminal: None,
     })
 }
@@ -53,7 +51,6 @@ pub(super) fn preview(
         owed_replies,
         promises,
         message_outcomes: workspace::promises::outcomes(tx, threads)?,
-        message_partitions: workspace::partition::project(tx, threads)?,
         terminal: None,
     })
 }

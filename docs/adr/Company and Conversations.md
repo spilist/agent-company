@@ -48,9 +48,11 @@ Use claim generations to reject completion from a previous owner after reassignm
 
 All members use interactive CLI sessions on their hosts by default; eligible idle sessions must receive input and start a new turn without operator input.
 Busy, question, draft and unavailable states remain pending unless a qualified provider policy safely handles them, preserving that provider’s turn semantics.
+
 The shared runtime must support Muse Code, OpenCode, Codex, Claude Code and future providers through provider-specific adapters; an authorized actor can also select noninteractive execution.
 The [runtime migration draft](<../design/Interactive Runtime Migration.md>) distinguishes the target architecture from qualified provider and transport combinations.
 Use existing local or SSH terminal control and provider integration where suitable, preserving the assigned session and its terminal.
+
 CLI is the initial ac interface; MCP is optional and does not own the wake lifecycle.
 Ac owns comment delivery, scheduled work, watch events, and their installation and recovery, reusing host facilities for execution.
 
@@ -76,7 +78,9 @@ A session need not manufacture a code change.
 ## Consequences
 
 Exercise main replacement, stale responses, new comments during resolution, and resumption after owner exit.
+
 For both engines, observe an event reaching the same live CLI session and starting a turn, including local and remote delivery.
 Distinguish persisted input, terminal submission, provider reception, and completed work; sending keys alone proves none of the later states.
+
 Preserve proposals whose base revision has changed and expose the conflict.
 Revisit routing when measured context recovery, conflict frequency, or operator response latency makes it ineffective.

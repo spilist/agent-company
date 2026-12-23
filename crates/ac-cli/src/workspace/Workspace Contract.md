@@ -549,7 +549,6 @@ Stop the controller before replacing the store. Preserve the WAL with its databa
 It includes existing journal tasks even if no workspace route was recorded.
 The snapshot is read for the credential's identity, and the page renders what it says without deciding it again; [Board.lean](<../journal/spec/Board.lean>) holds the rules.
 `inbox` narrows the journal it returns to the session's conversations, but every reading below is taken from the whole journal first, so `show` and `inbox` agree for the same identity.
-`partition` records an agent's proposed disposition of an exact commander message text, fenced by its current source digest and latest prior partition ID. Ordered UTF-8 byte spans must cover that text without gaps or overlap; each names an existing work item, response, promise, reasoned refusal, or an explicit unknown. Images make text-only partitioning unavailable, so their coverage stays unknown. The append-only `message_partitions` projection preserves earlier claims and marks a claim current only while both its source version and latest position still match. No current claim means coverage is unknown. Destination text or work definition revisions are hashed at creation and a later edit makes the partition historical; routine work or promise lifecycle changes do not. Storage is limited to 4096 records, each at most 128 spans and 16384 encoded span bytes; once full, new partitions are refused. A complete partition is an interpretation, not proof that its destinations are semantically correct.
 
 `work_sources` projects each visible conversation-first `work` interpretation's (in a task read, only that task's own) source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
 A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
@@ -708,7 +707,6 @@ Schema 12 reduces a delivery attempt to when it was sent and seen, as the [deliv
 Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.
-Schema 20 adds the `workspace_partitions` table.
 Schema 21 adds the `workspace_terminal_openings` table.
 Schema 22 adds promise outcome columns to `workspace_promises`: `outcome_kind`, `outcome_reference`, and `outcome_phase` bind a promise to one existing record (`task`, `comment`, or `commit`), and `notified_at` records the single overdue notification; a rebind keeps the original notification. When a bound outcome is observed exactly matching, the next write closes that promise with the matching record id as evidence and a resolution comment; the write that binds or rebinds a promise does not close it. Schema 22 also adds the `workspace_retros` table and the default retro schedule of 09:00(KST) every 24 hours, and changes no stored row.
 Schema 28 adds the `workspace_issue_watches` table for linked issue comment baselines, stops and polling attempts and changes no stored row.
@@ -730,7 +728,7 @@ The journal model governs task transitions; the publication model and its limits
 They reject duplicate review contexts, insufficient perspectives, unexplained exceptions, unresolved findings and reuse across changed coverage or context.
 [Browser observations](../../../../web/tests/workspace.spec.ts) exercise original text, drafts, independent evidence, authenticated adoption, mobile layout and visible invalidation after new input.
 Synthetic fixtures do not establish a production human decision or autonomous terminal wake.
-The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps live delivery, main handoff, remote lifecycle and legacy cutover distinct from this repair.
+The [operating coverage map](<../../../../docs/Operating Coverage.md>) lists the limits of live delivery, main handoff and remote work, and what is still missing.
 
 ## Host output
 
@@ -825,7 +823,7 @@ Without an eligible owner the occurrence waits on the board by default.
 A check with `"notify_main_if_unowned": true` instead sends that comment to main's conversation if its current reading is at attention or unknown.
 Each report considers open, untold occurrences, and a told MCP occurrence that began with a missing listener may receive one additional diagnostic for each distinct fixed MCP fault. A stable follow-up key and the persisted comment prevent repeating that follow-up across restarts.
 Main's conversation is the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's comment moves it.
-The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches outage posts because their author is an automated source.
+The snapshot names it as `main_conversation`, and a [hold](<../../../../docs/design/Delivery Class.md>) there batches outage posts because their author is an automated source.
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
 Its request key is `duty-occurrence-`, the occurrence's number, a hyphen and the author's name, so a retry, a restarted reporter and a restarted controller replay one stored request and never post twice.
 Request keys that begin with `duty-` are reserved: the controller refuses one unless it is the actor's own post key, and Lean proves that an actor may use its own, cannot use another author's, the controller's included, and is not restricted outside the prefix.

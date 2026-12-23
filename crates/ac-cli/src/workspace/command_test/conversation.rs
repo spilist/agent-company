@@ -23,8 +23,6 @@ mod kept_view;
 mod mcp;
 #[path = "one_question.rs"]
 mod one_question;
-#[path = "partition_tests.rs"]
-mod partition_tests;
 #[path = "premortem.rs"]
 mod premortem;
 #[path = "promise_tests.rs"]
