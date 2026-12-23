@@ -136,9 +136,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace look --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
-       ac workspace source-inventory STORE [grants|commissions:ROWID]
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
-       ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
        ac workspace work-index PAGE (HOLDER | ENGINE PROVIDER_SESSION) < SNAPSHOT
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
        ac workspace reach ENDPOINT CREDENTIAL_FILE [HOST]
@@ -176,10 +174,8 @@ admin-apply is trusted local administration with key, actor and command.
 It refuses while the controller or another administrative writer owns the store.
 Administration is not authenticated delegated workflow evidence.
 admin-show is a read-only local snapshot.
-source-inventory pages local grant and commission source references for migration preflight.
-Its observations do not establish human origin, current authority or a complete concurrent scan.
-source-digest validates a preserved event and computes the attestation content digest.
-source-observation retrieves a retained attestation for the authenticated commander.
+source-digest validates a preserved event and computes its content digest.
+
 
 waits reads the current waiting and uncertain reports in one show snapshot, independently of notice delivery.
 inbox filters the shared snapshot to a registered session's assignments.
@@ -387,21 +383,9 @@ pub fn run(args: &[String]) -> Result<()> {
             &serde_json::from_slice(&fs::read(file)?)?,
         )?)?,
         ["admin-show", root] => print(&serde_json::to_value(show(Path::new(root), None, None)?)?)?,
-        ["source-inventory", root, tail @ ..] if tail.len() <= 1 => print(
-            &source_inventory::read(Path::new(root), tail.first().copied())?,
-        )?,
         ["source-digest", root, session, event, snapshot] => print(
             &source_inventory::source_digest(Path::new(root), session, event, snapshot)?,
         )?,
-        ["source-observation", endpoint, credential, id] => {
-            crate::journal::store::validate_key(id)?;
-            print(&client::call(
-                endpoint,
-                Path::new(credential),
-                &format!("source-observations/{id}"),
-                None,
-            )?)?
-        }
         ["reach", endpoint, credential, host @ ..] if host.len() <= 1 => {
             let route = match host.first() {
                 Some(host) => {

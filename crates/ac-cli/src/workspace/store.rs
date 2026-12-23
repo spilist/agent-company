@@ -143,11 +143,6 @@ pub(crate) fn apply_with_gh(
     boundary: &str,
     gh: &Path,
 ) -> Result<Value> {
-    if matches!(request.command, Command::AttestSource { .. })
-        && boundary != "authenticated_workspace"
-    {
-        return Err("Source attestation requires the authenticated commander credential".into());
-    }
     if matches!(request.command, Command::RecognizeAnswer { .. })
         && boundary != "authenticated_workspace"
     {

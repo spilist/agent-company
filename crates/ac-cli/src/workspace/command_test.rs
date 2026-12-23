@@ -33,107 +33,7 @@ fn import_records(w: &Workspace, log: &Path, records: &[Value]) -> String {
     result[0]["snapshot"].as_str().unwrap().to_owned()
 }
 #[test]
-fn authenticated_source_attestation_is_exact_idempotent_and_preserves_authority() {
-    let mut w = Workspace::new();
-    w.open();
-    let before = w.show();
-    let source = before["comments"][0]["source"].clone();
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let encoded: String = db
-        .query_row(
-            "SELECT source FROM workspace_comments WHERE id='request'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let event: Value = serde_json::from_str(&encoded).unwrap();
-    let digest: String = Sha256::digest(serde_json::to_vec(&event["content"]).unwrap())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let digest_result = success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "source-digest"])
-            .arg(&w.store)
-            .args([
-                source["session"].as_str().unwrap(),
-                source["event"].as_str().unwrap(),
-                source["snapshot"].as_str().unwrap(),
-            ])
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(digest_result["content_digest"], digest);
-    let evidence = json!([{"reference":"reviewed source","observation":"Commander observed the original input."}]);
-    let cmd = json!({"operation":"attest_source","source":source,"content_digest":digest,"evidence":evidence});
-    assert!(
-        !w.command("other", "worker-a", cmd.clone())
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let mut wrong = cmd.clone();
-    wrong["content_digest"] = json!("0".repeat(64));
-    assert!(
-        !w.command("wrong", "commander", wrong)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let first = w.apply("attest", "commander", cmd.clone());
-    let replay = w.apply("attest", "commander", cmd);
-    assert_eq!(first, replay);
-    assert_eq!(
-        first["result"]["authority_effect"],
-        "none; source enforcement is not enabled"
-    );
-    assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM workspace_source_observations",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        1
-    );
-    assert_eq!(w.show()["grants"], before["grants"]);
-    w.stop();
-    w.start();
-    let observation = success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "source-observation", &w.endpoint])
-            .arg(w.credential("commander"))
-            .arg("attest")
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(observation["evidence"], evidence);
-    assert_eq!(observation["selection"], "unknown");
-    assert!(
-        !Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "source-observation", &w.endpoint])
-            .arg(w.credential("worker-a"))
-            .arg("attest")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM workspace_source_observations",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        1
-    );
-    assert_eq!(w.show()["grants"], before["grants"]);
-}
-#[test]
-fn codex_source_attestation_checks_archive_identity_and_size_limit() {
+fn source_digest_checks_archive_identity_and_size_limit() {
     let w = Workspace::new();
     let log = w.directory.path().join("source.jsonl");
     let records = [
@@ -150,7 +50,7 @@ fn codex_source_attestation_checks_archive_identity_and_size_limit() {
             .output()
             .unwrap()
     };
-    let found = success(digest_call("source-session", snapshot));
+    success(digest_call("source-session", snapshot));
     assert!(!digest_call("wrong-session", snapshot).status.success());
     let later_meta = w.directory.path().join("later-meta.jsonl");
     let later_records = [
@@ -163,11 +63,6 @@ fn codex_source_attestation_checks_archive_identity_and_size_limit() {
         digest_call("later-session", &later_snapshot)
             .status
             .success()
-    );
-    let cmd = json!({"operation":"attest_source","source":{"session":"source-session","event":"source-event","snapshot":snapshot},"content_digest":found["content_digest"],"evidence":[{"reference":"original","observation":"Observed source"}]});
-    assert_eq!(
-        w.apply("codex-attest", "commander", cmd.clone())["result"]["kind"],
-        "human_attestation"
     );
     let archive = rusqlite::Connection::open(w.store.join("conversations.sqlite3")).unwrap();
     assert_eq!(
@@ -215,23 +110,12 @@ fn codex_source_attestation_checks_archive_identity_and_size_limit() {
         )
         .unwrap();
     assert!(digest_call("source-session", snapshot).status.success());
-    assert_eq!(
-        w.apply("indexed-attest", "commander", cmd.clone())["result"]["kind"],
-        "human_attestation"
-    );
     archive
         .execute_batch("DROP INDEX occurrence_exact_source;")
         .unwrap();
     let unavailable = digest_call("source-session", snapshot);
     assert!(!unavailable.status.success());
     assert!(String::from_utf8_lossy(&unavailable.stderr).contains("membership is unknown"));
-    assert!(
-        !w.command("bounded-attest", "commander", cmd)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
     w.apply("still-responsive", "commander", json!({"operation":"register","session":"other","engine":"codex","provider_session":"other-native","label":"Other"}));
     let oversized = "a".repeat(64);
     let file =
@@ -241,7 +125,7 @@ fn codex_source_attestation_checks_archive_identity_and_size_limit() {
     assert!(!out.status.success());
 }
 #[test]
-fn large_snapshot_digest_streams_but_attestation_remains_withheld() {
+fn large_snapshot_digest_streams() {
     let w = Workspace::new();
     let log = w.directory.path().join("large-source.jsonl");
     let records = [
@@ -251,7 +135,7 @@ fn large_snapshot_digest_streams_but_attestation_remains_withheld() {
     ];
     let snapshot_owned = import_records(&w, &log, &records);
     let snapshot = snapshot_owned.as_str();
-    let output = success(
+    success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "source-digest"])
             .arg(&w.store)
@@ -259,13 +143,6 @@ fn large_snapshot_digest_streams_but_attestation_remains_withheld() {
             .output()
             .unwrap(),
     );
-    let cmd = json!({"operation":"attest_source","source":{"session":"large-session","event":"request","snapshot":snapshot},"content_digest":output["content_digest"],"evidence":[{"reference":"original","observation":"Observed source"}]});
-    let denied = w
-        .command("large-attest", "commander", cmd)
-        .output()
-        .unwrap();
-    assert!(!denied.status.success());
-    assert!(String::from_utf8_lossy(&denied.stderr).contains("8 MiB"));
 }
 #[path = "command_test/fixture.rs"]
 mod fixture;

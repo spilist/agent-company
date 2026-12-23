@@ -10,22 +10,7 @@ type Context = (Event, Vec<Event>, Vec<Event>);
 /// A workspace source names one text: a message as first sent, or one amendment of a message.
 const NATIVE: &str = "SELECT id,source,digest FROM workspace_comments UNION ALL SELECT id,source,digest FROM workspace_amendments";
 
-// The attestation path must not materialize an entire conversation under the writer lock.
-// Larger snapshots are explicitly unavailable until a separately qualified streaming path exists.
-pub fn bounded_event(db: &rusqlite::Connection, root: &Path, source: &Source) -> Result<Event> {
-    verified_event(db, root, source, Some(8 * 1024 * 1024))
-}
-
 pub fn streaming_event(db: &rusqlite::Connection, root: &Path, source: &Source) -> Result<Event> {
-    verified_event(db, root, source, None)
-}
-
-fn verified_event(
-    db: &rusqlite::Connection,
-    root: &Path,
-    source: &Source,
-    limit: Option<u64>,
-) -> Result<Event> {
     const EVENT_LIMIT: i64 = 1024 * 1024;
     if source.snapshot.len() != 64 || !source.snapshot.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Source snapshot must be its SHA-256 digest".into());
@@ -34,7 +19,7 @@ fn verified_event(
         let (encoded, digest): (Option<String>, String) = db.query_row(
             &format!("SELECT CASE WHEN octet_length(source) <= ?2 THEN source END, digest FROM ({NATIVE}) WHERE id = ?1"),
             rusqlite::params![source.event, EVENT_LIMIT], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        let encoded = encoded.ok_or("Source event exceeds the attestation limit")?;
+        let encoded = encoded.ok_or("Source event exceeds the 1 MiB limit")?;
         if digest != source.snapshot || storage::digest(encoded.as_bytes()) != digest {
             return Err("Native request source must match its preserved digest".into());
         }
@@ -69,13 +54,13 @@ fn verified_event(
         let encoded: Option<String> = transaction.query_row("SELECT CASE WHEN octet_length(event_json) <= ?2 THEN event_json END FROM events WHERE sequence=?1",
             rusqlite::params![sequence,EVENT_LIMIT], |row| row.get(0))?;
         let indexed: Event =
-            serde_json::from_str(&encoded.ok_or("Source event exceeds the attestation limit")?)?;
+            serde_json::from_str(&encoded.ok_or("Source event exceeds the 1 MiB limit")?)?;
         let agent = conversations::snapshot_agent(&transaction, &source.snapshot)?;
         drop(transaction);
         drop(archive);
         let (snapshot, session) = (&source.snapshot, &source.session);
         let original =
-            super::source_record::verify(root, snapshot, session, line, limit, agent.as_deref())?;
+            super::source_record::verify(root, snapshot, session, line, agent.as_deref())?;
         if original != indexed {
             return Err("Indexed event does not match its preserved source record".into());
         }

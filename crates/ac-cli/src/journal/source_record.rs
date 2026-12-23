@@ -11,19 +11,12 @@ pub fn verify(
     snapshot: &str,
     session: &str,
     target: i64,
-    limit: Option<u64>,
     agent: Option<&str>,
 ) -> Result<Event> {
     if target <= 0 {
         return Err("Invalid source line".into());
     }
     let stored = conversations::open_snapshot(root, snapshot)?;
-    if limit.is_some_and(|maximum| stored.length > maximum) {
-        return Err(
-            "Snapshot exceeds the 8 MiB attestation limit; use a qualified large-source path"
-                .into(),
-        );
-    }
     let mut line = 1i64;
     let mut metadata = Vec::new();
     let mut metadata_verified = false;
