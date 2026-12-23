@@ -35,8 +35,6 @@ pub struct Source {
     pub line: i64,
     #[serde(skip)]
     pub agent: Option<String>,
-    #[serde(skip)]
-    pub(super) path: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
