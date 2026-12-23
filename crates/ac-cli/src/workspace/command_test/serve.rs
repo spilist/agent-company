@@ -127,13 +127,16 @@ impl Workspace {
         if root.join("login-fast").exists() {
             server.env("AC_LOGIN_TICK_SECONDS", "1");
         }
-        if root.join("builtin-landing").exists() {
+        let settings = root.join("builtin-landing");
+        if let Ok(changed) = std::fs::read_to_string(&settings) {
+            server.env("AC_SETTINGS", settings);
             server.env("AC_LANDING_PROVIDER", "builtin:github");
             server.env("AC_LANDING_KEY", self.credential("worker-b"));
             server.env("AC_LANDING_GITHUB_REPO", "spilist/agent-company");
             server.env("AC_LANDING_GITHUB_SLUG", "ac");
             server.env("AC_LANDING_GITHUB_CHECKOUT", root.join("builtin-checkout"));
             server.env("AC_LANDING_MANAGED_INSTALL", "1");
+            server.envs(changed.lines().filter_map(|line| line.split_once('=')));
             server.env("AC_LANDING_SYSTEMD_RUN", root.join("fake-systemd-run"));
             server.env("AC_LANDING_SYSTEMCTL", root.join("unit-status"));
             server.env("AC_STORE", &self.store);

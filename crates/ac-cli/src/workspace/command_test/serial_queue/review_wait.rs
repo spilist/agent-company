@@ -1,6 +1,6 @@
 use super::*;
 
-fn deliver(
+pub(super) fn deliver(
     w: &mut Workspace,
     repo: &std::path::Path,
     name: &str,
@@ -22,7 +22,11 @@ fn deliver(
     let task = if name == "manual" {
         "ws-request-task".to_owned()
     } else {
-        w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}));
+        let repository = (name == "foreign").then_some(name);
+        if repository.is_some() {
+            w.apply("foreign-repo","commander",json!({"operation":"repository","slug":name,"remote":"https://github.com/other/repo.git","reason":"Fixture"}));
+        }
+        w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander","repository":repository}));
         format!("ws-{name}-task")
     };
     w.apply(

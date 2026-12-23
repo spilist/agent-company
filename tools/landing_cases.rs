@@ -14,6 +14,7 @@ pub fn launch(dir: &Path, args: &[&str]) {
             .split_once('=')
             .unwrap();
         names.push(name);
+        assert!(name != "AC_SETTINGS" || value.ends_with("/builtin-landing"));
         job.env(name, value);
     }
     names.sort_unstable();
