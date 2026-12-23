@@ -86,7 +86,9 @@ for (const width of [390, 1280]) test(`${width} px: what the server answers wait
       await page.evaluate(() => { for (const type of ['pointerdown', 'pointerup']) dispatchEvent(new PointerEvent(type, { pointerId: 900 })); }); // A second finger comes and goes.
       gate.resolve();
       await page.waitForTimeout(550);
-      expect(await look()).toBe(before);
+      await page.evaluate(() => { for (const type of ['pointerup', 'pointerdown']) dispatchEvent(new PointerEvent(type, { isPrimary: true })); });
+      await page.waitForTimeout(550);
+      expect(await look(), 'a press again at once holds what the first one held').toBe(before);
       await finger('touchEnd');
       await page.waitForFunction(() => 'pressed' in window);
       await expect.poll(look).not.toBe(before);

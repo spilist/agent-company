@@ -22,8 +22,10 @@ export class Press {
       if (!event.isPrimary) return;
       clearTimeout(this.lifted);
       this.lifted = undefined;
-      this.hold = Promise.withResolvers();
-      setTimeout(this.hold.resolve, MOST);
+      const next = Promise.withResolvers<void>();
+      this.hold?.resolve(next.promise);
+      this.hold = next;
+      setTimeout(next.resolve, MOST);
     }, options);
     for (const lift of ['pointerup', 'pointercancel', 'pointermove'] as const) addEventListener(lift, event => { if (event.isPrimary && this.hold && !event.buttons) this.lifted ??= setTimeout(this.end, CLICK); }, options);
     document.addEventListener('visibilitychange', () => { if (this.hold) this.end(); }, options);
