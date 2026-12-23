@@ -2,7 +2,7 @@ use super::*;
 use std::{collections::BTreeMap, fs, io::Write};
 
 /// A journal written by real requests, so receipts and grant records carry their own times.
-fn journal(root: &Path) -> impl Fn(&str, Value) -> Value + '_ {
+pub(super) fn journal(root: &Path) -> impl Fn(&str, Value) -> Value + '_ {
     move |key, command| {
         let request =
             serde_json::from_value(json!({"actor":"commander","key":key,"command":command}))
@@ -11,7 +11,7 @@ fn journal(root: &Path) -> impl Fn(&str, Value) -> Value + '_ {
     }
 }
 
-fn register(apply: &impl Fn(&str, Value) -> Value, sessions: &[(&str, &str, &str)]) {
+pub(super) fn register(apply: &impl Fn(&str, Value) -> Value, sessions: &[(&str, &str, &str)]) {
     for (id, engine, provider) in sessions {
         apply(
             &format!("register-{id}"),
@@ -21,7 +21,10 @@ fn register(apply: &impl Fn(&str, Value) -> Value, sessions: &[(&str, &str, &str
 }
 
 fn source(root: &Path) -> Value {
-    apply_discuss(root);
+    journal(root)(
+        "intent",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Track usage by role.","session":null}),
+    );
     let db = storage::read_database(&root.join("journal.sqlite3")).unwrap();
     let digest: String = db
         .query_row(
@@ -31,13 +34,6 @@ fn source(root: &Path) -> Value {
         )
         .unwrap();
     json!({"session":"ac.workspace","event":"intent","snapshot":digest})
-}
-
-fn apply_discuss(root: &Path) {
-    journal(root)(
-        "intent",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"Track usage by role.","session":null}),
-    );
 }
 
 fn grant(apply: &impl Fn(&str, Value) -> Value, source: &Value, session: &str) {

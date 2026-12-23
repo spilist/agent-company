@@ -1,171 +1,93 @@
 use super::*;
 use crate::workspace::worker::usage::database;
 
-#[test]
-fn an_open_subagent_call_is_cleared_only_by_its_reported_result() -> Result<()> {
+fn store() -> Result<(tempfile::TempDir, Connection)> {
     let dir = tempfile::tempdir()?;
     let db = database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
-    let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
+    db.execute("INSERT INTO sources VALUES('test','pi',NULL)", [])?;
+    Ok((dir, db))
+}
+
+fn reader<'a>(db: &'a Connection, cursor: &'a mut Cursor, since: u64) -> Reader<'a> {
+    Reader {
+        db,
         source: "test",
-        since: 0,
-        cursor: &mut cursor,
-    };
-    reader.observe(
-        100,
-        Record::SubagentStarted(
-            "call-one".into(),
-            Some(SubagentExpected {
-                mode: "single".into(),
-                agents: vec!["reviewer".into()],
-            }),
-        ),
-    )?;
-    assert!(reader.cursor.open_calls.contains("call-one"));
-    reader.observe(
-        101,
-        Record::Messages {
-            call: Some("call-one".into()),
-            rows: vec![(
-                "response".into(),
-                "model".into(),
-                "provider".into(),
-                [Some(1), Some(0), Some(0), Some(1)],
-                None,
-            )],
-            gap: false,
-            result: Some(usage::SubagentResult {
-                mode: "single".into(),
-                agents: vec![Some("reviewer".into())],
-                steps: vec![None],
-                terminal_failure: false,
-            }),
-        },
-    )?;
-    assert!(reader.cursor.open_calls.is_empty());
-    Ok(())
+        since,
+        cursor,
+    }
 }
 
 #[test]
-fn a_pi_subagent_result_is_charged_as_a_subagent_of_the_parent_role() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let db = database(dir.path())?;
-    let parent = "parent-source";
-    let child = subagent_source(parent);
-    db.execute("INSERT INTO sources VALUES(?1,'pi',NULL)", [parent])?;
+fn a_pi_subagent_result_is_charged_to_a_subagent_of_the_parent_role_at_each_response_time()
+-> Result<()> {
+    let (_dir, db) = store()?;
+    let child = subagent_source("test");
     let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
-        source: parent,
-        since: 0,
-        cursor: &mut cursor,
+    let row = |key: &str, input, at| {
+        let counts = [Some(input), Some(0), Some(0), Some(2)];
+        (key.into(), "model".into(), "provider".into(), counts, at)
     };
-    reader.observe(
+    reader(&db, &mut cursor, 0).observe(
         100,
         Record::Messages {
             call: Some("call".into()),
-            rows: vec![(
-                "response".into(),
-                "model".into(),
-                "provider".into(),
-                [Some(1), Some(0), Some(0), Some(2)],
-                Some(90),
-            )],
+            rows: vec![row("own time", 1, Some(90)), row("no time", 2, None)],
             gap: false,
             result: None,
         },
     )?;
-    let mut holders = Holders::new();
-    holders.insert(
-        parent.into(),
-        (
-            usage::Session {
-                work: vec![(50, None)],
-                ..Default::default()
-            },
-            true,
-        ),
-    );
-    holders.insert(
-        child.clone(),
-        (
-            usage::Session {
-                child: true,
-                starter: Some(parent.into()),
-                ..Default::default()
-            },
-            true,
-        ),
-    );
-    classify(&db, holders)?;
-    let role: String = db.query_row("SELECT usage_role(?1,90)", [&child], |r| r.get(0))?;
-    let owner: String = db.query_row("SELECT usage_owner(?1,90)", [&child], |r| r.get(0))?;
-    assert_eq!((role.as_str(), owner.as_str()), ("subagent", "worker"));
-    let count = |source: &str| -> Result<i64> {
-        Ok(db.query_row(
-            "SELECT count(*) FROM events WHERE source=?1",
-            [source],
-            |r| r.get(0),
-        )?)
+    let parent = usage::Session {
+        work: vec![(50, None)],
+        ..Default::default()
     };
-    assert_eq!((count(parent)?, count(&child)?), (0, 1));
+    let started = usage::Session {
+        child: true,
+        starter: Some("test".into()),
+        ..Default::default()
+    };
+    let holders = [
+        ("test".to_owned(), (parent, true)),
+        (child, (started, true)),
+    ];
+    classify(&db, Holders::from(holders))?;
+    let mut stmt = db.prepare(
+        "SELECT at,input,usage_role(source,at),usage_owner(source,at) FROM events ORDER BY at",
+    )?;
+    let rows: Vec<(i64, i64, String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let charged = |at, input| (at, input, "subagent".to_owned(), "worker".to_owned());
+    assert_eq!(rows, [charged(90, 1), charged(100, 2)]);
     Ok(())
 }
 
 #[test]
-fn an_incomplete_parallel_result_does_not_close_its_call() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let db = database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+fn a_parallel_call_stays_open_until_every_agent_has_reported() -> Result<()> {
+    let (_dir, db) = store()?;
     let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
-        source: "test",
-        since: 0,
-        cursor: &mut cursor,
+    let mut reader = reader(&db, &mut cursor, 0);
+    let expected = SubagentExpected {
+        mode: "parallel".into(),
+        agents: vec!["reviewer".into(), "scout".into()],
     };
-    reader.observe(
-        100,
-        Record::SubagentStarted(
-            "call-two".into(),
-            Some(SubagentExpected {
-                mode: "parallel".into(),
-                agents: vec!["reviewer".into(), "scout".into()],
-            }),
-        ),
-    )?;
-    reader.observe(
-        101,
-        Record::Messages {
-            call: Some("call-two".into()),
+    reader.observe(100, Record::SubagentStarted("call".into(), Some(expected)))?;
+    for (agents, open) in [(&["reviewer"][..], true), (&["reviewer", "scout"], false)] {
+        let result = usage::SubagentResult {
+            mode: "parallel".into(),
+            agents: agents.iter().map(|agent| Some((*agent).into())).collect(),
+            steps: vec![None; agents.len()],
+            terminal_failure: false,
+        };
+        let record = Record::Messages {
+            call: Some("call".into()),
             rows: vec![],
-            gap: true,
-            result: Some(usage::SubagentResult {
-                mode: "parallel".into(),
-                agents: vec![Some("reviewer".into())],
-                steps: vec![None],
-                terminal_failure: false,
-            }),
-        },
-    )?;
-    assert!(reader.cursor.open_calls.contains("call-two"));
-    reader.observe(
-        102,
-        Record::Messages {
-            call: Some("call-two".into()),
-            rows: vec![],
-            gap: false,
-            result: Some(usage::SubagentResult {
-                mode: "parallel".into(),
-                agents: vec![Some("reviewer".into()), Some("scout".into())],
-                steps: vec![None, None],
-                terminal_failure: false,
-            }),
-        },
-    )?;
-    assert!(reader.cursor.open_calls.is_empty());
+            gap: open,
+            result: Some(result),
+        };
+        reader.observe(101, record)?;
+        assert_eq!(reader.cursor.open_calls.contains("call"), open);
+    }
+    assert!(reader.cursor.gaps);
     Ok(())
 }
 
@@ -173,9 +95,7 @@ fn an_incomplete_parallel_result_does_not_close_its_call() -> Result<()> {
 fn a_persisted_assistant_call_is_open_until_its_persisted_result() -> Result<()> {
     use std::io::Write;
 
-    let dir = tempfile::tempdir()?;
-    let db = database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+    let (dir, db) = store()?;
     let path = dir.path().join("session.jsonl");
     std::fs::write(
         &path,
@@ -185,12 +105,7 @@ fn a_persisted_assistant_call_is_open_until_its_persisted_result() -> Result<()>
         ),
     )?;
     let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
-        source: "test",
-        since: 0,
-        cursor: &mut cursor,
-    };
+    let mut reader = reader(&db, &mut cursor, 0);
     reader.file(&path, "pi", "session")?;
     assert!(reader.cursor.open_calls.contains("call-persisted"));
 
@@ -235,16 +150,9 @@ fn a_cursor_written_before_open_calls_existed_still_deserializes() -> Result<()>
 
 #[test]
 fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let db = database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
+    let (dir, db) = store()?;
     let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
-        source: "test",
-        since: 100,
-        cursor: &mut cursor,
-    };
+    let mut reader = reader(&db, &mut cursor, 100);
     reader.cumulative(50, [Some(100), None, None, Some(7)])?;
     reader.cumulative(101, [Some(140), Some(60), None, Some(9)])?;
     let row = db.query_row("SELECT noncached,output FROM events", [], |r| {
@@ -288,49 +196,5 @@ fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
         r.get(0)
     })?;
     assert_eq!(sum, 3);
-    Ok(())
-}
-
-#[test]
-fn child_usage_uses_each_response_time_not_the_parent_result_time() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let db = database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
-    let mut cursor = Cursor::default();
-    let mut reader = Reader {
-        db: &db,
-        source: "test",
-        since: 0,
-        cursor: &mut cursor,
-    };
-    reader.observe(
-        500,
-        Record::Messages {
-            call: None,
-            rows: vec![
-                (
-                    "before-boundary".into(),
-                    "model".into(),
-                    "provider".into(),
-                    [Some(10), Some(0), Some(0), Some(1)],
-                    Some(400),
-                ),
-                (
-                    "after-boundary".into(),
-                    "model".into(),
-                    "provider".into(),
-                    [Some(20), Some(0), Some(0), Some(2)],
-                    Some(600),
-                ),
-            ],
-            gap: false,
-            result: None,
-        },
-    )?;
-    let mut stmt = db.prepare("SELECT at, input FROM events ORDER BY at")?;
-    let rows = stmt
-        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    assert_eq!(rows, vec![(400, 10), (600, 20)]);
     Ok(())
 }

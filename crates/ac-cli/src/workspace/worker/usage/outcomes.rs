@@ -191,275 +191,136 @@ fn outcomes(
 }
 
 #[test]
-fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
-    let db = Connection::open_in_memory()?;
-    db.execute_batch(
-        "CREATE TABLE tasks(id,document);
-        CREATE TABLE workspace_report_gates(report,status);
-        INSERT INTO workspace_report_gates VALUES ('r','pass');
-        CREATE TABLE landing_progress(task,report,status,review_commit,review_receipt);",
-    )?;
-    for (n, kind) in [
-        "missing",
-        "change",
-        "repeat",
-        "recheck",
-        "cancelled",
-        "administrative",
-        "samecommit",
-        "samehead",
-        "another",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let name = if n >= 6 { *kind } else { "first" };
-        let at = format!("1970-01-01T00:00:0{n}Z");
-        let phase = if *kind == "cancelled" {
-            "cancelled"
-        } else {
-            "accepted"
-        };
-        let evidence = if matches!(*kind, "administrative" | "recheck") {
-            json!([])
-        } else {
-            json!([{"reference":format!("ac:product:{name}"),"observation":"confirmed"}])
-        };
-        let commit = format!("{:040x}", if *kind == "samecommit" { 1 } else { n });
-        let head = format!("{:040x}", if *kind == "samehead" { 101 } else { 100 + n });
-        let task = json!({"id":kind,"state":{"phase":phase},"repository":"app","latest_report":"r",
-            "revisions":[{"consumer":"buyer"}],"reports":[{"id":"r","commit":commit}],
-            "assessments":[{"consumer":"buyer","report":"r","recorded_at":at,"verdict":"accept","evidence":evidence}]});
-        db.execute("INSERT INTO tasks VALUES(?,?)", [*kind, &task.to_string()])?;
-        let report = if *kind == "missing" { "replaced" } else { "r" };
-        db.execute(
-            "INSERT INTO landing_progress VALUES(?,?,'done',?,?)",
-            [
-                *kind,
-                report,
-                &head,
-                r#"{"reference":"review","observation":"ok"}"#,
-            ],
-        )?;
-    }
-    let mut mains = crate::workspace::lifecycle::Mains::default();
-    let first = outcomes(&db, &mains, 0, 1999)?;
-    assert_eq!(first.len(), 2);
-    assert_eq!(first[0]["counted"], true);
-    assert_eq!(first[1]["installed"], false);
-    let later = outcomes(&db, &mains, 2000, 9000)?;
-    assert_eq!(later.len(), 6);
-    assert_eq!(later.iter().filter(|t| t["counted"] == true).count(), 1);
-    assert_eq!(later[0]["task"], "another");
-    assert_eq!(later[0]["counted"], true);
-    // An accept by a successor counts only from the seat of a consumer that held main.
-    db.execute(
-        "UPDATE tasks SET document=json_set(document,'$.assessments[0].consumer','successor') WHERE id='another'",
-        [],
-    )?;
-    assert_eq!(outcomes(&db, &mains, 2000, 9000)?[0]["counted"], false);
-    mains
-        .held
-        .extend(["buyer".to_owned(), "successor".to_owned()]);
-    assert_eq!(outcomes(&db, &mains, 2000, 9000)?[0]["counted"], true);
-    Ok(())
-}
-
-#[test]
-fn unmarked_installed_changes_count_once_with_independent_evidence() -> Result<()> {
+fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherwise() -> Result<()>
+{
     let db = Connection::open_in_memory()?;
     db.execute_batch(
         "CREATE TABLE tasks(id,document);
         CREATE TABLE workspace_report_gates(report,status);
         CREATE TABLE landing_progress(task,report,status,review_commit,review_receipt);",
     )?;
+    let change = "ac:product:first";
+    let (duplicate, first) = (Some("duplicate_change"), Some("change"));
     let rows = [
-        ("first", "r-first", 1u64, 101u64, 1, true, None),
-        ("second", "r-second", 2, 102, 2, true, Some("second")),
+        // task, second, commit, reviewed head, evidence, reason not to count, first delivery
+        ("missing", "01", 1, 101, change, Some("not_installed"), None),
+        ("change", "02", 2, 102, change, None, None),
+        // Later than the change, though its text sorts before it.
+        ("name", "02.500", 3, 103, change, duplicate, first),
+        ("commit", "03", 2, 104, "review", duplicate, first),
+        ("retried", "04", 104, 105, "review", duplicate, first),
+        ("head", "05", 6, 102, "review", duplicate, first),
+        ("plain", "06", 7, 107, "review", None, None),
         (
-            "duplicate",
-            "r-duplicate",
-            1,
-            103,
-            3,
-            true,
-            Some("duplicate"),
+            "unproven",
+            "07",
+            8,
+            108,
+            "",
+            Some("consumer_evidence_missing"),
+            None,
         ),
-        ("samehead", "r-samehead", 3, 101, 4, true, None),
-        ("crosshead", "r-crosshead", 101, 201, 5, true, None),
-        ("investigation", "r-investigation", 4, 104, 6, false, None),
-        ("unlinked", "r-replaced", 5, 105, 7, true, Some("unlinked")),
+        (
+            "unlinked",
+            "08",
+            9,
+            109,
+            "ac:product:unlinked",
+            Some("report_not_linked"),
+            None,
+        ),
+        (
+            "nowhere",
+            "09",
+            10,
+            110,
+            "review",
+            Some("product_unknown"),
+            None,
+        ),
+        (
+            "unreviewed",
+            "10",
+            11,
+            111,
+            "review",
+            Some("review_unconfirmed"),
+            None,
+        ),
+        (
+            "ungated",
+            "11",
+            12,
+            112,
+            "review",
+            Some("gate_not_passed"),
+            None,
+        ),
+        (
+            "successor",
+            "12",
+            13,
+            113,
+            "review",
+            Some("consumer_not_seated"),
+            None,
+        ),
+        ("later", "14", 14, 114, "review", None, None),
+        ("cancelled", "12", 15, 115, "review", None, None),
     ];
-    for (task, report, commit, head, n, has_evidence, marker) in rows {
-        let at = format!("1970-01-01T00:00:0{n}Z");
-        let evidence = if has_evidence {
-            let reference =
-                marker.map_or_else(|| "review".to_owned(), |m| format!("ac:product:{m}"));
-            json!([{"reference":reference,"observation":"Confirmed by the consumer."}])
-        } else {
-            json!([])
-        };
-        let latest = if task == "unlinked" {
-            "r-other"
-        } else {
-            report
-        };
-        let commit_id = format!("{commit:040x}");
-        let head_id = format!("{head:040x}");
+    for (task, second, commit, head, reference, ..) in rows {
         let document = json!({
-            "id":task,"state":{"phase":"accepted"},"repository":"app","latest_report":latest,
+            "id":task, "repository":if task == "nowhere" { "unknown" } else { "app" },
+            "state":{"phase":if task == "cancelled" { task } else { "accepted" }},
+            "latest_report":if task == "unlinked" { "another" } else { task },
             "revisions":[{"consumer":"buyer"}],
-            "reports":[{"id":report,"commit":commit_id}],
+            "reports":[{"id":task,"commit":format!("{commit:040x}")}],
             "assessments":[
-                {"consumer":"buyer","report":report,"recorded_at":"1970-01-01T00:00:00Z","verdict":"reject","evidence":[]},
-                {"consumer":"buyer","report":report,"recorded_at":at,"verdict":"accept","evidence":evidence}
+                {"consumer":"buyer","report":task,"recorded_at":"1970-01-01T00:00:00Z","verdict":"reject","evidence":[]},
+                {"consumer":if task == "successor" { task } else { "buyer" },"report":task,"verdict":"accept",
+                 "recorded_at":format!("1970-01-01T00:00:{second}Z"),"evidence":[{"reference":reference,"observation":"confirmed"}]}
             ]
         });
+        let landed = if task == "missing" { "replaced" } else { task };
+        let receipt = if task == "unreviewed" {
+            "{}"
+        } else {
+            r#"{"reference":"review","observation":"ok"}"#
+        };
+        let gate = if task == "ungated" { "fail" } else { "pass" };
         db.execute(
             "INSERT INTO tasks VALUES(?,?)",
             [task, &document.to_string()],
         )?;
         db.execute(
             "INSERT INTO landing_progress VALUES(?,?,'done',?,?)",
-            [
-                task,
-                report,
-                &head_id,
-                r#"{"reference":"review","observation":"ok"}"#,
-            ],
+            [task, landed, &format!("{head:040x}"), receipt],
         )?;
         db.execute(
             "INSERT INTO workspace_report_gates VALUES(?,?)",
-            [report, "pass"],
+            [task, gate],
         )?;
     }
-    let unknown = json!({
-        "id":"unknownprod","state":{"phase":"accepted"},"repository":"unknown","latest_report":"r-unknownprod",
-        "revisions":[{"consumer":"buyer"}],
-        "reports":[{"id":"r-unknownprod","commit":format!("{:040x}", 6u64)}],
-        "assessments":[{"consumer":"buyer","report":"r-unknownprod","recorded_at":"1970-01-01T00:00:08Z","verdict":"accept",
-            "evidence":[{"reference":"ac:product:unknown","observation":"Named but no product."}]}]
-    });
-    db.execute(
-        "INSERT INTO tasks VALUES(?,?)",
-        ["unknownprod", &unknown.to_string()],
-    )?;
-    db.execute(
-        "INSERT INTO landing_progress VALUES(?,'r-unknownprod','done',?,?)",
-        [
-            "unknownprod",
-            &format!("{:040x}", 106u64),
-            r#"{"reference":"review","observation":"ok"}"#,
-        ],
-    )?;
-    db.execute(
-        "INSERT INTO workspace_report_gates VALUES('r-unknownprod','pass')",
-        [],
-    )?;
     let mut mains = crate::workspace::lifecycle::Mains::default();
-    let out = outcomes(&db, &mains, 0, 9999)?;
-    let by = |id: &str| out.iter().find(|o| o["task"] == id).unwrap();
-    assert_eq!(by("first")["counted"], true);
-    assert_eq!(by("first")["named"], false);
-    assert_eq!(by("first")["evidence"], true);
-    assert_eq!(by("first")["reason"], serde_json::Value::Null);
-    assert_eq!(by("second")["counted"], true);
-    assert_eq!(by("second")["named"], true);
-    assert_eq!(by("second")["rejections"], 1);
-    assert_eq!(by("duplicate")["counted"], false);
-    assert_eq!(by("duplicate")["duplicate_of"], "first");
-    assert_eq!(by("duplicate")["reason"], "duplicate_change");
-    assert_eq!(by("duplicate")["named"], false);
-    assert_eq!(by("samehead")["counted"], false);
-    assert_eq!(by("samehead")["duplicate_of"], "first");
-    assert_eq!(by("crosshead")["counted"], false);
-    assert_eq!(by("crosshead")["duplicate_of"], "first");
-    assert_eq!(by("investigation")["counted"], false);
-    assert_eq!(by("investigation")["reason"], "consumer_evidence_missing");
-    assert_eq!(by("unlinked")["counted"], false);
-    assert_eq!(by("unlinked")["reason"], "report_not_linked");
-    assert_eq!(by("unknownprod")["counted"], false);
-    assert_eq!(by("unknownprod")["named"], false);
-    assert_eq!(by("unknownprod")["reason"], "product_unknown");
-    assert_eq!(by("unlinked")["named"], false);
-    mains.held.insert("buyer".into());
-    assert_eq!(outcomes(&db, &mains, 0, 9999)?.len(), 8);
-    Ok(())
-}
-
-#[cfg(test)]
-fn audit_weekly_deliveries(rows: &[(&str, &str, u64, u64)], since: u64) -> Result<Vec<Value>> {
-    let db = Connection::open_in_memory()?;
-    db.execute_batch(
-        "CREATE TABLE tasks(id,document);
-      CREATE TABLE workspace_report_gates(report,status);
-      CREATE TABLE landing_progress(task,report,status,review_commit,review_receipt);",
-    )?;
-    for &(task, at, commit, head) in rows {
-        let report = format!("r-{task}");
-        let document = json!({"id":task,"state":{"phase":"accepted"},"repository":"app","latest_report":report,
-          "revisions":[{"consumer":"buyer"}],"reports":[{"id":report,"commit":format!("{commit:040x}")}],
-          "assessments":[{"consumer":"buyer","report":report,"recorded_at":at,"verdict":"accept",
-          "evidence":[{"reference":"receipt","observation":"confirmed"}]}]});
-        db.execute(
-            "INSERT INTO tasks VALUES(?,?)",
-            [task, &document.to_string()],
-        )?;
-        db.execute(
-            "INSERT INTO landing_progress VALUES(?,?,'done',?,?)",
-            [
-                task,
-                &report,
-                &format!("{head:040x}"),
-                r#"{"reference":"review","observation":"ok"}"#,
-            ],
-        )?;
-        db.execute(
-            "INSERT INTO workspace_report_gates VALUES(?,'pass')",
-            [&report],
-        )?;
+    let mut all = outcomes(&db, &mains, 0, 13_000)?;
+    // A period still knows the first delivery that came before it.
+    assert_eq!(outcomes(&db, &mains, 2_500, 13_000)?, all[..all.len() - 2]);
+    all.reverse();
+    assert_eq!(all.len(), rows.len() - 2);
+    for (outcome, (task, .., reason, original)) in all.iter().zip(rows) {
+        assert_eq!(outcome["task"], task);
+        assert_eq!(outcome["reason"], json!(reason), "{task}");
+        assert_eq!(outcome["counted"], reason.is_none(), "{task}");
+        assert_eq!(outcome["duplicate_of"], json!(original), "{task}");
+        assert_eq!(outcome["named"], task == "change", "{task}");
+        assert_eq!(outcome["evidence"], task != "unproven", "{task}");
+        let installed = !["missing", "unlinked"].contains(&task);
+        assert_eq!(outcome["installed"], installed, "{task}");
+        assert_eq!(outcome["rejections"], 1, "{task}");
     }
-    outcomes(
-        &db,
-        &crate::workspace::lifecycle::Mains::default(),
-        since,
-        5000,
-    )
-}
-
-#[test]
-fn audit_weekly_repeated_commit_also_protects_its_reviewed_head() -> Result<()> {
-    let rows = audit_weekly_deliveries(
-        &[
-            ("original", "1970-01-01T00:00:01Z", 1, 11),
-            ("recheck", "1970-01-01T00:00:02Z", 1, 12),
-            ("retry", "1970-01-01T00:00:03Z", 12, 13),
-            ("new", "1970-01-01T00:00:04Z", 20, 21),
-        ],
-        2000,
-    )?;
-    assert_eq!(
-        rows.iter()
-            .filter(|row| row["counted"] == true)
-            .map(|row| row["task"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["new"]
-    );
-    assert_eq!(rows[1]["duplicate_of"], "original");
-    Ok(())
-}
-
-#[test]
-fn audit_weekly_first_acceptance_by_instant_not_timestamp_text() -> Result<()> {
-    let rows = audit_weekly_deliveries(
-        &[
-            ("first", "1970-01-01T00:00:01Z", 1, 11),
-            ("second", "1970-01-01T00:00:01.500Z", 1, 12),
-        ],
-        1500,
-    )?;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["counted"], false);
-    assert_eq!(rows[0]["duplicate_of"], "first");
+    // A successor's acceptance counts only from the seat of a consumer that held main.
+    let held = ["buyer".to_owned(), "successor".to_owned()];
+    mains.held.extend(held);
+    assert_eq!(outcomes(&db, &mains, 12_000, 13_000)?[0]["counted"], true);
     Ok(())
 }
