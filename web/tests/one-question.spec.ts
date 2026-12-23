@@ -314,13 +314,15 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await toAnswer(page);
       await answer(page).fill('Long and careful');
       await expect.poll(() => page.evaluate(id => localStorage.getItem(`ac.answer.${id}`), question)).toBe('Long and careful');
+      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
+      await expect(pane(page).locator('.thumb img')).toHaveCount(1);
       await ask('Ship it tomorrow?', question);
       const go = control(page, 'Answer the new question');
       await expect(go).toBeEnabled();
       await page.evaluate(() => {
         const real = Storage.prototype.setItem;
         Object.assign(window, { heal: () => { Storage.prototype.setItem = real; } });
-        Storage.prototype.setItem = function (key, value) { if (key.startsWith('ac.answer.')) throw new DOMException('Full', 'QuotaExceededError'); real.call(this, key, value); };
+        Storage.prototype.setItem = function (key, value) { if (key.startsWith('ac.answer.images.')) throw new DOMException('Full', 'QuotaExceededError'); real.call(this, key, value); };
       });
       await go.click();
       await expect(pane(page).getByText('This browser could not keep your words for the other input. They are still here.')).toBeVisible();

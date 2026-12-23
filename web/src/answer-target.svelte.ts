@@ -8,6 +8,7 @@ type Source = { data: Workspace; thread: string; send: Submit; outbox: Outbox; p
 
 const report = 'report:', reports = '.report.';
 const unsaved = 'What you wrote here is still being saved. Choose again when that is done.';
+const unsettled = 'Retry the saved submission first.';
 const memory = (thread: string) => `ac.target.${thread}`;
 export const chosen = (thread: string) => sessionStorage.getItem(memory(thread));
 
@@ -86,7 +87,7 @@ export class AnswerTarget {
 
   private held(id: string) {
     const { outbox } = this.source(), key = this.key(id), writing = readable(key, outbox.actor)?.keeping;
-    if (outbox.held(key)) this.problem = 'Retry the saved submission first.';
+    if (outbox.held(key)) this.problem = unsettled;
     else if (writing && outbox.writes.has(writing.id)) this.problem = unsaved;
     else return false;
     return true;
@@ -98,7 +99,8 @@ export class AnswerTarget {
     try {
       if (words?.body || words?.images.length) {
         const { actor } = this.source().outbox, there = read(this.key(id), actor);
-        keep(this.key(id), actor, { ...there, body: [there.body, words.body].filter(Boolean).join('\n'), images: [...there.images, ...words.images] });
+        try { keep(this.key(id), actor, { ...there, body: [there.body, words.body].filter(Boolean).join('\n'), images: [...there.images, ...words.images] }); }
+        catch (error) { keep(this.key(id), actor, there); throw error; }
       }
       if (words) this.input?.spend(words);
       await this.input?.stow();
@@ -150,6 +152,7 @@ export class AnswerTarget {
     }
   }
   saved() { if (this.problem === unsaved) this.problem = ''; }
+  settled() { if (this.problem === unsettled) this.problem = ''; }
   leave() {
     this.calm();
     if (this.id && !this.left(this.id)) sessionStorage.removeItem(memory(this.source().thread));

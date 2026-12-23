@@ -1108,6 +1108,19 @@ test.describe('at a desk', () => {
       await expect(answerInput(page)).toHaveValue('');
       expect(await said()).toEqual(['Alpha plan', 'Because of cost']);
       expect(await decision()).toBe('yours');
+      // The reason a tab gave for holding its words goes once it has settled that submission.
+      await answerInput(page).fill('Once more');
+      const late = await context.newPage();
+      await f.openAuthenticated(late, '/agent-company/other');
+      await open(late, 'Alpha plan');
+      await toAnswer(late);
+      await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('connectionreset'); }, { times: 1 });
+      await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(retry).toBeVisible();
+      await pane(late).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(pane(late).getByText('Retry the saved submission first.')).toBeVisible();
+      await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
+      await expect(pane(late).getByText('Retry the saved submission first.')).toHaveCount(0);
     } finally { await f.closeRouted(page); }
   });
 
