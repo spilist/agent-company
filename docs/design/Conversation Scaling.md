@@ -28,7 +28,7 @@ The first consumer-visible result is successful exact-source digest and authenti
 The existing mission and delegation source path independently reads whole history, so the new attestation index does not improve that path; measure and migrate each consumer path separately before claiming general long-session improvement.
 Measure peak memory and ordinary controller-write delay during that operation; reject changed, damaged, unavailable or concurrently replaced source data without storing an assertion.
 Keep the 8 MiB guard until this path is implemented and passes those checks; a chunk-store redesign alone does not remove the present limitation.
-The read-only `source-digest` path now streams large snapshots in bounded memory outside a controller write; it does not itself record an attestation or establish that the source remains unchanged at a later commit.
+A read-only `source-digest` command streamed large snapshots in bounded memory outside a controller write; it and source attestation were deleted unused, and the observations below describe that command.
 
 One local observation used SQLite backups and a source-file copy in an isolated directory, with the current Main's approximately 78 MiB snapshot and exact referenced event.
 An optimized build that also compared the original record to the indexed event completed `source-digest` in 0.40 seconds with 8,032 KiB maximum RSS on one warm-cache run; this is an observation, not a cold-cache or sustained benchmark.

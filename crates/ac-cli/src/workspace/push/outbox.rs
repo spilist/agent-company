@@ -22,7 +22,6 @@ pub fn relevant(command: &Command) -> bool {
             | Command::RevokeCommission { .. }
             | Command::Bind { .. }
             | Command::Frame { .. }
-            | Command::AttestSource { .. }
             | Command::Hold { .. }
             | Command::Repository { .. }
             | Command::PlaceGoal { .. }

@@ -151,17 +151,9 @@ A provider that installs inside the call delays the reports after it.
 - `review_detail` carries the verdict per condition for the task conversation.
 - `review_commit` and `review_receipt` are carried into the result. They never authorize a merge.
 
-`mode` decides what the supervisor requires before a merge:
-
-| `mode` | Merges when | Not checked |
-|---|---|---|
-| absent | Exact head and base passed CI | Review and red main |
-| `sha` | The same, review is `pass` and main is not red | |
-| `queue` | The remote queue merges it under verified policy | Review and red main |
-
-A provider without `mode`, or with `queue`, must enforce review itself.
+Every observation declares `mode: "sha"`; the supervisor refuses any other mode, so no provider can merge without a passed review and a main that is not red.
 Stale CI, a changed head or an unknown status never authorizes a merge.
-In `sha` mode, or in a provider that enforces review, a review that is `unknown` or missing waits and never counts as a pass.
+A review that is `unknown` or missing waits and never counts as a pass.
 
 ### What each effect must guarantee
 
@@ -170,18 +162,8 @@ No provider may act on a superseded, cancelled or no-longer-authorized report; t
 
 - `open` creates or recovers the report's PR without duplicating it. The report ID identifies the PR and its branch, and the provider verifies and publishes exactly the supplied commit.
 - `merge` atomically compares head and base with `expected_head` and `expected_base`. It merges only that exact head whose current CI passed. A mere client-side comparison or a head-only conditional merge does not satisfy this protocol.
-- `rerun`, in `sha` mode only, reruns the failed jobs once on the same head.
+- `rerun` reruns the failed jobs once on the same head.
 - `install` runs `./install.sh` for the exact `merged_commit` and records the installed revision.
-
-### A remote merge queue
-
-`mode: "queue"` also needs `queue_policy_verified`, `queue_state` and `merged_commit_checks_verified`.
-
-- Report `unqueued` only with positive evidence that no earlier submission is outstanding.
-- Report `failed` only with evidence of removal or failure, and `merged` only with the actual merged object and verified required checks.
-- The supervisor sends `enqueue` once. After that a lost response, missing entry or restart keeps the fence, and nothing is sent again.
-
-Enqueueing alone is not evidence of a merge or installation.
 
 ### Managed installation
 
@@ -193,7 +175,7 @@ With `AC_LANDING_MANAGED_INSTALL=1` the [installer](installer.rs) runs in its ow
 
 ### Built-in GitHub adapter
 
-The [adapter](github_provider.rs) is off by default and works in `sha` mode.
+The [adapter](github_provider.rs) is off by default.
 Set `AC_LANDING_PROVIDER=builtin:github`, `AC_LANDING_GITHUB_REPO=OWNER/REPOSITORY`, `AC_LANDING_GITHUB_SLUG`, `AC_LANDING_GITHUB_CHECKOUT`, `AC_LANDING_MANAGED_INSTALL=1`, `AC_LANDING_KEY` and `AC_LANDING_REVIEW_CMD`.
 The configured slug must resolve to the same checkout as `AC_LANDING_GITHUB_CHECKOUT`; a registered remote, when present, must agree with the GitHub repository.
 Other repositories are skipped, and the built-in adapter independently verifies the checkout origin.

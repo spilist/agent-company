@@ -1,4 +1,4 @@
-use super::{Result, generated, sources};
+use super::{Result, sources};
 use crate::storage;
 use rusqlite::{Connection, types::ValueRef};
 use serde::Serialize;
@@ -23,7 +23,6 @@ pub struct Failure {
     pub reason: String,
 }
 
-/// One source the journal names; SESSION EVENT SNAPSHOT are the arguments of source-digest.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Citation {
     pub session: Option<String>,
@@ -48,7 +47,6 @@ pub struct Named {
 pub struct Report {
     pub original_files: usize,
     pub original_bytes: u64,
-    pub originals_in_containers: usize,
     pub containers: usize,
     pub container_bytes: u64,
     pub container_file_bytes: u64,
@@ -58,22 +56,15 @@ pub struct Report {
     pub stored: Checked,
     pub journal: Checked,
     pub citations: Vec<Citation>,
-    /// Original files that no snapshot row names; they are stored and kept like any other.
     pub unreferenced: Vec<Unreferenced>,
     pub other_files: Vec<Named>,
-    pub migration_failures: Vec<String>,
-    pub would_free: u64,
-    pub ready_to_drop: bool,
-    pub freed: u64,
 }
 
 impl Report {
-    /// Whether everything that was read verified and every migration step succeeded.
     pub fn clean(&self) -> bool {
         self.snapshots.failed.is_empty()
             && self.stored.failed.is_empty()
             && self.journal.failed.is_empty()
-            && self.migration_failures.is_empty()
     }
 }
 
@@ -176,11 +167,6 @@ fn list(archive: &Path) -> Result<Listing> {
 
 /// Reads every snapshot through the archive's reader; nothing is written.
 pub fn check(root: &Path) -> Result<Report> {
-    Ok(examine(root)?.0)
-}
-
-/// The report, and the original files that were just read back from a container.
-fn examine(root: &Path) -> Result<(Report, Vec<(String, u64)>)> {
     let archive = root.join("sources");
     let db = storage::read_database(&root.join("conversations.sqlite3"))?;
     let (originals, mut others) = list(&archive)?;
@@ -254,14 +240,9 @@ fn examine(root: &Path) -> Result<(Report, Vec<(String, u64)>)> {
     report.stored = summarize(&stored);
     report.journal = summarize(&journal);
     report.citations = citations.into_iter().collect();
-    let mut removable = Vec::new();
     for (digest, bytes) in &originals {
-        let container = results[digest.as_str()].clone().ok().flatten();
-        if container.is_some() {
-            removable.push((digest.clone(), *bytes));
-            report.would_free += bytes;
-        }
         if !recorded.contains(digest) {
+            let container = results[digest.as_str()].clone().ok().flatten();
             report.unreferenced.push(Unreferenced {
                 digest: digest.clone(),
                 bytes: *bytes,
@@ -269,151 +250,5 @@ fn examine(root: &Path) -> Result<(Report, Vec<(String, u64)>)> {
             });
         }
     }
-    report.originals_in_containers = removable.len();
-    report.ready_to_drop = removable.len() == originals.len()
-        && [&report.snapshots, &report.stored, &report.journal]
-            .iter()
-            .all(|checked| checked.verified_from_containers == checked.total);
-    Ok((report, removable))
-}
-
-/// Builds containers from the original files, one source or unreferenced file per transaction,
-/// then rebuilds a container whose recorded bytes no longer verify from its original.
-pub fn apply(root: &Path) -> Result<Report> {
-    let archive = root.join("sources");
-    let mut db = storage::database(&root.join("conversations.sqlite3"))?;
-    if !has_table(&db, "snapshots")? {
-        return Err("No conversation archive to migrate".into());
-    }
-    db.execute_batch(sources::SCHEMA)?;
-    let pending = db
-        .prepare(
-            "SELECT s.original_path FROM snapshots s LEFT JOIN stored_snapshots l ON l.digest = s.digest
-             WHERE l.digest IS NULL GROUP BY s.original_path ORDER BY min(s.rowid)",
-        )?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut failures = Vec::new();
-    for source in pending {
-        let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let mut created = sources::Created::default();
-        match sources::adopt(&transaction, &archive, &source, &mut created) {
-            Ok(_) => {
-                created.keep();
-                transaction.commit()?
-            }
-            Err(error) => failures.push(format!("{source}: {error}")),
-        }
-    }
-    let (originals, _) = list(&archive)?;
-    for (digest, bytes) in &originals {
-        let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let stored: bool = transaction.query_row(
-            "SELECT EXISTS (SELECT 1 FROM stored_snapshots WHERE digest = ?1)
-                 OR EXISTS (SELECT 1 FROM snapshots WHERE digest = ?1)",
-            [digest],
-            |row| row.get(0),
-        )?;
-        if stored {
-            continue;
-        }
-        let mut created = sources::Created::default();
-        match holder(&transaction, &archive, digest, *bytes).and_then(|target| {
-            sources::adopt_file(&transaction, &archive, target, digest, None, &mut created)
-        }) {
-            Ok(_) => {
-                created.keep();
-                transaction.commit()?
-            }
-            Err(error) => failures.push(format!("{digest}: {error}")),
-        }
-    }
-    let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let recorded = transaction
-        .prepare("SELECT id, length, digest FROM containers ORDER BY id")?
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (id, length, digest) in recorded {
-        let length = u64::try_from(length)?;
-        let path = sources::container_path(&archive, id);
-        if sources::range_digest(&path, 0, length).is_ok_and(|found| found == digest) {
-            continue;
-        }
-        let rebuilt = sources::rebuild(&transaction, &archive, id);
-        if sources::range_digest(&path, 0, length).is_ok_and(|found| found == digest) {
-            continue;
-        }
-        failures.push(match rebuilt {
-            Ok(rebuilt) => format!(
-                "{} was rebuilt only to {rebuilt} of {length} bytes, the longest original that verifies, and the rest does not verify; restore it from a copy of `sources`",
-                path.display()
-            ),
-            Err(error) => format!(
-                "{} does not hold its recorded bytes and was not rebuilt ({error}); restore it from a copy of `sources`",
-                path.display()
-            ),
-        });
-    }
-    drop(transaction);
-    drop(db);
-    let mut report = check(root)?;
-    report.ready_to_drop &= failures.is_empty();
-    report.migration_failures = failures;
-    Ok(report)
-}
-
-/// The first container that already holds an unreferenced file as a prefix.
-fn holder(db: &Connection, archive: &Path, digest: &str, bytes: u64) -> Result<Option<i64>> {
-    let ids = db
-        .prepare("SELECT id FROM containers ORDER BY id")?
-        .query_map([], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let path = sources::original_path(archive, digest);
-    let incoming = sources::Incoming::File {
-        path: &path,
-        length: bytes,
-        marked: None,
-    };
-    for id in ids {
-        let (stored, stored_digest) = sources::container(db, id)?;
-        let agreed = sources::agrees(archive, id, stored, &stored_digest, digest, &incoming)?;
-        if generated::holds(stored, bytes, agreed) {
-            return Ok(Some(id));
-        }
-    }
-    Ok(None)
-}
-
-/// Removes the original files, only after everything was just read back from containers.
-pub fn drop_originals(root: &Path) -> Result<Report> {
-    let (mut report, removable) = examine(root)?;
-    if !report.ready_to_drop {
-        return Err(format!(
-            "Originals are kept: {} of {} snapshots and {} of {} journal citations verify from containers, and {} of {} original files are stored. `--apply` stores originals and rebuilds a container from an original that still verifies; a snapshot that then still fails has no intact copy in this store, so restore `sources` from a copy before dropping.",
-            report.snapshots.verified_from_containers,
-            report.snapshots.total,
-            report.journal.verified_from_containers,
-            report.journal.total,
-            report.originals_in_containers,
-            report.original_files,
-        )
-        .into());
-    }
-    let archive = root.join("sources");
-    for (digest, bytes) in removable {
-        fs::remove_file(sources::original_path(&archive, &digest))?;
-        report.freed += bytes;
-    }
-    fs::File::open(&archive)?.sync_all()?;
-    report.original_files = 0;
-    report.original_bytes = 0;
-    report.originals_in_containers = 0;
-    report.would_free = 0;
     Ok(report)
 }
