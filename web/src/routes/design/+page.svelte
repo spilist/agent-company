@@ -66,10 +66,10 @@
     </section>{/if}
     {#if visible('stack')}<section class="atlas-section full" data-area="stack">{@render head('stack', 'First screen')}
       <div class="board-stack">
-        <Composer grouped context="atlas.request" thread={null} target={{ kind: 'main' }} outbox={none} {upload} {loadImage} label="New request" placeholder="Request…" />
         <Decisions data={ATLAS_STACK} root={resolve('/')} open={noop} visit={noop} at={ATLAS_NOW} />
         <Goals data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} enter={noop} />
         <Waiting data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} />
+        <Composer grouped context="atlas.request" thread={null} target={{ kind: 'main' }} outbox={none} {upload} {loadImage} label="New request" placeholder="Request…" />
       </div>
     </section>{/if}
     {#if visible('post-its')}<section class="atlas-section" data-area="post-its">{@render head('post-its', 'Post-its on a Board')}

@@ -261,7 +261,7 @@ test.describe('standalone keyboard', () => {
         if (pressed === 'Links') await expect(page.getByRole('heading', { name: 'Links', exact: true })).toBeInViewport({ ratio: 1 });
         if (pressed === boards) {
           const stage = page.locator('.stage'), list = page.locator('.side.menu .list');
-          await expect(stage).toHaveAttribute('inert', '');
+          await expect(page.locator('[inert] > .stage')).toHaveCount(1);
           const behind = await stage.evaluate(el => el.scrollTop);
           expect(await list.evaluate(el => { el.scrollTo(0, el.scrollHeight); return el.scrollTop; })).toBeGreaterThan(0);
           await expect(list.getByRole('link').last()).toBeInViewport();
@@ -326,9 +326,9 @@ test.describe('standalone keyboard', () => {
       const origin = surface === 'below' ? 47 : 0;
       const end = async (el: Locator) => origin + await el.evaluate(node => node.getBoundingClientRect().bottom);
       const settings = page.getByRole('toolbar').getByRole('button', { name: 'Settings', exact: true });
-      const stage = page.locator('.stage');
-      const idle = async () => [await end(page.locator('.shell')), await end(settings), await end(stage)];
-      expect(await idle()).toEqual([844, 810, 810]);
+      const board = page.locator('.board-stack');
+      const idle = async () => [await end(page.locator('.shell')), await end(settings), await end(board), await end(board.locator('> .composer'))];
+      expect(await idle()).toEqual([844, 810, 810, 810]);
       await reachable(settings);
       await shot(page, info, surface + '-idle');
       await page.getByRole('textbox', { name: 'New request', exact: true }).tap();
@@ -341,7 +341,7 @@ test.describe('standalone keyboard', () => {
       expect(await end(keys)).toBe(802);
       await shot(page, info, surface + '-typing');
       await page.getByRole('button', { name: 'Hide keyboard' }).tap();
-      await expect.poll(idle).toEqual([844, 810, 810]);
+      await expect.poll(idle).toEqual([844, 810, 810, 810]);
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 
@@ -365,7 +365,7 @@ test.describe('standalone keyboard', () => {
       if (browserName === 'chromium') expect(insets).toEqual([47, 34]);
       const [top, bottom] = insets;
       const settings = page.getByRole('toolbar').getByRole('button', { name: 'Settings', exact: true });
-      expect(await page.locator('.stage').evaluate(el => el.getBoundingClientRect().bottom)).toBe(844 - bottom);
+      expect(await page.locator('.board-stack').evaluate(el => el.getBoundingClientRect().bottom)).toBe(844 - bottom);
       expect(await settings.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844 - bottom);
       await page.getByRole('textbox', { name: 'New request', exact: true }).tap();
       const space = page.locator('.vkb-space');
