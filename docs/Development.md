@@ -237,7 +237,8 @@ When you add something that writes repeatedly, such as a log, backup or cache, a
 
 - Work that needs its own copy claims a [slot](<../crates/ac-cli/src/slots/Slot Contract.md>) with `ac slot claim` and frees it with `ac slot release TOKEN`. Do not copy the repository or add a worktree elsewhere.
 - Anyone may release a stopped holder's clean slot, but a clean tree also looks like work waiting for review. Confirm with the holder or its delegator first.
-- Use the slot's `scratch` folder for temporary stores. Put other temporary files under one `mktemp -d` folder and purge it before reporting.
+- To measure or test against real data, run `ac workspace copy STORE -- COMMAND`. It gives the command a private copy without keys and removes it afterwards. Never copy a store by hand.
+- Put other temporary files in the slot's `scratch` folder or under one `mktemp -d` folder, and purge the latter before reporting.
 - Never link `.tools` or `web/node_modules` whole from another checkout: each holds files that checkout writes. `cargo xtask tools-share` and `cargo xtask web-share` link the safe parts.
 - Keep evidence bytes in the workspace store's `evidence` folder, never under `docs`.
 

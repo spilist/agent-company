@@ -86,46 +86,119 @@ fn look_refuses_a_capture_folder_inside_the_store() {
     assert!(!store.join("captured-via-alias").exists());
 }
 
+fn copy(home: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+    command
+        .args(["workspace", "copy"])
+        .arg(home.join("store"))
+        .arg("--")
+        .arg(home.join("store-user"))
+        .args(args)
+        .env("HOME", home);
+    command
+}
+
+fn copies(home: &Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(home.join(".cache/agent-company/store-copies"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect()
+}
+
+fn copied_store(home: &Path) -> rusqlite::Connection {
+    let store = home.join("store");
+    super::upgrade_test::fixture_link(&home.join("store-user"));
+    std::fs::create_dir_all(store.join("credentials")).unwrap();
+    for name in [
+        "commander.key",
+        "administration.key",
+        "credentials/worker-a.key",
+        "direct-push.json",
+        "push-devices.sqlite3",
+        "worker-peers.json",
+    ] {
+        std::fs::write(store.join(name), "secret").unwrap();
+    }
+    rusqlite::Connection::open(store.join("conversations.sqlite3"))
+        .unwrap()
+        .execute_batch("CREATE TABLE sample(v)")
+        .unwrap();
+    let journal = rusqlite::Connection::open(store.join("journal.sqlite3")).unwrap();
+    journal.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE sample(v); INSERT INTO sample VALUES (42); BEGIN; DELETE FROM sample").unwrap();
+    journal
+}
+
 #[test]
-fn look_copies_the_store_without_the_runtime_backups_or_captures() {
+fn a_copy_holds_only_committed_databases_and_ends_with_its_command() {
     let directory = tempfile::tempdir().unwrap();
-    let from = directory.path().join("store");
-    for dir in [
-        "credentials",
-        "runtime/releases/x",
-        "backups",
-        "evidence",
-        "sources",
-        "journal-requests",
-    ] {
-        std::fs::create_dir_all(from.join(dir)).unwrap();
-    }
-    let source = rusqlite::Connection::open(from.join("journal.sqlite3")).unwrap();
-    source.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE sample(v); INSERT INTO sample VALUES (42); BEGIN; DELETE FROM sample").unwrap();
-    std::fs::write(from.join("credentials/commander.key"), "secret").unwrap();
-    std::fs::write(from.join("runtime/releases/x/ac"), "ac").unwrap();
-    let to = directory.path().join("copy");
-    ac_cli::workspace::look::copy_store(&from, &to).unwrap();
+    let home = directory.path();
+    let _writer = copied_store(home);
+    let kept = home.join("kept.sqlite3");
+    let done = copy(home, &["leave", kept.to_str().unwrap()])
+        .output()
+        .unwrap();
     assert_eq!(
-        rusqlite::Connection::open(to.join("journal.sqlite3"))
+        (
+            done.status.code(),
+            String::from_utf8_lossy(&done.stdout).as_ref(),
+            String::from_utf8_lossy(&done.stderr).as_ref(),
+        ),
+        (
+            Some(7),
+            "conversations.sqlite3 600\njournal.sqlite3 600\n700\n",
+            ""
+        )
+    );
+    assert_eq!(copies(home), Vec::<std::path::PathBuf>::new());
+    let value: i64 = rusqlite::Connection::open(kept)
+        .unwrap()
+        .query_row("SELECT v FROM sample", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(value, 42);
+}
+
+#[test]
+fn a_stopped_copy_is_removed_and_a_killed_owners_copy_by_the_next_run() {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::io::Read;
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path();
+    let _writer = copied_store(home);
+    let start = || {
+        let mut owner = copy(home, &["hold"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = [0];
+        owner
+            .stdout
+            .as_mut()
             .unwrap()
-            .query_row("SELECT v FROM sample", [], |r| r.get::<_, i64>(0))
-            .unwrap(),
-        42
-    );
-    assert_eq!(
-        std::fs::read(to.join("credentials/commander.key")).unwrap(),
-        b"secret"
-    );
-    for skipped in [
-        "runtime",
-        "backups",
-        "evidence",
-        "sources",
-        "journal-requests",
-    ] {
-        assert!(!to.join(skipped).exists(), "{skipped}");
-    }
+            .read_exact(&mut ready)
+            .unwrap();
+        owner
+    };
+    let stop = |owner: &mut std::process::Child, signal| {
+        kill_process(Pid::from_raw(owner.id() as i32).unwrap(), signal).unwrap();
+        let input = owner.stdin.take();
+        let status = owner.wait().unwrap();
+        drop(input);
+        status.code()
+    };
+    let mut live = start();
+    let owned = copies(home);
+    assert_eq!(owned.len(), 1);
+    assert_eq!(stop(&mut start(), Signal::TERM), Some(143));
+    assert_eq!(copies(home), owned);
+    assert_eq!(stop(&mut start(), Signal::KILL), None);
+    assert_eq!(copies(home).len(), 2);
+    let next = copy(home, &["hold"]).stdin(Stdio::null()).output().unwrap();
+    assert!(next.status.success());
+    assert_eq!(copies(home), owned);
+    drop(live.stdin.take());
+    assert!(live.wait().unwrap().success());
+    assert_eq!(copies(home), Vec::<std::path::PathBuf>::new());
 }
 
 #[test]

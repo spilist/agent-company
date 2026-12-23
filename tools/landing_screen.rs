@@ -174,3 +174,40 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
         _ => panic!("unexpected screen command {program} {args:?}"),
     }
 }
+
+pub(super) fn store_user(args: &[&str]) {
+    use std::os::unix::fs::PermissionsExt;
+    let store = std::path::PathBuf::from(env::var_os("AC_STORE_COPY").unwrap());
+    match args {
+        ["hold"] => {
+            print!("r");
+            std::io::stdout().flush().unwrap();
+            std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+        }
+        ["linger"] => {
+            while store.exists() {
+                let _ = fs::write(store.join("late"), "more");
+            }
+        }
+        ["leave", kept] => {
+            let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            let mut files: Vec<_> = fs::read_dir(&store)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            files.sort();
+            for file in files {
+                let name = file.file_name().unwrap().to_str().unwrap();
+                println!("{name} {:o}", mode(&file));
+            }
+            println!("{:o}", mode(store.ancestors().nth(2).unwrap()));
+            fs::copy(store.join("journal.sqlite3"), kept).unwrap();
+            std::process::Command::new(env::args().next().unwrap())
+                .arg("linger")
+                .spawn()
+                .unwrap();
+            exit(7);
+        }
+        _ => panic!("unexpected store command {args:?}"),
+    }
+}
