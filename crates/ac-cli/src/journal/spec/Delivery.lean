@@ -406,7 +406,7 @@ rust_module rules where
   emit_fn mainRoute
   emit_fn received
   emit_fn incoming
-  emit_fn settledWait
+  emit_fn awaited
   emit_fn retireNotice
   emit_fn responder
   emit_fn workerAuthored
