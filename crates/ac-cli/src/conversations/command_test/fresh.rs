@@ -158,7 +158,21 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
         ));
         row
     }));
-    fixture.write(&rows);
+    let notice = "Agent Company delivery delivery-1. Read it.";
+    let mut printed = typed("printed", 9, "Printed.");
+    printed["origin"] = json!({"kind": "service"});
+    let mut noted = typed("noted", 10, "note");
+    noted["origin"] = json!({"kind": "task-notification"});
+    noted["promptSource"] = json!("system");
+    let others = [typed("told", 8, notice), printed, noted];
+    fixture.write(&[&rows[..], &others[..]].concat());
+    let journal = fixture.directory.path().join("store/journal.sqlite3");
+    let sent = "INSERT INTO workspace_deliveries VALUES ('delivery-1', json_object('provider_session', ?1))";
+    let journal = rusqlite::Connection::open(journal).unwrap();
+    journal.execute(sent, [SESSION]).unwrap();
+    for (second, text) in [(8, notice), (9, "Printed."), (10, "note")] {
+        fixture.receive("claude", Some(&fixture.log), second, text);
+    }
     let more = "INSERT INTO input_event(session,turn,text,provider,source,at)
         WITH RECURSIVE n(i) AS (VALUES (0) UNION ALL SELECT i+1 FROM n WHERE i<406)
         SELECT session,turn,'More ' || i || '.',provider,source,at+55+i-20*(i BETWEEN 340 AND 385)
@@ -175,7 +189,12 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
     );
     let freshness = &grown["freshness"];
     assert_eq!(freshness["captured_later"], 0, "{freshness}");
-    assert_eq!(freshness["captures"]["person"], 410);
+    assert_eq!(
+        freshness["captures"],
+        json!({"person": 410, "sent_by_ac": 1, "automated": 1, "unmatched_ids": [],
+            "unarchived": [{"id": 3, "evidence": "withdrawn"}, {"id": 4, "evidence": "withdrawn"},
+                {"id": 9, "evidence": "automated:task-notification"}]})
+    );
     assert_eq!(
         freshness["sources"],
         json!([
@@ -192,7 +211,7 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
         fixture.receive("claude", Some(&fixture.log), 1, "Archived words.");
     };
     type Case<'a> = (&'a str, &'a dyn Fn(&Fixture));
-    let cases: [Case; 10] = [
+    let cases: [Case; 11] = [
         ("capture store is absent", &|_| ()),
         ("no prompt capture is recorded", &|f| drop(f.hook())),
         ("predates source capture", &|f| {
@@ -225,6 +244,10 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
             f.hook().execute(many, []).unwrap();
             f.receive("claude", Some(&f.log), 10, "Private words.");
         }),
+        ("2 captured prompt(s) could not be matched", &|f| {
+            one(f);
+            one(f);
+        }),
         ("conflicts with the preserved record", &|f| {
             one(f);
             f.write(&[typed("a-1", 1, "Private words.")]);
@@ -247,6 +270,7 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
         assert!(freshness["unread"].to_string().contains(reason), "{shown}");
         if reason == "recorded source is unavailable" {
             assert_eq!(freshness["captures"]["person"], 1);
+            assert_eq!(freshness["sources"][1]["import"], "failed");
         }
         if reason.starts_with("501 ") {
             let ids = json!((2..=502).collect::<Vec<i64>>());
@@ -254,6 +278,7 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
         }
         assert!(stderr.contains("Coverage unknown") && stderr.contains(reason));
         let plain = fixture.command(&["statements", SESSION]).output().unwrap();
+        assert!(plain.status.success());
         assert!(String::from_utf8_lossy(&plain.stderr).contains("Coverage unknown"));
         for said in [freshness.to_string(), stderr] {
             assert!(!said.contains("Archived words.") && !said.contains("Private words."));

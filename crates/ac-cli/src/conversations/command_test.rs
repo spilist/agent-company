@@ -91,12 +91,14 @@ fn imported_conversation_is_available_through_cli_context_and_markdown_views() {
     let digest = "fb9165b621be073aec1df1d1487d7c2c8a88c4c180e4a8b8703fea1c1db720bd";
     let ac = archive(directory.path(), "codex", &records, digest);
     let viewed = ac(&["show", "cli-session", "original-request"]);
+    assert!(viewed.status.success());
     let conversation: Value = serde_json::from_slice(&viewed.stdout).unwrap();
     let event = &conversation["entries"][0]["event"];
     assert_eq!(event["content"][0]["text"], "Keep this exact request.");
     assert_eq!(event["origin"], "unknown");
     let rendered = String::from_utf8(ac(&["export", "cli-session"]).stdout).unwrap();
     assert!(rendered.contains("Keep this exact request."));
+    assert!(ac(&["export", "cli-session"]).status.success());
     assert_eq!(ac(&["show", "absent-session"]).status.code(), Some(2));
 }
 
@@ -153,8 +155,9 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
         "## 2026-12-08T00:00:01.000Z typed\n\n```text\nTyped\nexactly.\n```\n\n## 2026-12-08T00:00:03.000Z queued\n\n```text\nSent meanwhile.\n```\n\n"
     );
     for action in ["show", "history"] {
-        let all = ac(&[action, "statement-session"]).stdout;
-        let all: Value = serde_json::from_slice(&all).unwrap();
+        let all = ac(&[action, "statement-session"]);
+        assert!(all.status.success());
+        let all: Value = serde_json::from_slice(&all.stdout).unwrap();
         let entries = all["entries"].as_array().unwrap().iter();
         let ids: Vec<_> = entries.map(|entry| &entry["event"]["id"]).collect();
         assert_eq!(ids, ["typed", "reply", "queued", "delivery"]);
@@ -174,6 +177,7 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
     ] {
         let options = ["--json", "--sender", sender, "--deliveries", deliveries];
         let found = ac(&[&["statements", "statement-session"], &options[..]].concat());
+        assert!(found.status.success());
         let found: Value = serde_json::from_slice(&found.stdout).unwrap();
         assert_eq!(&found, expected, "{sender}");
     }
