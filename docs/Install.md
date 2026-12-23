@@ -72,6 +72,7 @@ Keep the clone as well.
 ### Overlord
 
 Overlord finds and types into the coding CLIs in tmux.
+It sees only the default tmux server.
 It runs once per machine and listens on `127.0.0.1:7378`.
 
 Before installing, look for an existing `~/.local/bin/overlord`, service, drop-in or `7377` mapping in `tailscale serve status`.
@@ -178,7 +179,7 @@ Keep account choices local and preserve explicit exclusions.
 
 ## First machine
 
-This route is a draft until someone other than its author has followed it; it follows the [onboarding walk](<design/qualification/Onboarding Walk.md>).
+This route is a draft until someone other than its author has followed it; it follows one walk by a worker session on 2026-12-10.
 Everything here runs on one Linux machine over loopback.
 
 Export these in every terminal you use below:

@@ -23,6 +23,7 @@ A reserved name is never a session, even where an older store holds one register
 Session credentials live in `credentials/SESSION.key`; bootstrap creates files without replacement and only reads the session registry, so it can provision credentials while the controller runs.
 Credentials do not appear in request documents, receipts, URLs or server logs.
 The trusted filesystem owner can defeat application isolation; this boundary authenticates delegated clients, not hostile processes owned by the same OS user.
+Every session of that user can read every key, so one misread path is enough to act as another session. Keep the home of a trial installation outside the slots folder.
 
 Every journal/workspace database or publication writer acquires the same exclusive `controller.lock` before initialization or migration.
 The controller holds it for its lifetime; `workspace admin-apply` and `journal apply` retain it through their complete mutation and recovery.
@@ -314,6 +315,7 @@ The stored message keeps its original body, source and digest, and each amendmen
 A conversation's coverage digest reads each message's latest text, so an amendment is new input: an earlier interpretation or proposal basis stops being current, while the number of messages and each message's place stay.
 A question's currency skips coverage, so an amendment alone does not stop it being current (see below).
 An acknowledgement records which text its session holds, and `acknowledged_by` names only the sessions that hold the latest; the [delivery contract](<delivery/Delivery Contract.md>) states when a correction is delivered.
+Known limits: a text between the original and the latest cannot be read through `show`; a message amended after adoption keeps the mark `covered`, since the mark counts places and not texts; amending back to the first text sends a receiver that never got the middle text a correction equal to what it holds; and a correction's hold is counted from the original's time.
 An amendment is refused when its text is blank or the text the message already has, and when the message answers a question, because work may already rest on that answer: its author posts what changed, whoever asked replaces the question with one that names it in `supersedes`, and that question is answered.
 A workspace source names one text: a message as first sent, by its id and digest, or one amendment, by the amendment's id and digest.
 The commander's amendment is a statement by a person, so it is citable wherever a workspace user source is, and an interpretation made after a correction cites the amendment; an agent's amendment is not a user source.
@@ -425,7 +427,7 @@ The generated [retroInterval and retroDue](../journal/spec/Board/Retro.lean) che
 [Clock tests](retro/clock_tests.rs#late_daily_posts_do_not_move_tomorrows_clock) exercise the database and actual body independently of the theorem.
 Process tests cover routing and collection around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
-A `take` that follows a `reject` delivers the latest reject in its result with current requirements and as a `controller` comment in the same transaction; a reject whose requirements differ is marked for the older revision, and `worker start` appends the same summary to its prompt.
+A `take` that follows a `reject` delivers it as `verdict` in its result with current requirements and as a `controller` comment in the same transaction, unless the latest such comment says the same; `older_revision` is true when that reject judged other requirements or another consumer, and `worker start` appends the same summary to its prompt.
 A supervisor can use one typed field on `wait`, either `worker_limit` for an [OpenCode limit](<worker/Worker Contract.md#opencode-worker-limits>) or `worker_idle` for [idle work](<worker/Worker Contract.md#idle-after-taking-work>).
 Each observation requires the same work grant and the assigned session, its provider identity, running sortie, current basis and episode key.
 It requires `uncertain: true`, empty reason and resume text and no commit.
@@ -445,6 +447,7 @@ A released wait counts as ready for pickup on Home and in the pulse, and leaves 
 The [premortem](schedule/premortem.rs) raises a released wait that nobody takes, counted from its release.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
+ac checks only this shape and never that the gate really ran, so the consumer spot-checks the gate when assessing.
 A report `commit`, when supplied, must be a full lowercase Git object ID resolving in the task repository checkout to the tip of the task's handoff branch, from either the local branch or the origin worker ref; otherwise the report is refused. The handoff branch is `worker/<actor>@<task>`, or `worker/ac-handoff-<digest>` when that pair has an uppercase letter, Git cannot name it or it exceeds 200 bytes, and `take` returns it as `handoff`. While that branch does not exist the session-wide `worker/<actor>` stands in for it, so members sharing a session name never need each other's branch.
 While the [automatic queue](../../../../docs/Landing.md#automatic-queue-handoff) serves `ac`, the [handoff check](report_handoff.rs) runs after a report passes every ownership, basis and gate check and before it commits, so those refusals come first and a stored request replays its receipt without the check. A passing report with a full commit is refused, with nothing recorded and the take still open, unless it carries exactly one valid `ac:queue` row or, with no `ac:queue` row, exactly one `ac:outside-queue` row with a nonblank reason. The server sees every report, so local, peer and cron launches get the same check; the check never adds a row or publishes. A report with both rows is refused in every queue state. A failed gate with `ac:queue` stays accepted for the supervisor's same-commit retry, and an unrun gate or missing commit with `ac:queue` is accepted as `not_queued`. An unpassed report with a commit, one `ac:outside-queue` row and no `ac:queue` row is accepted as `outside_queue` carrying `unpassed`, since the supervisor retries only reports with an `ac:queue` row. A report with no commit and no `ac:queue` row has nothing to queue or verify: it is `not_applicable`, or `outside_queue` with only its declared reason. The receipt's `result.handoff` and the front of main's report notice say `handoff_recorded`, `outside_queue`, `not_queued` or `not_applicable`. Worker prompts read `seat.automatic_queue` from the service, because a separate launcher process may lack the landing environment.
 `revise` names the new consumer as well as requirements and rationale.
@@ -860,6 +863,7 @@ The [authority design](<../../../../docs/design/Workspace Authority.md>) propose
 
 `cargo xtask test workspace/duty` checks the proofs, models, [generated tables and Rust](duty/spec/Main.lean), and compiled rules against Lean samples, including a [separate comparison](duty/generated.rs) for keys and hidden characters.
 `outage_telling_uses_the_ownerless_fallback` lets [Outage.tla](duty/spec/Outage.tla) use the generated `Tell` table for `tellOutage` on every combination of open and told, assuming the controller reads both flags correctly from storage.
+SQL execution is not formally linked to the Outage model, so its integration assertions remain necessary.
 [Process tests](command_test/duty.rs) check the first post to an eligible owner before renewal can mask a miss, follow a waiting occurrence through assignment, flaps and recurrence, and count deliveries of opted-in checks and outages to main's pane after restart.
 The stopped `watch` test charges the simulated fresh interval to the alert deadline, while one direct test lets two subjects expire on the real clock to check routing, reserved keys, interrupted recovery and the difference between silence and dropping an active subject.
 A second direct test applies a return before the next clock tick to check that the transaction announces overdue silence before replacing the reading and restarts the condition's unknown interval.
@@ -868,6 +872,8 @@ A second direct test applies a return before the next clock tick to check that t
 ## Upgrade
 
 `ac workspace upgrade STORE SETTINGS_FILE ASSETS_DIR REVISION` installs the running executable and the assets as a release and is the tracked way to change the installed revision.
+`./install.sh` builds in two parallel pairs before it: package install with the proofs, then the release build with the page.
+The context hook build stays between the pairs, because it selects a local generation and may run Cargo cleanup.
 It stops the active `agent-company-*` user units before touching the store, copies every store entry except `backups`, `runtime`, `evidence` and `sources` to a new backup with the previous release and the settings file, rewrites `ASSETS` and `AC_ASSETS`, replaces `runtime/current` by rename and starts the same units.
 A unit that is not active after the waiting period fails the command with the backup and previous release named, and nothing is removed.
 After success it keeps this release and the one it replaced, and the three newest backups it made; backups with other names are left alone.

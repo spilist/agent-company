@@ -17,7 +17,7 @@ He asked for an embed twice more: in comment `15bb4063-8a3f-448f-93eb-1e4132db91
 Main read that as drawing overlord inside the board, and on 2026-12-09 he corrected it in comment `fb12748a-e941-4059-9ee3-2649983791fd`: no overlord screen under a post-it, a link is enough, and ac should still feel like one product with overlord fully integrated; the decisions he has made since the first revision are listed under the recommendation.
 The inventory, estimates and numbered steps below describe that earlier baseline.
 See the [workspace guide](../../web/Workspace.md) for the current product.
-This note restates the picture, maps each element to what exists and to its owner under [principle 6](<Extension Structure.md>), chooses how the board joins overlord's page, and orders the smallest steps he can judge on a phone; it implements nothing, and its [review record](<reviews/End Picture.md>) holds what reshaped it.
+This note restates the picture, maps each element to what exists and to its owner under [principle 6](<Extension Structure.md>), chooses how the board joins overlord's page, and orders the smallest steps he can judge on a phone; it implements nothing.
 Overlord was read at `fe53c9c` and the legacy runtime and ceal's atlas by delegated readers; the reviewer confirmed at `c0ddd1c` the overlord facts its record lists, the other overlord line numbers and the legacy counts are unchecked, and each size is an estimate.
 
 ## Existing practice
@@ -51,7 +51,7 @@ The original inventory uses "O" for overlord and assigns each owner under princi
 | Post-it (S7, S8) | A thread with `comment`, `frame`, `interpret`; 36 threads on 2026-12-10 | An address; selection lives in `localStorage` key `ac.canvas` | ac |
 | Decision (S6) | `question` and `answer` records with options, respondent and `affects`, drawn by `QuestionCard.svelte` inside the thread and listed first on level 0 by `Decisions.svelte` with age, goal and a link to the post-it; one is waiting today | The separate grounds page with pictures that the legacy `DecisionCard` opened | ac |
 | Wiki on completion (S7) | `propose`, `review`, `dispose`, `publish` under the [wiki contract](<../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>); three publications | A decisions section; a proposal asked for when a thread completes | ac |
-| Terminal from a post-it (S8) | O: `POST /api/terminal-create`, `/t/<host>/<pane>`; ac calls the first for [workers](<Worker Sessions.md>) | The button, a session's pane in the snapshot ([adoption](<Overlord Adoption.md#page>), not built), the way back from overlord to the post-it | O acts, ac asks |
+| Terminal from a post-it (S8) | O: `POST /api/terminal-create`, `/t/<host>/<pane>`; ac calls the first for [workers](<Worker Sessions.md>) | The button, a session's pane in the snapshot (not built), the way back from overlord to the post-it | O acts, ac asks |
 | Files, preview, keyboard (S3) | O: `/f/<host>?file=`, linked from stored paths ([guide](<../../web/Workspace.md#open-a-stored-path>)); the explorer inside a pane's page; the keyboard in `VirtualKeyboard.svelte` | Any of them visible on the board | O |
 | Company metaphor, index (S5, S9) | The [vocabulary](<../Company Vocabulary.yaml>) and `web/dist/company.html`, opened in the page; O renders Markdown, so an ADR opens at `/f/` | Links to devices, statistics, retrospectives, prompts | ac |
 | Addresses (S6 to S8) | None below the slug, which `server.rs:116` fixes | Routes, a server fallback for deep paths | ac |
@@ -164,7 +164,7 @@ Step 5 takes the 13 variables of `/ext/theme.css`; the keyboard also reads `--ac
 Step 7 puts the quote in the comment's body, so no record changes.
 Step 15 differs from main's proposal of a worker driving the real store: the visual language rules "do not create a new user message merely to inspect the installed real thread", and a check costs no session.
 
-Decided by the commander since the first revision, in comments `2fe22124-73ff-4a1d-b4d5-cb637258f366` and `fb12748a-e941-4059-9ee3-2649983791fd`; the [review record](<reviews/End Picture.md#decisions-since>) keeps the trace.
+Decided by the commander since the first revision, in comments `2fe22124-73ff-4a1d-b4d5-cb637258f366` and `fb12748a-e941-4059-9ee3-2649983791fd`:
 
 - One product: "'제품' = 리포를 뜻했던 것. 지금은 agent-company. (overlord가 해야 하는 영역은 그쪽에 맡김. 우리가 주요 컨트리뷰터이긴 하지만)". The product is this repository and overlord's domain stays overlord's; the question is closed.
 - No frame: "'포스트잇 아래에' 오버로드 화면을 그리는 걸 원치 않음. 그냥 링크로 이동하면 됨. 이것도 레스 벗 베터.", and yet "ac는 오버로드를 완전히 통합한 한 제품처럼 느껴지면 좋겠음. 갑자기 새로 뭔가 뜨는 게 아니라."

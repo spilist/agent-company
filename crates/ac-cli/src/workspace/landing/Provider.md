@@ -11,9 +11,14 @@ Landing never accepts the work: acceptance remains the consumer's decision.
 
 ## Order and lanes of the ac queue
 
-The [Lean rules](../../journal/spec/Landing.lean) own these choices and the [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) explains them.
+The [Lean rules](../../journal/spec/Landing.lean) own these choices.
 
-- Up to two integrations are published at once, each on the current base. One merges at a time, and a merge or installation in flight pauses the other, which is then integrated, checked and reviewed again on the new main. `AC_LANDING_LANES=1` allows one.
+- Up to two integrations are published at once, each on the current base. One merges at a time, and a merge or installation in flight pauses the other, which is then integrated, checked and reviewed again on the new main. `AC_LANDING_LANES=1` allows one. If main's verdicts regularly take longer than Verify, return to `AC_LANDING_LANES=1`. In a simulation fed with measured failure times, a third lane added few merges for much more CI and review. Building the second integration on the first was rejected because more than half of the first ones failed, which discards the second.
+- Known defect: when a withdrawn report's commit is reported again on the same base, both PRs share one head. Verification reads only the newest run of that head, so the new report can wait until main moves.
+- Closing a PR before GitHub lists its run frees the lane at once, so that run can start unowned. It can never merge.
+- A creation file's age is its modification time. A time in the future holds the lane until half an hour after the clock passes it.
+- A screen comparison runs inside the supervisor pass, so a slow build delays both lanes.
+- The gain of two lanes on hosted runs is unmeasured. Compare merged integrations per hour and the run time of failed ones with one lane in the 48 hours before 2026-12-21 22:20Z: 1.19 per hour, and 18.7 run hours in 110 failed ones with a median of 9.4 minutes.
 - A ready report goes first, then one recheck for an explicit installation choice whose review and base are current, then the rest in journal order. A claim moves a report behind the current waiters.
 - For 90 seconds after an installation request to main, fresh starts wait, so that main can decide before another merge invalidates the integration.
 
@@ -141,6 +146,7 @@ Set it in `AC_LANDING_PROVIDER`. `AC_LANDING_PROVIDER_SECONDS` limits each call 
 
 Reports progress independently, and only one installation runs at a time.
 A provider that installs inside the call delays the reports after it.
+For every provider except the ac queue, a step error in one report skips the reports after it in that pass.
 
 ### What an observation says
 

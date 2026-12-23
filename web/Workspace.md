@@ -6,6 +6,7 @@ Its [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>)
 Build with the repository's pinned toolchain:
 
 ```sh
+cargo xtask web-bootstrap
 cargo xtask workspace-view
 cargo xtask install
 ac workspace serve "$STORE" "$PWD/web/dist/workspace" 127.0.0.1:4817 http://127.0.0.1:4817
@@ -65,7 +66,6 @@ A message the workspace refuses stays written with the reason shown, and the oth
 When the workspace cannot be reached or refuses, Write keeps nothing: the text returns to its input, before anything typed since, and the input says beneath it that the text was not kept and is still there.
 Text typed and not yet written is remembered by that browser alone and shows nowhere once its conversation is closed.
 A key that ends an input-method composition writes and sends nothing.
-The [comment writing review](<../docs/design/reviews/Comment Writing.md>) records what two independent reviews found in these steps and how each finding was settled.
 A new post-it sent by itself opens its conversation only on the board page where you pressed Send.
 Only the original send opens it. Retrying leaves the current board or conversation open, even after a reload.
 **Edit** on a sent message of your own replaces its text at once: the message shows the new text and **Edited**, **Original** opens the first text, and nobody but the author can do it.
@@ -105,7 +105,8 @@ On a phone, Boards opens the list over the stage.
 On desktop, use the arrow on the bottom edge of the list to collapse or expand it.
 The virtual keyboard control appears on touch devices.
 **Recent** groups the conversations the commander started apart from its replies and decisions in other conversations. Each commander utterance beside the conversation shows its handling (Answered, Work, Declined, Resolved, or No outcome yet), and an opened conversation keeps its latest response and standing visible. Find still searches everyone's words.
-Beside those, Recent shows what you typed to a main in a terminal, each marked **Terminal**. Those come only to your own view from the conversation archive of every session that held main, through the same person attribution as `ac conversations statements`, so deliveries and pasted notices stay out. A terminal statement lists every goal or commission record that cites its exact source, with the record, its revision and the first characters of the cited snapshot, and says **Goal opened**, **Goal revised** or **Main commissioned** only while that snapshot still holds the statement in the archive, else **Cited snapshot is no longer in the archive** (or **could not be checked** when the archive cannot be read). Without a record it says **No outcome record found**, which does not say it went unanswered or unworked. Answers, refusals and not-yet are not recorded for terminal words, so Recent never shows one; records of promises that cite a terminal source are the one more source to read once they exist. When the prompt hook has captured input for a main after what its archive holds, the server imports that main's provider log from the path recorded by the hook. A conditional board poll checks for a completed line even if no more input arrives. A log that is shorter than its archived head, or whose first archived bytes differ from the archived head snapshot, is never counted as having nothing new: Recent says the log changed after it was archived, shows the archived words and queues a replacement import, and a log too large to check in one poll says it could not be checked yet. Large imports continue in the background and a later poll shows the words. Each main is counted against its own archive, so Recent says how many newer inputs the prompt hook captured that are still not shown, or that it could not count; one main's later import never hides another's pending input. Find still searches everyone's words.
+Beside those, Recent shows what you typed to a main in a terminal, each marked **Terminal**. Those come only to your own view from the conversation archive of every session that held main, through the same person attribution as `ac conversations statements`, so deliveries and pasted notices stay out. A terminal statement lists every goal or commission record that cites its exact source, with the record, its revision and the first characters of the cited snapshot, and says **Goal opened**, **Goal revised** or **Main commissioned** only while that snapshot still holds the statement in the archive, else **Cited snapshot is no longer in the archive** (or **could not be checked** when the archive cannot be read). Without a record it says **No outcome record found**, which does not say it went unanswered or unworked. Answers, refusals and not-yet are not recorded for terminal words, so Recent never shows one; records of promises that cite a terminal source are the one more source to read once they exist. When the prompt hook has captured input for a main after what its archive holds, the server imports that main's provider log from the path recorded by the hook. A conditional board poll checks for a completed line even if no more input arrives. A log that is shorter than its archived head, or whose first archived bytes differ from the archived head snapshot, is never counted as having nothing new: Recent says the log changed after it was archived, shows the archived words and queues a replacement import, and a log too large to check in one poll says it could not be checked yet. A rewrite that preserves both length and modification time can still wait for the next hook or archive write. Large imports continue in the background and a later poll shows the words. Each main is counted against its own archive, so Recent says how many newer inputs the prompt hook captured that are still not shown, or that it could not count; one main's later import never hides another's pending input. Find still searches everyone's words.
+When such an import fails, the server log names only the session, because the error can contain the log path.
 Finished work threads (accepted or cancelled, with no commander question or decision and nothing newer than the last seen messages) fold by fact on the board and in Recent under finished; a new post or commander share opens them again. Seeing a conversation records its current messages without a manual Done control. This display fact leaves tasks, promises, delivery and reply obligations unchanged.
 
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
@@ -288,7 +289,7 @@ A swipe in the reader stops at its ends.
 [Overlord's viewport fit](../vendor/overlord/web/src/viewport.ts) sets the shell height and top from the visual viewport, with a dynamic viewport fallback.
 Standalone mode requests the full CSS height at rest, including when the on-page keyboard is open.
 The shell caps it at the smaller of 100vh and the dynamic viewport height plus the top safe inset.
-This accounts for an [installed page starting below the status bar](<../docs/design/reviews/Phone Scroll Ownership.md#installed-viewport-and-home-indicator>) even when 100vh counts that bar.
+This accounts for an installed page starting below the status bar even when 100vh counts that bar.
 On phones, Settings shows the viewport measurements under Client release.
 At rest the rail pads its controls above the bottom inset and the stage ends above it.
 When the on-page keyboard opens, the panel takes that inset and the stage and rail give it back.
@@ -311,7 +312,9 @@ At normal scale the fit also corrects browser focus panning in standalone mode o
 Mouse hover styles and shortcut hints require a fine hover pointer and no coarse pointer.
 Touch releases after a hold cancel the action without showing a hint.
 Write and Send expose their shortcuts through accessible descriptions.
-The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records the observations and emulation limits.
+Open defect: on a phone, a tap on Home while Find is focused can miss, because the rail moves as Find loses focus; leave Find first.
+Desktop WebKit reports no safe insets, so tests simulate them.
+Neither those tests nor a Mac can establish what the real system keyboard, changing visual viewport, safe areas or installed home-screen mode do on an iPhone.
 
 ## Reply from a delegated CLI
 
@@ -415,7 +418,7 @@ On a reply, supply `in_reply_to` with the commander message ID; use `outcome: "d
 
 ## Deliver input through overlord
 
-The controller types a conversation's unread input into the receiver's CLI through the [vendored Overlord](../docs/Install.md#overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.
+The controller types a conversation's unread input into the receiver's CLI through the [vendored Overlord](../docs/Install.md#overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the reasons for the choice.
 Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is delivered and pending input reads "Not delivered: AC_OVERLORD is not set".
 A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
 Overlord lists Claude Code with its session id about two seconds after it starts.
@@ -522,6 +525,8 @@ Disconnect returns to that form, where a session credential can be entered; relo
 The server gives the credential only to a connection owned by the OS user Tailscale runs as, root unless `AC_IDENTITY_PROXY_UID` names another, so a local process cannot claim a login by writing the header itself.
 A browser on that machine is not signed in by login, because Tailscale attaches the machine owner's login to every local account's connection; enter the commander key in the form at the same address.
 Use this only where the Tailscale origin serves nothing but the workspace, because another page on the same origin could ask on the commander's behalf.
+`ac workspace init` prints the exact text for another machine instead of applying it.
+It should not install Rust, Node, tmux, Overlord or a CLI, log anyone in, answer a dialog, or start a service.
 
 To install a later revision, run `./install.sh` from a clean checkout of it.
 It builds the release and runs `ac workspace upgrade` from the new executable, which stops the active `agent-company-*` user units, copies the store without its write-once evidence and source snapshots to `backups/TIME-before-REVISION`, switches the release, starts the same units and fails if one does not come back within thirty seconds.

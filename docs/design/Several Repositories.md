@@ -21,13 +21,13 @@ What is keyed by repository today, under `crates/ac-cli/src` unless rooted.
 | Slug | `/agent-company`, fixed in the server and compiled into the page | `server.rs:105,132-134`; `web/vite.config.ts` `paths.base`; the operations guide calls it "the repository path" (`web/Workspace.md:182`) |
 | Credentials | The store: `commander.key`, `administration.key`, `credentials/SESSION.key`; the commander's tailnet login is one setting of the service | `workspace/credentials.rs:31-40`; `server.rs:71-73` |
 | Sessions and grants | The store; a worker's grant is scoped to its task's target, never to a repository | `workspace/worker/mod.rs:210-216` |
-| Slots | The machine and user, `~/.cache/agent-company/slots`, for any repository a claim names | `slots/mod.rs:57-64,217`; [onboarding walk](<qualification/Onboarding Walk.md#another-repository>) |
+| Slots | The machine and user, `~/.cache/agent-company/slots`, for any repository a claim names | `slots/mod.rs:57-64,217` |
 | A worker's repository | The directory `ac worker start` runs in; the task does not name one | `workspace/worker/mod.rs:114` |
 | Conversation archive | A store folder given to each command; captured input is one database per user with a `checkout` column per row | `conversations/mod.rs:80`; `conversations/context_hook.rs:19,108-112,164` |
 | Areas file | ac's own `docs/Areas.yaml`, compiled into the binary, so every store shows ac's areas | `workspace/board/mod.rs:115-123` |
 | Main links | The checkout the page was built in, guessed as the third ancestor of the assets folder | `workspace/links.rs:9-21` |
-| Skills and hooks | Files committed in each repository: `.claude/settings.json`, `.codex/hooks.json`; the prompt names `.agents/skills/member` only for ac and sends another repository's worker to its own `AGENTS.md` | `workspace/worker/window.rs`; onboarding walk |
-| Verification | ac's `cargo xtask verify`, named by the member skill; another repository's own `AGENTS.md` or the task names its check | onboarding walk, step 22 |
+| Skills and hooks | Files committed in each repository: `.claude/settings.json`, `.codex/hooks.json`; the prompt names `.agents/skills/member` only for ac and sends another repository's worker to its own `AGENTS.md` | `workspace/worker/window.rs` |
+| Verification | ac's `cargo xtask verify`, named by the member skill; another repository's own `AGENTS.md` or the task names its check | member skill |
 | Delivery markers | The controller's endpoint, so controllers sharing a host keep separate markers | `workspace/delivery/Delivery Contract.md:48` |
 
 So nothing is keyed by repository except by accident: the store and slug are one per service, and ac's own areas, links and skill are wired in.
@@ -50,7 +50,7 @@ ac's page is titled `Agent Company` with no count (`web/src/routes/+page.svelte:
 
 Common to all three, and not a reason to choose.
 
-- Credential files stop no mistake: every agent runs as the commander's OS user and can read every store's keys ([workspace authority](<Workspace Authority.md>)), and a misread path already reached another worker's credential within one store (onboarding walk, the breach); separate stores isolate records, not authority.
+- Credential files stop no mistake: every agent runs as the commander's OS user and can read every store's keys ([workspace authority](<Workspace Authority.md>)), and a misread path already reached another worker's credential within one store; separate stores isolate records, not authority.
 - Slots and worker capacity are the machine's, as [worker sessions](<Worker Sessions.md>) counts them per host, whichever store a worker reports to.
 - Machines are overlord's: ac never lists them; a store lives on one host and workers on others reach its endpoint over the tailnet, as worker sessions already says; a repository is a product, not a machine.
 
