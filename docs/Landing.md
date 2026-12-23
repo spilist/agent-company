@@ -342,6 +342,9 @@ As a [standing condition](../web/Workspace.md#show-standing-conditions), `--chec
 {"subject": "Integration PR lifecycle", "command": ["sh", "-c", "cd CHECKOUT && exec ac worker integrations STORE --check"], "notify_main_if_unowned": true}
 ```
 
+After setting that condition, verify on the board that the current main received it, and confirm recovery on the next complete reading.
+`--check` looks only for PRs left or unknown and an incomplete listing, so its success does not replace the inspection below.
+
 Main owns this check of open publications:
 
 - Run it independently of the queue on handoff, after a base change and whenever runs multiply. A partial listing or missing parent means unknown.
