@@ -242,7 +242,14 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     const { f, ask, said, decision } = await conversation(page);
     try {
       await open(page, 'Alpha plan');
-      if (!touch) await expect(message(page)).toBeFocused();
+      await expect(touch ? pane(page).getByRole('heading', { level: 2 }) : message(page)).toBeFocused();
+      if (!touch) {
+        await message(page).dispatchEvent('pointerdown', { pointerType: 'touch' });
+        await message(page).dispatchEvent('click');
+        await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
+        await press(page, 'Hide keyboard');
+      }
+      for (const view of ['Knowledge', 'Conversation']) { await press(page, view); await expect(message(page)).toBeVisible(); }
       await message(page).fill(typed);
       await message(page).blur();
       const field = await box(message(page));
@@ -385,23 +392,29 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       }
       await toAnswer(page);
       await write(page, 'Because');
-      if (how === 'Send') { await hide(page); await toMessage(page); await message(page).fill('Because'); }
+      if (how === 'Send') { await hide(page); await toMessage(page); await message(page).fill('Thanks'); }
       const pressed = pane(page).getByRole('button', { name: how, exact: true });
       await expect(pressed).toBeEnabled();
       // The keyboard has just moved the choices, and a choice counts only once it has stood still.
       if (how === 'Later') await stood(pressed);
       await twice(page, pressed);
       await quiet(page);
-      expect(await said()).toEqual(['Alpha plan', how === 'Later' ? 'Later\n\nBecause' : 'Because']);
+      expect(await said()).toEqual(['Alpha plan', how === 'Later' ? 'Later\n\nBecause' : how === 'Send' ? 'Thanks' : 'Because']);
       expect((await f.state()).comments.filter(c => c.thread === other && c.actor === 'commander')).toHaveLength(1);
       const answered = how === 'Send answer ↗' || how === 'Later';
       expect(await decision()).toBe(answered ? 'answered' : 'yours');
-      if (how === 'Send') { await expect(message(page)).toHaveValue(''); return; }
+      if (how === 'Send') {
+        await expect(message(page)).toHaveValue('');
+        await toAnswer(page);
+        await expect(answerInput(page)).toHaveValue('Because');
+        return;
+      }
       if (answered) {
         await expect(answerInput(page)).toHaveCount(0);
         await expect(pane(page).locator('.target, .closed-target')).toHaveCount(0);
       } else {
         await expect(answerInput(page)).toHaveValue('');
+        for (const name of ['Note only', 'Comment', 'Send answer ↗']) await expect(pane(page).getByRole('button', { name, exact: true })).toBeDisabled();
         if (await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).count()) await hide(page);
         await toMessage(page);
       }
