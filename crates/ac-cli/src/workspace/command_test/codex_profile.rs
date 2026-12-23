@@ -25,7 +25,6 @@ fn ac(root: &Path, setting: Option<&str>, args: &[&str]) -> Command {
         .env("HOME", root)
         .env("PATH", crate::serve::server_tools(root))
         .env("SHELL", "/bin/sh")
-        .env("GATE_KEY", KEY)
         .env("CODEX_HOME", root.join("codex-home"))
         .env("AC_WORKER_AGENTS", root.join("agents.json"))
         .env("AC_SLOTS", root.join("slots"))
@@ -121,10 +120,15 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
         let said = json!([
             row["account"],
             row["route"],
+            row["recognized"],
             seen["profile"],
             seen["configured"]
         ]);
-        assert_eq!(said, json!([own, null, "recognized", true]), "{row} {seen}");
+        assert_eq!(
+            said,
+            json!([own, null, true, "recognized", true]),
+            "{row} {seen}"
+        );
     }
     fs::write(root.join("codex-home/og.config.toml"), GATE).unwrap();
     let profile = Some("og");
@@ -143,7 +147,11 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
         vault(&root, &line);
         assert_eq!(told(&root, profile).0["account"], account, "{line}");
     }
-    assert_eq!(told(&root, Some("-")).0["account"], own);
+    let plain = told(&root, Some("-")).0;
+    assert_eq!(
+        json!([plain["account"], plain["route"]]),
+        json!([own, null])
+    );
     assert_eq!(unlisted["profile"], "recognized");
     assert_eq!(unlisted["configured"], false);
     let route =
@@ -177,6 +185,11 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
             start.env_remove("SHELL");
         },
     );
+    let mut listing = ac(&root, profile, &["worker", "list"]);
+    let listing = listing.env_remove("SHELL").output().unwrap();
+    let rows: Vec<Value> = serde_json::from_slice(&listing.stdout).unwrap();
+    let codex = rows.iter().find(|r| r["agent"] == "codex").unwrap();
+    assert_eq!(codex["problem"], "Worker CLI is not installed");
     fs::write(root.join("agents.json"), "[").unwrap();
     start_refused(&w, &stand, profile, "EOF", |_| {});
     let said = named(&w, Some("-"), |_| {});
@@ -222,17 +235,23 @@ fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
     let codex_home = root.join("codex-home");
     fs::write(root.join(".zshenv"), format!("export GATE_KEY={KEY}\n")).unwrap();
     fs::write(codex_home.join("og.config.toml"), GATE).unwrap();
-    let claude = |setting| {
-        let listed = ac(&root, Some(setting), &["worker", "list"])
-            .output()
-            .unwrap();
+    let held = |agent, setting| {
+        let mut list = ac(&root, Some(setting), &["worker", "list"]);
+        let listed = list.env("GATE_KEY", KEY).output().unwrap();
         let rows: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
-        rows.into_iter().find(|r| r["agent"] == "claude").unwrap()
+        rows.into_iter().find(|r| r["agent"] == agent).unwrap()
     };
-    let other = claude("-");
+    let other = held("claude", "-");
     let keyless = || {
         assert_eq!(told(&root, Some("og")).1["profile"], "keyless");
-        assert_eq!(claude("og"), other, "another CLI is unchanged");
+        let codex = held("codex", "og");
+        let problem = codex["problem"].as_str().unwrap_or_default();
+        assert!(
+            problem.contains("ac vault import ac worker-<CLI>"),
+            "{codex}"
+        );
+        assert_eq!(codex["recognized"], false, "{codex}");
+        assert_eq!(held("claude", "og"), other, "another CLI is unchanged");
     };
     keyless();
     vault(&root, &format!("GATE_KEY={KEY}\n"));
@@ -279,7 +298,9 @@ fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
         let shown = listed["problem"].as_str().unwrap();
         assert!(shown.contains(problem), "{listed}");
         assert_eq!(surveyed["profile"], profile, "{surveyed}");
-        start_refused(&w, &stand, setting, problem, |_| {});
+        start_refused(&w, &stand, setting, problem, |start| {
+            start.env("GATE_KEY", KEY);
+        });
         fs::remove_file(codex_home.join(file)).unwrap();
     }
     let login = fs::read(codex_home.join("auth.json")).unwrap();

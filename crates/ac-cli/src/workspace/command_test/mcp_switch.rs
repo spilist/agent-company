@@ -48,6 +48,7 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
         (a, &first, &[&*main, "write", "worker-b"][..], &*direct),
         (&*old.url, &first, &[&*main, "write", "worker-b"], &fixed),
         (&*old.url, &first, &[&*main, "read"], "expected read mode"),
+        (&*old.url, &first, &[&*main], &fixed),
         (&*old.url, &first, &[&*other], "expected thread and board"),
         (b, &first, &[&*main, "write"], &direct),
         (c, &own, &[&*main, "read", "worker-a"], &direct),
@@ -55,7 +56,8 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
         (a, &first, &[&*main, "read"], "expected read mode"),
         (c, &own, &[&*main, "write"], "expected write mode"),
         (a, &first, &[&*main, "all"], "read or write"),
-        (a, &first, &[&*other], "expected thread and board"),
+        (a, &first, &[&*other, "write"], "expected thread and board"),
+        (c, &own, &[&*other, "read"], "expected thread and board"),
         (a, &first, &[&*main, "write", "worker-a"], "viewer differs"),
         (c, &first, &[&*main], "refused authorization"),
         (&*reader.url, &first, &[&*main], "refused authorization"),
@@ -93,7 +95,7 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
         assert!(asked.elapsed() < Duration::from_secs(5));
         std::thread::sleep(Duration::from_millis(20));
     }
-    old.said();
+    assert!(old.said().contains("mcp tools/call status"));
     check(&old.url, &first, &[&main], "fixed address did not answer");
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let identity = json!([main, "record_statement", ["provider/example", "u1", "1"]]);
@@ -132,4 +134,6 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
     assert_eq!(answer["id"], "ours-answer");
     assert_eq!(answer["body"], "Whole first use");
     assert_eq!(answer["actor"], "worker-b");
+    let mut next = next;
+    assert!(next.said().contains("mcp tools/call status"));
 }

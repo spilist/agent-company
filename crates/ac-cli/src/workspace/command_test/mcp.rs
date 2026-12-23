@@ -190,6 +190,8 @@ fn a_task_thread_is_read_narrowed_to_the_task_and_not_through_the_whole_snapshot
         &[json!({"name":"status"}), json!({"name":"evidence"})],
     );
     assert_eq!(data(&out[0])["thread"]["id"], task);
-    let evidence = data(&out[1]).to_string();
-    assert!(evidence.contains("A note on the task"), "{evidence}");
+    let evidence = data(&out[1]);
+    let mut notes = evidence.as_array().into_iter().flatten();
+    let noted = notes.any(|c| c["body"] == "A note on the task");
+    assert!(noted, "{evidence}");
 }

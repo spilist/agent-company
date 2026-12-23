@@ -334,11 +334,12 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     let mode = |mode| fs::set_permissions(&token_file, PermissionsExt::from_mode(mode)).unwrap();
     let answered = |bearer: &str| send("POST", url, Some(bearer), &read).0;
     mode(0o600);
-    assert_eq!((answered(&token), answered(&next)), (401, 200));
+    assert_eq!(answered(&token), 401);
+    assert!(!call(url, &next, "evidence", json!({})).0);
     mode(0o644);
     assert_eq!(answered(&next), 401);
     mode(0o600);
-    assert_eq!(answered(&next), 200);
+    assert!(!call(url, &next, "evidence", json!({})).0);
     let elsewhere = w.directory.path().join("elsewhere.token");
     fs::rename(&token_file, &elsewhere).unwrap();
     assert_eq!(answered(&next), 401);

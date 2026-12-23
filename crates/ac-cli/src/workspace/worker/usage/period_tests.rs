@@ -110,7 +110,10 @@ fn a_report_joins_the_tokens_devices_and_outcomes_of_its_period() -> Result<()> 
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let now = machines::now();
-    super::tests::register(&super::tests::journal(root), &[("s1", "claude", "worker")]);
+    let apply = super::tests::journal(root);
+    super::tests::register(&apply, &[("s1", "claude", "worker")]);
+    // Granted after the sampled event, so that the event is nobody's work.
+    super::tests::grant(&apply, &super::tests::source(root), "s1");
     let quota = json!({"positive":true,"updated_at":now - 2*3_600_000,"reset_at":now + 3_600_000});
     let local = json!({"host":"localbox","checked_at":now,"agents":{"codex":{"profile":"recognized","observer":true,"configured":true,"quota":quota}}});
     fs::write(
@@ -131,7 +134,7 @@ fn a_report_joins_the_tokens_devices_and_outcomes_of_its_period() -> Result<()> 
     };
     let project = root.join(".claude/projects/test");
     fs::create_dir_all(&project)?;
-    let log = json!({"timestamp":stamp(now),"sessionId":"worker","requestId":"req","type":"assistant",
+    let log = json!({"timestamp":stamp(now - 5_000),"sessionId":"worker","requestId":"req","type":"assistant",
         "message":{"id":"msg","model":"demo","usage":{"input_tokens":4,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":3}}});
     fs::write(project.join("worker.jsonl"), format!("{log}\n"))?;
     let task = json!({"id":"delivered","state":{"phase":"accepted"},"repository":"app","latest_report":"r",

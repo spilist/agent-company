@@ -20,7 +20,7 @@ pub(super) fn register(apply: &impl Fn(&str, Value) -> Value, sessions: &[(&str,
     }
 }
 
-fn source(root: &Path) -> Value {
+pub(super) fn source(root: &Path) -> Value {
     journal(root)(
         "intent",
         json!({"operation":"discuss","target":{"kind":"main"},"body":"Track usage by role.","session":null}),
@@ -36,7 +36,7 @@ fn source(root: &Path) -> Value {
     json!({"session":"ac.workspace","event":"intent","snapshot":digest})
 }
 
-fn grant(apply: &impl Fn(&str, Value) -> Value, source: &Value, session: &str) {
+pub(super) fn grant(apply: &impl Fn(&str, Value) -> Value, source: &Value, session: &str) {
     apply(
         &format!("{session}-grant"),
         json!({"operation":"grant","session":session,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture work"}),
