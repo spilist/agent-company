@@ -407,3 +407,5 @@ fn grant_live(w: &Workspace, grant: &str) -> bool {
 mod revised_wait;
 #[path = "revised_repair.rs"]
 mod revised_repair;
+#[path = "queue_pass_local.rs"]
+mod queue_pass_local;
