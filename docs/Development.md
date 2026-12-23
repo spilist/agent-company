@@ -124,6 +124,8 @@ Write a test for a failure that would harm a lasting user outcome, such as a los
 - A link that a test runs keeps the utility's basename, because the uutils of hosted Ubuntu 26.04 rejects a mismatched invoked name.
   Use `/usr/bin/true` and `/usr/bin/false`, because macOS lacks them in `/bin`.
   A fake under another name that only has to succeed is a small executable stub, not such a link.
+  A freshly written stub can fail with ETXTBSY, so where that matters run an existing shell on a data file.
+- In macOS WebKit a catch-all Playwright route made diagrams fall back to source, so intercept only the fixture's origin.
 - A fixture server with a nonblocking listener should not assume that accepted streams are blocking on macOS.
 - Remove temporary probes before handoff. Record one-off reproductions and measurements in the review evidence.
 

@@ -654,7 +654,7 @@ The workspace cannot attest which physical machine used that credential.
 Only environment variable names and readiness flags belong in `settings`.
 The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
 At `ac vault set`, wait for the prompt before typing the next value.
-If the receipt of a named save is lost, run `ac vault list` for that scope before trying again.
+If the receipt of an `ac vault set` is lost, run `ac vault list` for that scope before trying again.
 An error from `import`, `rotate` or `set` does not prove that nothing changed; run `ac vault list` first.
 `import` and `rotate` also fail when only their receipt could not be written, and all three when a storage step after the replacement fails.
 On the vault host, `ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR` prints a new target request for `ac workspace apply`.
@@ -705,7 +705,7 @@ Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.
 Schema 21 adds the `workspace_terminal_openings` table, which records each terminal window opened through `/api/terminal-open`.
 Only the commander can open such a window, for a conversation with exactly one linked task, a registered repository with a local checkout and a loopback Overlord.
-An unanswered opening stays uncertain and is never sent again under its key.
+An opening without a valid pane answer stays uncertain and is never sent again under its key.
 At 10,000 records it refuses and deletes nothing.
 Schema 22 adds promise outcome columns to `workspace_promises`: `outcome_kind`, `outcome_reference`, and `outcome_phase` bind a promise to one existing record (`task`, `comment`, or `commit`), and `notified_at` records the single overdue notification; a rebind keeps the original notification. When a bound outcome is observed exactly matching, the next write closes that promise with the matching record id as evidence and a resolution comment; the write that binds or rebinds a promise does not close it. Schema 22 also adds the `workspace_retros` table and the default retro schedule of 09:00(KST) every 24 hours, and changes no stored row.
 Schema 28 added the `workspace_issue_watches` table; nothing reads or writes it any more.
