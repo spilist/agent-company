@@ -157,7 +157,7 @@
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const wanted = intent, scoping = restoring ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = wanted?.kind === 'whole';
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : scoping ? !!data && scope === scoping && tag : data && !scope && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), gone = elsewhere(); observation = controller; let answered = false;
     try {
       const active = wanted?.kind === 'scope' && wanted.thread ? wanted.thread : data ? nextThread(data, held, selected, spans > 0, new URLSearchParams(readingPage ? location.search : '')) : selected;
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), ...(firstOnly ? { 'AC-Wait': 'bounded' } : {}), ...(scoping ? scopeHeaders(scoping, data, scope, active, wanted) : !firstOnly && data && !scope && !nextFull && !whole ? screenHeaders(data, active) : {}) }; nextFull = false;
@@ -171,7 +171,7 @@
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; keyRefused = false; if (response.headers.get('AC-Stale') !== '1') staleReads = 0; else if (!staleReads++) refreshAfterCommit = true; else { clearTimeout(again503); again503 = setTimeout(() => void refresh(), 1000); } // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
-      if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
+      if (gone && pending === gone && response.headers.get('AC-Stale') !== '1') { if ((answer as Workspace).comments?.some(c => c.id === gone.input.key)) void tick().then(() => retry(undefined, true)); else pending = null; } if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
@@ -239,9 +239,9 @@
     pending = submission;
     return await retry(command.operation === 'discuss' ? openFrom : undefined);
   }
-  const repeats = $derived(!!pending && !pending.committed && (!!pending.draft || !['comment', 'discuss'].includes(String(pending.input.command.operation)) || outbox.posted(pending.input.key) || written.some(w => w.id === pending!.input.key))); $effect(() => { if (token && !busy && repeats) { const timer = setTimeout(() => void retry(undefined, true), 30000); return () => clearTimeout(timer); } });
+  const elsewhere = () => pending && !pending.committed && !busy && !outbox.posted(pending.input.key) && loadPending(pending.actor)?.input.key !== pending.input.key ? pending : null; const repeats = $derived(!!pending && !pending.committed && (!!pending.draft || !['comment', 'discuss'].includes(String(pending.input.command.operation)) || outbox.posted(pending.input.key) || written.some(w => w.id === pending!.input.key))); $effect(() => { if (token && !busy && repeats) { const timer = setTimeout(() => void retry(undefined, true), 30000); return () => clearTimeout(timer); } });
   async function retry(openFrom?: string, quiet = false) {
-    const at = pending, seen = lastObservationAt; if (at && !at.committed && loadPending(at.actor)?.input.key !== at.input.key && !outbox.posted(at.input.key)) { await refresh('confirm'); if (!outbox.posted(at.input.key)) { if (pending === at && !refreshing && lastObservationAt > seen) pending = null; return false; } }
+    if (elsewhere()) { void refresh('confirm'); return false; }
     if (!pending || pending.committed || busy || pending.actor !== shown?.actor) return false;
     busy = true; error = '';
     const epoch = connection, submission = pending; if (!quiet) activeSubmission = `${submission.actor}:${submission.input.key}`;

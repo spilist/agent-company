@@ -1131,7 +1131,7 @@ test.describe('at a desk', () => {
       await expect(retry).toHaveCount(0);
       await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
       await expect.poll(said).toEqual(['Alpha plan', 'Because of cost', 'Once more', 'Only once']);
-      await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
+      await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click({ timeout: 1000 }).catch(() => {}); // The next read may have settled it already.
       await expect(pane(late).getByRole('button', { name: 'Retry saved submission', exact: true })).toHaveCount(0);
       await late.waitForTimeout(500);
       expect(await said()).toEqual(['Alpha plan', 'Because of cost', 'Once more', 'Only once']);
