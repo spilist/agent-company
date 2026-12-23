@@ -3,6 +3,15 @@ use super::*;
 #[test]
 fn a_paired_recovery_leaves_a_taken_task_to_main() {
     let (mut w, _, origin, series) = prepare("narrow");
+    // With no previous release there is nothing to compare, so a slow install opens nothing.
+    let history = std::fs::read_to_string(&series).unwrap();
+    std::fs::remove_file(w.store.join("runtime/current")).unwrap();
+    install(&w, 5, &origin);
+    let row = latest(&series);
+    assert!(row["build"].get("confirmation").is_none(), "{row}");
+    assert!(row["state"]["active"].is_null(), "{row}");
+    assert_eq!(row["state"]["pending"], json!([]), "{row}");
+    std::fs::write(&series, history).unwrap();
     install(&w, 5, &origin);
     let task = format!("ws-state-build-{}", latest(&series)["id"].as_str().unwrap());
     w.start();

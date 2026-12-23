@@ -327,11 +327,19 @@ fn an_opening_without_a_valid_origin_is_retired_with_its_follow_ups_unless_it_wa
         for event in &mut state.pending {
             event.baseline.origin = origin.map(str::to_owned);
         }
-        last.state = Some(state.clone());
+        // A valid incident queued behind the bad one stays for delivery.
+        let mut queued = state.clone();
+        let mut later = queued.pending[0].clone();
+        (later.id, later.baseline.id) = ("later".into(), "later".into());
+        later.baseline.origin = Some("valid".into());
+        queued.pending.push(later);
+        last.state = Some(queued);
         write_rows_atomic(&series_file(root), &[last.clone()]).unwrap();
         tick(root, "unused", &mut None).unwrap();
         let retired = super::tests::state(root);
-        assert!(retired.pending.is_empty() && retired.active.is_none());
+        assert!(retired.active.is_none());
+        let kept: Vec<_> = retired.pending.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(kept, ["later"]);
         assert_eq!(retired.deferred.unwrap().rev, "before");
     }
     let mut queue = state.clone();
