@@ -51,7 +51,7 @@ The largest assumption is that a production GitHub adapter can observe and condi
 
 ## Direct GitHub SHA: exact-head merge without an update round
 
-The built-in GitHub provider merges the exact reported head. PR CI already covers the merged result, so no round updates the branch against main and no instruction tells the worker to merge main. Lean selects open, wait, repair, rerun, merge or install from the observed head, CI kind, red-main state, rerun count, and review verdict. A changed head waits for reconciliation. An uncertain effect waits under its fence rather than being repeated. The existing generic atomic provider contract remains available.
+The built-in GitHub provider merges the exact reported head. PR CI already covers the merged result, so no round updates the branch against main and no instruction tells the worker to merge main. Lean selects open, wait, repair, rerun, merge or install from the observed head, CI kind, red-main state, rerun count, and review verdict. A changed head waits for reconciliation. An uncertain effect waits under its fence rather than being repeated.
 
 ## Review of SHA adapter
 

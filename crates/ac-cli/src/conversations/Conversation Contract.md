@@ -77,8 +77,8 @@ A lost reply does not undo a commit; retrying the same source identities recover
 Each source log is stored once, as a container file `sources/N.container` that imports only append to.
 A snapshot is a row naming a container and a length, and its identity stays the SHA-256 of those first bytes, so every digest recorded before containers existed still names the same bytes.
 `open_snapshot` in [sources.rs](sources.rs) is the one reader: it streams exactly that length through a fixed buffer and fails unless the bytes have the digest.
-The migration report and the [journal](<../journal/Journal Contract.md>)'s source verification read snapshots only through it; besides it, only the store action and the migration touch files under `sources`.
-A snapshot that is not yet in a container is read by the same reader from its original `sources/DIGEST.jsonl` file, so a store is readable before, during and after migration.
+The `--check` report and the [journal](<../journal/Journal Contract.md>)'s source verification read snapshots only through it; besides it, only the store action touches files under `sources`.
+A snapshot that is not yet in a container is read by the same reader from its original `sources/DIGEST.jsonl` file, so a store from before containers stays readable.
 
 The store action is decided by `storeAction` in [Containers.lean](spec/Containers.lean) from six facts, and the generated function is the only place that decides it.
 A digest that is already recorded stores nothing.
@@ -95,7 +95,7 @@ The proofs are about byte lists, files that may be longer than what a database r
 `every_recorded_prefix_stays_readable` therefore holds for any readable record, of this database or of another one beside the same files, after any sequence of store actions with any targets and recorded lengths; `every_record_stays_recorded` keeps the rows.
 `stored_snapshot_reads_back` states that a new snapshot reads back exactly the incoming bytes and never a mixture, `unrelated_source_opens_a_marked_container` that unrelated bytes leave the earlier file as it was and are marked, and `differing_tail_is_stored_apart` the same for a source that continues the record beside a file holding other bytes past it.
 `agreeing_tail_joins` and `adopted_tail_reads_the_source` cover adopted bytes, and `continued_source_preserves_prefix`, `extended_container_is_the_source` and `complete_append_is_accepted` cover extension.
-`action_depends_on_order`, `past_depends_on_order` and `holds_depends_on_order` justify generating each table from one pair of lengths per order.
+`action_depends_on_order` and `past_depends_on_order` justify generating each table from one pair of lengths per order.
 [Containers.tla](spec/Containers.tla) checks two importers of one growing log with a vanishing importer and power loss at every step, using the generated tables.
 Its invariants are `RecordedSnapshotReadable`, `NoLostExtension`, `NoDuplicatedExtension` and `CommittedIsDurable`.
 [Restore.tla](spec/Restore.tla) checks a log that grows or is rewritten, container numbering, an import that commits or vanishes, and a database put back to any earlier state while the files stay.
@@ -126,37 +126,10 @@ A `.container` file listed there may instead be the only copy of what another ge
 A database restored from an earlier backup beside newer containers still reads its snapshots, because a container only grows.
 Imports into it are safe: a new source takes a number above the files it does not know, a source that still continues a newer file adopts its bytes, and one that does not is stored apart, so the snapshots of the newer database stay readable if it is put back.
 
-`ac conversations migrate-sources STORE` moves a store written before containers.
-Without an option or with `--check` it writes nothing and reports the original files, the containers, each snapshot and each digest cited anywhere in `STORE/journal.sqlite3` as read through the reader, original files that no snapshot row names, files it does not know, and the bytes that removing the originals would free.
-`--check` and `--apply` exit with status 1 when a snapshot or citation fails to verify or a migration step fails.
-`--apply` stores each source's original files in import order with the same store action, one source per transaction, after checking each file against the digest in its name.
-`--check` also reads every digest a container row records, in `stored`, so a file that no snapshot row names is verified too.
-`--apply` then rewrites the first bytes of any container that no longer verifies from the longest original file of that container's snapshots that still verifies, as `rebuildFrom` chooses; `rebuild_uses_a_verifying_original` and `rebuild_uses_the_longest_verifying_original` state the choice.
-Bytes past that original stay as they are, and when the container still does not verify the report says so and that `sources` must be restored from a copy.
-This is the one place recorded bytes are written again, and the claim that no byte is overwritten with different bytes is about the store action on containers this database recorded.
-Rebuild takes the file under a container's number to be the one this database recorded: it writes bytes that have a digest this database recorded for that number and does not check what another database generation recorded there, which the numbering makes the same file unless files were removed or replaced by hand.
-The container it compares a file with is the one holding that source's nearest already stored snapshot.
-An original file that no snapshot row names is kept too: it refers to the first container that already holds it, as `holds` decides, or opens its own.
-Originals stay in place, a file that fails its check is reported and left alone, and running `--apply` again continues an interrupted run.
-An import into a store that still has originals first stores the earlier snapshots of that one source the same way.
-`--drop-originals` removes the original files, and only when every snapshot, every cited digest and every original file has just been read back from a container.
-It is the only step the tool cannot undo.
-An executable from before containers reads a migrated store as before while the originals exist, because it ignores the two new tables and the container files, and the schema version is unchanged.
-After the originals are removed it still reads conversations, but it can no longer verify a journal source or continue an import of a source that grew, and an import of an unchanged source writes a whole original file again.
-
-To migrate a store that units serve, in this order, where PREVIOUS is the executable the units run, `STORE/runtime/current/ac`, and NEW is the build of this checkout before it is installed, `target/release/ac` or `target/debug/ac`; an `ac` on `PATH` may be older than both and lack `source-digest`:
-
-1. Stop the running `agent-company-*` user units; they run PREVIOUS and write the store.
-2. Copy both databases and `sources` to another place once.
-3. Run `NEW conversations migrate-sources STORE --check` and then `--apply`, and read both reports; status 1 means something failed.
-4. For each entry of `citations` in the report, run `PREVIOUS workspace source-digest STORE SESSION EVENT SNAPSHOT` with its three values; the migration does not call PREVIOUS itself.
-5. Install the new build with `./install.sh`.
-6. Run `ac conversations migrate-sources STORE --drop-originals` with the installed build.
-7. Run `--check` again; it must exit 0 with every count verified from containers.
-8. Read `other_files`: leave a `.container` listed there in place unless the copy from step 2 and every other copy of the database are known not to name it.
-
-Before step 6, going back is reinstalling the previous build: it ignores containers.
-After it, PREVIOUS reads conversations but verifies no cited source, and going back needs the copy from step 2.
+`ac conversations migrate-sources STORE`, also with `--check`, writes nothing and reports the original files from before containers, the containers, each snapshot, each digest a container row records and each digest cited anywhere in `STORE/journal.sqlite3` as read through the reader, original files that no snapshot row names, and files it does not know.
+It exits with status 1 when a snapshot or citation fails to verify; restore the named container from a copy of `sources`.
+A store that still has original files stays readable, and an import first stores the earlier snapshots of that one source in its container after checking each file against the digest in its name.
+A build up to c7a39a69 can still convert a whole older store with `--apply` and `--drop-originals`.
 Containers are in no automatic backup: the upgrade backup covers the databases only, and the provider's own log is the only other copy for as long as the provider keeps it.
 
 ## Codex prompt edits

@@ -82,7 +82,7 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json] [--status]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations recent [BEFORE_ID]\n       ac conversations goal GOAL [BEFORE_ID]\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json] [--status]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations recent [BEFORE_ID]\n       ac conversations goal GOAL [BEFORE_ID]\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
 const HELP: &str = "Preserve agent sessions' messages and read their selected or historical context.
 
@@ -93,8 +93,7 @@ const HELP: &str = "Preserve agent sessions' messages and read their selected or
   show          Print selected JSON, or the full archive if no head has been selected.
   history       Print every preserved version, including messages excluded by prompt edits.
   export        Print Markdown; --history includes excluded messages.
-  migrate-sources  Report, build or finish the move of stored snapshots into one container per
-                source log; see below.
+  migrate-sources  Read back every stored snapshot and cited source and report; see below.
   statements    Print a person's messages of a session from the archive, in order, each with its
                 time, event identity and full original text, and nothing else. First catch up
                 the archive from every source log recorded for SESSION by the local prompt hook.
@@ -148,14 +147,9 @@ source once and does not read the container; migrate-sources --check reads every
 
 migrate-sources without an option, or with --check, writes nothing: it reads every snapshot and
 every source digest that STORE/journal.sqlite3 cites through the archive's reader and reports the
-original DIGEST.jsonl files, the containers, files no snapshot names, and what --drop-originals
-would free. --apply builds containers from the original files and keeps the originals; run it
-again after an interruption. It also rebuilds a container that no longer verifies from an original
-that does. Both exit with status 1 when anything failed to verify. --drop-originals removes the
-original files, only when everything has just verified from containers; it is the one step the
-tool cannot undo, and executables from before containers can no longer verify a source or
-continue an import afterwards. Stop the agent-company-* units and copy both databases and sources
-first; the order of steps is in the Conversation Contract under Stored sources. An older database
+original DIGEST.jsonl files from before containers, the containers and files no snapshot names. It
+exits with status 1 when anything failed to verify; restore a damaged container from a copy of
+sources. An older database
 put back beside newer containers is safe to import into: no container file is replaced or
 overwritten with different bytes.
 
@@ -188,8 +182,6 @@ pub fn run(args: &[String]) -> Result<bool> {
             let root = Path::new(root);
             let report = match options.first().copied() {
                 None | Some("--check") => migrate::check(root)?,
-                Some("--apply") => migrate::apply(root)?,
-                Some("--drop-originals") => migrate::drop_originals(root)?,
                 Some(_) => return Err(USAGE.into()),
             };
             println!("{}", serde_json::to_string_pretty(&report)?);
