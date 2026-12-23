@@ -629,11 +629,21 @@ for (const [name, width, height, touch] of [['desktop', 1440, 900, false], ['pho
     expect(seen).toEqual(seen.map(() => middle));
     await expect(request).toHaveValue('request');
     await shot(page, info, `${name}-request`);
-    if (!touch) return;
-    await request.tap();
-    const keys = page.locator('.vkb-letters button');
-    for (let i = 0; i < 4; i++) { await keys.nth(i).tap(); expect(await at()).toBe(middle); }
-    await shot(page, info, `${name}-request-keyboard`);
+    if (touch) {
+      await request.tap();
+      const keys = page.locator('.vkb-letters button');
+      for (let i = 0; i < 4; i++) { await keys.nth(i).tap(); expect(await at()).toBe(middle); }
+      await expect(request).toHaveValue(/^request.+/);
+      await shot(page, info, `${name}-request-keyboard`);
+      await page.getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+      await expect.poll(at).toBe(middle);
+    }
+    const words = await request.inputValue(), sent = page.getByRole('form', { name: 'New request composer', exact: true }).locator('.send');
+    await page.setViewportSize({ width, height: 100 });
+    await expect(request).toHaveValue(words);
+    await request.click({ trial: true });
+    await sent.click();
+    await expect.poll(async () => (await f.state()).comments.some(c => c.body === words)).toBe(true);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -693,6 +703,7 @@ test.describe('at a desk', () => {
         if (!at.tall) expect(at.below, `${at.name} is above the request input`).toBeLessThanOrEqual(0);
         seen.push(at.name);
       }
+      await expect(request).toBeFocused();
       expect(seen.length).toBeGreaterThan(8);
       expect(await page.locator('.stage').evaluate(e => e.scrollTop), 'the items did not all fit').toBeGreaterThan(0);
     } finally { await f.close(); }

@@ -46,7 +46,7 @@
   .words { min-height: var(--tap); overflow: clip; overflow-clip-margin: var(--g2); }
   .composer .words > :global(.thumbs) { flex: none; }
   .composer :global(.text) { flex: 0 100 auto; }
-  :global(:where(.frame > .board-stack)) > .composer { margin: 0 var(--space-board-right) 0 var(--space-board-left); }
+  :global(:where(.frame > .board-stack)) > .composer { margin: 0 var(--space-board-right) 0 var(--space-board-left); overflow-y: auto; }
   :global(:is(.board-stack, .pane)) > .composer .row { gap: var(--g0); align-items: end; }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button) { padding: 0; min-height: var(--tap); }
   :global(:is(.board-stack, .pane)) > .composer .row > :global(button:not(.send)) { background: transparent; }

@@ -984,6 +984,7 @@ test.describe('answering where the grounds are open', () => {
     for (const top of [0, 200, 600, 5000]) {
       await page.getByRole('main').evaluate((el, to) => { el.scrollTop = to; }, top);
       for (const name of ['오늘 밤 켠다', '내일 켠다']) await expect.poll(async () => under(page, await middle(choice(page, question, name))), `${name} at ${top}`).toBe(name);
+      if (top === 200) expect(await page.getByRole('main').evaluate(el => Math.round(el.getBoundingClientRect().bottom - el.querySelector('.offered')!.getBoundingClientRect().bottom)), 'no grounds show below the choices').toBe(0);
     }
   });
 

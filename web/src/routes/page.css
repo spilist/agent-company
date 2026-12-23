@@ -23,13 +23,14 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 .shell .frame > .board-stack { grid-column: 2; height: calc(100% - var(--board-dock) - var(--stage-inset, 0px)); display: flex; flex-direction: column; padding: 0; }
 .shell .frame > .board-stack[inert] { isolation: isolate; }
 .shell .board-stack[inert] > .stage { overflow: hidden; }
-.shell .board-stack > .stage { flex: 1; padding: var(--g5) var(--space-board-right) var(--g11) var(--space-board-left); }
-@media (max-width: 650px) { .shell .board-stack > .stage { padding-bottom: var(--g9); } }
+.shell .board-stack > .stage { flex: 1; padding: min(var(--g5), 2vh) var(--space-board-right) 0 var(--space-board-left); }
+.shell .board-stack > .stage::after { content: ''; display: block; height: var(--g11); }
+@media (max-width: 650px) { .shell .board-stack > .stage::after { height: var(--g9); } }
 @media (max-width: 899px) {
   .shell .frame:not(:has(+ .keyboard)) > .board-stack { --stage-inset: var(--space-inset); }
   .shell .top:has(.notice) { padding-top: var(--space-inset-top); }
   .shell .top:has(.update) .rail-panel, .shell .top:has(.update) + .frame :is(.pane > .owner, .side .toolbar, .side .panel) { padding-top: var(--g1); }
-  .shell .frame .stage { padding-top: var(--g3); }
+  .shell .frame .stage { padding-top: min(var(--g3), 2vh); }
   .shell .top:not(:has(.notice)) + .stage { margin-top: var(--space-inset-top); }
   .shell > .stage { margin-bottom: var(--space-inset); }
   .shell .top:not(:has(.notice)) + .frame:not(.withPanel) > .board-stack,

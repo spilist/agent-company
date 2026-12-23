@@ -327,8 +327,8 @@ test.describe('standalone keyboard', () => {
       const end = async (el: Locator) => origin + await el.evaluate(node => node.getBoundingClientRect().bottom);
       const settings = page.getByRole('toolbar').getByRole('button', { name: 'Settings', exact: true });
       const board = page.locator('.board-stack');
-      const idle = async () => [await end(page.locator('.shell')), await end(settings), await end(board)];
-      expect(await idle()).toEqual([844, 810, 810]);
+      const idle = async () => [await end(page.locator('.shell')), await end(settings), await end(board), await end(board.locator('> .composer'))];
+      expect(await idle()).toEqual([844, 810, 810, 810]);
       await reachable(settings);
       await shot(page, info, surface + '-idle');
       await page.getByRole('textbox', { name: 'New request', exact: true }).tap();
@@ -341,7 +341,7 @@ test.describe('standalone keyboard', () => {
       expect(await end(keys)).toBe(802);
       await shot(page, info, surface + '-typing');
       await page.getByRole('button', { name: 'Hide keyboard' }).tap();
-      await expect.poll(idle).toEqual([844, 810, 810]);
+      await expect.poll(idle).toEqual([844, 810, 810, 810]);
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 
