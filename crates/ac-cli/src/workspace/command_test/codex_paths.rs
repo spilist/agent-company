@@ -95,7 +95,6 @@ fn started_and_entered(start: Start, setting: Option<&str>, change: (&str, &str,
         fs::write(codex_home.join("config.toml"), gate).unwrap();
         vault(&root, &format!("GATE_KEY={KEY}\n"));
         if start == Start::Rotation {
-            // The controller then names og itself and finds Codex through the login shell.
             fs::write(root.join("codex-profile"), "").unwrap();
             fs::write(
                 root.join(".profile"),
