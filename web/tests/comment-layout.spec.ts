@@ -682,7 +682,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
   const quiet = (page: Page) => page.waitForTimeout(1500);
 
   test('reload and Back keep the input on what the person last chose, and a decision opened anew turns it again', async ({ page }) => {
-    const { f, ask, said, decision } = await conversation(page);
+    const { f, ask, said, decision } = await conversation(page, ['Alpha plan', 'Beta plan']);
     try {
       const question = await ask();
       await open(page, 'Alpha plan');
@@ -709,6 +709,16 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await send(page).click();
       await expect.poll(said).toEqual(['Alpha plan', 'For main: what does it cost?']);
       expect(await decision()).toBe('yours');
+      await page.goto(named);
+      await answerInput(page).fill('Only for Alpha');
+      await answerInput(page).blur();
+      await press(page, 'Close conversation');
+      await open(page, 'Beta plan');
+      await page.goto(`${page.url()}?decision=${question}`);
+      await expect(message(page), "another conversation's decision brings none of its words").toHaveValue('');
+      await expect(answerInput(page)).toHaveCount(0);
+      await page.goto(named);
+      await expect(answerInput(page)).toHaveValue('Only for Alpha');
     } finally { await f.close(); }
   });
 
