@@ -23,7 +23,7 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
     let mut old = serve(&w, &first, &main, "write");
     fs::copy(&first, &second).unwrap();
     let next = serve(&w, &second, &main, "write");
-    let reader = serve(&w, &own, &main, "read");
+    let reader = launch(entry(&w, "127.0.0.1:0", &own, "worker-a", &main, "read"));
     let check = |target: &str, token: &Path, rest: &[&str], says: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "mcp-check", target])
@@ -48,7 +48,8 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
         (a, &first, &[&*main, "write", "worker-b"][..], &*direct),
         (&*old.url, &first, &[&*main], &fixed),
         (b, &first, &[&*main, "write"], &direct),
-        (c, &own, &[&*main, "read"], &direct),
+        (c, &own, &[&*main, "read", "worker-a"], &direct),
+        (c, &own, &[&*main, "read", "worker-b"], "viewer differs"),
         (a, &first, &[&*main, "read"], "expected read mode"),
         (c, &own, &[&*main, "write"], "expected write mode"),
         (a, &first, &[&*main, "all"], "read or write"),
