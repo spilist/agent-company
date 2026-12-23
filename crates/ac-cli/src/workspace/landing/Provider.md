@@ -125,7 +125,7 @@ That version stops on a second lane.
 ## When no worker resumes a repair
 
 A repair request names the reported commit. A conflict is sent back at most three times per task and a review blocker twice; after that the queue posts one last comment on the task instead, and the task still reopens as below.
-A stored retry with neither gets its [missing comment](repair.rs#progress), and its wait [starts then](<../../../../../docs/design/reviews/Legacy Landing Retry.md>).
+A stored retry with neither gets its [missing comment](repair.rs#progress), and its wait starts then.
 
 The [handoff](handoff.rs) then reopens the task as the current main, by rejecting the report with the request and the checkpoint commit. It waits longer while someone may still be working:
 
@@ -191,7 +191,7 @@ Other repositories are skipped, and the built-in adapter independently verifies 
 `AC_LANDING_REVIEW_CMD` names one non-interactive reviewer executable (for example a `muse`/`codex exec` wrapper); it receives requirements, evidence and diff as JSON on stdin, has up to 55 seconds, and returns `{"verdict":"pass"|"blocker"|"unknown","detail":...,"conditions":[{"condition":...,"verdict":...,"basis":...}]}` on stdout.
 Raise `AC_LANDING_PROVIDER_SECONDS` to 60 for a slow one.
 
-- Both this reviewer and main's [review decision](../../../../../docs/Landing.md#review-decision) on the exact GitHub discussion must pass, and either blocker wins. A missing or unreadable review [holds the merge](<../../../../../docs/design/reviews/Unanswered Reviews.md>).
+- Both this reviewer and main's [review decision](../../../../../docs/Landing.md#review-decision) on the exact GitHub discussion must pass, and either blocker wins. A missing or unreadable review holds the merge.
 - A cancelled, failed-to-start or timed-out run is rerun once. A test failure is not, and one that also fails on main waits for main.
 - A changed head waits for reconciliation.
 

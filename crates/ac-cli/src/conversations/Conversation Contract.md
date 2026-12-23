@@ -58,6 +58,7 @@ Tool-result rows, sidechain rows, synthetic API-error rows and every user row wi
 Some CLI versions write command, interrupt, teammate and compaction rows with no marker at all, so the adapter requires the mark instead of excluding known CLI-written kinds.
 Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
 That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was observed to record a human-origin queued prompt.
+Nothing ties a row that records a human origin to a real person beyond the imported file's own claims, so a crafted file imported under an adapter's name can source a grant or a main commission through local administration.
 `import claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
@@ -102,6 +103,8 @@ Each broken variant is a config that the gate requires TLC to reject with the in
 `Containers-Unlocked` loses an extension without the write lock, `Containers-AppendAtEnd` duplicates bytes after a crash, and `Containers-CommitBeforeSync` commits what power loss destroys.
 `Restore-ReusedNumber` numbers a container from the database alone and replaces a file, and `Restore-OverwrittenTail` writes at the recorded length without looking past it.
 The implementation takes the lock as SQLite's immediate transaction, writes each byte at its own offset, syncs the file and then commits the rows; the models take that commit as atomic and durable.
+The models are narrower than the claims: `Restore.cfg` with `Max = 2` lets a comparison of only the first byte past the record pass and rejects it only at `Max = 3`, which did not finish in nine minutes and 560 million states.
+Lean derives `agrees` from file content where the implementation uses the database's digest when the incoming bytes are not shorter.
 
 An import decides whether a source continues its container without reading the container.
 It keeps the container's length and the SHA-256 of that length from the previous import, hashes the same length of the incoming source, and compares the two digests.
@@ -129,6 +132,7 @@ Imports into it are safe: a new source takes a number above the files it does no
 `ac conversations migrate-sources STORE`, also with `--check`, writes nothing and reports the original files from before containers, the containers, each snapshot, each digest a container row records and each digest cited anywhere in `STORE/journal.sqlite3` as read through the reader, original files that no snapshot row names, and files it does not know.
 It exits with status 1 when a snapshot or citation fails to verify; restore the named container from a copy of `sources`.
 A store that still has original files stays readable, and an import first stores the earlier snapshots of that one source in its container after checking each file against the digest in its name.
+One bad original blocks the adoption of its whole source.
 A build up to c7a39a69 can still convert a whole older store with `--apply` and `--drop-originals`.
 Containers are in no automatic backup: the upgrade backup covers the databases only, and the provider's own log is the only other copy for as long as the provider keeps it.
 
@@ -237,7 +241,7 @@ It returns null for repeat counts and recent gaps because that version did not r
 From anywhere in the checkout, run `ac conversations recent [BEFORE_ID]` to see the latest local submissions in that checkout, including side sessions.
 Capture and lookup share the nearest enclosing directory with a `.git` file or directory, keeping linked worktrees separate even when one sits inside another.
 Outside Git the direct hook and reader keep the working directory as the scope.
-The [worktree test record](<../../../../docs/design/reviews/Prompt Checkout.md>) describes the regression and the limits for older captures.
+Older direct captures keep their subdirectory path, so `recent` at the root can miss them; use `ac conversations inputs SESSION`.
 A rebuilt hook upgrades the input log on first use.
 
 The [local reader](context_hook/recent.rs) returns ten excerpts in reverse capture order, the provider, session, turn, source path when available, and the next older page's exclusive `next_before` cursor.
@@ -278,6 +282,7 @@ That report includes the previous source's last assistant message as an unverifi
 The fullest report stays below Claude Code's 10,000-character hook context limit.
 When no predecessor is found, sessions still without a checkout are counted as unknown, not treated as absent.
 Only a regular file is read as a source, and lines that are not JSON are skipped.
+An observed path is printed without escaping; it comes from the provider's own state.
 A hook failure in either CLI is reported without blocking the prompt; Claude Code would discard a prompt whose hook exits with status 2.
 Captured inputs that cannot be matched to user-provenance source excerpts are counted, not injected as instructions; prompt edits can exclude earlier inputs without changing the session ID.
 The output identifies the source and bounded coverage, or reports that the source could not be read; older messages, retained ancestors and selected membership require separate inspection.
@@ -285,7 +290,6 @@ The output identifies the source and bounded coverage, or reports that the sourc
 `ac conversations input SESSION ID [OFFSET]` retrieves original text in bounded character-offset chunks, preserving even long entries without hiding a page cursor.
 The hook does not determine whether an input was answered or whether a task is complete.
 The stale-build fallback checks its explicit hook protocol version before using an older executable; changes incompatible with its capture or recovery safety require a new accepted protocol version.
-The [independent review record](<../../../../docs/design/reviews/Context Recovery.md>) preserves the original blocked subject and bounded follow-up.
 
 These parts of context recovery are unverified:
 

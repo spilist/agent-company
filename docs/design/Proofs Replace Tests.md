@@ -77,7 +77,7 @@ The journal transition has a `Refusal` for each reason the Rust gave as text, in
 
 What the translation does not carry is stated here and not hidden: a Lean `Nat` becomes a `u64`, so a rule is compared only at numbers a `u64` holds, and a literal that does not fit fails the build.
 The assumption most likely to change this choice is that rules stay inside the supported shape; a rule that needs a function-valued argument other than facts, or recursion over anything but a list, keeps its emitted table until the translator covers it.
-`rebuild_from` recurses once per original and the label rules return owned strings; both are accepted for now and recorded in the [review](<reviews/Proofs Replace Tests.md>).
+`rebuild_from` recurses once per original and the label rules return owned strings; both are accepted for now.
 Reconsider Aeneas when a handwritten Rust function, not a rule, needs a proof.
 The request is the commander's founding instruction to use Lean 4 and TLA+ so that test code shrinks; the comparison that followed it is recorded under [formal methods](<Initial Design Research.md#formal-methods>).
 

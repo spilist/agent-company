@@ -42,7 +42,7 @@ A limit names what the evidence does not cover, so do not promise it.
 | Asking for alternatives in every commit | A [design issue](<adr/Issue Admission and Structure.md>) carries them once. |
 | The separate goal picker and watchers | An experiment that was stopped; ordinary work selection covers its purpose. |
 | Chat messages for waiting decisions | Web push from the workspace. |
-| A separate sign-in for the page | The [tailnet identity](<design/reviews/Tailnet Identity.md>). |
+| A separate sign-in for the page | The [tailnet identity](<../crates/ac-cli/src/workspace/Workspace Contract.md>). |
 | Automatic tuning of prompts against an evaluation set | Deferred until observed cases justify it; keep policy and held-out cases away from the optimizer. Until then follow [the rule below](#adopting-an-instruction-change-on-test-results). |
 
 Smaller devices were not carried over either: design atlas publishing, translated issue titles, repository repacking and log rotation.

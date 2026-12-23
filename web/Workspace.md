@@ -87,7 +87,8 @@ If the draft save fails after you reopen the conversation, the original text and
 In an open conversation the retry button appears just above the input, leaving the first message in a short conversation in place.
 A resize that brings the bottom into view while you read older messages does not restart automatic scrolling.
 Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
-The [reading review](<../docs/design/reviews/Conversation Reading.md>) records the browser observations and limits.
+A decision link and an explicit reveal of an editor keep scroll control instead of following the bottom.
+The unknown receipt checks do not cover a server restart, a suspended page, an identity change during a send or a later input kept with Ctrl+Enter during a retry.
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written; while the image is being preserved the composer shows its upload progress on a phone.
@@ -99,7 +100,7 @@ When a goal spans repositories, each visible work item names its repository if i
 The summary omits completed work and the detail page retains it.
 Open that work from the goal to keep its conversation on the same board.
 
-The [navigation rail](<../docs/design/reviews/Workspace Navigation.md>) stays on the left when the sidebar opens, closes or switches between boards and terminals.
+The navigation rail stays on the left when the sidebar opens, closes or switches between boards and terminals.
 Home returns to the top of the company even when the desktop stage has scrolled independently; a conversation header keeps only Close, and adds Terminal only when its receiver has an attached Overlord screen.
 On a phone, Boards opens the list over the stage.
 On desktop, use the arrow on the bottom edge of the list to collapse or expand it.
@@ -137,8 +138,10 @@ Nested subagents use the role of the session at the root of their spawn chain at
 Their own grants cannot change that role.
 An unresolved chain gives an unknown owner.
 For the same provider session, main takes precedence over work.
-The [observed subtotal](<../docs/design/reviews/Usage Period Boundaries.md>) includes new input, cache writes and output, with cache reads shown separately.
+The observed subtotal includes new input, cache writes and output, with cache reads shown separately.
 Missing fields, unreadable sessions and remote work limit coverage.
+A skipped cumulative record breaks comparison, even when the preceding counters were complete.
+The next higher reading starts a new baseline without a charge; an equal one does not, because it may be a replay.
 Weekly percentages cover whole accounts, including use outside the workspace.
 Each local account number stays fixed across periods.
 The change in percentage points starts at the first sample in the selected period with the current reset time.
@@ -165,7 +168,7 @@ Opening and closing the panel preserves the stage scroll position, including scr
 Escape dismisses the panel before closing the conversation.
 
 The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
-An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
+An unrecognized provider cannot replace a supported provider’s account with the same identifier.
 An account shows its weekly usage number when the local ledger has a matching record.
 An account without that record stays unnumbered.
 Conflicting local readings for one identity leave its allowance unknown in either input order.
@@ -313,6 +316,7 @@ Mouse hover styles and shortcut hints require a fine hover pointer and no coarse
 Touch releases after a hold cancel the action without showing a hint.
 Write and Send expose their shortcuts through accessible descriptions.
 In a simulated phone, a tap on Home while Find was focused missed because the rail moves as Find loses focus; no test covers it and it is unconfirmed on a real phone.
+An unexpected focus in Find was once reported on iOS while writing, and its cause remains unproven.
 Browser tests, including WebKit on a Mac, cannot establish what the real system keyboard, changing visual viewport, safe areas or installed home-screen mode do on an iPhone.
 
 ## Reply from a delegated CLI
@@ -752,7 +756,7 @@ Use **Back** and **Forward** in the reader or your browser to return to the prev
 | Interpret a whole inline code span | [Repository.codeReference](../crates/ac-cli/src/journal/spec/Repository.lean) and the reader index | A published path identifies its revision. Other indexed names use the unique title rule without retrying their parts. Checkout paths start at the repository root unless an explicit `./` or `../` uses the source directory. Unlisted public paths can still reach the file service. |
 | Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A direct visit keeps a static link to the list. |
 | Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
-| Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) and [history review](<../docs/design/reviews/Reader History.md>) cover separate visits, late file responses, repeated titles and diagrams. |
+| Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) covers separate visits, late file responses, repeated titles and diagrams. |
 | Open a conversation's document in place | [Reader navigation](src/Reader.svelte) takes a plain click on a reader link in the capture phase, before SvelteKit's link handling; [conversation text](src/LinkedText.svelte) links explicit references and the wiki titles it always linked | The [conversation link tests](tests/repositories.spec.ts) opens, copies and returns with every board response held and the page never reloaded, at phone and desktop widths. Without the full board, a decision card's wiki link still loads the page. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
 Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
@@ -772,7 +776,10 @@ Agents use `revise` or `assign` when task criteria or ownership change; a new me
 Historical files remain readable, while missing or externally changed files are marked unverified and their verified download is disabled.
 
 The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
+The [renderer](render.ts) embeds the text of tokens.css verbatim into every journal and company export, which must carry their own styles, so that file takes no import.
+Only the [workspace layout](src/routes/+layout.svelte) asks the bundler to include the shared theme.
 Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
 Run `cargo xtask web-lint` to check component styles, notices and web sources, or `cargo xtask web-verify` to also check the rendered page.
 
-The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.
+The on-page keyboard must enter layout after the touch reaches the textarea.
+Opening it earlier moves the field before the click, which then focuses a key.

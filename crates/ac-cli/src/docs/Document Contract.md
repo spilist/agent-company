@@ -103,4 +103,3 @@ The generated `inventoryAccepts` rule requires exact counts bounded by every par
 Before adoption the fixed tree at `83037150` supplies the initial counts.
 An intermediate commit whose entire ancestry predates the inventory is measured directly against that baseline.
 The outgoing tip must carry the inventory, and removing it after adoption fails even if a later commit restores it.
-[Boundary observations](<../../../../docs/design/reviews/Public Repository.md>) describe the failure and the proof limits.

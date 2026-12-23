@@ -83,7 +83,6 @@ Step two is enabled when step one has shown how many ownerless occurrences a wee
 
 The assumption most likely to change this is that a read-only investigation is worth a provider run; the recorded outcomes and costs decide it, and if results are usually raised unchanged the run is removed.
 Stopping any legacy line remains a separate step that the commander confirms per kind after judging these results.
-The [review](<reviews/Duty Run.md>) of the first version blocked on the run's confinement and records each disposition.
 
 ## Acceptance
 

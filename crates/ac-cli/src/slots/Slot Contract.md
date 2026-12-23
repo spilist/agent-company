@@ -23,8 +23,8 @@ A holder that keeps writing after its claim was released can still disturb the n
 ## What is tested
 
 The count, size, step, release and choice rules are translated from their Lean definitions and compared with them over every sample by the domain's single rule comparison.
+The [generator](spec/Main.lean) copies the rule text verbatim, so checking that generated files match cannot detect a wrong description.
 Process tests cover what the model cannot reach: Git worktrees, ignored files surviving reuse, the scratch folder, a record from the earlier version, a change of repository through a linked slot root that retires a sealed context hook without following links out of the slot, a damaged worktree or record, a failed preparation, simultaneous claims from separate processes, and ended-row stamping: two roots on one board keeping each other's live rows with different names and with the same name, and `state.json` staying small after many claims.
-The [review](<../../../../docs/design/reviews/Work Slots.md>) records the findings on the first version and their dispositions.
 
 ## Storage and bounds
 
@@ -44,7 +44,8 @@ The result gives the initial count in `megabytes` and whether trimming began in 
 Trimming starts only when that count exceeds `AC_SLOT_MEGABYTES` (3072 by default).
 An incomplete first scan warns and gives a lower bound.
 At or below the limit, release leaves caches alone even if the slot may be oversized.
-The same count can hide [one byte or 4 MiB](<../../../../docs/design/reviews/Slot Cache.md#incomplete-scans>).
+The same count can hide one byte or 4 MiB.
+Cleaning on the warning alone would discard a fitting build to catch the hidden overage.
 
 Once the count exceeds the limit, an incomplete first scan leads directly to a full clean of ignored files.
 If a complete scan establishes the excess, Git starts by cleaning ignored output under the root `target/`.
@@ -53,3 +54,4 @@ The full clean first empties sealed context hooks in the tree, which Git cannot 
 If the full clean fails, the slot is still released, release warns and the slot may remain over budget.
 Build output is kept per slot, not shared: two checkouts writing the same output path would replace each other's executables.
 The scratch folder is emptied at release and at the next claim.
+Submodule contents are neither saved nor reset.
