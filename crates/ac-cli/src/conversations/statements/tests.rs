@@ -30,7 +30,8 @@ pub(super) fn shape(name: &str, uuid: &str, second: u16, text: &str) -> Value {
             json!({"origin": human, "promptSource": name, "turnOrigin": "human"})
         }
         "queued-attachment" => {
-            json!({"type": "attachment", "attachment": queued("prompt", &human)})
+            json!({"type": "attachment", "renderedRole": "system",
+                "attachment": queued("prompt", &human)})
         }
         "notification-attachment" => {
             json!({"type": "attachment", "attachment": queued("task-notification", &task)})

@@ -165,6 +165,8 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
         said("c-d", 7, "After.")
     ]);
     assert_eq!(shown["statements"], spoken);
+    let json_read = fixture.command(&["statements", SESSION, "--json"]).output();
+    assert_eq!(self::shown(json_read.unwrap()).0, spoken);
     let source = |agent: &str, log: &Path, import: &str| json!({"agent": agent, "log": log, "import": import, "error": null});
     assert_eq!(
         shown["freshness"],
@@ -340,8 +342,22 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
             f.receive("claude", Some(&f.log), 10, "Private words.");
         }),
         ("1 captured prompt(s) could not be matched", &|f| {
+            let mut notified = typed("n-1", 10, "<n1>");
+            notified["origin"] = json!({"kind": "task-notification"});
+            notified.as_object_mut().unwrap().remove("promptSource");
+            let queue = |operation: &str| {
+                json!({"type": "queue-operation", "operation": operation, "content": "<n1>",
+                    "timestamp": "2026-12-08T00:00:10.000Z", "sessionId": SESSION})
+            };
+            let rows = [
+                typed("a-1", 1, "Archived words."),
+                queue("enqueue"),
+                queue("dequeue"),
+            ];
+            f.write(&[&rows[..], &[notified]].concat());
+            f.receive("claude", Some(&f.log), 10, "<n1>");
+            f.receive("claude", Some(&f.log), 11, "<n1>");
             one(f);
-            f.receive("claude", Some(&f.log), 10, "Private words.");
         }),
         ("2 captured prompt(s) could not be matched", &|f| {
             one(f);
@@ -372,7 +388,7 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
             assert_eq!(freshness["sources"][1]["import"], "failed");
         }
         if reason.starts_with("1 ") {
-            assert_eq!(freshness["captures"]["unmatched_ids"], json!([2]));
+            assert_eq!(freshness["captures"]["unmatched_ids"], json!([3]));
         }
         if reason.starts_with("501 ") {
             let ids = json!((2..=502).collect::<Vec<i64>>());
@@ -435,4 +451,18 @@ fn two_concurrent_reads_import_one_extension_without_conflict_or_false_zero() {
     let (shorter, _) = fixture.status();
     assert_eq!(events(&shorter), ["a-1", "a-2", "b-1", "b-2", "c-1"]);
     assert_eq!(shorter["freshness"]["captured_later"], 0, "{shorter}");
+    let edit = "<command-message>demo</command-message>\n<command-name>/demo</command-name>\n<command-args>after</command-args>";
+    let mut slash = [typed("d-1", 6, "/demo before"), typed("d-2", 6, edit)];
+    slash[0]["timestamp"] = json!("2026-12-08T09:00:06+09:00");
+    slash[1]["timestamp"] = json!("2026-12-07T19:00:06.010-05:00");
+    fixture.write(&[&[typed("c-1", 5, "Short.")][..], &slash].concat());
+    fixture.receive("claude", Some(&fixture.log), 6, "/demo before");
+    fixture.receive("claude", Some(&fixture.log), 6, "/demo after");
+    let (edited, _) = fixture.status();
+    assert_eq!(events(&edited)[5..], ["d-1", "d-2"]);
+    let freshness = &edited["freshness"];
+    assert_eq!(freshness["read_through"], slash[1]["timestamp"]);
+    assert_eq!(freshness["captured_later"], 0, "{edited}");
+    assert_eq!(freshness["captures"]["person"], 7);
+    assert_eq!(freshness["captures"]["unmatched_ids"], json!([]));
 }

@@ -170,18 +170,20 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
         {"time": "2026-12-08T00:00:01.000Z", "event": "typed", "text": "Typed\nexactly."},
         {"time": "2026-12-08T00:00:03.000Z", "event": "queued", "text": "Sent meanwhile."}
     ]);
-    for (sender, deliveries, expected) in [
-        ("unknown", "/absent", &delivery),
-        ("sent-by-ac", directory.path().to_str().unwrap(), &delivery),
-        ("unknown", directory.path().to_str().unwrap(), &json!([])),
-        ("person", "/absent", &person),
+    let table = directory.path().to_str().unwrap();
+    for (options, expected) in [
+        (&["--sender", "unknown"][..], &delivery),
+        (
+            &["--sender", "sent-by-ac", "--deliveries", table],
+            &delivery,
+        ),
+        (&["--sender", "unknown", "--deliveries", table], &json!([])),
+        (&["--deliveries", "/absent"], &person),
     ] {
-        let options = ["--json", "--deliveries", deliveries, "--sender", sender];
-        let named = if sender == "person" { 3 } else { 5 };
-        let found = ac(&[&["statements", "statement-session"], &options[..named]].concat());
+        let found = ac(&[&["statements", "statement-session", "--json"], options].concat());
         assert!(found.status.success());
         let found: Value = serde_json::from_slice(&found.stdout).unwrap();
-        assert_eq!(&found, expected, "{sender}");
+        assert_eq!(&found, expected, "{options:?}");
     }
     for bad in [
         &["statements", "statement-session", "--sender", "nobody"][..],

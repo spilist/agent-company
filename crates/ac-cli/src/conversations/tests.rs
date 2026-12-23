@@ -312,7 +312,7 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
             "user",
             "print",
             json!("print prompt"),
-            json!({"promptSource": "sdk"}),
+            json!({"rowSource": "local", "promptSource": "sdk"}),
         ),
         row("assistant", "thinking", json!([hidden]), json!({})),
         row(
