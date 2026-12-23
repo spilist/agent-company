@@ -89,6 +89,10 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
     if let Some((_, refusal)) =
         overlord::deliver_pane(base, matching[0], &session.provider_session, &id, &text)?
     {
+        db.execute(
+            "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ',sent_at,'-30 seconds') WHERE session=?1 AND attempt=?2",
+            params![main, id],
+        )?;
         eprintln!("Agent Company reminder refused: {refusal}");
     }
     Ok(())
