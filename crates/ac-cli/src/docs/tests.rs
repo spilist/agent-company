@@ -83,3 +83,16 @@ fn input_selection_rejects_empty_sets_and_deduplicates_paths() {
         1
     );
 }
+
+#[test]
+fn the_document_contract_lists_every_counted_tool_directive() {
+    let contract =
+        fs::read_to_string(root().join("crates/ac-cli/src/docs/Document Contract.md")).unwrap();
+    let (_, listed) = contract
+        .lines()
+        .find_map(|line| line.split_once("one of these tool directives: "))
+        .unwrap();
+    let named: std::collections::BTreeSet<&str> = listed.split('`').skip(1).step_by(2).collect();
+    let counted = generated::comment_directives();
+    assert_eq!(named, counted.iter().map(String::as_str).collect());
+}
