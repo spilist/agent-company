@@ -8,7 +8,107 @@ A verified integration waiting solely for a missing main installation choice pro
 The [installation notice investigation](<../../../../../docs/design/reviews/Installation Notice.md>) records the evidence required at selection and delivery.
 The [handoff test](<../../../../../docs/design/reviews/Landing Review Replay.md>) checks duplicate comments and fence release during an open decision.
 The [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) covers ordering and recovery.
-The queue [closes](retire.rs) an integration it superseded once the report's commit is on main.
+
+## Order and lanes of the ac queue
+
+The [Lean rules](../../journal/spec/Landing.lean) own these choices and the [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) explains them.
+
+- Up to two integrations are published at once, each on the current base. One merges at a time, and a merge or installation in flight pauses the other. After it, the other report is integrated, checked and reviewed again on the new main. `AC_LANDING_LANES=1` allows one.
+- A ready report goes first, then one recheck for an explicit installation choice whose review and base are current, then the rest in journal order. A claim moves a report behind the current waiters.
+- For 90 seconds after an installation request to main, fresh starts wait, so that main can decide before another merge invalidates the integration.
+- A finished step can cause one immediate second pass. Otherwise the queue looks every five seconds.
+
+### When a lane is kept or freed
+
+- A run, merge, installation, uncertain publication, incomplete external review or explicit `unknown` verdict keeps its lane.
+- A report that waits for an installation choice, for repair, or for main's decision on a complete and stable external review frees it. A new pass or blocker makes the queue read that discussion once more, and counts only if it names what was read.
+- When main records a blocker or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane. It keeps the lane while GitHub refuses, has not listed the run, or has not shown a rerun the queue requested. The hold log names which.
+- A report withdrawn before its PR was seen is checked on every pass. A listed PR has its run stopped first. A requested PR that is still not listed after half an hour frees the lane, and its `landing-github-pr-create-*` file stays for inspection.
+- A publication recorded without its integration identity needs reconciliation before the queue publishes again.
+
+### Reports waiting on an old base
+
+- A decision waits on the base its integration was built on. Once main has moved past that base, the report is integrated again if main's missing choice is its only blocker. No earlier approval carries over.
+- At most one such report awaits main's choice per base, and each leaves a superseded PR.
+- A commander hold, an unanswered commander question, a recorded refusal, any pending question or an unknown base keeps the original wait.
+- The queue knows main only from the primary checkout's last fetch, so it notices an outside move at its next publication. An unreadable fetched main keeps every wait and is logged.
+
+### Reruns and limits
+
+- A failed or cancelled integration run gets [one rerun](rerun.rs) of its failed jobs. The queue remembers the run and attempt and never asks twice for one integration. A rerun unseen after half an hour is spent, and only then is repair requested.
+- Each Cargo or npm step of a comparison has fifteen minutes and each browser run five. A shortage of comparison slots records nothing and is tried again.
+- The [silence sample](absence.rs) lives in `.git/ac-review-wait-*` and is bound to the boot, repository, task, report, commit, PR, head and base. A failed read, any entry, a pending Verify run or a lost sample starts the interval again.
+
+### Closing a superseded integration
+
+The [sweep](retire.rs) closes an open integration PR only when all of these hold:
+
+- The branch name, both parents and the rebuilt integration commit match a report of this workspace on that base.
+- The report's commit is an ancestor of the fetched main.
+- The report is installed, or is no longer the latest report of an unfinished task, and no fence or merge hold names it.
+
+It reads the PR again just before closing and requires the same head, state and target. GitHub cannot close conditionally, so an outside edit in between can still be overwritten.
+A sweep reads at most 500 open PRs and closes at most ten per pass. It waits during a merge hold, an installation or a red main, and retries a failure after ten minutes.
+
+## Turn the ac queue on
+
+Only main does this, once per installation, from the primary checkout.
+
+First establish these conditions:
+
+- One trusted local checkout is shared with workers, and there is one writer to main.
+- Manual landings are finished, and existing holds, reservations and old provider attempts are resolved.
+- The service can run Git, authenticated gh, Cargo, Node, npm and the user service manager with its configured PATH.
+- Only trusted changes will be queued, since the service builds both revisions locally for web comparisons.
+- The [browser dependencies](../../../../../docs/Development.md#looking-at-the-installed-build) are in the primary checkout, or `AC_LOOK_WEB_DIR` in the service environment names a trusted driver directory.
+- The repository's external reviewer covers ready PRs from `ac-report-*` branches.
+
+Then run [Start or resume](../../../../../docs/Landing.md#start-or-resume) through the board check and this block once, with the standard service and settings files.
+It refuses existing holds or queue settings, a dirty or non-main checkout, and paths with characters outside ASCII letters, digits, slash, dot, underscore and hyphen.
+
+```sh
+(
+  set -euo pipefail
+  test -d .git || exit 1
+  test "$(git branch --show-current)" = main || exit 1
+  changes=$(git status --porcelain) || exit 1
+  test -z "$changes" || exit 1
+
+  for hold in .git/ac-landing-pending{,.red} "$STORE/landing-install.json"; do
+    test ! -e "$hold" && test ! -L "$hold" || exit 1
+  done
+  test "$AC_SETTINGS" = "$HOME/.config/agent-company/workspace.env" || exit 1
+  test -f "$AC_SETTINGS" && test -w "$AC_SETTINGS" && test -s "$KEY" || exit 1
+
+  LC_ALL=C
+  for path in "$PWD" "$KEY"; do
+    [[ "$path" =~ ^/[a-zA-Z0-9._/-]+$ ]] || exit 1
+  done
+
+  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?AC_LANDING_' "$AC_SETTINGS"; then
+    exit 1
+  else
+    test "$?" = 1 || exit 1
+  fi
+
+  printf '%s\n' '' AC_LANDING_PROVIDER=builtin:github AC_LANDING_GITHUB_REPO=spilist/agent-company \
+    AC_LANDING_GITHUB_SLUG=ac "AC_LANDING_GITHUB_CHECKOUT=$PWD" AC_LANDING_MANAGED_INSTALL=1 \
+    "AC_LANDING_KEY=$KEY" >> "$AC_SETTINGS" || exit 1
+
+  systemctl --user restart agent-company-workspace.service || exit 1
+  "$AC" workspace look "$ENDPOINT" "$KEY"
+)
+```
+
+On any error stop and inspect the settings and service.
+Start with one trusted routine worker and check that its prompt names the automatic queue handoff.
+
+### Install a version older than two lanes
+
+That version stops on a second lane.
+
+1. Set `AC_LANDING_LANES=1` in the service settings and let the queue drain to one.
+2. Move aside any `landing-github-pr-create-*` file whose report was withdrawn and whose lane is free. The older version reads it as a merge in progress.
 
 ## Other repositories and external providers
 

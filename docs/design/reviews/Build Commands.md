@@ -102,7 +102,7 @@ Both launcher inventory entries were removed.
 
 An initial rehearsal supplied the settings variables in advance.
 In a fresh shell the first live board call stopped the sequence with `Workspace service unavailable`.
-[Recovery](../../Landing.md#recover-the-first-switch) now loads the variables independently.
+The recovery procedure then loaded the variables independently.
 The rehearsed commands restored the previous release, settings and PATH binary after a simulated readiness failure and retained a newer journal write and pending marker.
 A compiler failure left the previous files in place.
 These checks used disposable files, simulated service control and a stand-in for the restored board.
