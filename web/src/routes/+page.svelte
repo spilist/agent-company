@@ -240,11 +240,11 @@
     pending = submission;
     return await retry(command.operation === 'discuss' ? openFrom : undefined);
   }
-  $effect(() => { if (token && !busy && pending && !pending.committed) { const timer = setTimeout(() => void retry(), 30000); return () => clearTimeout(timer); } });
-  async function retry(openFrom?: string) {
+  $effect(() => { if (token && !busy && pending && !pending.committed) { const timer = setTimeout(() => void retry(undefined, true), 30000); return () => clearTimeout(timer); } });
+  async function retry(openFrom?: string, quiet = false) {
     if (!pending || pending.committed || busy || pending.actor !== shown?.actor) return false;
     busy = true; error = '';
-    const epoch = connection, submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
+    const epoch = connection, submission = pending; if (!quiet) activeSubmission = `${submission.actor}:${submission.input.key}`;
     const current = () => epoch === connection && shown?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(receiptTimeoutMs) });

@@ -86,6 +86,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.clock.install();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
+    await page.route('**/api/commands', async route => { expect(await page.getByRole('button', { name: 'Retry saved submission' }).count()).toBe(1); await route.continue(); }, { times: 1 }); // The notice keeps its place while the page repeats the send.
     await page.clock.fastForward(30000);
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
     expect(submissions).toHaveLength(2); expect(submissions[1]).toEqual(submissions[0]);
