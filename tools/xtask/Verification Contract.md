@@ -22,8 +22,9 @@ A program that reads review records must first take its inputs out of this scope
 | Changed files | Specs |
 |---|---|
 | Only Lean sources, their toolchain or review Markdown | None |
-| Those plus top-level `web/tests/*.spec.ts` | The changed specs |
-| Anything else, or an unreadable difference | All |
+| Any other change, or an unreadable difference | All |
+
+Editing existing or adding new top-level `web/tests/*.spec.ts` files with simple names runs those specs, even alongside the exempt paths.
 
 ## Reusing a result
 
@@ -33,7 +34,8 @@ A program that reads review records must first take its inputs out of this scope
 - A result for the documentation-only scope never stands for a wider change.
 - A push to main skips the suites only when the merged pull request verified the same tree and base.
 
-A moved base runs in full, because even review prose can feed new code.
+When the base moves, even a disjoint edit to review prose can change an input read by new code.
+Code changes therefore run in full again, while review prose alone still gets the documentation check.
 CI still verifies the merge result after a local pass.
 
 ## Local capacity
@@ -70,4 +72,4 @@ Its trace also names a forbidden path, port or client, but can miss an indirect 
 
 On other systems the [portable mode](../isolated/portable.rs) only redirects paths and settings into a private folder and fails when the checkout changes.
 It is not a sandbox, so its [scope line](../verification_scope.txt) leaves the isolation proof to Linux CI.
-Builds, proofs, models and repository checks run on the host with their usual caches.
+Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.

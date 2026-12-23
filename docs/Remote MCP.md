@@ -10,7 +10,8 @@ On Linux, the [MCP unit](../deploy/agent-company-mcp@.service) runs an entry fro
 An entry started by hand can keep running a deleted executable.
 
 1. Install the unit in `~/.config/systemd/user/`.
-2. Write `~/.config/agent-company/mcp/NAME.env`, readable only by its owner, with the entry's existing values:
+2. Write `~/.config/agent-company/mcp/NAME.env`, readable only by its owner, with the entry's existing values.
+   Use absolute file paths and preserve the existing mode, session and loopback address.
 
    ```ini
    AC_MCP_ADDRESS=127.0.0.1:4819
@@ -31,7 +32,8 @@ An entry started by hand can keep running a deleted executable.
    ]}
    ```
 
-5. Confirm that the condition returns to OK. A refused connection reads as unknown while the entry starts.
+5. Run the check after each cutover and confirm the condition returns to OK through the watch settlement interval. A refused connection reads as unknown while the entry starts.
+   Each open occurrence posts once, so use the latest board diagnosis before acting.
 
 | What the check or unit log says | What to do |
 |---|---|
@@ -41,7 +43,8 @@ An entry started by hand can keep running a deleted executable.
 | The entry never listens | Read its unit log; it reads the workspace before it listens. |
 
 A local pass proves one read by this host.
-Confirm the client separately by asking it for a known current fact from the conversation; a request log or an account setting does not show that it can read.
+Confirm the client separately by asking it for a known current fact from the conversation.
+A request log, account setting or Bot-side 404 cannot establish that result.
 
 ## Publish a fixed address
 

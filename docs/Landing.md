@@ -66,6 +66,8 @@ For main, after [Start or resume](#start-or-resume) up to the board check.
 7. On the assessment notice, [check the installed result and assess](#check-and-assess-the-installed-result).
 
 A new base makes a new integration, and no earlier approval carries over to it.
+A new reply invalidates the earlier judgment.
+Inspect `.git/ac-landing-pending` for both heads, base, tree, receipt and screen evidence.
 
 If the discussion changes after the merge but before installation, the queue asks for a fresh review decision.
 Read the new discussion and record the decision on the same report from the new notice. Keep the merge hold in place.
@@ -101,13 +103,19 @@ for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$ho
 
 - Resolve a pending merge under [Installation and recovery](#installation-and-recovery) before starting another landing.
 - While workers link to the primary checkout, avoid running `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there: both replace its installed packages. For captures that need new dependencies, point `AC_LOOK_WEB_DIR` at the web directory of a separately prepared slot.
+- Use `ac workspace show` to inspect existing reports, questions, assignments and worker names.
 - To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report.
+- For an existing worker run only the loop with its registered name, once per worker.
+- On refusal inspect the [worker standing](<../crates/ac-cli/src/workspace/worker/Worker Contract.md>) and `ac slot list`, fix the reported condition and resume pass.
+  A lost reply may already have released the slot.
 
 ## Review decision
 
 Main judges the external review independently of the worker and of any installation approval, without asking the commander.
 
-First compare the latest report, change and independent verdicts with the original request and its corrections:
+Before forwarding a result, requesting an install decision or merging, main compares the latest report, change and independent verdicts with the original request and its corrections.
+
+In that comparison:
 
 - The plan's counterexample tests those words, and the existing implementation was reused or shown inadequate.
 - Reject a contradiction, needless duplicate or missing technical observation before it reaches the commander.
@@ -133,8 +141,10 @@ jq -e --arg key "$REQUEST" --arg task "$TASK" --arg report "$REPORT" --arg verdi
 ```
 
 - The latest `landing_review` comment on the report written as main controls, also after a change of main.
-- Correct it with a new comment. An amended comment or one on stale evidence holds the merge.
-- A blocker on a queued report returns the work for [repair](#a-conflict-or-blocker-returned-the-work). After the merge it stops the installation until main resolves it.
+- Correct it with a new comment.
+- Amendments, unrelated text in that slot and stale evidence hold the merge.
+- A blocker on a queued report returns the work for [repair](#a-conflict-or-blocker-returned-the-work). After the merge and before the installer launches, it stops the installation until main resolves it.
+- The installer reservation records the receipt used for launch, so later replies cannot change the installation evidence or trigger another launch.
 
 ### Queue silence interval
 
@@ -220,6 +230,9 @@ Its evidence is in `.git/ac-screens/MERGE`, where `MERGE` is Verify's merge ID.
 ### Which changes need a screen comparison
 
 Any file in or moved out of `web/` or `vendor/overlord/web/` is a screen input, except Markdown and `web/tests/`.
+The [browser import boundary](../web/.rev-dep.config.json) keeps tests out of the product, and the [capture script](../web/playwright.config.ts) runs independently of the test fixtures.
+Revisit this exclusion if either starts consuming tests.
+Main can also use the same comparison for effects outside those directories.
 Check both current and previous filenames.
 Identical stills cannot establish how a tap behaves or how a transition looks.
 
@@ -228,8 +241,10 @@ Identical stills cannot establish how a tap behaves or how a transition looks.
 | `outcome` in `screens.json` | What to do |
 |---|---|
 | `no visible change` | No choice is needed unless a separate judgment is. |
-| `visible change` | Inspect the sheets and both rule reports, then record a choice that carries every difference image. |
+| `visible change` | Record a choice that carries every difference image. |
 | `capture unavailable` | Explain the reason in `GROUNDS` and record a choice without pictures. Never treat it as identical pixels. |
+
+For a completed photographic comparison, inspect the photographs and both rule reports.
 
 - A failed rule or a confirmed server exit on the candidate side stops the landing, even with approval. So does a missing or damaged record, or one for another integration.
 - A baseline that cannot be built or photographed makes the capture unavailable. A failed rule on the baseline alone is only recorded.
@@ -240,7 +255,8 @@ Identical stills cannot establish how a tap behaves or how a transition looks.
 Each sheet has the current screen at the top, the proposed one in the middle and a change map at the bottom. The phone is on the left when both widths differ.
 Red on the map marks changed pixels plus three pixels around them, so a small text shift can light up a whole line.
 
-In `GROUNDS`, put this legend before the first image, identify the affected screens and describe the actual effect on reading or interaction.
+In `GROUNDS`, identify the affected screens and explain the sheets in order.
+Put this legend before the first image and describe the actual effect on reading or interaction.
 For effects outside the stills, add pictures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")` when captures exist, up to eight images in all.
 
 For a queued report, set `pictures=()` and `trial` to the merge ID the hold names, then run the block under [Compare the screens](#compare-the-screens) from its `dir=` line. The queue already fetched and captured.
@@ -304,8 +320,10 @@ The hold log names a PR the queue could not close.
 A PR it left open is listed only by the command below; when its task changes phase another sweep starts.
 
 An accepted or cancelled task whose commit never reached main was abandoned or landed as another commit. Match the task before closing that PR by hand.
+
 A PR the queue cannot identify, such as one whose head it cannot rebuild, also stays with main.
 `"$AC" worker integrations "$STORE"` in the primary checkout lists each open integration with its reason. It closes nothing.
+A PR it shows as `close` over several passes means the closure keeps failing, and the hold log says why.
 
 As a [standing condition](../web/Workspace.md#show-standing-conditions), `--check` exits 1 when a PR is left for main. Replace `CHECKOUT` and `STORE` with that host's paths:
 
@@ -385,14 +403,15 @@ done
 
 1. Ready means the reviewer finished writing. Read the full body and subsequent comments before reporting.
 2. For each blocking finding, regardless of wording or formatting, fix and push a new commit, or give evidence in a PR author comment created after the latest review edit, one numbered answer per line. Only use an answer that the evidence supports.
+
+   ```sh
+   gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
+   ```
+
 3. Repeat the check and append its successful JSON object unchanged to the report evidence. Report the blocker count and answers separately.
 
 An older report without this evidence needs a new worker report.
 For manual submission the worker report must also contain the exact receipt.
-
-```sh
-gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
-```
 
 - Treat a missing review, timeout or read failure as unknown. A successful receipt only establishes which discussion to judge.
 - Use `wait` with the commit on a real block, including unavailable publication or review, and give main the PR and missing evidence.
@@ -451,6 +470,7 @@ else
 fi
 ```
 
+For a different Verify stamp fetch that exact merge and check its parents first.
 Then [read the comparison](#read-a-screen-comparison).
 Keep the folder through installation, record its result in the assessment, and remove it after assessment and resolution of any hold.
 
@@ -476,7 +496,8 @@ The consumer returns the task:
 2. If the worker used `wait`, first observe its resume condition. If the task still waits after release, main sends `revise` with its existing contents and a reason identifying the checkpoint.
 3. Check that the task is ready, put the recovery instructions on its thread, and start a worker under a fresh name.
 
-The replacement worker continues from the checkpoint:
+The replacement worker reads the prior report and begins with the steps below.
+It continues from the checkpoint:
 
 1. Fetch the old PR branch if needed and run `git switch -C "$HANDOFF" "$CHECKPOINT"`. When Git refuses because another worktree has the branch checked out, report a `wait` naming it rather than moving the branch.
 2. For a conflict or changed base, [merge main](#workers-already-running).
@@ -511,11 +532,13 @@ test "$(cat "$STORE/runtime/current/revision")" = "$merged"
 
 ### Check and assess the installed result
 
+Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
+
 1. Confirm the consumer outcome on the installed revision where the change takes effect. For visible changes, inspect the affected views at phone and desktop widths and exercise risky interactions or states. Use the [installed photographs](Development.md#looking-at-the-installed-build) when the risk spans views or the scope is unclear.
 2. Check the substance against the originals, even when the wording matches.
 3. Send `assess` through the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence. To accept, record how the delivered behavior rules out the counterexample in the [journal's form](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>).
 4. After a manual landing only, once the installation is recorded and any stop resolved, run `rm .git/ac-landing-pending`. The queue removes its own holds, and the file may already name the next report.
-5. Remove the comparison folder and the local worker branch as under [branch and temporary file cleanup](Development.md#working).
+5. Remove the comparison folder, and follow [branch and temporary file cleanup](Development.md#working).
 
 Only the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) assesses: the named consumer; when that consumer held main, only the current main, and a main that inherits the seat not for a report it delivered itself.
 
@@ -582,6 +605,7 @@ Keep wiki manuscripts, collections of the commander's words, private observation
 2. Check that the consumer can retrieve the content from the workspace. A worker's local request files disappear when the slot is released.
 3. Skip the branch, commit, push, PR, repository checks and landing. Keep the independent content review.
 4. Report the workspace reference and observation, omit the commit, and record the gate as `not_run` with the reason. A delivered draft counts as work.
+5. Check in `workspace show` that the resulting publication is current and the obligation has cleared.
 
 For mixed work, deliver private material here and publish only the public changes.
 After acceptance, [publish the settled conclusion](../web/Workspace.md#publish-a-conclusion).
@@ -606,4 +630,18 @@ For `open`, `work` and `revise`, derive a numbered completion condition from the
 2. On the next line state what must be preserved and how to distinguish it, including any existing implementation to reuse.
 3. Send it through the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli); `"$AC" workspace describe work` gives the shape. The receipt's `result.object` is the new task ID.
 
-Keep the request file, and after an uncertain result replay it exactly.
+For work in an existing mission, set `THREAD` to the originating conversation, `MISSION` to the goal ID, `TITLE` to the task title and `REQUIREMENTS` to the file with original words, problem, evidence and desired result.
+Use a fresh stable `REQUEST` and a new file `FILE` outside the checkout.
+Review the resulting request before sending, keeping it for exact replay on uncertainty.
+
+```sh
+"$AC" workspace show "$ENDPOINT" "$KEY" |
+  jq -e --arg id "$REQUEST" --arg t "$THREAD" --arg m "$MISSION" --arg title "$TITLE" \
+    --rawfile requirements "$REQUIREMENTS" '
+    (.journal.missions[] | select(.id==$m) | .revisions[-1].revision) as $revision |
+    .actor as $main | .threads[] | select(.id==$t) |
+    {key:$id,command:{operation:"work",thread:$t,basis:.basis,mission:$m,
+      mission_revision:$revision,title:$title,requirements:$requirements,
+      consumer:$main,session:null,repository:"ac"}}' > "$FILE"
+"$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
+```
