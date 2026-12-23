@@ -14,16 +14,18 @@ The [operations guide](../web/Workspace.md) owns running the workspace as a serv
 | Name | Meaning |
 |---|---|
 | `MAIN` | The machine that runs the workspace. |
-| `NEW` | The machine being connected. |
+| `NEW` | The machine being connected; run its commands on it, over `ssh` from `MAIN` when you are the agent on `MAIN`. |
 | `TAILNET` | The `MagicDNSSuffix` that `tailscale status --json` prints. |
 | `STORE` | The workspace's data folder, outside every repository, such as `~/.local/share/agent-company`. |
 | `ENDPOINT` | `http://127.0.0.1:4817/agent-company` on `MAIN`; `https://MAIN.TAILNET/agent-company` from `NEW`. |
 | `TARGET` | A live tmux pane ID, such as `%0`. |
+| `SESSION` | A new session name for the coding CLI on `NEW`. |
 
 ## What only a person can do
 
 When an agent reaches one of these points, it writes the exact command on the task's conversation, sends `wait`, and resumes when the commander says it is done.
-Never copy a token, key or login from one machine to another.
+For workspace registration, ask main to act under its authority and continue independent work before waiting.
+Never copy a token, key or login from `MAIN` to `NEW`.
 The only exception is a started worker's own new key, which [peer starts](#let-the-machine-start-workers) or the [manual start](#start-the-session-and-register-it) sends.
 
 | Point | What the commander does |
@@ -31,7 +33,7 @@ The only exception is a started worker's own new key, which [peer starts](#let-t
 | `NEW` is not on the tailnet | Run `sudo tailscale up` and approve the machine. |
 | The private repositories cannot be read | Run `gh auth login`, then `gh auth setup-git`. |
 | The coding CLI is not logged in | Run the CLI and log in. |
-| A CLI asks to trust a folder, or an answer must change | Run the [folder trust](#folder-trust) command. |
+| A CLI asks whether to trust a folder without recorded consent, or an answer must change | Decide whether to grant consent using the [folder trust](#folder-trust) command, or answer the CLI by hand. |
 | Claude Code shows its first-run dialogs | Run it once and [answer them](#folder-trust). |
 | Tailscale refuses `tailscale serve` | Run `sudo tailscale serve --bg --https=7377 http://127.0.0.1:7378`. To let this account serve from now on instead, run `sudo tailscale set --operator=$USER`. |
 | A Mac has no desktop session | Sign in to the desktop as the worker and stay signed in. |
@@ -61,7 +63,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 ac --help
 ```
 
-Keep `~/.cargo/bin` first on `PATH` in every shell that starts a worker, because macOS ships another `ac` in `/usr/sbin`.
+`~/.cargo/bin` must be on `PATH` in the tmux window that starts the CLI.
+For a new Mac worker, run that `export` line before building and in the worker shell, because macOS ships a different `/usr/sbin/ac`.
 Keep the clone as well.
 `cargo xtask install` is for ac developers and refuses without their approved tools.
 
@@ -71,7 +74,8 @@ Overlord finds and types into the coding CLIs in tmux.
 It runs once per machine and listens on `127.0.0.1:7378`.
 
 Before installing, look for an existing `~/.local/bin/overlord`, service, drop-in or `7377` mapping in `tailscale serve status`.
-Ask its owner before replacing one; otherwise keep its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
+Use the installer only for a new service. For an existing service preserve its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
+Do not overwrite an existing resource or serve mapping; ask its owner how to proceed if it conflicts.
 
 Without Tailscale, build it and leave it running in its own terminal:
 
@@ -81,11 +85,17 @@ cargo xtask install-overlord
 ```
 
 With Tailscale, install the user service.
-MagicDNS and HTTPS certificates must be enabled for the tailnet.
+Check the tailnet first:
 
-1. On a Mac, run `launchctl print "gui/$(id -u)" >/dev/null` as the worker. If it fails, stop: the service needs that account's desktop session, which SSH does not provide.
+```sh
+tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Peer[] | {HostName, Online}]}'
+```
+
+- Tailscale must show `NEW` and `MAIN` and a MagicDNS suffix; HTTPS certificates must be enabled for the tailnet.
+
+1. On a Mac, run `launchctl print "gui/$(id -u)" >/dev/null` as the worker. If it fails, stop: the service needs that account's desktop session, which SSH does not provide. Repeat the check from the worker shell.
 2. Use a shell whose `PATH` finds the coding CLIs and their runtimes, such as `codex` and `node`. The service keeps its absolute directories across restarts, so the directories must be trusted.
-3. Run the [installer](../vendor/overlord/scripts/install.sh). `OVERLORD_HOSTS` lists the MagicDNS short names of every peer, including this machine. `COMMANDER_LOGIN` is the login `tailscale status` shows.
+3. Run the [installer](../vendor/overlord/scripts/install.sh). `OVERLORD_HOSTS` lists the MagicDNS short names of every peer, including this machine. `COMMANDER_LOGIN` is the commander's Tailscale login, the one `tailscale status` prints beside `NEW`.
 
    ```sh
    cargo xtask overlord-build
@@ -103,6 +113,8 @@ MagicDNS and HTTPS certificates must be enabled for the tailnet.
    launchctl print "gui/$(id -u)/dev.overlord.daemon"        # macOS
    curl -s -H 'X-Overlord: ac' http://127.0.0.1:7378/api/peers
    ```
+
+   Use the actual service label throughout if the installation overrides the default.
 
 5. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>), and repeat this when a CLI or its runtime moves.
 
@@ -124,23 +136,45 @@ Anyone may read the answers with `ac slot trust status`.
 
 - Use the same account, `HOME`, CLI configuration and `AC_SLOTS` as the workers.
 - The commander changes an answer with `ac slot trust grant CLI` or `ac slot trust revoke CLI`, again with the CLIs stopped.
-- Revoking removes only entries ac recorded as its own. After an interrupted setup, inspect the CLI's configuration and remove an entry by hand only when you know ac wrote it.
+- Revocation removes only entries ac recorded as its own and whose trust value remains unchanged.
+- Setup can be retried after an interruption; recorded decisions are not asked again.
+- After an interrupted setup, inspect the CLI's configuration and remove an entry by hand only when you know ac wrote it.
 
-For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once, answers its first-run dialogs and types `/exit`.
+For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once and does the following by hand.
+Choose a theme, continue past the security notes, trust the folder and accept Bypass Permissions, then type `/exit`.
 
 ### Check what a worker will find
+
+Run these checks in the worker's tmux shell with the installed CLIs and their runtimes on PATH.
+An SSH shell may have a different PATH.
 
 ```sh
 export AC_OVERLORD=http://127.0.0.1:7378
 ac worker list
 ac slot list
+ac worker survey | jq '.agents | {codex, opencode} | map_values({profile, observer, configured})'
 ```
 
 Each CLI to be used shows `recognized: true`.
+Inspect the complete output for observer and model errors.
+If a recognized CLI has `configured: false`, check its enabled flag, local account selection and model in [automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
+Verify the [native observers](<design/reviews/Native Worker Observations.md>) before upgrading ac.
+
 [Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) also needs its enabled observer and a current positive usage reading.
 Install another CLI only when the commander asks.
+Find where it lives, because a non-interactive `ssh` shell and a login shell may not have it on `PATH`:
+
+```sh
+ssh NEW 'command -v codex || echo not on PATH'
+ssh NEW 'zsh -ic "command -v codex"'
+```
+
+Keep account choices local and preserve explicit exclusions.
 
 ## First machine
+
+This route is a draft until someone other than its author has followed it; it follows the [onboarding walk](<design/qualification/Onboarding Walk.md>).
+Everything here runs on one Linux machine over loopback.
 
 Export these in every terminal you use below:
 
@@ -160,7 +194,8 @@ ac workspace serve "$STORE" "$PWD/web/dist/workspace" 127.0.0.1:4817 http://127.
 
 Leave it running and open `ENDPOINT/` in a browser.
 Enter the key that `ac workspace key "$STORE"` prints.
-`STORE/commander.key` is the commander's credential file; keep it private.
+`STORE/commander.key` is the commander's credential file.
+A program that starts a temporary server can append `--exit-on-stdin-close` and hold the only write end of a pipe to its standard input.
 
 ### Add your repository
 
@@ -187,12 +222,13 @@ The receipt's `result.object` is the task ID, `TASK` below.
 ### Register who starts workers
 
 A worker is started by a registered session that may `manage` the task; the commander's own key is refused.
-This makes one for a person at a terminal:
+This makes one for a person at a terminal.
+Replace `COMMENT` with the ID of the commander's message that asks for this starter:
 
 ```sh
 echo '{"key":"register-starter","command":{"operation":"register","session":"starter","engine":"terminal","provider_session":"starter-terminal","label":"Starts workers"}}' > register.json
 ac workspace apply "$ENDPOINT" "$STORE/commander.key" register.json
-ac workspace show "$ENDPOINT" "$STORE/commander.key" | jq '{key:"starter-manage",command:{operation:"grant",session:"starter",scope:{kind:"company"},capabilities:["manage"],source:([.comments[]|select(.actor=="commander")][0].source),reason:"Starts workers"}}' > grant.json
+ac workspace show "$ENDPOINT" "$STORE/commander.key" | jq '{key:"starter-manage",command:{operation:"grant",session:"starter",scope:{kind:"company"},capabilities:["manage"],source:([.comments[]|select(.actor=="commander" and .id=="COMMENT")][0].source),reason:"Starts workers"}}' > grant.json
 ac workspace apply "$ENDPOINT" "$STORE/commander.key" grant.json
 ac workspace key "$STORE" starter >/dev/null
 ```
@@ -200,6 +236,7 @@ ac workspace key "$STORE" starter >/dev/null
 ### Start a worker
 
 Pick a fresh `NAME` for each start and a CLI such as `claude`.
+Codex has a worker adapter and was not walked.
 
 ```sh
 tmux new-session -d -s factory
@@ -218,6 +255,10 @@ Reading and accepting the report is in the [operations guide](../web/Workspace.m
 ### Make the overlords peers
 
 The installer gave `NEW` its peers.
+On a Linux `NEW`, inspect the effective `ExecStart` using `systemctl --user cat dev.overlord.daemon`.
+If the MAIN peer is missing, write a new drop-in which resets `ExecStart`, repeats that effective line with every existing flag and peer intact, and adds `--peer MAIN=https://MAIN.TAILNET:7377`.
+Ensure it sorts after other drop-ins that set `ExecStart`, then run `systemctl --user daemon-reload` and `systemctl --user restart dev.overlord.daemon`.
+
 Add `NEW` to the existing service on a Linux `MAIN`:
 
 1. Read the effective command with `systemctl --user cat dev.overlord.daemon`. Stop here if the peer is already listed.
@@ -231,43 +272,58 @@ Main enrolls `NEW` once for [peer starts](<../crates/ac-cli/src/workspace/worker
 The commander's seat switch then covers every machine.
 For OpenCode, put its [model pair](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-opencode-model-pair>) in the timer's environment.
 
-Enrollment is complete when a real task on `NEW` is taken, reported and its slot released.
+Enrollment is complete when a real task on `NEW`, started by its peer timer and not by hand, is taken, reported and its slot released.
+Check for `seat_start: true` on that task; a manual start or a test report alone cannot establish it.
 Read [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) when a CLI is missing.
 
 ### Start the session and register it
 
-Use this by hand only to try a machine before enrolling it; `ac worker start` opens windows only on its own machine.
+This is the manual fallback and the way to try a machine before enrolling it; `ac worker start` opens windows only on its own machine.
 
 1. On `NEW`, claim a slot and start the CLI idle. Codex gets an ID only after a first turn.
 
    ```sh
+   export PATH="$HOME/.npm-global/bin:$HOME/.cargo/bin:$PATH"
    SLOT=$(ac slot claim ~/codes/agent-company SESSION)
    TREE=$(echo "$SLOT" | jq -r .tree)
    tmux new-session -d -s factory -c "$TREE" "codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox -c 'tui.terminal_title=[\"spinner\",\"run-state\",\"thread-id\"]' 'Reply with the single word ready and do nothing else.'"
+   tmux capture-pane -p -t factory | tail -20
+   ```
+
+   The first start in a slot may ask `Trust this folder?` for the checkout root, and a `-c projects.…trust_level` override does not skip it.
+   If the pane shows a trust question, do not press Enter; see [Folder trust](#folder-trust).
+   Overlord lists the session's id after the first turn:
+
+   ```sh
    curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq '.sessions[] | select(.tmux_session=="factory") | .session_id'
    ```
 
 2. Give main the session name, that ID and the task. `ac workspace reach ENDPOINT KEY NEW` on `MAIN` shows whether the ID is exact enough to receive input.
-3. On `MAIN`, main applies `register` with that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
+3. Landing runs on `MAIN`. On `MAIN`, main applies `register` with that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
 
    Send `register` and `grant` with `ac workspace apply ENDPOINT STORE/administration.key REQUEST.json MAIN_KEY`, naming main's session in the request's `acting` field beside `key`. Send `assign` with `MAIN_KEY` alone.
-   The grant's `source` is a user message kept in the workspace, never an assistant's.
+   The grant's `source` is a preserved user source `{session,event,snapshot}` from the conversation or applicable creation grant or commission; an assistant message is not a source.
+   Persist each JSON request with its own stable key and send it with `workspace apply`.
    Copy `generation` and `basis.task.expected` for `assign` from a fresh `ac workspace show`.
-4. On `MAIN`, mint the session's key and send it straight to `NEW`:
+4. On `MAIN`, mint the session's key and send it straight to `NEW` without storing it anywhere else:
 
    ```sh
    ac workspace key "$STORE" SESSION | ssh NEW 'umask 077; mkdir -p ~/.local/share/agent-company/credentials; cat > ~/.local/share/agent-company/credentials/SESSION.key'
    ```
 
 5. On `NEW`, check that `ac workspace show ENDPOINT KEY` answers with it. Write `$TREE/.worker/prompt.txt` with the session name, the task, the paths of `ac` and the key, `ENDPOINT`, and the instruction to follow `.agents/skills/member/SKILL.md`.
-6. Type one line that tells the session to read that file. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box.
+6. Type one line that tells the session to read that file. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box and the pane shows no trust question.
 
-After its report, let the turn finish and close that tmux session.
+After it has reported, wait for the CLI's turn to finish and exit the session; confirm the tmux target is the one created for this task before closing it.
 Release the slot with its token on `NEW`; main revokes the grant.
+Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
 
 ## Start workers automatically
 
 The seat loop runs inside the workspace server, on Linux or macOS.
+When a Mac hosts the controller:
+Use a user LaunchAgent for that server with its own store.
+
 Set these in the server's environment:
 
 - `AC_SEAT_KEY` and `AC_WORKER_RESUME_KEY`: the current main's credential path.
@@ -275,6 +331,7 @@ Set these in the server's environment:
 - `AC_SLOT_COUNT`: how many workers the machine may hold.
 
 The commander turns it on in **Settings → Seat loop**.
+Check for `seat_start: true` on a real task for that machine and CLI, then follow the worker through its report and slot release.
 
 To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`, reload systemd and enable one instance per slot:
 
@@ -282,7 +339,8 @@ To wake standing members on a timer instead, install the [member service](../dep
 systemctl --user enable --now agent-company-member@{1..16}.timer
 ```
 
-Set `AC_SLOT_COUNT` in `~/.config/agent-company/member.env` when the machine has another number of slots.
+Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
+The service reads it from `~/.config/agent-company/member.env`.
 The unit expects the checkout at `~/codes/agent-company`.
 The service reads the key of a registered `cron-HOST` session with a company-wide `work` grant; [cron wake](<design/Cron Wake.md>) describes it.
 
@@ -295,6 +353,7 @@ The service reads the key of a registered `cron-HOST` session with a company-wid
 | `Needed a single revision` | Commit once in the repository. |
 | `Worker NAME already holds a slot` | Run `pass`, or release the slot if no pane exists. |
 | `the agent exited before it was registered` | Read `status` in that output, fix the CLI, close the pane and release the slot. |
+| `overlord: target pane disappeared` | Start the tmux session or correct `TARGET`. The slot is already released. |
 | `overlord reports no exact session id yet` for over half a minute | Close the pane, release the slot, finish the CLI's login and [folder trust](#folder-trust), and start under a new name. |
 | `pane does not run the expected session` | The name was used before. Type `/exit` in the pane, run `pass` until `released`, and use a new name. |
 | **CLI not found by the service** in **Machines** | Repair the [service's search path](<design/reviews/Native Worker Observations.md#service-path-and-usage>). |
@@ -310,10 +369,14 @@ ac slot release TOKEN
 First list what this installation created, and remove nothing else.
 
 1. After the session finishes, close its tmux session, release its slot, have main revoke its grant and delete its key on `NEW`.
-2. Stop the Overlord service you created: `systemctl --user disable --now dev.overlord.daemon` or `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"`. Then remove its unit or plist, your drop-in and its executable.
+2. Stop the Overlord service you created: `systemctl --user disable --now dev.overlord.daemon` or `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"`. Then remove its unit or plist, your drop-in and its executable. On Linux, reload systemd.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
 4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
 5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`.
-6. Remove the clone, `ac` and the slots after checking that they hold no unfinished work. Leave shared toolchains and caches.
+6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
 
-To restore a changed Mac service, put back the saved binary and plist, then run `launchctl bootstrap "gui/$(id -u)" PLIST`.
+To restore a changed Mac service:
+For an upgrade, restore the previous binary and any changed plist from the saved installation.
+Reload a restored plist with `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.overlord.daemon.plist"` after unloading its changed version.
+For a binary-only rollback, use `launchctl kickstart -k "gui/$(id -u)/dev.overlord.daemon"`.
+Repeat the service and peer checks above and confirm the other machine still sees the intended peers.

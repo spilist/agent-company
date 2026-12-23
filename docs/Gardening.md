@@ -8,7 +8,7 @@ The [documentation rules](Documentation.md) own writing, files and links.
    - Split topics that are useful alone, and merge duplicated facts under one owner.
    - Link a new page from an existing one, and say how they relate.
    - Record a missing topic as work instead of linking to nothing.
-   - Use folders for ownership and typed relations for overlapping views, not tags.
+   - Use folders for ownership and typed relations for overlapping views; avoid unmanaged tags.
 4. Follow the repaired route as the reader would, then run the [documentation checks](Documentation.md#gardening).
 
 `awiki links`, `path`, `suggest` and `avg-shortest-path`, each with `-root . -recursive`, help you investigate.

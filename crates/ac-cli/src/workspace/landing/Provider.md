@@ -1,6 +1,7 @@
 The [supervisor](supervisor.rs) lands delivered reports through a configured provider.
 For `spilist/agent-company` it runs the [ac queue](serial.rs) in process; operators follow the [landing guide](../../../../../docs/Landing.md).
 Other repositories use the [provider protocol](#other-repositories-and-external-providers).
+On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
 
 On every path the supervisor lands only the explicit commit of a current, delivered report.
 A checkout's HEAD or prose is never evidence of that commit.
@@ -23,6 +24,7 @@ The [Lean rules](../../journal/spec/Landing.lean) own these choices and the [que
 - When main records a blocker or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane. It keeps the lane while GitHub refuses, has not listed the run, or has not shown a rerun the queue requested. The hold log names which.
 - A withdrawn report whose PR was requested keeps its lane until that PR is listed and its run stopped. A PR that is still not listed after half an hour frees the lane, and its `landing-github-pr-create-*` file stays for inspection.
 - A publication recorded without its integration identity needs reconciliation before the queue publishes again.
+- A superseded PR that was merged keeps the lane for reconciliation.
 
 ### Reports waiting on an old base
 
@@ -49,7 +51,9 @@ A sweep reads at most 500 open PRs and closes at most ten. It waits during a mer
 
 ## Turn the ac queue on
 
-Only main does this, once per installation, from the primary checkout.
+Only main enables this after installing a version containing the queue.
+It is done once per installation, from the primary checkout.
+The provider has only been exercised against doubles for GitHub and systemd.
 
 First establish these conditions:
 
@@ -62,6 +66,7 @@ First establish these conditions:
 
 Then run [Start or resume](../../../../../docs/Landing.md#start-or-resume) through the board check and this block once, with the standard service and settings files.
 It refuses existing holds or queue settings, a dirty or non-main checkout, and paths with characters outside ASCII letters, digits, slash, dot, underscore and hyphen.
+The settings file must load as plain assignments in both Bash and the service manager.
 
 ```sh
 (
@@ -98,7 +103,10 @@ It refuses existing holds or queue settings, a dirty or non-main checkout, and p
 ```
 
 On any error stop and inspect the settings and service.
-Start with one trusted routine worker and check that its prompt names the automatic queue handoff.
+After success repeat [Start or resume](../../../../../docs/Landing.md#start-or-resume) through the board check to export the new settings in the launcher shell.
+
+Start one trusted routine worker with the exported settings.
+Check that its prompt names the automatic queue handoff.
 
 ### Install a version older than two lanes
 
@@ -139,8 +147,8 @@ A provider that installs inside the call delays the reports after it.
 
 - Object IDs are full and lowercase. `tested_merge` is the integration whose CI ran, for `tested_head` and `tested_base`.
 - `ci` is `pending`, `success`, `failure`, `cancelled`, `startup_failure` or `timed_out`.
-- `already_failing` is true when every failing job also fails on main.
-- `review` is `pass`, `blocker` or `unknown`. `review_detail` carries the verdict per condition for the task conversation.
+- `main_ci` is the last on-main push conclusion, `run_id` is the failing run identity, `failed_jobs` are its failing job names, `already_failing` is true when every failing job already fails on main, and `review` is `pass`, `blocker`, `unknown`, or null.
+- `review_detail` carries the verdict per condition for the task conversation.
 - `review_commit` and `review_receipt` are carried into the result. They never authorize a merge.
 
 `mode` decides what the supervisor requires before a merge:
@@ -153,14 +161,15 @@ A provider that installs inside the call delays the reports after it.
 
 A provider without `mode`, or with `queue`, must enforce review itself.
 Stale CI, a changed head or an unknown status never authorizes a merge.
+In `sha` mode, or in a provider that enforces review, a review that is `unknown` or missing waits and never counts as a pass.
 
 ### What each effect must guarantee
 
 An effect returns `{ "ok": true }` only when confirmed. An unknown outcome is observed again; repeat it only when that is proven safe.
-Never act on a superseded, cancelled or no longer authorized report.
+No provider may act on a superseded, cancelled or no-longer-authorized report; this requires a workspace mutation fence coordinated with the controller, not just the runner's per-store lock.
 
-- `open` creates or recovers the report's PR without duplicating it. The report ID identifies the PR and its branch.
-- `merge` atomically compares head and base with `expected_head` and `expected_base`. A client-side comparison or a head-only condition is not enough.
+- `open` creates or recovers the report's PR without duplicating it. The report ID identifies the PR and its branch, and the provider verifies and publishes exactly the supplied commit.
+- `merge` atomically compares head and base with `expected_head` and `expected_base`. It merges only that exact head whose current CI passed. A mere client-side comparison or a head-only conditional merge does not satisfy this protocol.
 - `rerun`, in `sha` mode only, reruns the failed jobs once on the same head.
 - `install` runs `./install.sh` for the exact `merged_commit` and records the installed revision.
 
@@ -186,14 +195,11 @@ With `AC_LANDING_MANAGED_INSTALL=1` the [installer](installer.rs) runs in its ow
 
 The [adapter](github_provider.rs) is off by default and works in `sha` mode.
 Set `AC_LANDING_PROVIDER=builtin:github`, `AC_LANDING_GITHUB_REPO=OWNER/REPOSITORY`, `AC_LANDING_GITHUB_SLUG`, `AC_LANDING_GITHUB_CHECKOUT`, `AC_LANDING_MANAGED_INSTALL=1`, `AC_LANDING_KEY` and `AC_LANDING_REVIEW_CMD`.
-The slug must resolve to that checkout, and its origin must be that repository.
+The configured slug must resolve to the same checkout as `AC_LANDING_GITHUB_CHECKOUT`; a registered remote, when present, must agree with the GitHub repository.
+Other repositories are skipped, and the built-in adapter independently verifies the checkout origin.
 
-`AC_LANDING_REVIEW_CMD` names one non-interactive reviewer executable with up to 55 seconds, so raise `AC_LANDING_PROVIDER_SECONDS` to 60 for a slow one.
-It reads requirements, evidence and diff as JSON and answers:
-
-```json
-{"verdict":"pass","detail":"...","conditions":[{"condition":"...","verdict":"pass","basis":"..."}]}
-```
+`AC_LANDING_REVIEW_CMD` names one non-interactive reviewer executable (for example a `muse`/`codex exec` wrapper); it receives requirements, evidence and diff as JSON on stdin, has up to 55 seconds, and returns `{"verdict":"pass"|"blocker"|"unknown","detail":...,"conditions":[{"condition":...,"verdict":...,"basis":...}]}` on stdout.
+Raise `AC_LANDING_PROVIDER_SECONDS` to 60 for a slow one.
 
 - Both this reviewer and main's [review decision](../../../../../docs/Landing.md#review-decision) on the exact GitHub discussion must pass, and either blocker wins. A missing or unreadable review [holds the merge](<../../../../../docs/design/reviews/Unanswered Reviews.md>).
 - A cancelled, failed-to-start or timed-out run is rerun once. A test failure is not, and one that also fails on main waits for main.

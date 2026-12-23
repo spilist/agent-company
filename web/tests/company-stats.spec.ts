@@ -805,7 +805,7 @@ test('commander sees a budget warning, its trend and recovery on a phone', async
     await expect(summary).toBeVisible();
     expect(reads).not.toContain('trend');
     await summary.click();
-    await expect(page.getByText(/420 ms server headers ready/)).toBeVisible();
+    await expect(page.getByText(/420 ms server headers ready · 400 ms waited in the server/)).toBeVisible();
     expect(reads.filter(read => read === 'trend')).toHaveLength(1);
     expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     level = 'unknown';

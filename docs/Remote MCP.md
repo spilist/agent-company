@@ -10,7 +10,8 @@ On Linux, the [MCP unit](../deploy/agent-company-mcp@.service) runs an entry fro
 An entry started by hand can keep running a deleted executable.
 
 1. Install the unit in `~/.config/systemd/user/`.
-2. Write `~/.config/agent-company/mcp/NAME.env`, readable only by its owner, with the entry's existing values:
+2. Write `~/.config/agent-company/mcp/NAME.env`, readable only by its owner, with the entry's existing values.
+   Use absolute file paths and preserve the existing mode, session and loopback address.
 
    ```ini
    AC_MCP_ADDRESS=127.0.0.1:4819
@@ -31,7 +32,8 @@ An entry started by hand can keep running a deleted executable.
    ]}
    ```
 
-5. Confirm that the condition returns to OK. A refused connection reads as unknown while the entry starts.
+5. Run the check after each cutover and confirm the condition returns to OK through the watch settlement interval. A refused connection reads as unknown while the entry starts.
+   Each open occurrence posts once, so use the latest board diagnosis before acting.
 
 | What the check or unit log says | What to do |
 |---|---|
@@ -41,7 +43,8 @@ An entry started by hand can keep running a deleted executable.
 | The entry never listens | Read its unit log; it reads the workspace before it listens. |
 
 A local pass proves one read by this host.
-Confirm the client separately by asking it for a known current fact from the conversation; a request log or an account setting does not show that it can read.
+Confirm the client separately by asking it for a known current fact from the conversation.
+A request log, account setting or Bot-side 404 cannot establish that result.
 
 ## Publish a fixed address
 
@@ -57,6 +60,7 @@ A Tailscale Service gives the client `https://ac.TAILNET:10000/mcp`, whichever m
    ```
 
 4. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:CLIENT svc:ac 10000`. Without stored Tailscale credentials it first opens a decision that explains how to create and store them.
+   Over ssh, run its `ac vault set ac tailscale TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET` command with `ssh -t`, so the prompt can hide what you type.
 5. The commander reads the policy lines on the decision and applies or postpones them. Existing rules stay, and a policy that changed meanwhile is never overwritten: ac asks again with a new difference.
 6. Give the client the address and the header `Authorization: Bearer TOKEN`. From the client, confirm that a missing or wrong token gets `401` and the right one gets a result.
 
@@ -70,7 +74,7 @@ The new host needs all of these, or it cannot stand in for the old one:
 - An `AC_WORKSPACE_ENDPOINT` that reaches the one workspace controller: its HTTPS address, or loopback only on the controller's own host.
 
 The commander or an operator provides the token and credential through an approved secret channel; an agent never copies them.
-Never serve a copied store: writes would split, and the check cannot tell which controller answered.
+Do not point two providers at copied stores: writes would split, and the check cannot tell which controller answered.
 
 Start the entry on the new host and check it before advertising it, using the client's expected values:
 
@@ -78,7 +82,7 @@ Start the entry on the new host and check it before advertising it, using the cl
 ac workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION
 ```
 
-Always name the expected session; without it the check does not say which session answers.
+Pass the expected session for takeover; without it the check does not say which session answers.
 After it passes, advertise the host with the `tailscale serve` command above and have it approved if it is pending.
 Then take over in this order:
 

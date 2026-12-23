@@ -16,10 +16,12 @@ The contracts beside the code own its rules.
 
 You need:
 
-- rustup and the Node.js version in `.node-version`.
+- rustup.
+- Install the Node version in `.node-version` with a version manager; an isolated invocation such as `n exec auto cargo xtask verify` can use it without changing another project's runtime.
 - tar, gzip and Java 11 or newer.
-- On Linux, `flock`, Bubblewrap and strace, with permission to create unprivileged user and network namespaces.
-- The approved private Nose at `~/.cargo/bin/nose` and its SHA-256 in `~/.config/agent-company/nose.sha256`. Obtain both independently; never derive the digest from the executable you happen to have.
+- On Linux, `flock`.
+- Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
+- Local installation and verification require the approved private Nose at `~/.cargo/bin/nose` and its independently approved SHA-256 alone in `~/.config/agent-company/nose.sha256`. Obtain both independently; never derive the digest from the executable you happen to have.
 
 Then, in the primary checkout:
 
@@ -30,10 +32,12 @@ cargo xtask install
 ```
 
 `bootstrap` installs the pinned tools, web packages, browser, Git hooks and context hook.
-`install` puts `ac` in `~/.cargo/bin`; run it again after updating.
+`cargo xtask install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
+Run it again after updating the checkout, or use `cargo xtask install /chosen/directory` to install under that directory's `bin`.
 Neither touches the live service, which [the installer](Landing.md#installation-and-recovery) upgrades.
 
 The hooks protect the root `AGENTS.md` and check outgoing history before a push.
+Run `cargo xtask hooks` to install them separately.
 Git's `--no-verify` skips them, so they do not prove what was pushed.
 
 If `core.hooksPath` already names another folder, `bootstrap` stops there.
@@ -51,9 +55,10 @@ To run any other check first in a new slot, run `cargo xtask tools-share`.
 
 ### Overlord
 
-`cargo xtask install-overlord PREFIX` builds the daemon with its dashboard and writes only `PREFIX/bin/overlord`, by default under `~/.local`.
+`cargo xtask install-overlord PREFIX` builds the daemon with its dashboard and writes only `PREFIX/bin/overlord`.
+Omitting the argument uses `PREFIX` or defaults to `~/.local`.
 For an existing service, use a staging prefix and the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
-Nothing here restarts a running daemon.
+Neither `cargo xtask install` nor `./install.sh` restarts Overlord.
 
 The optional voice proxy expects your own transcription service at `http://127.0.0.1:7379` or `OVERLORD_VOICE_URL`.
 
@@ -69,18 +74,19 @@ After a repair, run the affected checks again.
 | A Lean contract | `cargo xtask generate`, then `cargo xtask test DOMAIN` |
 | A TLA+ model | `cargo xtask model-check` |
 | Web code | `cargo xtask web-verify`; `cargo xtask web-lint` for style and notices only |
-| One named test file, on Linux | `cargo xtask suites NAME...`, such as `theme.spec` |
 | One Rust test | `cargo xtask formal` once, then `cargo xtask rust-test --test TARGET NAME` or `--lib NAME` |
 | Overlord or a native observer | `cargo xtask worker-observers` |
 | The runner or CI plan | `cargo xtask-meta ci-test` |
 | Anything, before handing it off | `cargo xtask verify` |
 
-- `TARGET` is a test name in `crates/ac-cli/Cargo.toml`, such as `workspace-command`. A name found in no test still exits 0, so check that at least one test ran.
+- `TARGET` is a test name in `crates/ac-cli/Cargo.toml`, such as `workspace-command`. A name found in no test still exits 0.
+- Run `cargo xtask suites NAME...` for the checks whose name holds one of the given texts, such as `cargo xtask suites theme.spec seat_loop`.
 - `test DOMAIN` checks proofs, generated files, models and Rust tests of that domain, but not models in nested folders.
+- Use `cargo xtask verify` for all nested models and shared helpers in `testing/`.
 - `verify` returns at once when the same clean tree already passed in the same checkout and environment. `AC_VERIFY_NO_REUSE=1` forces every check.
 - On Linux, full runs of one account take turns on CPU lanes. A run without a free lane waits and says so.
 - On macOS, `verify` leaves the isolation proof to Linux CI. Put the scope line it prints in the gate observation.
-- Use `cargo xtask` for tests. Raw `cargo test` and `npm test` bypass isolation.
+- Use `cargo xtask` for tests. Raw `cargo test`, `npm test` and arbitrary worker commands bypass the runner and its isolation.
 
 The [verification contract](<../tools/xtask/Verification Contract.md>) owns what each run may skip, reuse or share, and how CI divides the work.
 
@@ -96,7 +102,8 @@ A pass on the second run does not explain the first.
 - A handwritten Rust, Lean or web source file has at most 500 lines, or no more than it had at the merge base.
 - A change adds or rewords no explanatory comment. Put the reason in the contract beside the code. The [document contract](<../crates/ac-cli/src/docs/Document Contract.md>) says what is read.
 - `generated.rs` and `spec/generated/` come from Lean and are never edited by hand.
-- Add a new rule to the spec's `rust_module` list. One comparison per spec covers every translated rule, so the rule needs no test of its own.
+- One comparison per spec covers every translated rule in its `rust_module` list.
+- A new rule is added to that list, not typed into an emitter, and needs no test of its own.
 - A model's broken variant is `MODEL-VARIANT.cfg` beside it, whose first line is `\* violates INVARIANT`. The check fails unless that invariant is violated.
 
 `tests.rs` holds unit tests; `command_test.rs` and its folder run the built `ac` as a process.
@@ -108,22 +115,32 @@ Write a test for a failure that would harm a lasting user outcome, such as a los
 
 - Exercise the action and its result. A different layout or an extra control should not break a test.
 - Use the real entry point where its behavior is the claim. Otherwise set up through one authenticated server instead of a process per step.
+  Keep each input’s verdict independently observable.
 - In browser tests, use the [workspace fixture](../web/tests/workspace-fixture.ts). Keep `Fixture` for tests that start, restart or stop the server themselves.
-- Use temporary folders, free ports and the checkout's binary.
+  Use its authenticated state read for setup and assertions; keep the CLI or login flow only where that interface is the behavior under test.
+- Tests use temporary directories that are removed when they end.
+  Use free ports and the checkout's binary.
 - Remove temporary probes before handoff. Record one-off reproductions and measurements in the review evidence.
 
-The [launcher](../tools/isolated.rs) gives each suite private processes, network, home and temporary files, and a read-only checkout.
-It fails a test that reaches for the operator's files, clients or service ports.
-Keep the store and settings outside the checkout, because an overlap stops the run.
+The [launcher](../tools/isolated.rs) gives each suite on Linux private processes, network, home and temporary files, and a read-only checkout.
+
+It fails a test that reaches for recognized operator files, clients or service ports, and can miss indirect names.
+Elsewhere it is not a sandbox: a syscall or raw network attempt through an absolute path is not detected.
+Native macOS availability remains an observation for the worker host, not a claim made by the Linux tests.
+Keep the store and settings outside the checkout and shared dependency directories, because an overlap stops the run.
 
 `cargo xtask isolation-test` checks the prerequisites.
 For a trial of the built CLI, run `cargo xtask isolated && target/isolated target/debug/ac --help`.
 
 ## Phone tests on macOS
 
-`cargo xtask webkit-phone` runs the `phone-*.spec.ts` suite in WebKit against temporary stores.
+Run `cargo xtask webkit-phone` to check the phone pages in WebKit.
+This refreshes the web dependencies, builds the local CLI and workspace, installs the matching Playwright WebKit and runs the `phone-*.spec.ts` suite against temporary stores.
+
 It needs Node.js, npm, rustup and the Xcode command line tools, and runs outside the test launcher.
-Screenshots go to `target/web-test-results`; set `AC_SHOTS` to an absolute folder to keep them.
+Screenshots go to `target/web-test-results`.
+Set `AC_SHOTS` to a different absolute directory per revision to keep those screenshots across runs.
+Named inspection captures are off by default in hosted CI; images used by assertions or attached to an explicit result are still captured.
 
 The run replaces the clipboard with a fixture and skips the swipe step, which the default Chromium run covers.
 The [WebKit observations](<design/reviews/Phone Find Focus.md>) explain the limits.
@@ -142,7 +159,8 @@ The output folder must be outside the store.
 Set `AC_LOOK_WEB_DIR` to use another checkout's `web` folder for the capture script.
 
 A failed screen rule stops the automatic comparison before installation; a manual look only prints it.
-A new kind of screen defect becomes a general rule in `crates/ac-cli/src/workspace/look/rules.rs` with a test that revives the defect.
+Each screen defect class is a general property in `crates/ac-cli/src/workspace/look/rules.rs` with a revived-defect row in its test; a shortcut marks itself with `data-shortcut-for` and its target with `data-destination`.
+No shipped control carries the marker today, so the rule is exercised only by its revived-defect rows until a shortcut is added.
 A defect no measurement can decide goes in the [review lens](<../crates/ac-cli/src/workspace/landing/Landing Review Lens.md>).
 
 To see your own change, build its page with `cargo xtask workspace-view` and [serve it](../web/Workspace.md#run-locally) with a temporary store.
@@ -150,7 +168,8 @@ To see your own change, build its page with `cargo xtask workspace-view` and [se
 
 ## Versions
 
-- Prefer the newest stable release, including major updates. Check the registry instead of relying on memory.
+- Prefer the newest stable releases of dependencies, toolchains and CI actions, including compatible major updates.
+- Check the upstream registry or release before choosing a version; familiarity and an older installed copy are not reasons to pin an older release.
 - Pin exact versions, lockfiles, checksums and action commits.
 - When something needs an older release, record the constraint and what would remove it. Use a prerelease only for a demonstrated need.
 - Rebuild proofs and check changed tool behavior before accepting an upgrade.
@@ -163,17 +182,21 @@ Remove version 6 when that tooling supports 7.
 Scale detail to the decision, and link a reason instead of repeating it.
 The [issue contract](<../crates/ac-cli/src/issues/Issue Contract.md>) checks drafts written through ac.
 
+The design template is generated with its checks; update the Lean source and run `cargo xtask generate`.
 Start a design with `ac docs template design` and check it with `ac docs check --profile design docs/design`.
 A design states:
 
 1. The existing practice: how the legacy runtime in `~/.cache/ceal-orchestration` or another tool handles the problem, or where you looked without finding one.
+   For this repository the legacy runtime at `~/.cache/ceal-orchestration` is the first place to look.
 2. The smaller alternative that was tried or considered, and why it was dropped.
 3. Under Rule placement, every decision, transition or selection it adds or changes. Decisions live in Lean and concurrency in TLA+.
-4. For any such rule written by hand, why a model cannot hold it and which test remains.
+4. For any such rule written by hand, why a model cannot hold it and which test remains; handwritten tests cover only the boundaries proofs cannot reach.
 
 Use the critique skill in `.agents/skills/critique` before a consequential design, specification or shipment.
-Keep the reviewed revision, the verdict, what was not read and your answer with the task or PR.
+Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR; a worker keeps them as review records on its task, which the report card reads for the reported commit.
+
 Approval of an earlier revision does not cover changed content, so recheck the candidate just before merging.
+This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
 ## Implementation language
 
@@ -182,16 +205,20 @@ That includes test doubles, build steps and maintenance scripts.
 Use the shared [process fixture](../tools/landing-fixture.rs) when a test needs a real executable.
 
 `ac docs sources` refuses growth in any other language, and `cargo xtask docs-verify` runs it.
-It cannot tell what a computed command runs, so review dynamic commands and imports yourself.
+Review changes within existing files, dynamic commands and imports for intent.
+Static recognition cannot prove what a computed command will execute or inspect hooks and private jobs outside the checkout.
 The [document contract](<../crates/ac-cli/src/docs/Document Contract.md#implementation-language>) owns what it reads and exempts.
 
 ## Working
 
 - Before asking the commander, observe it yourself: read the log, run the command, build or start the session. Ask only for a decision reserved to them.
-- Read the commander's original words before acting on them. `ac conversations statements STORE SESSION` prints them, and `--status` says how complete they are. Missing coverage is unknown, not silence.
+- Read the commander's original words before acting on them. `ac conversations statements STORE SESSION` prints them.
+  `--status` reports freshness (`read_through`, `captured_later`, sources, unread reasons), and any missing, partial or unmatched coverage is reported unknown rather than as no speech; manual import remains available for sessions the hook did not capture.
 - Run pieces that share no files at the same time, each in its own slot. Put in sequence only what touches the same files, and say which.
 - Whoever delegates reads the result, has it reviewed at a consequential boundary and owns its merge.
 - Finish by removing what the work left: release the slot, delete the merged branch locally and remotely, and purge temporary files. Name anything you keep in the report.
+
+The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 
 ## Disk
 
@@ -204,7 +231,9 @@ When you add something that writes repeatedly, such as a log, backup or cache, a
 - Never link `.tools` or `web/node_modules` whole from another checkout: each holds files that checkout writes. `cargo xtask tools-share` and `cargo xtask web-share` link the safe parts.
 - Keep evidence bytes in the workspace store's `evidence` folder, never under `docs`.
 
-If `web-share` reports a mismatch with the primary checkout, the slot installs its own packages.
+In a slot, `cargo xtask web-share` links packages from the main checkout when its installed manifest and lockfile both match the slot.
+When that evidence is missing or stale, the slot installs its own dependencies.
+Run `cargo xtask web-bootstrap` once in the primary checkout if its earlier install recorded only the lockfile.
 Avoid `bootstrap` and `web-bootstrap` in the primary checkout while workers link to it, because both replace its packages.
 
 ## Structural review
@@ -217,10 +246,13 @@ Avoid `bootstrap` and `web-bootstrap` in the primary checkout while workers link
 | Cargo-shear | Fails on unused or misplaced dependencies. |
 | Cargo-deny | Fails on advisories and undeclared sources. A failed fetch is not a pass. |
 
-Judge sharing from the meaning of the code, not from repeated text, and record the reason for keeping a repetition in the review.
-Open one finding with `nose query crates all id=ID full`.
+Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
+The [qualification record](<design/Development Tool Qualification.md>) owns deliberate failure evidence, coverage limits and deferred tools.
 
-`cargo xtask web-verify` adds correctness lint, import cycles, unresolved imports and forbidden imports between source, tests and build files.
+Repeated source bodies alone do not establish one semantic owner: the reviewer judges sharing from the diff and semantics, and any retention rationale is recorded as a review annotation rather than a tracked list; use the selected executable with `query crates 'all' id=ID full` to open one finding's source comparison.
+
+A further web check covers correctness lint, import cycles, unresolved imports and forbidden imports between source, tests and build files.
+Run it through `cargo xtask web-verify`, which first produces the generated company input and Svelte build.
 
 ## Context hook
 
@@ -229,7 +261,11 @@ The [conversation contract](<../crates/ac-cli/src/conversations/Conversation Con
 
 - `cargo xtask context-hook-build` rebuilds it after a CLI change; `verify` and `bootstrap` do so too.
 - Until rebuilt, a stale hook still records prompts with its last verified build and says so. An unverified build is not run, and the hook warns that capture may be incomplete.
-- Trust the project hooks in Codex, and again when `.codex/hooks.json` changes. Restart or resume a running session to load a changed hook.
-- Confirm capture with `ac conversations inputs SESSION`, and read one whole entry with `ac conversations input SESSION ID`.
+- The project hooks must be trusted in Codex before they run, and again after `.codex/hooks.json` changes; Claude Code loads the project hooks of a trusted workspace when a session starts.
+- Restart or resume a running session to load a changed hook.
+- Finish or pause sessions that cached the old commands before removing the old paths, run `cargo xtask context-hook-build` in each updated checkout and reload both CLIs.
+- Confirm a test submission is present in `ac conversations inputs SESSION` for each CLI.
+- Read a complete entry with `ac conversations input SESSION ID [OFFSET]` and follow `next_offset_chars`.
 
+Keep the previous checkout and binary available for rollback.
 To go back, restore the earlier checkout, its installed `ac` and its hook build together, then trust and reload the hooks.

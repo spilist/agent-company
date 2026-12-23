@@ -4,7 +4,7 @@
   import DecisionSubject from './DecisionSubject.svelte';
   import { productOfThread } from './products.ts';
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
   let { fresh, archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { fresh?: () => () => void; follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
@@ -65,7 +65,7 @@
     <article class="decision board-card" data-decision={question.id}>
       <p class="ask" class:whole><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
       <DecisionSubject {root} {data} {question} />
-      <a class="grounds" {href} aria-describedby={`preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
+      <a class="grounds" class:fold={whole} {href} aria-describedby={`preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
         ? inside(e, () => { const was = whole; opened = was ? opened.filter(id => id !== question.id) : [...opened, question.id]; follow?.(question, !was); })
         : navigate(e, href, question)}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
       {#if whole}{@render grounds!(question)}{/if}
@@ -83,7 +83,7 @@
   {#each proposals as proposal (proposal.id)}
     {@const thread = proposal.thread}
     <article class="decision board-card" data-goal-proposal={proposal.id}>
-      <p class="owner">Main decision · {proposal.owner}</p>
+      <p class="owner">Main decision · {actorName(data, proposal.owner)}</p>
       <p class="ask"><strong>{proposal.title}</strong><br />{proposal.intent}</p>
       <a class="grounds" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}>Open goal proposal ↗</a>
     </article>
@@ -105,6 +105,7 @@
   .ask.whole { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
   .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
   @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { .grounds:hover { background: var(--fg); color: var(--bg); } }
+  .grounds.fold { padding-inline: 0; border-color: transparent; font-weight: 400; text-decoration: underline; }
   .grounds:focus-visible { background: var(--fg); color: var(--bg); }
   .facts { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--g4); margin: 0; font-size: var(--fs-ui); color: var(--dim); min-width: 0; }
   .facts a { overflow-wrap: anywhere; }

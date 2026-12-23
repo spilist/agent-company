@@ -280,7 +280,7 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     const decision = page.locator('[data-goal-proposal]');
     await expect(decision).toHaveCount(1);
     await expect(decision).toHaveAttribute('data-goal-proposal', goal.id);
-    await expect(decision).toContainText('Main decision · fixture-codex');
+    await expect(decision).toContainText('Main decision · main');
     await expect(decision).toContainText(proposal.title);
     await expect(decision).toContainText(proposal.intent);
     await page.screenshot({ path: info.outputPath('proposal-390.png') });
@@ -298,7 +298,7 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     const relays = page.getByRole('region', { name: 'Unverified relays' });
     await expect(relays.locator('[data-relay]')).toHaveCount(3);
     await expect(relays.locator(`[data-relay="${one.id}"]`)).toContainText('Map checked');
-    await expect(relays.locator(`[data-relay="${two.id}"]`)).toContainText('Reply due from fixture-codex');
+    await expect(relays.locator(`[data-relay="${two.id}"]`)).toContainText('Reply due from main');
     await expect(relays.locator(`[data-relay="${two.id}"]`)).not.toContainText('Map checked');
     await expect(relays).not.toContainText('Unrelated chatter');
     await expect(page.locator(`[data-recent="${thread}"]`)).not.toContainText('Map checked');
@@ -309,7 +309,7 @@ test('dedicated HTTP statements reach Recent and the main hook with only their o
     expect((await call({ ...corrected, previous_revision: 'edit', revision: 'A', text: 'Read the final legend.' })).isError).toBe(false);
     await expect(edited).toContainText('Read the final legend.');
     await expect(relays.locator('[data-relay]').first()).toHaveAttribute('data-relay', one.id);
-    await expect(edited).toContainText('Reply due from fixture-codex');
+    await expect(edited).toContainText('Reply due from main');
     await expect(edited).not.toContainText('Map checked');
     await expect(relays.locator('[data-relay]')).toHaveCount(3);
     const latest = JSON.parse((await call({}, 'evidence')).content[0].text);

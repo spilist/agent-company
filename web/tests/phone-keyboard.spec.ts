@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { standalone, started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
+import { standalone, started, open, pane, message, send, kept, shot, longBoard, stood, toAnswer, toMessage } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
@@ -82,6 +82,26 @@ test('paste works with an image attached', async ({ browser, browserName }) => {
     await expect(paste).toBeInViewport({ ratio: 1 });
     await paste.tap();
     await expect(message(page)).toHaveValue('CLIP');
+
+    // A clipboard read and a file choice that end after the input turned do not follow it.
+    await f.enroll();
+    const thread = (await f.state()).comments.find(c => c.body === 'Alpha plan')!.thread;
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep it?', options: ['Keep'], respondent: 'commander', affects: [], supersedes: null });
+    await expect(pane(page).getByRole('button', { name: /^Answer the decision/ })).toBeVisible();
+    await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'readText', { configurable: true, value: () => new Promise(read => Object.assign(window, { read })) }));
+    await paste.tap();
+    const choosing = page.waitForEvent('filechooser');
+    await pane(page).getByRole('button', { name: 'Attach an image', exact: true }).tap();
+    const chooser = await choosing;
+    await toAnswer(page);
+    await chooser.setFiles(png);
+    await page.evaluate(() => (window as unknown as { read: (text: string) => void }).read('LATE'));
+    await expect(pane(page).getByLabel('Your answer', { exact: true })).toHaveValue('');
+    await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+    await expect(pane(page).locator('.thumb img')).toHaveCount(0);
+    await toMessage(page);
+    await expect(message(page)).toHaveValue('CLIP');
+    await expect(pane(page).locator('.thumb img')).toHaveCount(2);
   } finally { await context.close(); await f.close(); }
 });
 
@@ -274,14 +294,16 @@ test.describe('standalone keyboard', () => {
       await capture('opinion', opinion);
       await page.getByRole('button', { name: 'ㅎ', exact: true }).tap();
       await expect(opinion).toHaveValue('ㅎ');
-      const actions = pane(page).locator('.question .actions button');
-      await expect(actions).toHaveCount(4);
+      const actions = pane(page).locator('[data-decision-composer] .row button');
+      await expect(actions).toHaveCount(5);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
       await tokens.tap();
       await close(pane(page).getByRole('button', { name: 'Hide keyboard' }));
       await expect(opinion).toHaveValue('ㅎ');
 
+      await (await stood(pane(page).getByRole('button', { name: 'Later', exact: true }))).tap();
+      await expect(message(page)).toBeVisible();
       await capture('conversation', message(page));
       await message(page).fill('Check the board before the next review.');
       await pane(page).locator('.write').tap();
@@ -367,12 +389,13 @@ test.describe('standalone keyboard', () => {
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 
-  test('a pending syllable survives moving the keyboard between phone and desktop', async ({ page }) => {
+  for (const slot of ['the answer', 'Message']) test(`a pending syllable in ${slot} survives moving the keyboard between phone and desktop`, async ({ page }) => {
     const f = new Fixture();
     try {
       await standalone(page, f, 'light');
       await page.locator('.decision .grounds').first().tap();
-      const field = message(page);
+      if (slot === 'Message') await pane(page).getByRole('button', { name: 'Write a message', exact: true }).tap();
+      const field = slot === 'Message' ? message(page) : pane(page).getByLabel('Your answer', { exact: true });
       await field.tap();
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       await keys.getByRole('button', { name: 'ㅎ', exact: true }).tap();
@@ -401,6 +424,8 @@ test.describe('standalone keyboard', () => {
       await reachable(answer);
       await tokens.tap();
       await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+      await (await stood(pane(page).getByRole('button', { name: 'Later', exact: true }))).tap();
+      await expect(message(page)).toBeVisible();
       const field = message(page);
       await field.fill('Earlier line\n'.repeat(14));
       await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
@@ -428,4 +453,48 @@ test.describe('standalone keyboard', () => {
       await shot(page, info, 'landscape-keyboard-tokens');
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
+});
+
+for (const saved of [false, true]) test(`a decision arriving while the touch keyboard is open on ${saved ? 'a saved-message edit' : 'Message'} never interrupts the words`, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    const thread = (await f.state()).comments[0].thread;
+    await f.enroll();
+    await open(page, 'Alpha plan');
+    const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+    const key = (name: string) => keys.getByRole('button', { name, exact: true });
+    if (saved) {
+      await message(page).fill('Draft');
+      await pane(page).locator('.write').tap();
+      await pane(page).getByRole('group', { name: 'Written message', exact: true }).getByRole('button', { name: 'Edit', exact: true }).tap();
+    }
+    const field = saved ? pane(page).getByLabel('Edit written message', { exact: true }) : message(page);
+    const before = saved ? 'Draft' : '';
+    await field.tap();
+    for (const name of ['ㅎ', 'ㅏ']) await key(name).tap();
+    await expect(field).toHaveValue(`${before}하`);
+    const place = await field.boundingBox();
+
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Ship the change?', options: ['Ship', 'Hold'], respondent: 'commander', affects: [], supersedes: null });
+    await expect(pane(page).getByRole('button', { name: 'Hold', exact: true })).toBeAttached();
+    const answering = pane(page).getByRole('form', { name: 'Decision answer composer', exact: true });
+    await expect(answering).toHaveCount(0);
+    expect(await field.boundingBox(), 'nothing moves under the fingers').toEqual(place);
+    await key('ㄴ').tap();
+    await expect(field, 'the syllable goes on').toHaveValue(`${before}한`);
+
+    await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+    await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
+    const opinion = answering.getByLabel('Your answer', { exact: true });
+    await opinion.tap();
+    await key('ㄴ').tap();
+    await expect(opinion).toHaveValue('ㄴ');
+    if (saved) await expect(field, 'keys for the decision never edit other words').toHaveValue(`${before}한`);
+    await (await stood(pane(page).getByRole('button', { name: 'Hold', exact: true }))).tap();
+    await expect(message(page)).toBeVisible();
+    await expect(field).toHaveValue(`${before}한`);
+  } finally { await context.close(); await f.close(); }
 });
