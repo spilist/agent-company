@@ -403,6 +403,7 @@ test('another session corrects a middle message on the mounted board and while i
     await wake(page);
     await page.clock.resume();
     await closed;
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
     await open(page, 'Review text');
     await expect(shown('Closed reply A')).toBeVisible();
     await expect(shown('Closed reply C')).toBeVisible();
@@ -470,6 +471,7 @@ test('a closed preview is not editable as full text until its full row arrives',
     await nextPoll(page);
     await page.clock.resume();
     await closed;
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
     const gate = Promise.withResolvers<void>();
     let held = true;
     await page.route('**/api/state*', async route => {
