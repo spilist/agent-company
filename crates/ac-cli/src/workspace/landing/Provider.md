@@ -1,12 +1,13 @@
-The [supervisor](supervisor.rs) lands delivered reports through a configured provider.
-For `spilist/agent-company` it runs the [ac queue](serial.rs) in process; operators follow the [landing guide](../../../../../docs/Landing.md).
-Other repositories use the [provider protocol](#other-repositories-and-external-providers).
+The [supervisor](supervisor.rs) lands delivered reports of `spilist/agent-company` through the [ac queue](serial.rs) in process; operators follow the [landing guide](../../../../../docs/Landing.md).
+It lands no other repository. Once `AC_LANDING_PROVIDER` is set, it refuses to run with another provider, repository or slug, or without managed installation.
 On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
 
-On every path the supervisor lands only the explicit commit of a current, delivered report.
+The supervisor lands only the explicit commit of a current, delivered report.
 A checkout's HEAD or prose is never evidence of that commit.
 While a merge or installation is fenced, changes to the task, its mission, the main role and main's own authority are refused.
 An uncertain effect keeps its fence until it is reconciled.
+The [installer](installer.rs) runs in its own `ac-landing-*` user unit, outside the units the upgrade stops.
+A missing unit or uncertain result is left for an operator.
 Landing never accepts the work: acceptance remains the consumer's decision.
 
 ## Order and lanes of the ac queue
@@ -139,65 +140,6 @@ A restart that began under five minutes ago, or landing still pursuing the repor
 
 The rejection says whether a freshly fetched origin ref holds the checkpoint.
 It never names the session-wide `worker/<session>` ref, which members sharing a session name can move for another task.
-
-## Other repositories and external providers
-
-A provider is an executable that reads one JSON request on standard input and writes one JSON object on standard output.
-Set it in `AC_LANDING_PROVIDER`. `AC_LANDING_PROVIDER_SECONDS` limits each call to 1 to 60 seconds, 30 by default.
-
-Reports progress independently, and only one installation runs at a time.
-A provider that installs inside the call delays the reports after it.
-For every provider except the ac queue, a step error in one report skips the reports after it in that pass.
-
-### What an observation says
-
-[Observation](mod.rs#Observation) lists the fields of the `observe` answer. An unavailable value is null.
-
-- Object IDs are full and lowercase. `tested_merge` is the integration whose CI ran, for `tested_head` and `tested_base`.
-- `ci` is `pending`, `success`, `failure`, `cancelled`, `startup_failure` or `timed_out`.
-- `main_ci` is the last on-main push conclusion, `run_id` is the failing run identity, `failed_jobs` are its failing job names, `already_failing` is true when every failing job already fails on main, and `review` is `pass`, `blocker`, `unknown`, or null.
-- `review_detail` carries the verdict per condition for the task conversation.
-- `review_commit` and `review_receipt` are carried into the result. They never authorize a merge.
-
-Every observation declares `mode: "sha"`; the supervisor refuses any other mode, so no provider can merge without a passed review and a main that is not red.
-Stale CI, a changed head or an unknown status never authorizes a merge.
-A review that is `unknown` or missing waits and never counts as a pass.
-
-### What each effect must guarantee
-
-An effect returns `{ "ok": true }` only when confirmed. An unknown outcome is observed again; repeat it only when that is proven safe.
-No provider may act on a superseded, cancelled or no-longer-authorized report; this requires a workspace mutation fence coordinated with the controller, not just the runner's per-store lock.
-
-- `open` creates or recovers the report's PR without duplicating it. The report ID identifies the PR and its branch, and the provider verifies and publishes exactly the supplied commit.
-- `merge` atomically compares head and base with `expected_head` and `expected_base`. It merges only that exact head whose current CI passed. A mere client-side comparison or a head-only conditional merge does not satisfy this protocol.
-- `rerun` reruns the failed jobs once on the same head.
-- `install` runs `./install.sh` for the exact `merged_commit` and records the installed revision.
-
-### Managed installation
-
-With `AC_LANDING_MANAGED_INSTALL=1` the [installer](installer.rs) runs in its own `ac-landing-*` user unit, outside the units the upgrade stops.
-
-- The observation supplies `checkout`, an isolated clean checkout of the exact merged commit. If it is absent, the supervisor asks for an idempotent `prepare_install`.
-- The provider must exclusively own that checkout until `confirm_install`, which durably records `installed_commit`. The reservation does not protect it from others.
-- A missing unit or uncertain result is left for an operator.
-
-### Built-in GitHub adapter
-
-The [adapter](github_provider.rs) is off by default.
-Set `AC_LANDING_PROVIDER=builtin:github`, `AC_LANDING_GITHUB_REPO=OWNER/REPOSITORY`, `AC_LANDING_GITHUB_SLUG`, `AC_LANDING_GITHUB_CHECKOUT`, `AC_LANDING_MANAGED_INSTALL=1`, `AC_LANDING_KEY` and `AC_LANDING_REVIEW_CMD`.
-The configured slug must resolve to the same checkout as `AC_LANDING_GITHUB_CHECKOUT`; a registered remote, when present, must agree with the GitHub repository.
-Other repositories are skipped, and the built-in adapter independently verifies the checkout origin.
-
-`AC_LANDING_REVIEW_CMD` names one non-interactive reviewer executable (for example a `muse`/`codex exec` wrapper); it receives requirements, evidence and diff as JSON on stdin, has up to 55 seconds, and returns `{"verdict":"pass"|"blocker"|"unknown","detail":...,"conditions":[{"condition":...,"verdict":...,"basis":...}]}` on stdout.
-Raise `AC_LANDING_PROVIDER_SECONDS` to 60 for a slow one.
-
-- Both this reviewer and main's [review decision](../../../../../docs/Landing.md#review-decision) on the exact GitHub discussion must pass, and either blocker wins. A missing or unreadable review [holds the merge](<../../../../../docs/design/reviews/Unanswered Reviews.md>).
-- A cancelled, failed-to-start or timed-out run is rerun once. A test failure is not, and one that also fails on main waits for main.
-- A changed head waits for reconciliation.
-
-GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) conditions a merge on the head only, so another writer can move main between the adapter's base check and the merge. A successful run also does not prove that every required check was present.
-The adapter therefore does not establish that the merged result passed all required CI on the latest main.
-Qualify repository protection and operating conditions before enabling it; the tests use a fake GitHub.
 
 ## Arrival review for the managed ac queue
 

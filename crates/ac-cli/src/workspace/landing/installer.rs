@@ -3,22 +3,6 @@
 use super::Result;
 use std::{path::Path, process::Command};
 
-/// A reused install slot can still have the last worker's links. Only detach
-/// those links. The installer builds its own tools and stages the web separately.
-pub(super) fn private_tools(tree: &Path) -> Result<()> {
-    let root = tree.join(".tools");
-    if root.is_symlink() {
-        std::fs::remove_file(root)?;
-    } else {
-        for path in [root.join("bin"), root.join("lib")] {
-            if path.is_symlink() {
-                std::fs::remove_file(path)?;
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Refuse a moved or dirty checkout immediately before executing the upgrade.
 pub fn job(checkout: &Path, commit: &str) -> Result<()> {
     if !super::oid(commit) {
@@ -80,17 +64,6 @@ pub fn fenced_job(store: &Path, checkout: &Path, commit: &str) -> Result<()> {
 
 /// Reserve once before invoking systemd-run. A lost response or manager restart is uncertain and
 /// is never retried automatically. The service name deliberately avoids agent-company-*.
-pub fn launch(
-    store: &Path,
-    report: &str,
-    checkout: &Path,
-    commit: &str,
-    ac: &Path,
-    systemd_run: &Path,
-) -> Result<String> {
-    launch_reviewed(store, report, checkout, commit, ac, systemd_run, None)
-}
-
 pub(super) fn launch_reviewed(
     store: &Path,
     report: &str,

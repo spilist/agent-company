@@ -353,7 +353,7 @@ fn a_failed_integration_frees_only_its_own_lane_and_a_merge_strands_the_other() 
 
 #[test]
 fn when_both_pass_one_merges_and_the_other_is_checked_and_judged_again_on_new_main() {
-    let (mut q, commits) = Queue::start(&["first", "second"]);
+    let (mut q, commits) = Queue::start(&["first", "second", "foreign"]);
     let mut lanes = vec![
         q.publish("first", &commits[0], 7),
         q.publish("second", &commits[1], 8),
@@ -391,6 +391,22 @@ fn when_both_pass_one_merges_and_the_other_is_checked_and_judged_again_on_new_ma
     assert_eq!(q.lines("merges").len(), 2);
     assert_eq!(q.posts().len(), 3);
     assert!(q.repo.join("first").exists() && q.repo.join("second").exists());
+
+    for (name, refused) in [
+        ("third", "AC_LANDING_GITHUB_REPO=owner/repo"),
+        ("fourth", "AC_LANDING_MANAGED_INSTALL=0"),
+    ] {
+        fs::write(q.root.join("builtin-landing"), refused).unwrap();
+        q.restart();
+        review_wait::deliver(&mut q.w, &q.repo, name, "main", &[name]);
+        q.restart();
+        q.logged("Landing serves only the ac queue");
+    }
+    for table in ["landing_progress", "landing_checks"] {
+        assert!(!q.exists(&format!(
+            "SELECT 1 FROM {table} WHERE report IN ('ws-foreign-report','ws-third-report','ws-fourth-report')"
+        )));
+    }
 }
 
 #[test]

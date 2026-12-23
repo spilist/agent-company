@@ -361,10 +361,6 @@ mod drafts;
 mod duty;
 #[path = "command_test/identity.rs"]
 mod identity;
-#[path = "command_test/landing.rs"]
-mod landing;
-#[path = "command_test/landing_parallel.rs"]
-mod landing_parallel;
 #[path = "command_test/migration.rs"]
 mod migration;
 #[path = "command_test/reporter_end.rs"]

@@ -151,45 +151,31 @@ fn audit(items: &[Item], timeout: u64) -> Result<bool> {
     let built = switch::build(items)?;
     let list = String::from_utf8(output(Command::new(&built.binary).arg("--list"))?)?;
     let mut report = json!({"seat-act":{"solo_kills":0,"probes":0},"schedule-emitted":{"solo_kills":0,"probes":0}});
-    for (key, func, spec, rules) in [
-        (
-            "issues-check",
-            "draft_facts_rejects_duplicate_acceptance_and_wrong_column",
-            "issues",
-            &["check"][..],
-        ),
-        (
-            "landing-allowed",
-            "sha_test_failure_retries_without_rerun_and_red_waits",
-            "journal",
-            &["rerun_allowed", "conflict_resume_allowed", "review_allowed"][..],
-        ),
-    ] {
-        let test = list
-            .lines()
-            .filter_map(|l| l.strip_suffix(": test"))
-            .find(|l| l.ends_with(&format!("::{func}")))
-            .ok_or_else(|| format!("test fn not found: {func}"))?;
-        let (mut probes, mut kills) = (0, 0);
-        for (id, item) in items
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| i.rule.spec == spec && rules.contains(&i.rule.rule.as_str()))
-        {
-            let candidate = match run_test(&built, test, Some(id), timeout)? {
-                "error:inactive" => run_test(&built, test, None, timeout)?,
-                outcome => outcome,
-            };
-            let compare = run_test(&built, &item.rule.test, Some(id), timeout)?;
-            if candidate.starts_with("error") || compare.starts_with("error") {
-                return Err(format!("{}: {candidate} {compare}", item.name).into());
-            }
-            probes += 1;
-            kills += usize::from(candidate == "FAILED" && compare == "passed");
-            println!("{} cand={candidate} compare={compare}", item.name);
+    let func = "draft_facts_rejects_duplicate_acceptance_and_wrong_column";
+    let test = list
+        .lines()
+        .filter_map(|l| l.strip_suffix(": test"))
+        .find(|l| l.ends_with(&format!("::{func}")))
+        .ok_or_else(|| format!("test fn not found: {func}"))?;
+    let (mut probes, mut kills) = (0, 0);
+    for (id, item) in items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| i.rule.spec == "issues" && i.rule.rule == "check")
+    {
+        let candidate = match run_test(&built, test, Some(id), timeout)? {
+            "error:inactive" => run_test(&built, test, None, timeout)?,
+            outcome => outcome,
+        };
+        let compare = run_test(&built, &item.rule.test, Some(id), timeout)?;
+        if candidate.starts_with("error") || compare.starts_with("error") {
+            return Err(format!("{}: {candidate} {compare}", item.name).into());
         }
-        report[key] = json!({"solo_kills":kills,"probes":probes});
+        probes += 1;
+        kills += usize::from(candidate == "FAILED" && compare == "passed");
+        println!("{} cand={candidate} compare={compare}", item.name);
     }
+    report["issues-check"] = json!({"solo_kills":kills,"probes":probes});
     let bytes = serde_json::to_vec_pretty(&report)?;
     atomic(Path::new("tools/mutation/audit-result.json"), &bytes)?;
     println!("{report}");
