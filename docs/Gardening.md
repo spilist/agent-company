@@ -1,21 +1,18 @@
-Gardening improves retrieval through small, evidence-backed changes.
-Adapted into English from [AK's Wiki gardening rules](https://wiki.g15e.com/pages/Wiki%20gardening%20rules) for ac; the [documentation rules](Documentation.md) own formatting and file handling.
+Make information easier to find through small changes that start from a real reader's difficulty.
+The [documentation rules](Documentation.md) own writing, files and links.
 
-## Practice
+1. Start where the reader started, with the question they had.
+2. Read the sources and inbound links. Check each claim against evidence, and keep proposals apart from accepted decisions.
+3. Repair the name, link or content within your authority:
+   - Choose a short, specific name.
+   - Split topics that are useful alone, and merge duplicated facts under one owner.
+   - Link a new page from an existing one, and say how they relate.
+   - Record a missing topic as work instead of linking to nothing.
+   - Use folders for ownership and typed relations for overlapping views; avoid unmanaged tags.
+4. Follow the repaired route as the reader would, then run the [documentation checks](Documentation.md#gardening).
 
-- Repair real retrieval difficulties for the next reader.
-- Connect new pages from existing context; explain relationships beside their links.
-- Choose concise, specific names; split independently useful topics and consolidate duplicated facts.
-- Review claims against evidence; distinguish proposals from accepted decisions.
-- Improve incrementally; use graph measurements to investigate rather than manufacture connections.
-- Use directories for ownership and governed relations for overlapping views; avoid unmanaged tags.
-- Record missing topics as work; link entities when useful and targets exist.
-- Preserve original conversations when refining knowledge.
+`.tools/bin/awiki links`, `path`, `suggest` and `avg-shortest-path`, each with `-root . -recursive`, help you investigate.
+Never add a link only to improve a measurement.
+Leave original conversations unchanged.
 
-## Working loop
-
-1. Reproduce the reader's starting point and question.
-2. Inspect sources and inbound links; repair names, links, or content within delegated authority.
-3. Follow the repaired route and run `cargo xtask format-docs` and `cargo xtask docs-verify`; follow [documentation verification](Documentation.md#gardening) for executable or integrated changes.
-
-Use the pinned `awiki links`, `path`, `suggest`, and `avg-shortest-path` commands with `-root . -recursive` to investigate.
+These rules adapt [AK's Wiki gardening rules](https://wiki.g15e.com/pages/Wiki%20gardening%20rules).

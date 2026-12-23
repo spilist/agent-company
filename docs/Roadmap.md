@@ -76,7 +76,7 @@ Response delay and idle cost still count as costs to reduce.
 
 | Part of the picture | Standing |
 |---|---|
-| Members wake by themselves | Adopted: [timed wakes](<Install.md#wake-members-on-a-timer>), the [seat loop](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) and [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>). Real unattended starts on other machines, physical peer operation and two-device operation with main closed are unqualified. |
+| Members wake by themselves | Adopted: [timed wakes](<Install.md#start-workers-automatically>), the [seat loop](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) and [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>). Real unattended starts on other machines, physical peer operation and two-device operation with main closed are unqualified. |
 | A comment or a scheduled notice wakes main | Wanted. Delivery reaches an open, idle main; nothing starts or resumes a closed one. |
 | Goal checks and the daily retro wake main | Wanted. Their results are records and messages, and wait while main is closed. |
 | Goal check results appear on the board | Wanted for all results, not only the latest sample. |
