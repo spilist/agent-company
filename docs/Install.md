@@ -43,7 +43,7 @@ The only exception is a started worker's own new key, which [peer starts](#let-t
 
 A worker's CLI runs as you, without permission prompts or a sandbox.
 Use an account whose files and logins a mistaken agent may reach.
-On a Mac use a machine with no other users' accounts: [Overlord cannot refuse them there](../vendor/overlord/SECURITY.md#limits-of-the-peer-check-and-login-allowlist), and whoever reaches its port can type into your agents.
+On a Mac use a machine with no other users' accounts: Overlord cannot refuse them there (`vendor/overlord/SECURITY.md`, "Limits of the peer check and login allowlist"), and whoever reaches its port can type into your agents.
 
 Install what is missing and leave existing tools alone:
 
