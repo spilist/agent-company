@@ -1,5 +1,8 @@
 use super::{question_premise::answer, *};
 
+#[path = "legacy_mend.rs"]
+mod legacy_mend;
+
 fn say(w: &Workspace, id: &str, actor: &str, thread: &str, body: &str) {
     let comment = json!({"operation":"comment","thread":thread,"body":body});
     w.apply(id, actor, comment);
@@ -381,14 +384,13 @@ fn only_the_latest_unedited_commander_text_is_recognized() {
 fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     let mut w = Workspace::new();
     let main = start(&w);
-    let (_, task) = create_work(&w, &main);
-    let ask = |id: &str, thread: &str, body: &str| {
-        let mut q = question(&w, thread, "commander");
+    let ask = |id: &str, body: &str| {
+        let mut q = question(&w, &main, "commander");
         q["body"] = json!(body);
         w.apply(id, "worker-a", q)["result"].clone()
     };
-    let first = ask("replaced", &main, "Keep the goals?");
-    ask("reviewed", &main, "Keep the schedule?");
+    let first = ask("replaced", "Keep the goals?");
+    ask("reviewed", "Keep the schedule?");
     say(&w, "approved", "commander", &main, "Installation");
     say(&w, "later", "commander", &main, "Any news?");
     let mut cmd = recognize(&w, &main, "reviewed", "approved", "Installation");
@@ -396,18 +398,10 @@ fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     w.reject("literal-followup-needs-reason", "worker-a", cmd.clone());
     cmd["rationale"] = json!("The later message asks for progress.");
     w.apply("record", "worker-a", cmd);
-    ask("open", &task, "Which boundary?");
-    say(&w, "redo", "commander", &task, "Redo this decision.");
-    let aside = w.apply("aside", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
-    ask("withdrawn", &aside, "Which one?");
-    let reason = withdraw(&aside, "withdrawn", "No longer needed.");
-    w.apply("withdraw", "commander", reason);
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(
-        r#"UPDATE workspace_questions SET supersedes=NULL,document=json_set(json_remove(document,'$.recognition.reviewed'),'$.supersedes',NULL,'$.recognition.status_comment','later') WHERE id='reviewed';
-           UPDATE workspace_questions SET document=json_set(document,'$.mending',json('true'),'$.mend_reason','Wording is unclear.') WHERE id IN ('open','withdrawn');
-           UPDATE workspace_requests SET request=json_set(request,'$.command',json('{"operation":"request_mend","question":"open","reason":"Wording is unclear."}')) WHERE key='redo';"#,
+        r#"UPDATE workspace_questions SET supersedes=NULL,document=json_set(json_remove(document,'$.recognition.reviewed'),'$.supersedes',NULL,'$.recognition.status_comment','later') WHERE id='reviewed';"#,
     )
     .unwrap();
     drop(db);
@@ -416,35 +410,7 @@ fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     let q = |id: &str| found(&view, "questions", "id", id);
     assert_eq!(q("replaced")["state"], "superseded");
     assert_eq!(q("reviewed")["recognition"]["reviewed"], json!(["later"]));
-    assert_eq!(q("open")["state"], "yours");
-    assert_eq!(q("withdrawn")["state"], "withdrawn");
-    assert_eq!(q("withdrawn")["withdrawal"]["reason"], "No longer needed.");
-    for id in ["open", "withdrawn"] {
-        assert!(q(id).get("mending").is_none() && q(id).get("mend_reason").is_none());
-    }
-    let redo = found(&view, "comments", "id", "redo");
-    assert_eq!(redo["body"], "Redo this decision.");
-    let board = w.show_in_view("commander", "board");
-    assert_eq!(found(&board, "questions", "id", "open")["state"], "yours");
-    let waiting = w.show_as("worker-a");
-    let waiting = found(&waiting, "questions", "id", "open");
-    assert_eq!(waiting["state"], "waiting");
-    for (thread, id, state) in [(&task, "open", "yours"), (&aside, "withdrawn", "withdrawn")] {
-        let mut context = ureq::get(format!(
-            "{}/api/question-context?thread={thread}",
-            w.endpoint
-        ))
-        .header("authorization", w.authorization("commander"))
-        .call()
-        .unwrap();
-        let context: Value = context.body_mut().read_json().unwrap();
-        assert_eq!(
-            (&context["id"], &context["state"]),
-            (&json!(id), &json!(state))
-        );
-    }
-    assert_eq!(view["decisions"].as_array().unwrap().len(), 1);
-    assert_eq!(view["decisions"][0]["question"], "open");
+    assert_eq!(view["decisions"], json!([]));
     assert_eq!(
         inbox(&w, "worker-a")["main_brief"]["possible_answers"],
         json!([])
