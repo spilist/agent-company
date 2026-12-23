@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
     time::UNIX_EPOCH,
@@ -280,8 +279,7 @@ impl Peer {
         git(&project, &["init", "--quiet"]);
         git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
         // Discovery needs only an executable on PATH; the tests never run codex.
-        fs::write(root.join("bin/codex"), "exit 0\n").unwrap();
-        fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+        crate::fixture::executable::script(root.join("bin/codex"), "exit 0\n");
         // Before an OpenCode start its pinned models must be listed.
         crate::seat_tick_test::discovery::fake(&root.join("bin/opencode"));
         fs::write(root.join("repositories.json"), json!({"ac": project}).to_string()).unwrap();

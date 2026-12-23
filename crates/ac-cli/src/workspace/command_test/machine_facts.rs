@@ -415,7 +415,6 @@ fn agy_login_decision_keeps_the_operational_main_conversation() {
 
 #[test]
 fn worker_list_reads_agy_status_without_leaking_token_or_cli_output() {
-    use std::os::unix::fs::PermissionsExt;
     let w = Workspace::empty();
     let root = w.directory.path();
     let bin = root.join("bin");
@@ -429,8 +428,7 @@ fn worker_list_reads_agy_status_without_leaking_token_or_cli_output() {
         "#!",
         "/bin/sh\nif [ -f \"$HOME/signed\" ]; then printf 'Signed in as account-private (Google OAuth).\\n'; exit 0; fi\ncat \"$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified\" >&2\nexit 1\n"
     );
-    fs::write(bin.join("agy"), script).unwrap();
-    fs::set_permissions(bin.join("agy"), fs::Permissions::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(bin.join("agy"), script);
     let run = || {
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["worker", "list"])

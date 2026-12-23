@@ -47,6 +47,7 @@ The same count can hide [one byte or 4 MiB](<../../../../docs/design/reviews/Slo
 Once the count exceeds the limit, an incomplete first scan leads directly to a full clean of ignored files.
 If a complete scan establishes the excess, Git starts by cleaning ignored output under the root `target/`.
 Only a successful clean and a complete second scan within budget let release skip the full clean.
-If the full clean fails, release warns and the slot may remain over budget.
+The full clean first empties sealed context hooks in the tree, which Git cannot delete.
+If the full clean fails, the slot is still released, release warns and the slot may remain over budget.
 Build output is kept per slot, not shared: two checkouts writing the same output path would replace each other's executables.
 The scratch folder is emptied at release and at the next claim.

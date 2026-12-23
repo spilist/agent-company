@@ -152,7 +152,7 @@ fn java() -> Result<(PathBuf, String)> {
 }
 
 struct Checker {
-    book: Option<Book>,
+    book: Book,
     tools: String,
 }
 
@@ -161,7 +161,7 @@ impl Checker {
         pins::tlc()?;
         let (java, version) = java()?;
         Ok(Self {
-            book: Book::open()?,
+            book: Book::open(),
             tools: passed::digest(&[java, env::current_exe()?, pins::JAR.into()], &version)?,
         })
     }
@@ -175,11 +175,9 @@ impl Checker {
     }
 
     fn check(&self, reuse: bool, model: Model) -> Result {
-        let Some(book) = &self.book else {
-            return self::model(&model);
-        };
         let inputs = || self.inputs(&model);
-        book.check(&model.title(), reuse, inputs, || self::model(&model))
+        self.book
+            .check(&model.title(), reuse, inputs, || self::model(&model))
     }
 }
 
@@ -197,11 +195,11 @@ fn all() -> Result<Vec<Model>> {
 
 pub fn kept() -> Result<bool> {
     let checker = Checker::new()?;
-    let Some(book) = &checker.book else {
-        return Ok(false);
-    };
     for model in all()? {
-        if !book.stands(&model.title(), &checker.inputs(&model)?)? {
+        if !checker
+            .book
+            .stands(&model.title(), &checker.inputs(&model)?)?
+        {
             return Ok(false);
         }
     }
@@ -294,11 +292,6 @@ fn variants(dir: &str) -> Result<Vec<Model>> {
         }
     }
     Ok(jobs)
-}
-
-pub fn broken(dirs: &[&str]) -> Result {
-    dirs.iter()
-        .try_for_each(|dir| variants(dir)?.iter().try_for_each(model))
 }
 
 fn domain_models(domain: &str) -> Result<Vec<Model>> {
