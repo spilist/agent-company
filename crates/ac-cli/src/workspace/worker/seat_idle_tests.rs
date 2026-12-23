@@ -127,7 +127,10 @@ fn run(root: &std::path::Path, key: &str, command: serde_json::Value) -> serde_j
 
 fn state_candidates(root: &std::path::Path) -> Vec<String> {
     let view = crate::workspace::store::seat_view(root, "main").unwrap();
-    super::super::seat::candidates(&view, "main")
+    let chosen = super::super::seat::candidates(&view, "main");
+    let order = view["order"].as_array().unwrap();
+    assert!(chosen.iter().all(|id| order.contains(&json!(id))), "{view}");
+    chosen
 }
 
 #[test]

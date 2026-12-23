@@ -1,4 +1,3 @@
-use super::super::seat_backoff::seat_cooldown;
 use super::*;
 use serde_json::json;
 
@@ -31,13 +30,13 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
     }
     let mut view = json!({
         "journal":{"tasks":tasks}, "threads":threads, "goals":[{"mission":"m1","work":work}],
-        "sessions":[{"id":"someone"},{"id":"main-1"}],
+        "sessions":[{"id":"someone"},{"id":"main-1"}], "order":["wb-main","wb-ready","wb-ended"],
         "questions":[{"current":true,"answer":null,"thread":"th-wb-asked",
                       "affects":[{"kind":"task","id":"wb-affected"}]}],
     });
     assert_eq!(
         candidates(&view, "main-1"),
-        vec!["wb-ended", "wb-main", "wb-ready"]
+        vec!["wb-main", "wb-ready", "wb-ended"]
     );
     let db = Connection::open_in_memory().unwrap();
     assert!(!landing_full(&db).unwrap());
@@ -77,23 +76,6 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
 }
 
 #[test]
-fn refused_backoff_is_per_task_and_resets_with_the_basis() {
-    let store = tempfile::tempdir().unwrap();
-    let db = reserved_db(store.path()).unwrap();
-    assert!(seat_cooldown(&db, "task", "").unwrap().is_none());
-    seat_backoff_set(
-        store.path(),
-        "task",
-        "",
-        "Slot 1 could not be prepared\nSlot 2 could not",
-    );
-    let (_, cause) = seat_cooldown(&db, "task", "").unwrap().unwrap();
-    assert_eq!(cause, " after: Slot 1 could not be prepared");
-    assert!(seat_cooldown(&db, "task", "new-report").unwrap().is_none());
-    assert!(seat_cooldown(&db, "other", "").unwrap().is_none());
-}
-
-#[test]
 fn reason_shows_its_time_and_a_missing_key_beats_a_stale_reason() {
     let store = tempfile::tempdir().unwrap();
     set_reason(store.path(), "no_work");
@@ -129,33 +111,4 @@ fn an_ac_store_only_file_does_not_name_a_missing_store() {
         let problems = seat_settings::init_problems_with(&file, || Ok(()));
         assert!(!problems.iter().any(|p| p.contains("MISSING STORE")));
     }
-}
-
-#[test]
-fn visible_screen_work_sorts_before_backend_work_with_task_id_tiebreak() {
-    let tasks = vec![
-        json!({"id":"a-backend","state":{"phase":"ready","generation":1},"mission":"m1",
-            "revisions":[{"title":"Queue cleanup","requirements":"Remove stale rows"}],"latest_report":null}),
-        json!({"id":"z-screen","state":{"phase":"ready","generation":1},"mission":"m1",
-            "revisions":[{"title":"Screen change","requirements":"Fix the board page on web/screen"}],"latest_report":null}),
-        json!({"id":"m-build","state":{"phase":"ready","generation":1},"mission":"m1",
-            "revisions":[{"title":"Build guide","requirements":"Update build and require text"}],"latest_report":null}),
-    ];
-    let threads: Vec<_> = tasks
-        .iter()
-        .map(|t| {
-            json!({"id":format!("th-{}", t["id"].as_str().unwrap()),
-        "target":{"kind":"task","id":t["id"]}, "session":null, "hold_seconds":0})
-        })
-        .collect();
-    let work: Vec<_> = tasks
-        .iter()
-        .map(|t| json!({"task":t["id"],"undecided":false}))
-        .collect();
-    let view = json!({"journal":{"tasks":tasks},"threads":threads,"goals":[{"mission":"m1","work":work}],
-        "sessions":[],"questions":[]});
-    assert_eq!(
-        candidates(&view, "main"),
-        vec!["z-screen", "a-backend", "m-build"]
-    );
 }

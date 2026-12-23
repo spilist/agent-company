@@ -295,6 +295,8 @@ The queue [closes an earlier one](../crates/ac-cli/src/workspace/landing/Provide
 A PR whose commit is not on main is never closed: it may still wait for a decision or a repair.
 The branch and the review trail stay.
 
+The hold log names a PR the queue could not close.
+A PR it left open is listed only by the command below; when its task changes phase another sweep starts.
 Main closes the rest by hand. First match the task: an accepted or cancelled task whose commit never reached main was abandoned or landed as another commit.
 `"$AC" worker integrations "$STORE"` in the primary checkout lists each open integration with its reason. It closes nothing.
 

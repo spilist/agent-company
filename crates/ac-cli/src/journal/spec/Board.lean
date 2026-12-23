@@ -238,12 +238,11 @@ structure Thread where
   /-- Unread input awaits the conversation's receiver. -/
   pending : Bool
 
-/-- Whether a completed conversation owes its conclusion wiki: completed, not published and not dismissed. -/
-def wikiOutstanding (completed published dismissed : Bool) : Bool := completed && !published && !dismissed
+/-- Whether a completed conversation owes its conclusion wiki: completed and not published. -/
+def wikiOutstanding (completed published : Bool) : Bool := completed && !published
 /-- Whether a new proposal is needed: outstanding without a current proposal; this only hides the action. -/
 def needsNewProposal (outstanding proposed : Bool) : Bool := outstanding && !proposed
-theorem an_outstanding_wiki_is_cleared_by_publication (completed dismissed : Bool) : wikiOutstanding completed true dismissed = false := by simp [wikiOutstanding]
-theorem an_outstanding_wiki_is_cleared_by_dismissal (completed published : Bool) : wikiOutstanding completed published true = false := by simp [wikiOutstanding]
+theorem an_outstanding_wiki_is_cleared_by_publication (completed : Bool) : wikiOutstanding completed true = false := by simp [wikiOutstanding]
 theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by cases outstanding <;> cases proposed <;> simp [needsNewProposal]
 theorem a_current_proposal_hides_the_action_but_keeps_the_obligation (outstanding : Bool) : needsNewProposal outstanding true = false := by cases outstanding <;> simp [needsNewProposal]
 
