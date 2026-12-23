@@ -33,7 +33,7 @@ State separately which claims have proofs for arbitrary inputs or system sizes.
 
 ## Connect the proof to observed defects
 
-The [later specification-origin choice](<adr/Specification Origin.md#later-choice-2026-12-18>) makes a one-way readable IL the target source of human-judged claims.
+The [later specification-origin choice](<adr/Specification Origin.md#intermediate-language>) makes a one-way readable IL the target source of human-judged claims.
 Today the [Lean-to-Rust translator](<design/Proofs Replace Tests.md>) and its sample comparison exist; the new IL and its generated Lean, TLA+ and Rust are not yet established.
 Do not confuse a theorem about a Boolean decision with proof that SQL, an adapter or an event sequence supplies truthful inputs.
 A theorem also proves a wrongly defined rule: `receipt_evidence_iff` still holds if `StoredReceipt.evidence` misclassifies a stored kind, and changing both `eligible` and its theorem to the equality threshold below would still prove that wrong rule.
