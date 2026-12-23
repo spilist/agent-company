@@ -22,6 +22,8 @@ mod prior;
 mod selection;
 pub(in crate::workspace) use backlog::Backlog;
 pub(super) use pending::Waiting;
+use pending::due;
+pub use pending::stopped_refreshed;
 pub(in crate::workspace) use pending::{Within, pending_for};
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
@@ -71,14 +73,7 @@ pub fn project(
             })
         })
         .collect::<Result<_>>()?;
-    let mut receivers: Vec<Observation> = journal::store::query(
-        db,
-        "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
-        [session],
-    )?;
-    for seen in &mut receivers {
-        seen.label = generated::receiver_label(seen.receiver);
-    }
+    let mut receivers = receivers_of(db, session)?;
     let only = only
         .map(|only| only.reached(db, &receivers, every))
         .transpose()?
@@ -88,10 +83,7 @@ pub fn project(
         history: false,
     });
     let pending = pending_for(db, session, every, only, false, detail, |thread, id| {
-        if threads::held(db, thread)? == 0 {
-            return Ok(None);
-        }
-        Waiting::read(db, thread, id)?.due_at(db)
+        due(db, thread, id)
     })?;
     for seen in &mut receivers {
         let refusal = refusing_now(db, seen)?;
@@ -105,6 +97,18 @@ pub fn project(
         pending,
         prior_main,
     })
+}
+
+fn receivers_of(db: &Connection, session: Option<&str>) -> Result<Vec<Observation>> {
+    let mut receivers: Vec<Observation> = journal::store::query(
+        db,
+        "SELECT document FROM workspace_receivers WHERE ?1 IS NULL OR session=?1 ORDER BY session",
+        [session],
+    )?;
+    for seen in &mut receivers {
+        seen.label = generated::receiver_label(seen.receiver);
+    }
+    Ok(receivers)
 }
 
 fn prior_main(

@@ -327,6 +327,17 @@ async fn authenticate(
             "The browser origin must match the configured workspace origin.",
         );
     }
+    match super::authority::shut(&app.root, &actor) {
+        Ok(false) => {}
+        Ok(true) => return refused(StatusCode::FORBIDDEN, super::authority::SHUT),
+        Err(error) => {
+            eprintln!("workspace session authority unread: {error}");
+            return refused(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "What this session may read could not be checked; try again.",
+            );
+        }
+    }
     let writes = !request.method().is_safe();
     request.extensions_mut().insert(Actor(actor.clone()));
     if writes {

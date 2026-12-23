@@ -8,7 +8,9 @@ fn recovery_without_manage_authority_says_so_instead_of_closing_silently() {
     let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
     fs::remove_file(&series).unwrap();
     w.start();
-    fs::write(&series, slow.to_string()).unwrap();
+    let whole = series.with_extension("whole");
+    fs::write(&whole, slow.to_string()).unwrap();
+    fs::rename(&whole, &series).unwrap();
     let drain = || {
         until("performance receipts", || {
             (latest(&series)["state"]["pending"] == json!([])).then_some(())
