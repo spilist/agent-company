@@ -71,6 +71,12 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
     ] {
         check(target, token, rest, says);
     }
+    check(
+        &w.endpoint.replace("agent-company", "mcp"),
+        &first,
+        &[&main],
+        "fixed address did not answer",
+    );
 
     let token = fs::read_to_string(&first).unwrap();
     let mut quote =
