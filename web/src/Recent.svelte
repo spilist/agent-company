@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { getContext } from 'svelte';
   import Notice from './Notice.svelte';
   import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
+  const connected = getContext<(() => boolean) | undefined>('connected');
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -113,7 +115,8 @@
 
 <section aria-label="Recent conversations" class="recent-view">
   <h2>Recent</h2>
-  {#if !data.own_messages}<p class="muted">Older messages of yours may be missing here. Open a conversation to read all of it.</p>{/if}
+  {#if data.own_messages === false && data.screen_pending}<Notice id="recent-rest" class="muted">{connected?.() ?? true ? 'Loading conversations…' : 'Not every message is here. The rest could not be loaded.'}</Notice>
+  {:else if !data.own_messages}<p class="muted">Older messages of yours may be missing here. Open a conversation to read all of it.</p>{/if}
   {#if groups.relays.length}
     <section aria-label="Unverified relays">
       <h3>Unverified relays</h3>
@@ -130,7 +133,7 @@
       {/each}
     </section>
   {/if}
-  {#if !groups.relays.length && !groups.opened.length && !groups.replies.length && !groups.finished.length && !terminalRows.length}<p class="muted">No messages from you yet.</p>{/if}
+  {#if data.own_messages && !groups.relays.length && !groups.opened.length && !groups.replies.length && !groups.finished.length && !terminalRows.length}<p class="muted">No messages from you yet.</p>{/if}
   {#if terminalRows.length}
     <section aria-label="Said in the terminal"><h3>Said in the terminal</h3>{#each terminalRows as t (`${t.session}:${t.event}`)}<div class="last terminal recent" data-recent-terminal={t.event} data-outcomes={t.outcomes.length}><b><i>Terminal</i> {firstLine(t.text)}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/each}</section>
   {/if}

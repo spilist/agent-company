@@ -68,10 +68,11 @@ pub(in crate::workspace) fn screen_value(
     let progress = shown.screen_progress.clone();
     let mut value = serde_json::to_value(&shown)?;
     value["screen"] = serde_json::json!(true);
+    let pending = progress.as_ref().is_some_and(|row| row.pending);
     if !scoped && value["actor"] == "commander" {
-        value["own_messages"] = json!(true);
+        value["own_messages"] = json!(!pending);
     }
-    value["screen_pending"] = serde_json::json!(progress.as_ref().is_some_and(|row| row.pending));
+    value["screen_pending"] = json!(pending);
     if let Some(thread) = selected
         && let Some(progress) = progress
             .as_ref()
