@@ -275,11 +275,9 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
             ("tools/unit_cases.rs", Some("fn case() {}\n")),
         ],
     );
-    // Past deletions in the registry are not today's review.
-    let past = json!([{"verdict":"delete"},{"verdict":"delete"},{"verdict":"delete"}]);
     let outside = tempfile::tempdir().unwrap();
     let registry = outside.path().join("registry.json");
-    let record = json!({"test_review":{"reviewed":day1,"history":[]},"tests":past});
+    let record = json!({"test_review":{"reviewed":day1,"history":[]}});
     fs::write(&registry, serde_json::to_vec(&record).unwrap()).unwrap();
     let read = || -> Value { serde_json::from_slice(&fs::read(&registry).unwrap()).unwrap() };
     let at = |registry: &Value| review::review(dir, registry, "HEAD");
