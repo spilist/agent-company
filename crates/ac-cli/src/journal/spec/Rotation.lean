@@ -231,6 +231,11 @@ and the host must be unoccupied (`peerOccupies`). -/
 def peerStart (current fit mapped unoccupied : Bool) : Bool :=
   current && fit && mapped && unoccupied
 
+theorem peer_start_requires_all_observations (current fit mapped unoccupied : Bool) :
+    peerStart current fit mapped unoccupied = true ↔
+    current = true ∧ fit = true ∧ mapped = true ∧ unoccupied = true := by
+  simp [peerStart, and_assoc]
+
 theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs)
     (fit mapped unoccupied : Bool) :
     peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by

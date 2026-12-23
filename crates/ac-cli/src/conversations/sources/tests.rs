@@ -76,4 +76,13 @@ fn a_container_is_read_only_to_the_recorded_length_and_an_original_must_not_grow
         .unwrap();
     assert!(stored.verify(|_| Ok(())).is_err());
     assert!(open_snapshot(directory.path(), "not a digest").is_err());
+    #[cfg(target_os = "linux")]
+    {
+        let fifo = crate::storage::digest(b"fifo");
+        let made = std::process::Command::new("mkfifo")
+            .arg(original_path(&archive, &fifo))
+            .status();
+        assert!(made.unwrap().success());
+        assert!(open_snapshot(directory.path(), &fifo).is_err());
+    }
 }

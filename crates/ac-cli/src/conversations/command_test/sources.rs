@@ -192,8 +192,8 @@ fn restored_database_never_replaces_or_overwrites_what_a_newer_one_recorded() {
     );
     assert_eq!(fs::read(archive.file("2.container")).unwrap(), b1);
     assert_eq!(
-        done(archive.migrate("--check"))["other_files"][0]["name"],
-        "2.container"
+        done(archive.migrate("--check"))["other_files"],
+        json!([{"name": "2.container", "bytes": b1.len()}])
     );
 
     let rewritten = log(
@@ -208,6 +208,9 @@ fn restored_database_never_replaces_or_overwrites_what_a_newer_one_recorded() {
         (json!("apart"), json!(1))
     );
     assert_eq!(fs::read(archive.file("1.container")).unwrap(), a2);
+    let checked = done(archive.migrate("--check"));
+    assert_eq!(checked["apart"], json!([[apart[0]["container"], 1]]));
+    assert_eq!(checked["containers"], 3);
 
     fs::copy(saved("older"), &database).unwrap();
     let adopted = done(archive.import("a.jsonl", &a2));
@@ -255,8 +258,12 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
     assert_eq!(before["original_files"], 3);
     assert_eq!(before["original_bytes"], a1.len() + a2.len() + stray.len());
     assert_eq!(before["snapshots"]["verified_from_originals"], 2);
+    assert_eq!(before["journal"]["total"], 1);
     assert_eq!(before["journal"]["verified_from_originals"], 1);
-    assert_eq!(before["unreferenced"][0]["digest"], digest(stray));
+    assert_eq!(
+        before["unreferenced"],
+        json!([{"digest": digest(stray), "bytes": stray.len(), "container": null}])
+    );
     assert_eq!(
         before["citations"],
         json!([{"session": "a", "event": "a-1", "snapshot": digest(&a1)}])
@@ -266,6 +273,10 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
     let mut damaged = a2.clone();
     damaged[3] ^= 1;
     fs::write(&original, &damaged).unwrap();
+    let checked = archive.migrate("--check");
+    assert_eq!(checked.status.code(), Some(1));
+    let checked: Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(checked["snapshots"]["failed"][0]["digest"], digest(&a2));
     let refused = archive.import("a.jsonl", &a3);
     assert!(String::from_utf8_lossy(&refused.stderr).contains("digest in its name"));
     assert!(!refused.status.success());
@@ -273,6 +284,7 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
     let grown = done(archive.import("a.jsonl", &a3));
     assert_eq!(grown[0]["stored"], "extend");
     let after = done(archive.migrate("--check"));
+    assert_eq!(after["original_files"], 3);
     assert_eq!(after["snapshots"]["verified_from_containers"], 3);
     assert_eq!(after["stored"]["verified_from_containers"], 3);
     assert_eq!(after["journal"]["verified_from_containers"], 1);
@@ -294,6 +306,14 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
         assert!(reason.contains("1.container"), "{reason}");
         assert!(reason.contains("from a copy of `sources`"), "{reason}");
     }
+    let mut late = a3.clone();
+    late[a2.len() + 3] ^= 1;
+    fs::write(&container, &late).unwrap();
+    let checked = archive.migrate("--check");
+    assert_eq!(checked.status.code(), Some(1));
+    let checked: Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(checked["snapshots"]["verified_from_containers"], 2);
+    assert_eq!(checked["snapshots"]["failed"][0]["digest"], digest(&a3));
     fs::write(&container, &a3).unwrap();
     done(archive.migrate("--check"));
     assert_eq!(archive.migrate("--apply").status.code(), Some(2));
@@ -307,7 +327,15 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
     ] {
         db.execute(sql, rusqlite::params![unnamed, bytes]).unwrap();
     }
-    done(archive.migrate("--check"));
+    fs::write(archive.file(&format!("{unnamed}.jsonl")), b"unnamed").unwrap();
+    let checked = done(archive.migrate("--check"));
+    let listed = json!({"digest": unnamed, "bytes": bytes, "container": 2});
+    assert!(
+        checked["unreferenced"]
+            .as_array()
+            .unwrap()
+            .contains(&listed)
+    );
     fs::write(archive.file("2.container"), b"damaged").unwrap();
     let checked = archive.migrate("--check");
     assert_eq!(checked.status.code(), Some(1));
