@@ -51,8 +51,8 @@ Install what is missing and leave existing tools alone:
 ### Build ac
 
 ```sh
-git clone https://github.com/spilist/agent-company.git ~/src/agent-company
-cd ~/src/agent-company
+git clone https://github.com/spilist/agent-company.git ~/codes/agent-company
+cd ~/codes/agent-company
 cargo install --locked --path crates/ac-cli
 export PATH="$HOME/.cargo/bin:$PATH"
 ac --help
@@ -226,7 +226,7 @@ Use this by hand only to try a machine before enrolling it; `ac worker start` op
 1. On `NEW`, claim a slot and start the CLI idle. Codex gets an ID only after a first turn.
 
    ```sh
-   SLOT=$(ac slot claim ~/src/agent-company SESSION)
+   SLOT=$(ac slot claim ~/codes/agent-company SESSION)
    TREE=$(echo "$SLOT" | jq -r .tree)
    tmux new-session -d -s factory -c "$TREE" "codex --no-daemon --no-alt-screen --dangerously-bypass-approvals-and-sandbox -c 'tui.terminal_title=[\"spinner\",\"run-state\",\"thread-id\"]' 'Reply with the single word ready and do nothing else.'"
    curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq '.sessions[] | select(.tmux_session=="factory") | .session_id'
