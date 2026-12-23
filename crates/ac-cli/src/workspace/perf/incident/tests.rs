@@ -353,6 +353,15 @@ fn an_opening_without_a_valid_origin_is_retired_with_its_follow_ups_unless_it_wa
         let next = tick(root, "unused", &mut idle);
         assert!(next.is_err(), "the later opening is still owed");
     }
+    let mut behind = last.clone();
+    let queued = behind.state.as_mut().unwrap();
+    queued.active = Some(queued.pending[2].baseline.clone());
+    write_rows_atomic(&series_file(root), &[behind]).unwrap();
+    tick(root, "unused", &mut None).unwrap();
+    let kept = super::tests::state(root);
+    assert_eq!(kept.active.unwrap().id, "later");
+    assert_eq!(kept.pending.len(), 1);
+    assert_eq!(kept.pending[0].id, "later");
     let mut queue = state.clone();
     let mut earlier = queue.pending[0].clone();
     (earlier.id, earlier.baseline.id) = ("earlier".into(), "earlier".into());
