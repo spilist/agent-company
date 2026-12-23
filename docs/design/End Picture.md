@@ -18,7 +18,7 @@ Main read that as drawing overlord inside the board, and on 2026-12-09 he correc
 The inventory, estimates and numbered steps below describe that earlier baseline.
 See the [workspace guide](../../web/Workspace.md) for the current product.
 This note restates the picture, maps each element to what exists and to its owner under [principle 6](<Extension Structure.md>), chooses how the board joins overlord's page, and orders the smallest steps he can judge on a phone; it implements nothing.
-Overlord was read at `fe53c9c` and the legacy runtime and ceal's atlas by delegated readers; the reviewer confirmed at `c0ddd1c` the overlord facts its record lists, the other overlord line numbers and the legacy counts are unchecked, and each size is an estimate.
+Overlord was read at `fe53c9c` and the legacy runtime and ceal's atlas by delegated readers; a reviewer confirmed at `c0ddd1c` only the keyboard's reliance on props and `localStorage` alone and its 4,110 lines, the 13 theme tokens, `/design` as an atlas of real components, the composer's Ctrl or Cmd with Enter, the 86 files and 19,864 lines, the absence of a package entry and `X-Frame-Options: DENY`; the other overlord line numbers and the legacy counts are unchecked, and each size is an estimate.
 
 ## Existing practice
 
@@ -85,7 +85,7 @@ Overlord's frontend is Svelte 5 with Vite and no SvelteKit, 86 files and about 1
 | A same-origin proxy of overlord under ac | One origin and one address bar. Breaks on absolute paths, the Host and Origin allow-lists, absolute peer addresses and the service worker scope, and lets the board's origin send raw keys. | The tailnet login rule holds "only where the origin serves nothing but the workspace". |
 | Overlord's terminal as components or custom elements in ac | A native board terminal. `Detail.svelte` takes about 35 props from its `App`, and its calls would come from ac's origin, which must then be in `allowed_origins` and so may call `/api/keys`. | Overlord has no library entry. |
 
-The link keeps the adoption's "two origins, links only".
+The link keeps two origins, with links only.
 The board's origin can already make an agent act: a comment posted there is typed into the receiver's pane by ac's server, and the page holds the commander's bearer token.
 What it cannot do is send raw keys or reach a shell with no agent in between, because ac's origin is never added to `allowed_origins`, whose members may call `/api/keys` (`routes.rs:131-147`).
 With no frame, overlord keeps `X-Frame-Options: DENY` and its frame rule unchanged, and the frame's one added risk, a compromised board page drawing over the terminal to steer his taps, does not arise.
