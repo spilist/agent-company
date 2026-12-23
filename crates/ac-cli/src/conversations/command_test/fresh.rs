@@ -308,7 +308,7 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
         fixture.receive("claude", Some(&fixture.log), 1, "Archived words.");
     };
     type Case<'a> = (&'a str, &'a dyn Fn(&Fixture));
-    let cases: [Case; 12] = [
+    let cases: [Case; 13] = [
         ("capture store is absent", &|_| ()),
         ("no prompt capture is recorded", &|f| drop(f.hook())),
         ("predates source capture", &|f| {
@@ -342,22 +342,17 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
             f.receive("claude", Some(&f.log), 10, "Private words.");
         }),
         ("1 captured prompt(s) could not be matched", &|f| {
-            let mut notified = typed("n-1", 10, "<n1>");
-            notified["origin"] = json!({"kind": "task-notification"});
-            notified.as_object_mut().unwrap().remove("promptSource");
-            let queue = |operation: &str| {
-                json!({"type": "queue-operation", "operation": operation, "content": "<n1>",
-                    "timestamp": "2026-12-08T00:00:10.000Z", "sessionId": SESSION})
-            };
-            let rows = [
-                typed("a-1", 1, "Archived words."),
-                queue("enqueue"),
-                queue("dequeue"),
-            ];
-            f.write(&[&rows[..], &[notified]].concat());
+            f.receive("claude", Some(&f.log), 0, "Private words.");
+            one(f);
+        }),
+        ("1 captured prompt(s) could not be matched to", &|f| {
+            one(f);
+            let mut noted = typed("n-1", 10, "<n1>");
+            noted["origin"] = json!({"kind": "task-notification"});
+            noted["promptSource"] = json!("system");
+            f.write(&[typed("a-1", 1, "Archived words."), noted]);
             f.receive("claude", Some(&f.log), 10, "<n1>");
             f.receive("claude", Some(&f.log), 11, "<n1>");
-            one(f);
         }),
         ("2 captured prompt(s) could not be matched", &|f| {
             one(f);
@@ -388,7 +383,8 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
             assert_eq!(freshness["sources"][1]["import"], "failed");
         }
         if reason.starts_with("1 ") {
-            assert_eq!(freshness["captures"]["unmatched_ids"], json!([3]));
+            let id = if reason.ends_with(" to") { 3 } else { 1 };
+            assert_eq!(freshness["captures"]["unmatched_ids"], json!([id]));
         }
         if reason.starts_with("501 ") {
             let ids = json!((2..=502).collect::<Vec<i64>>());
