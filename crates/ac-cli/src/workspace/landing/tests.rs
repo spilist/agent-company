@@ -378,6 +378,12 @@ fn sha_test_failure_retries_without_rerun_and_red_waits() {
     let mut missing = sha_state("success");
     missing["review"] = json!(null);
     assert_eq!(action(missing), "wait");
+    // A provider that is still merging keeps the install fence.
+    let mut merging = sha_state("success");
+    merging["merging"] = json!(true);
+    let waiting = pass_observed(dir.path(), &absent, &work(), None, false, merging).unwrap();
+    assert_eq!(waiting["action"], "wait");
+    assert_eq!(waiting["queue"], true);
     for mode in [json!(null), json!("queue")] {
         let mut unreviewed = sha_state("success");
         unreviewed["mode"] = mode;

@@ -17,7 +17,7 @@ pub(super) fn check(w: &Workspace, thread: &str) {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("service unavailable"));
     const MIB: usize = 1 << 20;
-    let sizes = [64 * MIB + 1, 16 * MIB + 1, 16 * MIB + 1];
+    let sizes = [64 * MIB + 1, 16 * MIB + 1, 16 * MIB + 1, 16 * MIB + 1];
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -91,6 +91,7 @@ pub(super) fn check(w: &Workspace, thread: &str) {
     );
     let inbox = success(run(&["inbox", "worker-a", "0"]));
     assert_eq!(inbox["pad"].as_str().unwrap().len(), 16 * MIB - 9);
+    refused(run(&["reach"]), "exceeds the 16 MiB limit for this read");
     let request = w.directory.path().join("oversized-receipt.json");
     fs::write(&request, json!({"key":"oversized-receipt","command":{"operation":"comment","thread":"any","body":"Receipt too large"}}).to_string()).unwrap();
     let request = request.to_str().unwrap();
@@ -103,6 +104,7 @@ pub(super) fn check(w: &Workspace, thread: &str) {
         [
             "GET /agent-company/api/state HTTP/1.1",
             "GET /agent-company/api/state?session=worker-a HTTP/1.1",
+            "GET /agent-company/api/reach HTTP/1.1",
             "POST /agent-company/api/commands HTTP/1.1",
         ]
     );
