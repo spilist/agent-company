@@ -115,6 +115,7 @@ Go from models and fixtures outward, and never let a fixture stand for an observ
 4. **Handoff, exit and stall.** The seat moves with the role, a former owner's late report is refused, and a stopped member raises one notice.
 5. **Two machines without main.** One member takes a task whose judge is not the closed main, the other reviews it, the first reworks it, and the named consumer accepts.
    The next wake takes at most one further useful task or stops.
+   Record the main, role, receiver and seat facts, commands, receipts and consumer result.
 6. **Grok Bot absent, then connected.** Absent, input stays on the board with its reason and next actor.
    Connected under the appropriate authorization and safe test conditions, one message becomes one task, edits and replies reach the right conversation, and retries wake nobody twice.
 7. **Screens.** Capture each state at phone and desktop widths from the installed page.
@@ -122,12 +123,15 @@ Go from models and fixtures outward, and never let a fixture stand for an observ
 
 Reuse the existing clocks, delivery and relief; this direction adds no scheduler, queue or notification store.
 Record a baseline first, then compare wakes that ended without work, notices for each event, repeated checks, time from ready to report, and cost where it is recorded.
+Do not count a new notice, retry or verification run as a saving.
 
 ## How the unit operates
 
 - **Board and terminal.** Show changes and exceptions first, then goals, conditions, conversations and evidence on demand.
   Reuse Overlord's input and terminal controls inside ac, with a way back.
   Report an emulated phone, desktop WebKit and a physical phone as different evidence.
+  Report headless runs separately from logged-in desktop screens.
+  Measure the first useful action and input delay on the device that will be used.
 - **Independent members.** Each machine weighs its connection, quota, load, free disk, tools and permissions before pulling work.
   A mobile machine on a metered link defers large transfers.
 - **Shared environments.** An authorized member can request a repository, file, browser or release credential from any suitable machine.
@@ -165,7 +169,7 @@ Keep the existing [Lean translator and sample comparison](<design/Proofs Replace
 1. Remove explanatory code comments; the [comment rule](<adr/Issue Admission and Structure.md#comments>) already refuses new ones.
 2. Let a person judge a changed rule from its changed sample rows, in one phone-sized table attached to the installation decision, starting with the judging seat.
 3. Extend proof into how facts are computed, beyond the [delivery receipt](<design/reviews/Delivery Receipt Facts.md>), then apply it to [another product](<Lean and TLA+ Verification Prompt.md#apply-the-connection-to-another-product>).
-4. Model the order of adapter events, starting with a token checked again after a wait and progress when a machine stops.
+4. Model the order of adapter events, limited to a token checked again after a wait and progress when a machine stops, before considering other models.
 5. Reuse model-check results only when every input, imported modules included, is unchanged, and prove that a wrong reuse is detected.
 6. Move one domain to the [one-way source](<adr/Specification Origin.md#intermediate-language>), judged by handwritten lines, verification time and missed defects.
 
