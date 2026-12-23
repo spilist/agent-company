@@ -47,20 +47,20 @@ The original inventory uses "O" for overlord and assigns each owner under princi
 | Element | Exists | Missing | Owner |
 |---|---|---|---|
 | Level 0 (S6) | One page at `/agent-company/`: Conditions line, Goals line, the decisions waiting for the viewer first, a board per target, and a three-depth switch labelled "Semantic zoom" (`web/src/routes/+page.svelte:22,182`) | The [areas](../Areas.yaml), which are named and not yet drawn | ac |
-| Whiteboard (S6, S7) | A board is a thread's `Target`: `main`, `mission`, `task`, `session`, `document` (`workspace/types.rs:31`); a goal's row has `met`, `work`, `standing` ([goal conditions](<Goal Conditions.md>)) | A board for a free topic; recent results on a goal's board; an operation that moves a thread to another target (none in the operation list) | ac |
+| Whiteboard (S6, S7) | A board is a thread's `Target`: `main`, `mission`, `task`, `session`, `document` (`workspace/types.rs:31`); a goal's row has `met`, `work`, `standing` ([goal conditions](<../../crates/ac-cli/src/workspace/Workspace Contract.md#conversations-and-work>)) | A board for a free topic; recent results on a goal's board; an operation that moves a thread to another target (none in the operation list) | ac |
 | Post-it (S7, S8) | A thread with `comment`, `frame`, `interpret`; 36 threads on 2026-12-10 | An address; selection lives in `localStorage` key `ac.canvas` | ac |
 | Decision (S6) | `question` and `answer` records with options, respondent and `affects`, drawn by `QuestionCard.svelte` inside the thread and listed first on level 0 by `Decisions.svelte` with age, goal and a link to the post-it; one is waiting today | The separate grounds page with pictures that the legacy `DecisionCard` opened | ac |
 | Wiki on completion (S7) | `propose`, `review`, `dispose`, `publish` under the [wiki contract](<../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>); three publications | A decisions section; a proposal asked for when a thread completes | ac |
-| Terminal from a post-it (S8) | O: `POST /api/terminal-create`, `/t/<host>/<pane>`; ac calls the first for [workers](<Worker Sessions.md>) | The button, a session's pane in the snapshot (not built), the way back from overlord to the post-it | O acts, ac asks |
+| Terminal from a post-it (S8) | O: `POST /api/terminal-create`, `/t/<host>/<pane>`; ac calls the first for [workers](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) | The button, a session's pane in the snapshot (not built), the way back from overlord to the post-it | O acts, ac asks |
 | Files, preview, keyboard (S3) | O: `/f/<host>?file=`, linked from stored paths ([guide](<../../web/Workspace.md#open-a-stored-path>)); the explorer inside a pane's page; the keyboard in `VirtualKeyboard.svelte` | Any of them visible on the board | O |
 | Company metaphor, index (S5, S9) | The [vocabulary](<../Company Vocabulary.yaml>) and `web/dist/company.html`, opened in the page; O renders Markdown, so an ADR opens at `/f/` | Links to devices, statistics, retrospectives, prompts | ac |
 | Addresses (S6 to S8) | None below the slug, which `server.rs:116` fixes | Routes, a server fallback for deep paths | ac |
-| Machines, CLIs, accounts (S10, S13) | O: `/api/sessions` names the agent per pane, `/api/quotas` gives windows per hashed account, `/api/peers` the machines | The ordered list `AC_WORKER_AGENTS` (worker step 3); a skip a phone can set; account names, which O hashes | O observes, ac chooses |
+| Machines, CLIs, accounts (S10, S13) | O: `/api/sessions` names the agent per pane, `/api/quotas` gives windows per hashed account, `/api/peers` the machines | The ordered list `AC_WORKER_AGENTS` (automatic rotation); a skip a phone can set; account names, which O hashes | O observes, ac chooses |
 | Level 0 for agents (S10, S5) | `ac workspace show` and `inbox`; the snapshot was 1,048,249 bytes today | A short text of level 0 with the commands that open each part, as the legacy `radiator.txt` | ac |
-| Cron sessions, member skill (S12) | `ac worker start` and `pass` by hand (step 1 merged); skills `relieve`, `critique` and `member` | A session main starts with one line (step 12); the timer (worker step 2) | ac decides, O starts |
-| Mail and phone (S14) | A comment is typed when its receiver is idle; the [hook channel](<Reaching A Busy Receiver.md>) carries the commander's words into a turn; O types keys into a pane | Other hosts, through overlord's `/api/peers` where the connection check is installed; a record of a phone call | ac records, O types |
+| Cron sessions, member skill (S12) | `ac worker start` and `pass` by hand (step 1 merged); skills `relieve`, `critique` and `member` | A session main starts with one line (step 12); the worker timer | ac decides, O starts |
+| Mail and phone (S14) | A comment is typed when its receiver is idle; the [hook channel](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>) carries the commander's words into a turn; O types keys into a pane | Other hosts, through overlord's `/api/peers` where the connection check is installed; a record of a phone call | ac records, O types |
 | Periodic devices (S15) | Controller, `ac workspace watch` checks with occurrences, [duty run](<Duty Run.md>) step 1; the legacy ran 15 timers and 12 kinds of wake | A list of what runs here; retrospective; pre-mortem | ac; O has none |
-| Statistics (S17) | `occurrences` per week; the [growth gate](<Growth Gate.md>) totals; O: `/api/metrics`, quotas | Wasted sessions from worker records, tokens (the legacy never measured them), CI times | ac for records, O for machines |
+| Statistics (S17) | `occurrences` per week; the [growth gate](<../../crates/ac-cli/src/docs/Document Contract.md>) totals; O: `/api/metrics`, quotas | Wasted sessions from worker records, tokens (the legacy never measured them), CI times | ac for records, O for machines |
 | e2e self-feedback (S9) | Playwright on fixtures in `make web-verify` | A run against the installed build | ac |
 | Legacy page (S5, S17) | The composer sends on Ctrl or Cmd with Enter (`Composer.svelte:37`) | Write first and send together, the page-wide Ctrl or Cmd with Shift and Enter, comment from a selection (`report_comments_web/client.js`, 704 lines) | ac |
 
@@ -69,7 +69,7 @@ The duty officer he asks about in S15 is the duty run: it handles an occurrence 
 Three corrections to main's reply `reply-end-picture-20261210`, read as an opinion.
 
 - "A whiteboard, the threads' parent, is new": the parent exists as `Target`, and a goal is already a board kind; what is missing is the address and a free topic.
-- "Mail is the existing batch delivery": a [hold](<Delivery Class.md>) batches only reporter engines, and an agent's comment "never waits" ([guide](<../../web/Workspace.md#hold-automated-input>)); mail today means typed when idle, on one host.
+- "Mail is the existing batch delivery": a hold batches only reporter engines, and an agent's comment "never waits" ([guide](<../../web/Workspace.md#hold-automated-input>)); mail today means typed when idle, on one host.
 - "Overlord's design system as an atlas" needs no pull request: overlord serves `/design`, an atlas of its real components from fixtures (`web/src/DesignAtlas.svelte`); what is missing is the board's own specimens.
 
 ## Comparison
@@ -134,7 +134,7 @@ The original proposal joined the two pages with a link, a way back, a header ent
 3. The board takes overlord's tokens next, then becomes addressable, with a board segment that is the target's id with its kind, since titles change.
 4. The product's [areas](../Areas.yaml) are named in the repository and level 0 later shows them beside the goals.
 5. Every other element he asked for has a step or a question below.
-6. Several repositories and the company level above them are designed in [several repositories](<Several Repositories.md>), which shifts these levels down by one.
+6. Several repositories and the company level above them are [built](<../../web/Workspace.md>), which shifts these levels down by one.
 
 Steps, each judged on the phone; the numbers are kept from the first revision because work in flight cites them, and the order is now 1, 5, 2, 3, 4 and then as numbered.
 
@@ -151,7 +151,7 @@ Steps, each judged on the phone; the numbers are kept from the first revision be
 | 9 | The company view links devices, retrospectives, prompts, wiki and, through `/f/`, ADRs | web 30 | Nothing |
 | 10 | `ac workspace show` gains a short text of level 0 with the command that opens each part | rust 40 | Nothing |
 | 11 | A new conversation files itself: main moves it to a board, or opens a free-topic board when it fits none | rust 40, lean 20, web 20 | Nothing |
-| 12 | Main starts a session, with no timer, by one line that names the member skill and a goal's condition; the timer of [worker](<Worker Sessions.md>) step 2 waits for what this experiment shows | as designed | The fixed prompt text |
+| 12 | Main starts a session, with no timer, by one line that names the member skill and a goal's condition; the worker timer waits for what this experiment shows | as designed | The fixed prompt text |
 | 13 | A phone call is recorded: main types into a session through overlord, on another machine over its peer or ssh, and the post-it shows who typed what | rust 40, lean 10 | Nothing |
 | 14 | Statistics from worker and journal records on the index | not sized | Nothing |
 | 15 | The browser suite at phone width against the installed build with a throwaway store, as a standing check | not sized | Nothing |

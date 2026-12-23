@@ -1,4 +1,4 @@
-The [input visibility contract](<../Input Delivery Visibility.md>) defines the reviewed outcome.
+The [input visibility](<../../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) contract defines the reviewed outcome.
 The independent implementation reviews blocked the first candidate and the parent repaired their findings before shipment.
 The reviewed source and verdicts remain distinct from installed behavior and human acceptance.
 

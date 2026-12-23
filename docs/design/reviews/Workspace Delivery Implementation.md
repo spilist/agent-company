@@ -1,4 +1,4 @@
-Two independent contexts reviewed the local Codex delivery implementation before installation.
+Two independent contexts reviewed the local Codex [delivery](<../../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) implementation before installation.
 Both passed source readiness while explicitly leaving out CI, cutover and installed receipt observations.
 
 ## Direct-start correction

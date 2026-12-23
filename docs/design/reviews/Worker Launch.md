@@ -3,7 +3,7 @@ Review of branch `worker-launch-fixes` at `db574dc` against `origin/main`, writt
 Verdict: merge after named fixes.
 Fixes 1 and 2 decide whether the authority part may merge at all; without them, merge only the launch behaviour and leave the commander key in place.
 
-One independent reviewer read the diff, the [worker sessions design](<../Worker Sessions.md>), the [workspace authority design](<../Workspace Authority.md>), the worker contract and the two Lean files, then ran probes as extra process tests in a claimed slot: a throwaway store, a server on a free port, its own runtime folder and the stand-in overlord.
+One independent reviewer read the diff, the designs it followed, the worker contract and the two Lean files, then ran probes as extra process tests in a claimed slot: a throwaway store, a server on a free port, its own runtime folder and the stand-in overlord.
 The probes were removed afterwards and are not on the branch.
 
 ## Findings
@@ -82,7 +82,7 @@ About 45 of the added lines can go.
 
 ## Fixes before merge
 
-1. Decide assign with the commander or main: remove it from the principal and have the starter assign under its own name, or amend the authority design and bound it to the task conversation of a worker this principal registered.
+1. Decide assign with the commander or main: remove it from the principal and have the starter assign under its own name, or amend the authority rule and bound it to the task conversation of a worker this principal registered.
 2. State in Lean what an administrator without capabilities passes, and add process refusals for commission, comment, open, revise, cancel and hold, so that M1 to M3 and both Lean mutants fail.
 3. Use the design's reserved name, or record why `controller` is shared with the server's own posts, and carry the acting session in the request.
 4. Refuse or announce a start on a task that another session has taken.

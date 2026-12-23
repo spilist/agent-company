@@ -1,6 +1,6 @@
 A worker session is one agent CLI started for one journal task in a [work slot](<../../slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
 
-The [design](<../../../../../docs/design/Worker Sessions.md>) owns the choice and its later steps, [Worker.lean](../../journal/spec/Worker.lean) holds where a session stands and what a pass does for it, and `ac worker --help` owns the commands.
+[Worker.lean](../../journal/spec/Worker.lean) holds where a session stands and what a pass does for it, and `ac worker --help` owns the commands.
 
 ## What an operator needs
 
@@ -304,7 +304,7 @@ A sign-in bound without a profile is also refused at entry when a profile has ap
 `pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`. Before closing the pane or releasing the slot, it returns conversations still assigned to the worker to the current main, using the starter’s manage authority and a generation check; the return changes no task revision or report. A failed return is followed by a fresh read of the route: only a route that no longer names the worker lets the slot release; a route still the worker's, or one that cannot be read, leaves the slot held for another pass.
 Those requests are stored under the actor `administration` and carry `acting`, the session named by KEY's own prefix, which the grant and each receipt record.
 Each of those requests also carries KEY's credential, and the server refuses a request by the administration key that names no session, names one whose own credential does not accompany it, or names a reserved name; so `acting` is proved as far as holding that session's credential file proves it.
-The [administration identity](<../../../../../docs/design/Workspace Authority.md>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
+The [administration identity](<../Workspace Contract.md#identity-and-writer-ownership>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
 The order is register, grant, assign, then the credential file, so a worker that finds its credential can take its task at once.
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
@@ -390,10 +390,6 @@ Other repositories stay eligible. Checks in progress, open decisions before rese
 Home and look show [start waits](resume.rs#waiting) per ready task because the last tick can stop at a different task or truncate its summary.
 A reached restart limit is named first, because no wait ends it; then a wait for every task takes precedence over the task's own wait.
 The [board validator](holdings.rs#ledger_tag) tracks each ledger table independently since they appear on first use and deadlines expire without a write.
-
-## Open
-
-The offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.
 
 ## Native observation
 
@@ -520,7 +516,6 @@ When the switch is blocked, refused or uncertain, the worker reports its own att
 While the standing is stalled, or for a pre-take `finished` observation, `says` reports the recovery reason and the pre-take case replaces the exit sentence with a no-exit look sentence.
 The fixed continuation and OpenCode's model switch leave any TUI dialog in place, so a person may still need to dismiss a visible free-limit dialog even after the server-side session continues on Go.
 Named OpenCode starts, missing `entry_go_fallback` records, generic `rate_limit` and `go_limit` observations, and workers without a fresh verified positive Go reading never switch.
-The [qualification record](<../../../../../docs/design/qualification/OpenCode Limit Fallback.md>) records the process fixture and the actual OpenCode 2.6.3 synthetic-provider observation.
 
 ## Machine evidence
 

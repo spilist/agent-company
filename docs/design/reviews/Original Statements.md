@@ -1,4 +1,4 @@
-Independent review of the [original statements design](<../Original Statements.md>) at its design boundary.
+Independent review of the [statements read](<../../../crates/ac-cli/src/conversations/Conversation Contract.md#statements>) at its design boundary.
 
 ## Original statements
 

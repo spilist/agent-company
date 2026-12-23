@@ -1,4 +1,4 @@
-Independent review of the [goal conditions design](<../Goal Conditions.md>) at its design boundary.
+Independent review of the [goal conditions](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#conversations-and-work>) design at its design boundary.
 
 ## Goal conditions
 

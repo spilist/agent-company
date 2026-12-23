@@ -1,4 +1,4 @@
-Independent review of the [worker sessions design](<../Worker Sessions.md>) at its design boundary.
+Independent review of the [worker sessions](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) design at its design boundary.
 
 ## Worker sessions
 
