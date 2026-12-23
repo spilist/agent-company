@@ -35,6 +35,10 @@ fn open(root: &Path, endpoint: &str, row: &Row, before: Option<&Row>) -> Result<
     {
         return Ok(());
     }
+    // The install records an origin it could not read.
+    if !valid_origin(root, origin)? {
+        return Ok(());
+    }
     let main = lifecycle::main_session(&db)?.ok_or("No bound main for installation evidence")?;
     let credential = credentials::path(root, Some(&main))?;
     let parent: journal::types::Task =

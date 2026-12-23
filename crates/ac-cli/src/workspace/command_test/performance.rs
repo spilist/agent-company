@@ -225,11 +225,12 @@ fn a_slowdown_the_previous_release_shares_or_cannot_disprove_opens_no_work() {
 fn a_wrong_origin_is_named_and_the_corrected_one_opens_work() {
     let (mut w, mission, origin, series) = prepare("origin");
     let own = json!({"kind":"task","id":origin});
-    let point = |target: &Value| {
-        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let journal = w.store.join("journal.sqlite3");
+    let point = |thread: &str, target: &Value| {
+        let db = rusqlite::Connection::open(&journal).unwrap();
         let changed = db.execute(
             "UPDATE workspace_threads SET target=?1 WHERE id=?2",
-            [&target.to_string(), &origin],
+            [&target.to_string(), thread],
         );
         assert_eq!(changed.unwrap(), 1);
     };
@@ -238,7 +239,7 @@ fn a_wrong_origin_is_named_and_the_corrected_one_opens_work() {
         (origin.as_str(), &json!({"kind":"mission","id":mission})),
         ("", &own),
     ] {
-        point(target);
+        point(&origin, target);
         let error = install(&w, &next_build(), [850; 5], wrong);
         assert_eq!(
             error.contains("Invalid AC_PERF_ORIGIN"),
@@ -265,6 +266,22 @@ fn a_wrong_origin_is_named_and_the_corrected_one_opens_work() {
     let id = format!("ws-state-build-{build}");
     let work = tasks(&view).iter().find(|t| t["id"] == id).unwrap();
     assert_eq!(work["reference"], format!("ac:thread:{origin}"));
+    w.stop();
+    // The good row follows the bad one, so its task shows the bad one was already tried.
+    point(&id, &own);
+    let good = latest(&series);
+    let (mut bad, mut after) = (good.clone(), good);
+    (bad["rev"], bad["origin"]) = (json!("c".repeat(12)), json!(id));
+    after["rev"] = json!("d".repeat(12));
+    fs::write(&series, format!("{bad}\n{after}\n")).unwrap();
+    w.start();
+    until("the row after the mismatched origin opens work", || {
+        (tasks(&w.show()).len() > 2).then_some(())
+    });
+    let view = w.show();
+    let ids: Vec<_> = tasks(&view).iter().map(|t| &t["id"]).collect();
+    assert_eq!(ids.len(), 3, "{ids:?}");
+    assert!(!ids.contains(&&json!(format!("ws-state-build-{}", "c".repeat(12)))));
 }
 
 fn prepare(key: &str) -> (Workspace, String, String, std::path::PathBuf) {
