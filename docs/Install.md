@@ -249,6 +249,7 @@ Use this by hand only to try a machine before enrolling it; `ac worker start` op
 
 2. Give main the session name, that ID and the task. `ac workspace reach ENDPOINT KEY NEW` on `MAIN` shows whether the ID is exact enough to receive input.
 3. On `MAIN`, main applies `register` with that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
+
    Send `register` and `grant` with `ac workspace apply ENDPOINT STORE/administration.key REQUEST.json MAIN_KEY`, naming main's session in the request's `acting` field beside `key`. Send `assign` with `MAIN_KEY` alone.
    The grant's `source` is a user message kept in the workspace, never an assistant's.
    Copy `generation` and `basis.task.expected` for `assign` from a fresh `ac workspace show`.
