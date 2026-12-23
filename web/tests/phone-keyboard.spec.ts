@@ -1,6 +1,6 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { standalone, started, open, pane, message, send, kept, shot, longBoard, stood } from './comment-fixture.ts';
+import { standalone, started, open, pane, message, send, kept, shot, longBoard, stood, toAnswer, toMessage } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
@@ -82,6 +82,26 @@ test('paste works with an image attached', async ({ browser, browserName }) => {
     await expect(paste).toBeInViewport({ ratio: 1 });
     await paste.tap();
     await expect(message(page)).toHaveValue('CLIP');
+
+    // A clipboard read and a file choice that end after the input turned do not follow it.
+    await f.enroll();
+    const thread = (await f.state()).comments.find(c => c.body === 'Alpha plan')!.thread;
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep it?', options: ['Keep'], respondent: 'commander', affects: [], supersedes: null });
+    await expect(pane(page).getByRole('button', { name: /^Answer the decision/ })).toBeVisible();
+    await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'readText', { configurable: true, value: () => new Promise(read => Object.assign(window, { read })) }));
+    await paste.tap();
+    const choosing = page.waitForEvent('filechooser');
+    await pane(page).getByRole('button', { name: 'Attach an image', exact: true }).tap();
+    const chooser = await choosing;
+    await toAnswer(page);
+    await chooser.setFiles(png);
+    await page.evaluate(() => (window as unknown as { read: (text: string) => void }).read('LATE'));
+    await expect(pane(page).getByLabel('Your answer', { exact: true })).toHaveValue('');
+    await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+    await expect(pane(page).locator('.thumb img')).toHaveCount(0);
+    await toMessage(page);
+    await expect(message(page)).toHaveValue('CLIP');
+    await expect(pane(page).locator('.thumb img')).toHaveCount(2);
   } finally { await context.close(); await f.close(); }
 });
 

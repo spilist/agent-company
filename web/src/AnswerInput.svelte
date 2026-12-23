@@ -34,7 +34,7 @@
     if (key === 'C-c' || key === 'C-x') {
       const captured = { value, start, end };
       void navigator.clipboard.writeText(value.slice(start, end)).then(() => {
-        if (key === 'C-x' && value === captured.value && start === captured.start && end === captured.end) insert('');
+        if (key === 'C-x' && !gone && value === captured.value && start === captured.start && end === captured.end) insert('');
       }).catch(clipboardError);
       control = false; return;
     }
@@ -60,7 +60,9 @@
       editor.setSelectionRange(start, end, shifted && next < anchor ? 'backward' : 'forward');
     }
   }
-  function pasteClipboard() { void navigator.clipboard.readText().then(text => { if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); }
+  // A closed editor still writes to the binding, which may hold another record's edit by then.
+  let gone = false;
+  function pasteClipboard() { void navigator.clipboard.readText().then(text => { if (gone) return; if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); }
   async function show() {
     remember();
     dock.show({ editor, flush, keys });
@@ -69,7 +71,7 @@
   }
   export function hide() { if (open) { flush(); dock.release(flush); editor.blur(); } }
   export function flush() { keyboard?.flush(); }
-  onDestroy(() => { flush(); dock.release(flush); });
+  onDestroy(() => { flush(); gone = true; dock.release(flush); });
 </script>
 <div class:keyboard-open={open}>
   <div class="field-head">

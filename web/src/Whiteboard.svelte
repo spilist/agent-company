@@ -74,7 +74,7 @@
 
 <section class="board" aria-label={`${board.title} whiteboard`} data-board={board.key}>
   {#if !details}<div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div></div>{/if}
-  <div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} /></div>
+  <div class="new-note">{#key context}<Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} />{/key}</div>
   {@render details?.()}
   {#each compact as thread (thread.id)}
     <button class="finished" data-thread={thread.id} onclick={() => open(thread.id)}>✓ Done · {threadTitle(data, thread)}</button>
