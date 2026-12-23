@@ -116,7 +116,7 @@ Go from models and fixtures outward, and never let a fixture stand for an observ
 5. **Two machines without main.** One member takes a task whose judge is not the closed main, the other reviews it, the first reworks it, and the named consumer accepts.
    The next wake takes at most one further useful task or stops.
 6. **Grok Bot absent, then connected.** Absent, input stays on the board with its reason and next actor.
-   Connected, one message becomes one task, edits and replies reach the right conversation, and retries wake nobody twice.
+   Connected under the appropriate authorization and safe test conditions, one message becomes one task, edits and replies reach the right conversation, and retries wake nobody twice.
 7. **Screens.** Capture each state at phone and desktop widths from the installed page.
    The words must tell a closed window, an unreachable receiver and a vacant role apart.
 
