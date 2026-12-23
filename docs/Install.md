@@ -381,7 +381,7 @@ Known limitation: each cron turn leaves a `turn-*.log` in `~/.local/state/agent-
 | `overlord: target pane disappeared` | Start the tmux session or correct `TARGET`. The slot is already released. |
 | `overlord reports no exact session id yet` for over half a minute | Close the pane, release the slot, finish the CLI's login and [folder trust](#folder-trust), and start under a new name. |
 | `pane does not run the expected session` | The name was used before. Type `/exit` in the pane, run `pass` until `released`, and use a new name. |
-| **CLI not found by the service** in **Machines** | Repair the [service's search path](<design/reviews/Native Worker Observations.md#service-path-and-usage>). |
+| **not found by Overlord** in **Capacity** | Repair the [service's search path](<design/reviews/Native Worker Observations.md#service-path-and-usage>). |
 
 Close a failed worker's pane before releasing its slot with the token `ac slot list` prints:
 

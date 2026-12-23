@@ -783,9 +783,10 @@ for (const width of [390, 1280]) test.describe(`conversation document links at $
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       const { wiki, comment, message, missing } = await conversation(f, page);
       // Only explicit references are new links: document titles and record IDs stay words.
-      // A Korean particle or closing punctuation ends the reference; another site's address stays text.
+      // A Korean particle or closing punctuation ends the reference; another site's address opens outside the reader.
       await expect(message.getByRole('link')).toHaveText(['docs/Development.md', missing, 'Reading guide', 'docs/Roadmap.md',
-        'https://github.com/spilist/agent-company/blob/main/docs/Landing.md']);
+        'https://github.com/spilist/agent-company/blob/main/docs/Landing.md', 'https://example.com/docs/Other.md', 'https://example.com/Architecture']);
+      await expect(message.locator('a:not([data-reader])')).toHaveText(['https://example.com/docs/Other.md', 'https://example.com/Architecture']);
       const doc = message.getByRole('link', { name: 'docs/Development.md', exact: true });
       const origin = await page.evaluate(() => performance.timeOrigin);
       let requested = 0;

@@ -229,7 +229,7 @@ test.describe('standalone keyboard', () => {
     const f = new Fixture();
     try {
       await standalone(page, f, theme);
-      const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+      const tokens = page.getByRole('button', { name: 'Capacity', exact: true });
       const close = async (button: Locator) => {
         await button.tap();
         await expect(page.locator('.vkb')).toHaveCount(0);
@@ -402,7 +402,7 @@ test.describe('standalone keyboard', () => {
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 
-  test('a shorter phone keeps the decision and draft controls in reach with Tokens open', async ({ page }, info) => {
+  test('a shorter phone keeps the decision and draft controls in reach with Capacity open', async ({ page }, info) => {
     const f = new Fixture();
     try {
       await standalone(page, f, 'light');
@@ -410,7 +410,7 @@ test.describe('standalone keyboard', () => {
       await page.locator('.decision .grounds').first().tap();
       const answer = pane(page).getByLabel('Your answer', { exact: true });
       await answer.tap();
-      const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+      const tokens = page.getByRole('button', { name: 'Capacity', exact: true });
       await tokens.tap();
       await reachable(answer);
       await tokens.tap();
@@ -431,7 +431,7 @@ test.describe('standalone keyboard', () => {
       expect(await pane(page).locator('.pane-body').evaluate(el => el.clientHeight)).toBeGreaterThanOrEqual(83);
       await page.setViewportSize({ width: 844, height: 390 });
       await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
-      await expect(page.locator('.tokens')).toBeVisible();
+      await expect(page.locator('.capacity')).toBeVisible();
       const cap = await page.locator('#RailPanel').evaluate(el => ({
         height: el.getBoundingClientRect().height,
         max: parseFloat(getComputedStyle(el).maxHeight),

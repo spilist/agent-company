@@ -7,7 +7,7 @@ export type Inline =
   | { t: 'math'; v: string; display?: boolean }
   | { t: 'strong' | 'em' | 'del'; c: Inline[] }
   | { t: 'link'; href: string; c: Inline[] }
-  | { t: 'file'; path: string; line: number; c: Inline[] }
+  | { t: 'file'; path: string; line: number; c: Inline[]; raw?: string; target?: string }
   | { t: 'wikilink'; target: string; label: string }
   | { t: 'br' };
 
@@ -23,7 +23,10 @@ export const LIMIT = Symbol('Markdown complexity limit');
 export class Budget {
   private work: number;
   private nodes = 10_000;
-  constructor(length: number) {
+  constructor(
+    length: number,
+    readonly typed = false,
+  ) {
     this.work = Math.max(1024, length * 12);
   }
   spend(amount: number): void {
@@ -74,9 +77,9 @@ function closing(source: string, at: number, [open, close]: readonly [string, st
   return -1;
 }
 
-export function parseInline(source: string): Inline[] {
+export function parseInline(source: string, typed = false): Inline[] {
   try {
-    return readInline(source, new Budget(source.length), 0);
+    return readInline(source, new Budget(source.length, typed), 0);
   } catch (e) {
     if (e !== LIMIT) throw e;
     return source.trimEnd() ? [text(source.trimEnd())] : [];
@@ -132,7 +135,11 @@ function tryDollarMath(source: string, i: number, budget: Budget, push: (node: I
 }
 
 function tryEscape(source: string, i: number, budget: Budget, push: (node: Inline) => void): number {
-  if (i + 1 >= source.length) return -1;
+  if (i + 1 >= source.length || (budget.typed && !'*`'.includes(source[i + 1]!))) return -1;
+  if (budget.typed) {
+    push(text(source.slice(i, i + 2)));
+    return i + 2;
+  }
   const latex = tryLatexMath(source, i, budget, push);
   if (latex >= 0) return latex;
   const next = source[i + 1]!;
@@ -159,7 +166,9 @@ function readCodeSpan(source: string, i: number, budget: Budget, push: (node: In
     push(text(ticks));
     return i + ticks.length;
   }
-  const body = source.slice(i + ticks.length, end).replace(/\n/g, ' ');
+  const body = budget.typed
+    ? source.slice(i + ticks.length, end)
+    : source.slice(i + ticks.length, end).replace(/\n/g, ' ');
   const trimmed = body.length > 2 && body.startsWith(' ') && body.endsWith(' ') ? body.slice(1, -1) : body;
   push({ t: 'code', v: trimmed });
   return end + ticks.length;
@@ -187,8 +196,20 @@ export function fileTarget(target: string): { path: string; line: number } | nul
   return path ? { path, line } : null;
 }
 
-function pushLinkOrImage(ctx: InlineCtx, item: { image: boolean; label: string; target: string }): void {
-  const { image, label, target } = item;
+const NAMED_TARGET = /[/.?-]/;
+
+type Target = { image: boolean; label: string; target: string; raw: string; extra: string };
+
+function typedTarget(ctx: InlineCtx, { image, label, target, raw, extra }: Target): Inline {
+  if (!label.trim() || extra.trim()) return text(raw);
+  const href = webUrl(target);
+  const shown = (): Inline[] => readInline(label, ctx.budget, ctx.depth + 1);
+  if (href) return { t: 'link', href, c: image ? [text(label)] : shown() };
+  const file = image || !NAMED_TARGET.test(target) ? null : fileTarget(target);
+  return file ? { t: 'file', ...file, c: shown(), raw, target } : text(raw);
+}
+
+function pushLinkOrImage(ctx: InlineCtx, { image, label, target }: Omit<Target, 'raw' | 'extra'>): void {
   const href = image ? null : webUrl(target),
     file = href ? null : fileTarget(target);
   // An image is not fetched: its description stands in for it, and opens the file
@@ -226,9 +247,12 @@ function tryLinkOrImage(ctx: InlineCtx, i: number): number {
   const end = closing(source, close + 1, ['(', ')'], budget);
   if (end <= 0) return -1;
   const label = source.slice(open + 1, close),
-    found = /^\s*(?:<([^>\n]*)>|([^\s>]*))/.exec(source.slice(close + 2, end)),
+    inner = source.slice(close + 2, end),
+    found = /^\s*(?:<([^>\n]*)>|([^\s>]*))/.exec(inner),
     target = found?.[1] ?? found?.[2] ?? '';
-  pushLinkOrImage(ctx, { image, label, target });
+  const item = { image, label, target, raw: source.slice(i, end + 1), extra: inner.slice(found?.[0].length) };
+  if (budget.typed) ctx.push(typedTarget(ctx, item));
+  else pushLinkOrImage(ctx, item);
   return end + 1;
 }
 
@@ -258,6 +282,24 @@ function isEmphasisCloser(source: string, end: number, char: string, size: numbe
   return size !== 1 || (source[end - 1] !== char && source[end + 1] !== char);
 }
 
+const ASCII = /[A-Za-z0-9_]/;
+const TYPED_BEFORE = /[\s("'“‘[*~:,|>]/;
+const TYPED_AFTER = /[\p{L}\p{N}"'“‘`([]/u;
+const TYPED_END = /[\p{L}\p{N})\]"'”’`.]/u;
+
+function typedOpens(before: string, after: string, size: number): boolean {
+  if (ASCII.test(before) && ASCII.test(after)) return false;
+  if (size === 1) return TYPED_BEFORE.test(before) && TYPED_AFTER.test(after);
+  return before !== '/' || WORD.test(after);
+}
+
+function typedCloses(source: string, end: number, size: number): boolean {
+  const before = source[end - 1] ?? ' ',
+    after = source.slice(end + size, end + size + 2);
+  if (before === '/') return false;
+  return size === 1 ? !/^(?:[A-Za-z0-9_/]|\.[\w*])/.test(after) : !after.startsWith('/') || TYPED_END.test(before);
+}
+
 function findClosingEmphasis(
   source: string,
   from: number,
@@ -273,7 +315,13 @@ function findClosingEmphasis(
       const ticks = countRun(source, at, budget),
         close = budget.find(source, '`'.repeat(ticks), at + ticks);
       at = close < 0 ? at + ticks - 1 : close + ticks - 1;
-    } else if (source.startsWith(mark, at) && isEmphasisCloser(source, at, char, size)) return at;
+    } else if (budget.typed && size === 1 && source[at] === '\n') return -1;
+    else if (
+      source.startsWith(mark, at) &&
+      isEmphasisCloser(source, at, char, size) &&
+      (!budget.typed || typedCloses(source, at, size))
+    )
+      return at;
   }
   return -1;
 }
@@ -285,17 +333,23 @@ function wrapEmphasis(char: string, size: number, inner: Inline[]): Inline {
   return { t: 'strong', c: [{ t: 'em', c: inner }] };
 }
 
+function opensEmphasis(ctx: InlineCtx, i: number, length: number, size: number): boolean {
+  const { source, budget } = ctx;
+  const before = source[i - 1] ?? ' ',
+    after = source[i + length] ?? ' ';
+  if (size === 0 || /\s/.test(after)) return false;
+  if (budget.typed) return source[i] !== '_' && length <= 3 && typedOpens(before, after, size);
+  return !(source[i] === '_' && WORD.test(before));
+}
+
 function readEmphasis(ctx: InlineCtx, i: number): number {
   const { source, budget, depth, push } = ctx;
   const char = source[i]!,
-    length = countRun(source, i, budget),
-    before = source[i - 1] ?? ' ',
-    after = source[i + length] ?? ' ';
+    length = countRun(source, i, budget);
   // One marker is emphasis, two strong, three both; a tilde strikes only doubled.
   const size = char === '~' ? (length >= 2 ? 2 : 0) : Math.min(length, 3);
   // Opens only against text, and an underscore never inside a word (snake_case).
-  const canOpen = size > 0 && !/\s/.test(after) && !(char === '_' && WORD.test(before));
-  const end = canOpen ? findClosingEmphasis(source, i + size, { char, size }, budget) : -1;
+  const end = opensEmphasis(ctx, i, length, size) ? findClosingEmphasis(source, i + size, { char, size }, budget) : -1;
   if (end > i + size && !source.slice(i + size, end).includes('\n\n')) {
     const inner = readInline(source.slice(i + size, end), budget, depth + 1);
     push(wrapEmphasis(char, size, inner));
@@ -316,8 +370,8 @@ function readNewline(out: Inline[], push: (node: Inline) => void): void {
 function tryInlineToken(ctx: InlineCtx, i: number, char: string): number {
   const { source, budget, push } = ctx;
   if (char === '\\') return tryEscape(source, i, budget, push);
-  if (char === '$') return tryDollarMath(source, i, budget, push);
-  if (char === '[') {
+  if (char === '$') return budget.typed ? -1 : tryDollarMath(source, i, budget, push);
+  if (char === '[' && !budget.typed) {
     const wiki = tryWikilink(ctx, i);
     if (wiki >= 0) return wiki;
   }
@@ -332,7 +386,7 @@ function stepInline(ctx: InlineCtx, i: number): number {
   const char = source[i]!;
   if (char === '`') return readCodeSpan(source, i, budget, push);
   if (char === '*' || char === '_' || char === '~') return readEmphasis(ctx, i);
-  if (char === '\n') {
+  if (char === '\n' && !budget.typed) {
     readNewline(out, push);
     return i + 1;
   }

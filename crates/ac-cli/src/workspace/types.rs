@@ -226,8 +226,6 @@ pub struct QuestionView {
     pub current: bool,
     pub state: super::board::generated::Asking,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub body_html: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grounds_html: String,
     #[serde(flatten)]
     pub rules: question::RuleView,

@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { resolve } from 'node:path';
 import type { Frame, Listing, Thread, Workspace } from '../src/workspace.ts';
+import { ATLAS_HOSTS, ATLAS_LIMITS, ATLAS_MACHINES, ATLAS_NOW } from '../src/design-fixtures.ts';
 import { serveEmbed } from './workspace-fixture.ts';
 
 const before = '2026-12-06T02:43:06.856Z';
@@ -104,21 +105,19 @@ async function connectOverlord(page: Page, quotas: (route: Route) => Promise<voi
 test('a folded phone panel stays closed when its control disappears and returns', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: Date.now(), accounts: [] } }));
-  for (const name of ['Tokens', 'Machines']) {
-    const button = page.getByRole('button', { name, exact: true });
-    await button.click();
-    await expect(page.locator('.rail-row')).toBeVisible();
-    const { overlord, seat } = data;
-    if (name === 'Tokens') delete data.overlord;
-    else delete data.seat;
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(button).toBeHidden();
-    await expect(page.locator('.rail-row')).toBeHidden();
-    Object.assign(data, { overlord, seat });
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(button).toBeVisible();
-    await expect(page.locator('.rail-row')).toBeHidden();
-  }
+  const button = page.getByRole('button', { name: 'Capacity', exact: true });
+  await button.click();
+  await expect(page.locator('.rail-row')).toBeVisible();
+  const { overlord, seat } = data;
+  delete data.overlord;
+  delete data.seat;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(button).toBeHidden();
+  await expect(page.locator('.rail-row')).toBeHidden();
+  Object.assign(data, { overlord, seat });
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(button).toBeVisible();
+  await expect(page.locator('.rail-row')).toBeHidden();
 });
 
 test('quota rows keep their own windows and accounts through refresh failure and recovery', async ({ page }) => {
@@ -140,11 +139,11 @@ test('quota rows keep their own windows and accounts through refresh failure and
       ] }, { ...account('two', 'claude', claude), source: 'Shared' }],
     } });
   }, true);
-  await page.getByRole('button', { name: 'Tokens' }).click();
+  await page.getByRole('button', { name: 'Capacity' }).click();
   const row = (name: string) => page.locator('.quota').filter({ has: page.getByRole('img', { name, exact: true }) });
   const remaining = (name: string, amount: number) => row(name).getByRole('img', { name: `${amount}% remaining`, exact: true });
-  const codexRow = row('Codex 1');
-  await expect(remaining('Codex 1', 86)).toBeVisible();
+  const codexRow = row('Codex');
+  await expect(remaining('Codex', 86)).toBeVisible();
   await expect(remaining('Claude Code', 42)).toBeVisible();
   const named = codexRow.locator('.other');
   await expect(named).toHaveCount(1);
@@ -154,85 +153,53 @@ test('quota rows keep their own windows and accounts through refresh failure and
 
   fail = true;
   await page.clock.fastForward(601_000);
-  await expect(page.locator('.tokens')).toContainText('refresh failed');
-  await expect(remaining('Codex 1', 86)).toBeVisible();
+  await expect(page.locator('#RailPanel')).toContainText('Could not refresh the accounts');
+  await expect(remaining('Codex', 86)).toBeVisible();
   fail = false; codex = 63; claude = 31;
   await page.clock.fastForward(16_000);
-  await expect(page.locator('.tokens')).not.toContainText('refresh failed');
-  await expect(remaining('Codex 1', 63)).toBeVisible();
+  await expect(page.locator('#RailPanel')).not.toContainText('Could not refresh');
+  await expect(remaining('Codex', 63)).toBeVisible();
   await expect(remaining('Claude Code', 31)).toBeVisible();
 });
 
 for (const width of [390, 1280]) {
-  test(`Tokens and Machines open only on request, including in Terminals at ${width}px`, async ({ page }, info) => {
+  test(`Capacity opens only on request, including in Terminals at ${width}px`, async ({ page }) => {
     const phone = width === 390;
     await page.setViewportSize({ width, height: phone ? 844 : 800 });
     const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: Date.now(), accounts: [] } }));
     const button = (name: string) => page.getByRole('button', { name, exact: true });
-    const tokens = button('Tokens');
-    const machines = button('Machines');
-    const usage = page.locator('.tokens');
-    const panel = page.locator('.machines');
-    if (!phone) {
-      await button('Collapse the sidebar').click();
-      await expect(button('Expand the sidebar')).toHaveAttribute('aria-expanded', 'false');
-      await page.setViewportSize({ width: 844, height: 390 });
-      await button('Boards and decisions').click();
-      await expect(page.getByLabel('Find a conversation')).toBeVisible();
-      await page.setViewportSize({ width, height: 800 });
-      await expect(button('Expand the sidebar')).toBeVisible();
-    }
-    await expect(usage).toBeHidden();
+    const capacity = button('Capacity');
+    const panel = page.locator('.capacity');
+    if (!phone) await button('Collapse the sidebar').click();
     await expect(panel).toBeHidden();
-    expect(await tokens.evaluate(el => el.nextElementSibling?.textContent?.trim())).toBe('Machines');
-    await tokens.click();
-    await expect(usage).toBeInViewport();
-    await machines.click();
-    await expect(usage).toBeVisible();
-    const inventory = panel.getByText('No CLI observations yet.');
-    await expect(inventory).toBeInViewport();
-    await expect(inventory).toContainText('Check the connection to Overlord.');
-    await page.screenshot({ path: info.outputPath(`machines-empty-${width}.png`) });
+    await capacity.click();
+    await expect(panel).toContainText('No CLI observations yet. Check the connection to Overlord.');
 
     const local = { host: 'local', local: true, fresh: false, checked_at: null, agents: [] };
     data.seat!.machines = [local, { ...local, host: 'laptop', local: false }];
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    const help = panel.getByRole('button', { name: /About readiness/ });
-    await expect(help).toBeVisible({ timeout: 3000 });
-    await help.click();
-    await expect(panel.getByRole('region', { name: 'About readiness' })).toBeVisible();
-    await page.screenshot({ path: info.outputPath(`unchecked-help-${width}.png`) });
-    await panel.getByRole('button', { name: 'local No reading' }).click();
-    await expect(panel).toContainText('Check the connection to Overlord.');
-    await page.screenshot({ path: info.outputPath(`unchecked-local-${width}.png`) });
-    const peer = panel.getByRole('button', { name: 'laptop No reading' });
-    await peer.click();
-    await expect(panel).toContainText('no CLI survey');
-    await expect(panel.locator('.meta')).toHaveText('Peer');
-    await page.screenshot({ path: info.outputPath(`unchecked-peer-${width}.png`) });
+    const machine = (host: string) => panel.locator(`[data-machine="${host}"]`);
+    await expect(machine('laptop').locator('summary')).toContainText('never checked', { timeout: 3000 });
+    await machine('local').locator('summary').click();
+    await expect(machine('local')).toContainText('Check the connection to Overlord.');
+    await machine('laptop').locator('summary').click();
+    await expect(machine('laptop')).toContainText('no CLI survey');
 
     await button(phone ? 'Boards and decisions' : 'Expand the sidebar').click();
     await expect(panel).toBeHidden();
-    await expect(usage).toBeHidden();
-    await tokens.click();
-    await expect(usage).toBeInViewport();
+    await capacity.click();
+    await expect(panel).toBeInViewport();
     const terminals = button('Terminals');
     await terminals.click();
     const list = page.getByLabel('Overlord terminals');
     await expect(list).toBeVisible();
     await expect(terminals).toHaveAttribute('aria-pressed', 'true');
-    await expect(usage).toBeHidden();
     await expect(panel).toBeHidden();
-    await machines.click();
-    await expect(peer).toBeInViewport();
-    await tokens.click();
-    await expect(panel).toBeVisible();
-    await expect(usage).toBeInViewport();
+    await capacity.click();
+    await expect(panel).toBeInViewport();
     await page.keyboard.press('Escape');
-    await expect(usage).toBeHidden();
+    await expect(panel).toBeHidden();
     await expect(list).toBeVisible();
-    await machines.click();
-    await expect(panel).toBeVisible();
   });
 }
 
@@ -251,28 +218,23 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
         windows: [{ label: '5h', remaining: 80, resets_at: afterHours(2) }, { label: '7d', remaining: 64, resets_at: afterHours(121) }] },
     ],
   } }), true);
-  const bar = page.locator('.tokens');
+  const bar = page.locator('.capacity');
   const checkQuotas = async () => {
     await expect(bar).toBeInViewport();
-    await expect(bar).toContainText('No reading');
-    const stale = bar.locator('.stale').filter({ hasText: 'Stale' });
-    await expect(stale).toHaveCount(1);
-    await expect(stale).toContainText('Stale');
-    await expect(stale.locator('.reset')).toHaveCSS('font-weight', '700');
-    await expect(stale.getByRole('img', { name: 'Codex 1' })).toBeVisible();
-    await expect(stale.getByRole('img', { name: '0% remaining' })).toBeVisible();
+    await expect(bar.locator('[data-agent=muse]')).toContainText('no reading');
+    const old = bar.locator('.quota').filter({ has: page.getByRole('img', { name: 'Codex 1' }) });
+    await expect(old).toContainText(/6\dm old/);
+    await expect(old.getByRole('img', { name: '0% remaining' })).toBeVisible();
     await expect(bar.getByRole('img', { name: '86% remaining' })).toBeVisible();
-    const claude = bar.locator('.quota').filter({ has: page.getByRole('img', { name: 'Claude Code' }) });
-    const iconColor = (name: string) => bar.getByRole('img', { name }).evaluate(el => getComputedStyle(el).color);
-    expect(await iconColor('Codex 2')).not.toBe(await iconColor('Claude Code'));
+    const claude = bar.locator('[data-agent=claude]');
     await expect(claude.getByRole('img', { name: '80% remaining' })).toBeVisible();
     await expect(claude.getByRole('img', { name: '64% remaining' })).toBeVisible();
-    await expect(claude.locator('.banked')).toHaveText('5d, 6d');
+    await expect(claude).toContainText('2 banked');
     await expect(bar.locator('.reset')).toHaveText(['11h', '5d', '120m', '5d']);
-    expect(await bar.evaluate(el => [el, ...el.querySelectorAll('.quota, .name, .reset, .banked')]
+    expect(await bar.evaluate(el => [el, ...el.querySelectorAll('.quota, .name, .reset, .note')]
       .filter(cell => cell.scrollWidth > cell.clientWidth).map(cell => cell.textContent))).toEqual([]);
   };
-  const usage = page.getByRole('button', { name: 'Tokens' });
+  const usage = page.getByRole('button', { name: 'Capacity' });
   await usage.tap();
   await checkQuotas();
   await expect(usage).toHaveAttribute('aria-expanded', 'true');
@@ -282,11 +244,11 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Boards and decisions' }).tap();
   await expect(bar).toBeHidden();
   await page.getByRole('button', { name: 'Boards and decisions' }).tap();
-  await expect(page.locator('.tokens')).toBeHidden();
+  await expect(page.locator('.capacity')).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel('Collapse the sidebar').click();
   await usage.click();
-  await expect(page.locator('.tokens')).toBeInViewport();
+  await expect(page.locator('.capacity')).toBeInViewport();
   await page.getByLabel('Expand the sidebar').click();
   await expect(bar).toBeHidden();
   await usage.click();
@@ -327,12 +289,8 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await usage.press('Enter');
   await expect(bar).toBeInViewport();
   await page.keyboard.press('Escape');
-  await expect(page.locator('.tokens')).toBeHidden();
+  await expect(page.locator('.capacity')).toBeHidden();
   await expect(usage).toBeFocused();
-  await page.getByRole('button', { name: 'Machines' }).click();
-  await expect(page.locator('.machines')).toBeInViewport();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.machines')).toBeHidden();
   await expect(page.getByLabel('Selected conversation')).toBeVisible();
   await usage.click();
   await expect(bar).toBeInViewport();
@@ -342,7 +300,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.route('**/api/quotas', route => route.fulfill({ status: 403 }));
   await page.reload();
   await usage.click();
-  await expect(page.locator('.tokens')).toContainText('Commander access required');
+  await expect(page.locator('#RailPanel')).toContainText('Commander access required');
   const from = new URL(page.url());
   await page.getByLabel('Terminals', { exact: true }).click();
   await page.route('https://overlord.test/**', route => route.fulfill({ body: 'Terminal' }));
@@ -528,7 +486,7 @@ async function overlay(page: Page, over = true) {
   });
 }
 
-test('a commander without Overlord opens the sidebar Tokens panel in a 390px conversation', async ({ browser }, info) => {
+test('a commander without Overlord opens the sidebar Capacity panel in a 390px conversation', async ({ browser }, info) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   try {
@@ -540,8 +498,7 @@ test('a commander without Overlord opens the sidebar Tokens panel in a 390px con
     await page.goto('https://overlay.test/agent-company/other/main-thread');
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await expect(pane).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Machines', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+    await page.getByRole('button', { name: 'Capacity', exact: true }).click();
     const panel = page.locator('.rail-panel');
     await expect(panel).toBeVisible();
     const shape = await panel.evaluate(el => { const s = getComputedStyle(el); return { position: s.position, overlaying: el.matches(':popover-open'), dialogs: document.querySelectorAll('[role=dialog]').length }; });
@@ -550,11 +507,11 @@ test('a commander without Overlord opens the sidebar Tokens panel in a 390px con
     expect(shape.dialogs).toBe(0);
     await expect(page.locator('.owner').getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
     await expect(page.locator('.owner').getByRole('link', { name: 'Open the terminal', exact: true })).toHaveCount(0);
-    await page.screenshot({ path: info.outputPath('panel-390-no-overlord-tokens.png') });
+    await page.screenshot({ path: info.outputPath('panel-390-no-overlord-capacity.png') });
   } finally { await context.close(); }
 });
 
-test('Escape leaves an open edit before closing the open Tokens panel', async ({ page }) => {
+test('Escape leaves an open edit before closing the open Capacity panel', async ({ page }) => {
   await overlay(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('https://overlay.test/agent-company/');
@@ -565,7 +522,7 @@ test('Escape leaves an open edit before closing the open Tokens panel', async ({
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const editor = page.getByRole('textbox', { name: 'Edit message', exact: true });
   await editor.fill('Changed by mistake');
-  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+  await page.getByRole('button', { name: 'Capacity', exact: true }).click();
   await expect(page.locator('.rail-panel')).toBeVisible();
   await editor.press('Escape');
   await expect(editor).toHaveCount(0);
@@ -575,103 +532,71 @@ test('Escape leaves an open edit before closing the open Tokens panel', async ({
   await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
 });
 
-for (const width of [390, 1280]) {
-  test(`three machine surveys survive empty limits, resume and reopen at ${width}px`, async ({ page }, info) => {
-    await page.setViewportSize({ width, height: 844 });
-    const checked_at = Date.now();
-    await page.clock.install({ time: checked_at - 60000 });
-    await page.clock.pauseAt(checked_at);
-    let reading = 0;
-    const hosts = ['desktop', 'server', 'laptop'];
-    const data = await connectOverlord(page, route => {
-      const windows = ['5h', '7d', '5h', '7d'].map((label, i) => ({ label, remaining: reading + i, resets_at: Math.floor(checked_at / 1000) + (reading === 30 ? 20 : 600) }));
-      const account = (provider: string, id: string) => ({ provider, id, cli: provider === 'google' ? 'agy' : provider, number: id.charCodeAt(0) - 97, current: true, updated_at: checked_at, windows });
-      return route.fulfill({ json: {
-        updated_at: checked_at,
-        surveys: hosts.map(host => ({ host, checked_at, cli: 'pi', fresh: true, quota: { updated_at: checked_at, positive: true } })),
-        accounts: reading ? [{ ...account('google', 'a'), source: 'Shared', error: 'Local login required' }, ...['b', 'c', 'd'].map(id => account('codex', id))] : []
-      } });
-    }, true, data => {
-      data.seat!.machines = hosts.map((host, i) => ({
-        host, local: !i, fresh: true, checked_at,
-        agents: ['pi', 'agy', 'codex', 'claude', 'opencode', 'muse'].map(name => ({
-          name, label: name, profile: 'recognized', availability: name === 'pi' ? 'Fit' : 'Quota unknown', pickup: 'off', last: null, test: null
-        }))
-      }));
-    });
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
-    await tokens.click();
-    const panel = page.locator('#RailPanel');
-    await expect(panel).toContainText('No account readings');
-    await expect(panel.locator('.sample').filter({ hasText: 'OK' })).toHaveCount(3);
-    await expect(panel.getByRole('button', { name: /agy, No data/ })).toHaveCount(3);
-    reading = 30;
-    await page.clock.fastForward(16000);
-    const group = panel.locator('.quota').filter({ hasText: 'antigravity' });
-    await expect(group.locator('.window')).toHaveCount(4);
-    await expect(panel.getByRole('img', { name: 'Codex 3' })).toBeVisible();
-    await page.evaluate(() => {
-      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    await page.clock.fastForward(10000);
-    let release!: () => void;
-    const held = new Promise<void>(done => { release = done; });
-    await page.route('**/api/quotas', async route => { await held; await route.fallback(); }, { times: 1 });
-    reading = 50;
-    await page.evaluate(() => {
-      Reflect.deleteProperty(document, 'hidden');
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    await expect(group).toContainText('Reset passed');
-    release();
-    await expect(group).toContainText('53%');
-    await tokens.click();
-    reading = 70;
-    await tokens.click();
-    await expect(group).toContainText('73%');
-    const matrix = panel.getByRole('table');
-    for (const name of ['pi', 'agy', 'codex']) {
-      const row = matrix.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
-      await expect(row).toBeInViewport({ ratio: 1 });
-      if (name !== 'pi') await expect(row).toContainText('70%');
-    }
-    const summary = matrix.getByRole('rowheader', { name: 'agy', exact: true });
-    await expect(summary).toContainText('Shared');
-    await expect(summary).toContainText('Local login required');
-    await expect(matrix.getByRole('button', { name: /desktop pi,/ })).toHaveAccessibleDescription(/OK/);
-    await page.getByRole('button', { name: 'Machines', exact: true }).click();
-    await expect(panel.getByRole('table')).toBeInViewport();
-    await expect(group).toContainText('73%');
-    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.screenshot({ path: info.outputPath('three-machines.png') });
-    await matrix.getByRole('rowheader', { name: 'codex', exact: true }).getByRole('button').click();
-    await expect(panel.locator('.quota[data-agent=codex]').first()).toBeFocused();
-    await expect(panel.locator('.quota[data-agent=codex]').first()).toBeInViewport();
-    const details = panel.getByRole('region', { name: 'CLI details' });
-    const pi = panel.getByRole('button', { name: /desktop pi,/ });
-    await pi.click();
-    await expect(details.getByText(/Login, model/)).toBeInViewport({ ratio: 1 });
-    if (width === 390) await page.setViewportSize({ width, height: 664 });
-    const agy = panel.getByRole('button', { name: /desktop agy,/ });
-    await agy.focus();
-    await page.keyboard.press('Enter');
-    await expect(agy).toBeFocused();
-    await expect(details.getByText(/No quota reading/)).toBeInViewport({ ratio: 1 });
-    await page.keyboard.press('Space');
-    await expect(details).toHaveCount(0);
-    for (const machine of data.seat!.machines!) {
-      machine.checked_at = checked_at + 1;
-      const agent = machine.agents.find(a => a.name === 'pi')!;
-      agent.profile = 'missing';
-      agent.availability = 'CLI not found';
-    }
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(matrix.getByRole('button', { name: /pi, Missing/ })).toHaveCount(3);
-    await expect(matrix.locator('.sample').filter({ hasText: 'OK' })).toHaveCount(0);
+test('an account keeps its passed reset apart from a fresh reading after the page returns', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const at = Date.now();
+  await page.clock.install({ time: at });
+  await page.clock.pauseAt(at + 1000);
+  let remaining = 30;
+  await connectOverlord(page, route => route.fulfill({ json: { updated_at: at, accounts: ['b', 'c'].map((id, i) => ({
+    provider: 'codex', id, number: i + 1, current: true, updated_at: Date.now(),
+    windows: [{ label: '5h', remaining: i ? remaining + i : remaining === 50 ? 0.4 : remaining, resets_at: Math.floor(at / 1000) + (remaining === 30 ? 20 : 6000) }],
+  })) } }), true);
+  await page.getByRole('button', { name: 'Capacity', exact: true }).click();
+  const rows = page.locator('.quota');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('30%');
+  const hide = (hidden: boolean) => page.evaluate(value => { Object.defineProperty(document, 'hidden', { value, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
+  await hide(true);
+  await page.clock.fastForward(30000);
+  let release!: () => void;
+  const held = new Promise<void>(done => { release = done; });
+  await page.route('**/api/quotas', async route => { await held; await route.fallback(); }, { times: 1 });
+  remaining = 50;
+  await hide(false);
+  await expect(rows.first()).toContainText('no reading');
+  await expect(rows.first()).not.toContainText('30%');
+  release();
+  await expect(rows.first()).toContainText('<1%');
+  await expect(rows.last()).toContainText('51%');
+});
+
+test('running work, load and unreachable machines are told apart', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const at = Date.now();
+  const facts = (load_per_mille: number) => ({ observed_at: at, fresh: true, mobility: 'fixed', power: null, charging: null, intent: 'absent', server: null, load_per_mille }) as const;
+  const agents = [{ name: 'codex', label: 'Codex', profile: 'recognized', availability: 'Fit', pickup: 'off', last: null, test: null }] satisfies NonNullable<NonNullable<Workspace['seat']>['machines']>[number]['agents'];
+  const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: at, accounts: [] } }), true, data => {
+    data.home = { promises: [], goals: [], blocked: [], stalled: { main_missing: false, wip_full: false, wip_open: 0, wip_limit: 5, conditions_attention: 0, conditions_unknown: 0, conditions_board: null }, installed: null, machines: ['machine · Codex idle · available', 'hot · overloaded · Codex idle · available'] };
+    data.seat!.machines = [
+      { host: 'machine', local: true, fresh: true, checked_at: at, facts: facts(430), agents: structuredClone(agents) },
+      { host: 'hot', local: false, fresh: true, checked_at: at, facts: facts(3200), agents: structuredClone(agents) },
+      { host: 'gone', local: false, fresh: false, checked_at: at - 4 * 86_400_000, facts: { ...facts(100), fresh: false }, agents: structuredClone(agents) },
+    ];
   });
-}
+  const pane = (n: number, agent: string, state: string) => ({ pane: `%${n}`, target: `w:${n}.0`, agent, cwd: '/work', state, pending_questions: 0 });
+  await page.route('**/api/sidebar', route => route.fulfill({ json: { hosts: [
+    { name: 'machine', sessions: [pane(1, 'codex', 'working'), pane(2, 'claude', 'working'), pane(3, 'codex', 'needs_you'), { ...pane(5, 'codex', 'working'), pending_questions: 1 }, pane(4, 'shell', 'working')] },
+    { name: 'hot', sessions: [] }, { name: 'gone', sessions: null },
+  ] } }));
+  await page.getByRole('button', { name: 'Capacity', exact: true }).click();
+  const row = (host: string) => page.locator(`[data-machine="${host}"] summary`);
+  await expect(page.locator('.verdict')).toHaveText('Automatic starts are off in Settings');
+  await expect(row('machine')).toContainText('2 working');
+  await expect(row('machine')).toContainText('2 waiting for you');
+  await expect(row('machine').getByRole('img', { name: 'CPU load 43%' })).toBeVisible();
+  await expect(row('machine').locator('.start').getByRole('img', { name: 'Codex' })).toBeVisible();
+  await expect(row('hot')).toContainText('No agents');
+  await expect(row('hot')).toContainText('Overloaded, so nothing starts by itself');
+  await expect(row('gone')).toHaveText(/gone\s*Unavailable · last checked 4d ago/);
+  await expect(row('gone').getByRole('img')).toHaveCount(0);
+
+  for (const m of data.seat!.machines!) m.agents[0]!.availability = 'Skipped';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.locator('.verdict')).toHaveText('Nothing can start automatically: every CLI is skipped in Settings');
+  await expect(page.locator('.start')).toHaveCount(0);
+  await expect(page.locator('.capacity').getByText('skipped in Settings').filter({ visible: true })).toHaveCount(1);
+});
 
 function piCreditState(at = Date.now(), mutate?: (data: any) => void) {
   const data: any = {
@@ -728,114 +653,43 @@ async function connectPiCredits(page: Page, quotas: (route: Route) => Promise<vo
   return data;
 }
 
-for (const [width, height] of [[390, 664], [1280, 844]] as const) {
-  test(`Pi credits show exact per-machine balance, status, expiry and spending at ${width}x${height}`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await page.clock.install();
-    const started = Date.now();
-    await connectPiCredits(page, route => route.fulfill({ json: {
-      updated_at: started,
-      accounts: [{ id: 'codex-one', provider: 'codex', number: 1, updated_at: started, current: true, windows: [{ label: '7d', remaining: 86, resets_at: Math.floor(started / 1000) + 3600 }] }],
-      credits: [
-        { host: 'local', cli: 'pi', checked_at: started, ...piCredit(started) },
-        { host: 'laptop', cli: 'pi', checked_at: started, ...piCredit(started, { balance_micros: 7_000_000, available_balance_micros: 7_000_000, credit_limit_micros: null, model_credits: [], spending_limit: null }) },
-        { host: 'server', cli: 'pi', checked_at: started, observed_at: started - 1000, error: null, fresh: true,
-          snapshot: { ...piCredit(started).snapshot, balance_micros: 0, available_balance_micros: 0, key_status: 'suspended', suspension_reason: 'insufficient_balance', model_credits: [], spending_limit: null } },
-      ],
-    } }), started);
-    await page.getByRole('button', { name: 'Tokens', exact: true }).click();
-    const panel = page.locator('.rail-panel');
-    const table = page.getByRole('table', { name: 'Machines and CLIs' });
-    const row = table.locator('tbody tr').filter({ has: page.getByRole('img', { name: 'Pi', exact: true }) });
-    await expect(row).toContainText('$12.340000 · Active · 1 model credit');
-    await expect(row).toContainText('local');
-    await expect(row).toContainText('1 need check');
-    await expect(row).toContainText('+2 machines');
-    await expect(table.getByRole('button', { name: /^local Pi/ })).toContainText('$12.340000');
-    await expect(table.getByRole('button', { name: /^laptop Pi/ })).toContainText('$7.000000');
-    await expect(table.getByRole('button', { name: /^server Pi/ })).toContainText('Suspended');
-    await expect(table.getByRole('button', { name: /^server Pi/ })).not.toContainText('Ready');
-    await expect(page.locator('.quota').filter({ has: page.getByRole('img', { name: 'Codex 1' }) })).toContainText('86%');
-    expect(await page.locator('.rail-panel').textContent()).not.toContain('$19.340000');
-    expect(await page.locator('.rail-panel').textContent()).not.toContain('$24.680000');
-
-    await table.getByRole('button', { name: /^local Pi/ }).click();
-    const detail = page.getByRole('region', { name: 'CLI details' });
-    await expect(detail).toBeInViewport();
-    await expect(detail).toContainText('OpenGateway credits');
-    await expect(detail).toContainText('Balance $12.340000 USD');
-    await expect(detail).toContainText('Credit line $0.000000 USD');
-    await expect(detail).toContainText('Available $12.340000 USD');
-    await expect(detail).toContainText('Key active');
-    await expect(detail).toContainText(/Applicable model credits: \$5\.000000 USD expires \d{4}-\d{2}-\d{2}T/);
-    await expect(detail).toContainText(/Key spending limit · hard · spend as of \d{4}-\d{2}-\d{2}T/);
-    await expect(detail).toContainText(/Daily: \$0\.250000 spent of \$1\.500000 · \$1\.250000 remaining · resets \d{4}-\d{2}-\d{2}T/);
-    await expect(detail).toContainText(/Monthly: \$10\.200000 spent of \$50\.000000 · \$39\.800000 remaining · resets \d{4}-\d{2}-\d{2}T/);
-    await expect(detail).toContainText(/observed \d{4}-\d{2}-\d{2}T/);
-    await expect(detail).not.toContainText('bills it, so ac cannot read its usage');
-
-    await table.getByRole('button', { name: /^laptop Pi/ }).click();
-    await expect(detail).toContainText('Balance $7.000000 USD');
-    await expect(detail).toContainText('Credit line none');
-    await expect(detail).toContainText('Applicable model credits: none');
-
-    await table.getByRole('button', { name: /^server Pi/ }).click();
-    await expect(detail).toContainText('Key suspended · insufficient_balance');
-    await expect(detail).toContainText('Key spending limit: none');
-    await expect(detail).toContainText('Applicable model credits: none');
-
-    const overflow = await panel.evaluate(el => [...el.querySelectorAll('.credit, .brief, .sample, .quota')].filter(child => child.scrollWidth > child.clientWidth).map(child => child.textContent));
-    expect(overflow).toEqual([]);
-    await page.getByRole('button', { name: 'Machines', exact: true }).click();
-    await expect(panel).toBeVisible();
-    await expect(table.getByRole('button', { name: /^laptop Pi/ })).toContainText('$7.000000');
-  });
+async function openCapacity(page: Page) {
+  await page.getByRole('button', { name: 'Capacity', exact: true }).click();
+  return {
+    pi: page.locator('.quota[data-agent=pi]'),
+    exact: page.locator('.exact'),
+    start: (host: string) => page.locator(`[data-machine="${host}"] .start`),
+  };
 }
 
-test('Pi shows available credit from a fit machine and keeps skipped evidence separate', async ({ page }) => {
+test('Pi shows one rounded credit, with exact readings per machine on demand and no sum', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
   const at = Date.now();
-  const reading = (host: string, age: number, balance: number, available: number) => ({
-    host, cli: 'pi', checked_at: at, ...piCredit(at - age, {
-      balance_micros: balance, available_balance_micros: available, model_credits: [], spending_limit: null,
-    }),
+  const reading = (host: string, age: number, balance: number, available: number, overrides = {}) => ({
+    host, cli: 'pi', checked_at: at, ...piCredit(at - age, { balance_micros: balance, available_balance_micros: available, model_credits: [], spending_limit: null, ...overrides }),
   });
-  const data = await connectPiCredits(page, route => route.fulfill({ json: {
+  await connectPiCredits(page, route => route.fulfill({ json: {
     updated_at: at, accounts: [], credits: [
-      reading('local', 2000, 2_000_000, 0), reading('laptop', 1000, 19_000_000, 3_000_000), reading('server', 0, 99_000_000, 99_000_000),
+      reading('local', 2000, 2_000_000, 0, { key_status: 'suspended', suspension_reason: 'insufficient_balance' }),
+      { host: 'laptop', cli: 'pi', checked_at: at, ...piCredit(at - 1000) }, reading('server', 0, 99_000_000, 99_000_000),
     ],
   } }), at, d => { d.seat.machines[2].agents[0].availability = 'Skipped'; });
-  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
-  const panel = page.locator('.rail-panel');
-  const row = panel.locator('tbody tr').filter({ has: page.locator('[data-credit-cell="local:pi"]') });
-  const summary = row.locator('.brief');
-  const cell = (host: string) => row.locator(`[data-credit-cell="${host}:pi"]`);
-  await expect(cell('server')).toContainText('Skipped');
-  await expect(cell('server')).toContainText('$99.000000');
-  await expect(summary).toContainText('laptop');
-  await expect(summary).toContainText('Available $3.000000');
-  await expect(summary).not.toContainText('$99.000000');
-  await expect(cell('local')).toContainText('No credit');
-  await expect(cell('local')).toContainText('$0.000000');
-  await expect(cell('local')).not.toContainText('$2.000000');
-  await expect(cell('laptop')).toContainText('Available $3.000000');
-  await summary.click();
-  const detail = page.getByRole('region', { name: 'CLI details' });
-  await expect(detail).toContainText('laptop · Pi');
-  await expect(detail).toContainText('Balance $19.000000 USD');
-  await expect(detail).toContainText('Available $3.000000 USD');
-  expect(await detail.evaluate(el => el.clientHeight <= el.closest('.rail-panel')!.clientHeight)).toBe(true);
-  expect(await panel.evaluate(el => [...el.querySelectorAll('.grid, .credit, .brief, .sample')].every(child => child.scrollWidth <= child.clientWidth))).toBe(true);
-  await cell('server').click();
-  await expect(detail).toContainText('Balance $99.000000 USD');
-  for (const m of data.seat!.machines!) m.agents[0]!.availability = 'Skipped';
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(row).toContainText('No eligible reading');
-  await expect(row).not.toContainText('Active');
+  const { pi, exact, start } = await openCapacity(page);
+  await expect(pi).toContainText('$12 credit · laptop');
+  await expect(pi.locator('.warn')).toHaveText('1 to check');
+  await expect(start('local')).toContainText('suspended');
+  await expect(start('server')).toContainText('skipped in Settings');
+  await exact.locator('summary').click();
+  await expect(exact).toContainText('Balance $2.000000 · Credit line $0.000000 · Available $0.000000 · Key suspended, insufficient_balance');
+  await expect(exact).toContainText('Balance $12.340000');
+  await expect(exact).toContainText('Model credit $5.000000 expires');
+  await expect(exact).toContainText('Daily hard limit: $0.250000 spent of $1.500000 · $1.250000 remaining');
+  await expect(exact).toContainText('Balance $99.000000');
+  await expect(page.locator('#RailPanel')).not.toContainText('$113');
+  expect(await page.locator('#RailPanel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test('an exhausted hard spending window shows Limit exhausted beside a positive balance, unlike a soft or reset one', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 664 });
+test('an exhausted hard spending window blocks Pi, unlike a soft or reset one', async ({ page }) => {
   const at = Date.now();
   const spent = (resets: number) => ({ limit_micros: 1_500_000, spent_micros: 1_500_000, remaining_micros: 0, resets_at: resets });
   const reading = (host: string, enforcement: string, resets: number) => ({
@@ -846,194 +700,183 @@ test('an exhausted hard spending window shows Limit exhausted beside a positive 
   await connectPiCredits(page, route => route.fulfill({ json: {
     updated_at: at, accounts: [], credits: [reading('local', 'hard', at + 3_600_000), reading('laptop', 'soft', at + 3_600_000), reading('server', 'hard', at - 60_000)],
   } }), at);
-  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
-  const panel = page.locator('.rail-panel');
-  const row = panel.locator('tbody tr').filter({ has: page.locator('[data-credit-cell="local:pi"]') });
-  const summary = row.locator('.brief');
-  const cell = (host: string) => row.locator(`[data-credit-cell="${host}:pi"]`);
-  await expect(summary).toContainText('$12.340000 · Limit exhausted');
-  await expect(summary).toHaveClass(/expired/);
-  await expect(summary).not.toContainText('Active');
-  await expect(cell('local')).toContainText('Limit exhausted');
-  await expect(cell('local')).toContainText('$12.340000');
-  await expect(cell('local')).toHaveClass(/warn/);
-  await expect(cell('local')).not.toContainText('Ready');
-  await cell('local').click();
-  const detail = page.getByRole('region', { name: 'CLI details' });
-  await expect(detail).toContainText('OpenGateway credits · Limit exhausted');
-  await expect(detail).toContainText('Balance $12.340000 USD');
-  await expect(detail).toContainText('$0.000000 remaining');
-  expect(await panel.evaluate(el => [...el.querySelectorAll('.grid, .credit, .brief, .sample')].every(child => child.scrollWidth <= child.clientWidth))).toBe(true);
+  const { pi, start } = await openCapacity(page);
+  await expect(pi).toContainText('$12 limit exhausted');
+  await expect(start('local')).toContainText('limit exhausted');
   for (const host of ['laptop', 'server']) {
-    await expect(cell(host)).toContainText('Ready');
-    await expect(cell(host)).not.toContainText('Limit exhausted');
-    await cell(host).click();
-    await expect(detail).toContainText('OpenGateway credits · Active');
+    await expect(start(host).getByRole('img', { name: 'Pi', exact: true })).toBeVisible();
+    await expect(start(host)).not.toContainText('limit exhausted');
   }
-  await expect(summary).toContainText('+2 machines');
-  await expect(summary).not.toContainText('need check');
 });
 
-test('a newer Pi survey failure warns without displacing a fresh eligible snapshot', async ({ page }) => {
+test('Pi credit follows its survey, a failed check and a failed refresh, and recovers', async ({ page }) => {
   await page.clock.install();
   const at = Date.now();
-  let recovered = false;
-  await connectPiCredits(page, route => route.fulfill({ json: {
-    updated_at: at, accounts: [], credits: [
-      { host: 'local', cli: 'pi', checked_at: at, ...piCredit(at - 1000, {
-        balance_micros: 1_000_000, credit_limit_micros: 2_000_000, available_balance_micros: 3_000_000, model_credits: [],
-      }) },
-      { host: 'laptop', cli: 'pi', checked_at: at, ...(recovered
-        ? piCredit(at, { balance_micros: 0, available_balance_micros: 0, model_credits: [], key_status: 'suspended', suspension_reason: 'insufficient_balance' })
-        : { observed_at: at, fresh: true, error: 'unavailable', snapshot: null }) },
-    ],
+  let answer: 'error' | 'credit' | 'down' = 'error', checked = at;
+  const data = await connectPiCredits(page, route => answer === 'down' ? route.fulfill({ status: 503 }) : route.fulfill({ json: {
+    updated_at: at, accounts: [], credits: [{ host: 'local', cli: 'pi', checked_at: checked,
+      ...(answer === 'error' ? { observed_at: at, fresh: true, error: 'invalid', snapshot: null }
+        : piCredit(at, { balance_micros: 0, available_balance_micros: 0, model_credits: [{ remaining_micros: 5_000_000, expires_at: at + 60_000 }], spending_limit: null })) }],
   } }), at);
-  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
-  const cell = page.locator('[data-credit-cell="laptop:pi"]');
-  const summary = page.locator('tbody tr').filter({ has: cell }).locator('.brief');
-  await expect(cell).toContainText('Service unavailable');
-  await expect(summary).toContainText('Available $3.000000');
-  await expect(summary).toContainText('1 need check');
-  await cell.click();
-  await expect(page.getByRole('region', { name: 'CLI details' })).toContainText('Service unavailable');
-  recovered = true;
+  const { pi, exact, start } = await openCapacity(page);
+  await expect(pi).toContainText('no reading');
+  await expect(start('local')).toContainText('invalid response');
+  answer = 'credit';
   await page.clock.fastForward(16_000);
-  await expect(summary).toContainText('$0.000000 · Suspended');
-  await expect(summary).toContainText('laptop');
-  await expect(summary).not.toContainText('need check');
+  await expect(pi).toHaveText(/\$0\.00\s+credit/);
+  await expect(start('local')).not.toContainText('invalid response');
+  answer = 'down';
+  await page.clock.fastForward(16_000);
+  await expect(pi).toContainText('old');
+  answer = 'credit';
+  await page.clock.fastForward(40_000);
+  await expect(pi).not.toContainText('old');
+  await expect(pi).toContainText('no credit');
+  await expect(start('local')).toContainText('no credit');
+  await exact.locator('summary').click();
+  await expect(exact).toContainText('(expired)');
+  data.seat!.machines![0]!.checked_at = at + 1;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(start('local')).toContainText('credit unknown');
+  await expect(pi).toContainText('old');
+  checked++;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(start('local')).toContainText('no credit');
 });
 
-test('a Pi credit failure clears to a fresh balance and expired model credit is not usable', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('running, failed and unknown agents are never idle, and an expired survey keeps the work in sight', async ({ page }) => {
+  const at = Date.now();
+  const machine = (host: string, fresh: boolean) => ({ host, local: false, fresh, checked_at: fresh ? at : at - 86_400_000, agents: [] });
+  await connectOverlord(page, route => route.fulfill({ json: { updated_at: at, accounts: [] } }), true, data => {
+    data.seat!.machines = [machine('mixed', true), machine('expired', false), machine('silent', true)];
+  });
+  const pane = (n: number, state: string) => ({ pane: `%${n}`, target: `w:${n}.0`, agent: 'codex', cwd: '/work', state, pending_questions: 0 });
+  let down = false;
+  await page.route('**/api/sidebar', route => down ? route.fulfill({ status: 503 }) : route.fulfill({ json: { hosts: [
+    { name: 'mixed', sessions: [pane(1, 'running'), pane(2, 'error'), pane(3, 'idle')] },
+    { name: 'expired', sessions: [pane(1, 'working')] }, { name: 'silent', sessions: null },
+  ] } }));
+  await page.getByRole('button', { name: 'Capacity', exact: true }).click();
+  const row = (host: string) => page.locator(`[data-machine="${host}"] summary`);
+  await expect(row('mixed')).toContainText('1 running');
+  await expect(row('mixed').locator('.warn')).toHaveText('1 failed');
+  await expect(row('mixed')).not.toContainText('Idle');
+  await expect(row('expired')).toContainText('No current check');
+  await expect(row('expired')).toContainText('1 working');
+  await expect(row('silent')).toContainText('Sessions unavailable');
+  down = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(row('mixed')).toContainText('Sessions unavailable');
+  await expect(page.locator('.capacity')).not.toContainText('Offline');
+});
+
+test('a blocked Pi credit never becomes startable when its reading fails or expires', async ({ page }) => {
   await page.clock.install();
-  const started = Date.now();
-  let phase = 0;
-  await connectPiCredits(page, route => {
-    const at = started + 20_000;
-    const credits = phase === 0
-      ? [{ host: 'local', cli: 'pi', checked_at: started, fresh: true, observed_at: started, error: 'invalid', snapshot: null }]
-      : [{ host: 'local', cli: 'pi', checked_at: started, fresh: true, observed_at: at, error: null, snapshot: {
-          ...piCredit(at).snapshot, balance_micros: 0, available_balance_micros: 0, credit_limit_micros: 0,
-          model_credits: [{ remaining_micros: 5_000_000, expires_at: started + 25_000 }], spending_limit: null,
-        } }];
-    return route.fulfill({ json: { updated_at: started, accounts: [], credits } });
-  }, started);
-  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
-  const table = page.getByRole('table', { name: 'Machines and CLIs' });
-  const cell = table.getByRole('button', { name: /^local Pi/ });
-  await expect(cell).toContainText('Credits failed');
-  await expect(cell).toContainText('Invalid response');
-  phase = 1;
+  const at = Date.now();
+  let down = false;
+  await connectPiCredits(page, route => down ? route.fulfill({ status: 503 }) : route.fulfill({ json: { updated_at: at, accounts: [], credits: [
+    { host: 'local', cli: 'pi', checked_at: at, ...piCredit(at, { key_status: 'suspended' }) },
+    { host: 'laptop', cli: 'pi', checked_at: at, ...piCredit(at) },
+  ] } }), at);
+  const { exact, start } = await openCapacity(page);
+  const pi = (host: string) => start(host).getByTitle('Pi can start');
+  await exact.locator('summary').click();
+  await expect(start('local')).toContainText('suspended');
+  await expect(pi('laptop')).toBeVisible();
+  await expect(exact).toContainText('laptop · Active');
+  down = true;
   await page.clock.fastForward(16_000);
-  await expect(cell).toContainText('$0.000000');
-  await expect(cell).not.toContainText('Credits failed');
-  await cell.click();
-  const detail = page.getByRole('region', { name: 'CLI details' });
-  await expect(detail).toContainText('Balance $0.000000 USD');
-  await expect(detail).toContainText('Applicable model credits: $5.000000 USD expires');
-  await expect(detail).not.toContainText('(expired)');
-  await expect(detail).toContainText('OpenGateway credits · Active');
-  await expect(detail).toContainText('Key active');
-  await page.clock.fastForward(20_000);
-  await expect(detail).toContainText('(expired)');
-  await expect(cell).toContainText('No credit');
-  await expect(cell).not.toContainText('Active');
-  await expect(detail).toContainText('OpenGateway credits · No credit');
-  await expect(detail).not.toContainText('OpenGateway credits · Active');
-  await expect(detail).toContainText('Key active');
+  for (const host of ['local', 'laptop']) {
+    await expect(start(host)).toContainText('credit unknown');
+    await expect(pi(host)).toHaveCount(0);
+  }
+  await expect(exact).toContainText('laptop · Stale');
+  await expect(exact).not.toContainText('Active');
+  down = false;
+  await page.clock.fastForward(16_000);
+  await expect(pi('laptop')).toBeVisible();
   await page.clock.fastForward(1_210_000);
-  await expect(cell).toContainText('Credits stale');
-  await expect(cell).toContainText('Stale');
+  await expect(start('local')).toContainText('credit unknown');
+  await expect(pi('local')).toHaveCount(0);
 });
 
-test('an old peer survey without credits shows No reading and preserves allowlist status', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const started = Date.now();
-  await connectPiCredits(page, route => route.fulfill({ json: { updated_at: started, accounts: [] } }), started);
-  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
-  const table = page.getByRole('table', { name: 'Machines and CLIs' });
-  const row = table.locator('tbody tr').filter({ has: page.getByRole('img', { name: 'Pi', exact: true }) });
-  await expect(row).toContainText('OpenGateway · No reading');
-  await expect(table.getByRole('button', { name: /^local Pi/ })).toContainText('Unconfirmed');
+for (const width of [390, 1280]) test(`the Pi balance comes from an eligible machine and explains its spend at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await page.clock.install();
+  const at = Date.now();
+  const none = { model_credits: [], spending_limit: null };
+  const data = await connectPiCredits(page, route => route.fulfill({ json: { updated_at: at, accounts: [], credits: [
+    { host: 'local', cli: 'pi', checked_at: at, ...piCredit(at - 1000, { ...none, balance_micros: 19_000_000, available_balance_micros: 3_000_000 }) },
+    { host: 'laptop', cli: 'pi', checked_at: at, ...piCredit(at - 2000, { balance_micros: 0, available_balance_micros: 0, model_credits: [{ remaining_micros: 5_000_000, expires_at: at + 25_000 }],
+      spending_limit: { enforcement: 'soft', daily: { limit_micros: 1_500_000, spent_micros: 2_000_000, remaining_micros: 0, resets_at: at + 86_400_000 }, weekly: null, monthly: null, as_of: at } }) },
+    { host: 'server', cli: 'pi', checked_at: at, ...piCredit(at, { ...none, balance_micros: 99_000_000, available_balance_micros: 99_000_000 }) },
+  ] } }), at, d => { d.seat.machines[2].agents[0].availability = 'Skipped'; });
+  const { pi, exact } = await openCapacity(page);
+  await expect(pi).toContainText('$3.00 available · local');
+  await expect(pi).not.toContainText('$99');
+  await exact.locator('summary').click();
+  await expect(exact).toContainText('$2.000000 spent of $1.500000 · $0.000000 remaining');
+  await expect(exact).toContainText('No spending limit');
+  await expect(exact).toContainText('No model credits');
+  data.seat!.machines![0]!.agents[0]!.availability = 'Skipped';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(pi).toContainText('$0.00 credit · laptop');
+  await expect(pi.locator('b')).not.toHaveClass(/empty/);
+  await page.clock.fastForward(31_000);
+  await expect(pi).toContainText('no credit');
+  await expect(pi.locator('b')).toHaveClass(/empty/);
+  data.seat!.machines![1]!.agents[0]!.availability = 'Skipped';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(pi).toContainText('No eligible reading');
+  await expect(pi).not.toContainText('$');
 });
 
-test('a fresh suspended credit does not hide Profile not allowed', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const started = Date.now();
-  await connectPiCredits(page, route => route.fulfill({ json: {
-    updated_at: started, accounts: [],
-    credits: [{ host: 'local', cli: 'pi', checked_at: started, observed_at: started, fresh: true, error: null,
-      snapshot: { ...piCredit(started).snapshot, balance_micros: 0, available_balance_micros: 0, key_status: 'suspended', suspension_reason: 'insufficient_balance', model_credits: [], spending_limit: null } }],
-  } }), started, data => {
+test('an opened machine shows the quota evidence of its own survey', async ({ page }) => {
+  const at = Date.now();
+  let checked = at;
+  const survey = (host: string, positive: boolean) => ({ host, checked_at: checked, cli: 'codex', fresh: true, quota: { updated_at: at, reset_at: null, positive } });
+  let down = false;
+  const data = await connectPiCredits(page, route => down ? route.fulfill({ status: 503 }) : route.fulfill({ json: { updated_at: at, accounts: [], surveys: [survey('local', true), survey('laptop', false)] } }), at);
+  await openCapacity(page);
+  const cell = (host: string) => page.locator(`[data-machine="${host}"] [data-cli=codex]`);
+  const refresh = () => page.evaluate(() => { window.dispatchEvent(new Event('online')); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.locator('[data-machine=local] > summary').click();
+  await expect(cell('local')).toContainText('Quota here: OK, read');
+  await expect(cell('laptop')).toContainText('Quota here: Limit, read');
+  await expect(cell('server')).toContainText('Quota here: unconfirmed');
+  data.seat!.machines![0]!.checked_at = at + 1;
+  await refresh();
+  await expect(cell('local')).toContainText('Quota here: unconfirmed');
+  checked = at + 1;
+  await refresh();
+  await expect(cell('local')).toContainText('Quota here: OK, read');
+  down = true;
+  await refresh();
+  await expect(cell('local')).toContainText('Quota here: Stale, read');
+});
+
+test('Capacity fits its columns at every width', async ({ page }) => {
+  await page.clock.setFixedTime(ATLAS_NOW);
+  await connectOverlord(page, route => route.fulfill({ json: ATLAS_LIMITS }), true, data => { data.seat = structuredClone(ATLAS_MACHINES.seat); });
+  await page.route('**/api/sidebar', route => route.fulfill({ json: { hosts: ATLAS_HOSTS } }));
+  await page.getByRole('button', { name: 'Capacity', exact: true }).click();
+  await expect(page.locator('.capacity')).toContainText('5 working');
+  for (const width of [390, 768, 900, 1024, 1180, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator('.capacity')).toBeInViewport();
+    expect(await page.locator('#RailPanel').evaluate(panel => [panel, ...panel.querySelectorAll('section, summary, summary > *, .quota, .quota > *, .window')]
+      .filter(el => el.getClientRects().length && ((getComputedStyle(el).display !== 'inline' && el.scrollWidth > el.clientWidth) || el.getBoundingClientRect().right > innerWidth))
+      .map(el => el.className + ' ' + el.textContent)), `overflow at ${width}px`).toEqual([]);
+  }
+});
+
+test('a suspended credit does not hide that the profile is not allowed', async ({ page }) => {
+  const at = Date.now();
+  await connectPiCredits(page, route => route.fulfill({ json: { updated_at: at, accounts: [], credits: [{ host: 'local', cli: 'pi', checked_at: at, ...piCredit(at, { key_status: 'suspended' }) }] } }), at, data => {
     data.seat.machines[0].agents[0].availability = 'Profile not allowed';
     data.seat.machines[0].agents[0].route = { profile: 'pi', provider: 'opengateway', readable: false, listed: false };
   });
-  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
-  const table = page.getByRole('table', { name: 'Machines and CLIs' });
-  const cell = table.getByRole('button', { name: /^local Pi/ });
-  await expect(cell).toContainText('Not allowed');
-  await expect(cell).toContainText('Suspended');
-  await expect(cell).toHaveAttribute('aria-label', 'local Pi, Not allowed, Auto off');
-  await cell.click();
-  const detail = page.getByRole('region', { name: 'CLI details' });
-  await expect(detail).toContainText('local · Pi · Not allowed');
-  await expect(detail).toContainText('OpenGateway credits');
-});
-
-test('Pi summaries, cells and titles respect the same survey and feed failure', async ({ page }) => {
-  const at = Date.now();
-  let fail = false;
-  let checked = at;
-  const data = await connectPiCredits(page, route => fail ? route.fulfill({ status: 503 }) : route.fulfill({ json: {
-    updated_at: checked, accounts: [],
-    credits: [{ host: 'local', cli: 'pi', checked_at: checked, ...piCredit(checked) }],
-  } }), at);
-  await page.getByRole('button', { name: 'Tokens', exact: true }).click();
-  const cell = page.locator('[data-credit-cell="local:pi"]');
-  const row = page.getByRole('row').filter({ has: cell });
-  const detail = page.getByRole('region', { name: 'CLI details' });
-  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(row).toContainText('$12.340000 · Active');
-  data.seat!.machines![0]!.checked_at = at + 1;
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(cell).toContainText('Credits stale');
-  await expect(cell).toContainText('Unconfirmed');
-  await expect(cell).not.toContainText('Ready');
-  await expect(cell).not.toContainText('Active');
-  await expect(cell).toHaveAttribute('title', /stale/i);
-  await expect(cell).not.toHaveAttribute('title', /Active/);
-  await expect(row).not.toContainText('Active');
-  await expect(row).toContainText('No reading');
-  checked++;
-  await refresh();
-  await expect(cell).toContainText('$12.340000');
-  await expect(row).toContainText('$12.340000 · Active');
-  await expect(cell.locator('.sample')).toHaveAttribute('title', /Active/);
-  await cell.click();
-  await expect(detail).toContainText('OpenGateway credits · Active');
-  data.seat!.machines![0]!.agents![0]!.last = { task: 't', report: 'r', reported_at: new Date(at).toISOString(), seat_start: false };
-  data.seat!.machines![0]!.fresh = false;
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(cell).toContainText('Credits stale');
-  await expect(cell.locator('.sample')).toHaveAttribute('title', /^Stale/);
-  await expect(row).not.toContainText('Active');
-  await expect(row).toContainText('Stale');
-  await expect(detail).toContainText('OpenGateway credits · Stale');
-  data.seat!.machines![0]!.fresh = true;
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(row).toContainText('$12.340000 · Active');
-  fail = true;
-  await refresh();
-  await expect(cell).toContainText('Credits stale');
-  await expect(cell.locator('.sample')).toHaveAttribute('title', /^Stale/);
-  await expect(row).not.toContainText('Active');
-  await expect(row).toContainText('Stale');
-  await expect(detail).toContainText('OpenGateway credits · Stale');
-  fail = false;
-  await refresh();
-  await expect(cell).toContainText('$12.340000');
-  await expect(cell.locator('.sample')).toHaveAttribute('title', /Active/);
-  await expect(cell.locator('.sample')).not.toHaveAttribute('title', /Stale/);
-  await expect(row).toContainText('$12.340000 · Active');
-  await expect(detail).toContainText('OpenGateway credits · Active');
+  const { start } = await openCapacity(page);
+  await expect(start('local')).toContainText('not on the allowlist');
+  await expect(start('local')).not.toContainText('suspended');
 });

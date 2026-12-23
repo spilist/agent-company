@@ -434,13 +434,13 @@
   "machines-stale": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "Machines.svelte: stale or failed machine reading",
+    "where": "Reach.svelte: stale or failed machine reading",
     "disappears": "Cause: a later machine reading succeeds and facts are fresh"
   },
   "machines-pane-problem": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "Machines.svelte: pane missing or problem details",
+    "where": "Reach.svelte: pane missing or problem details",
     "disappears": "Cause: the next reading shows the pane registered"
   },
   "usage-unavailable": {
@@ -506,26 +506,20 @@
   "sidebar-quota-error": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "RailPanel.svelte: tokens stale/refresh failed and usage unavailable",
+    "where": "RailPanel.svelte: account refresh failed or denied",
     "disappears": "Cause: the next quota poll succeeds and tokens are fresh"
   },
   "account-reading": {
     "role": "none",
     "lifetime": { "kind": "cause" },
-    "where": "Limits.svelte account measurement and collection failure inside the panel live region",
-    "disappears": "Cause: a fresh reading replaces the failure or the account leaves the feed"
+    "where": "Capacity.svelte: what is left of an account, its age and why it cannot be read",
+    "disappears": "Cause: a fresh reading replaces it or the account leaves the feed"
   },
   "pi-credit-issue": {
     "role": "status",
     "lifetime": { "kind": "cause" },
-    "where": "RailPanel.svelte: Pi OpenGateway credit failure in selected CLI details",
-    "disappears": "Cause: a later successful survey replaces the reading or the selection closes"
-  },
-  "sidebar-tokens": {
-    "role": "status",
-    "lifetime": { "kind": "cause" },
-    "where": "RailPanel.svelte: Tokens panel live region",
-    "disappears": "Cause: the shared machine and token panel closes"
+    "where": "Capacity.svelte: Pi OpenGateway credit failure in the opened account",
+    "disappears": "Cause: a later successful survey replaces the reading or the account closes"
   },
   "workspace-condition-checks": {
     "role": "status",

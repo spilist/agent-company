@@ -31,6 +31,11 @@ The workspace enables the optional `showOtherLimits` on `QuotaBar` to keep a lim
 Overlord leaves this quota option off by default.
 The workspace layout and Overlord stylesheet import the same [theme](web/src/theme.css) for the list and quota icons.
 
+The Markdown reader takes a `typed` flag for conversation messages; without it file previews read as upstream.
+It keeps line ends, leading spaces, underscores, dollar signs, dates and globs as written, and hands back the source of a link nobody can open.
+The workspace builds elements from that tree in `web/src/messageText.ts`.
+Keep the flag's cases with the message test in `web/tests/decision-rich.spec.ts` when the parser is updated.
+
 ## Daily exchange
 
 Reviewed upstream `2fa0178e503b54798b8bbcfcbde553bf7317e287` on 2026-12-21 for native state, quota retries, terminal control and HTTP delivery.

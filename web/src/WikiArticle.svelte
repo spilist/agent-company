@@ -2,6 +2,8 @@
   import { untrack } from 'svelte';
   import { documentAddress, readDecision, readThread, type readerLinks } from './readerLinks.ts';
   import { repositoryRequest } from './repositoryRequest.ts';
+  import Message from './Message.svelte';
+  import { oneLine } from './messageText.ts';
   import CopyMarkdown from './CopyMarkdown.svelte';
   import ReaderRecord from './ReaderRecord.svelte';
   import WikiContents from './WikiContents.svelte';
@@ -195,8 +197,8 @@
             {#each page.decisions as decision (decision.question)}
               {@const source = conversation(data, root, decision.thread, decision.question)}
               <div class="answer">
-                <strong>{#if source}<a data-reader={full ? true : undefined} data-sveltekit-reload href={full ? readDecision(root, decision.question) : source.href}>{decision.question_body}</a>{:else}{decision.question_body}{/if}</strong>
-                <p>{decision.answer_body}</p>
+                <strong>{#if source}<a data-reader={full ? true : undefined} data-sveltekit-reload href={full ? readDecision(root, decision.question) : source.href}>{oneLine(decision.question_body)}</a>{:else}{oneLine(decision.question_body)}{/if}</strong>
+                <Message text={decision.answer_body} {data} {root} />
               </div>
             {/each}
           </section>

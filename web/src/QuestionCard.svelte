@@ -6,6 +6,7 @@
   import { answerKey, lostImage, unsent, uploads } from './drafts.svelte.ts';
   import { SteadyChoices } from './steady.svelte.ts';
   import TargetLinks from './TargetLinks.svelte';
+  import Message from './Message.svelte';
   import Notice from './Notice.svelte';
   import { actorName, hasGrounds, type Listing, type Question, type Target } from './workspace.ts';
   let { root, reading, data, question, disabled, visit, loadImage, loadEvidence, choose, answer: elsewhere }: { reading?: { id: string }; root: string; data: Listing; answer?: () => void; choose?: (option: string) => Promise<boolean>; question: Question; disabled: boolean; visit: (target: Target) => void; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
@@ -73,11 +74,11 @@
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
     {#if question.recognition}
       <p class="prose">{actorName(data, question.recognition.actor)} recorded the commander's comment as <strong>{question.recognition.choice}</strong>.</p>
-      {#if question.recognition.rationale}<p class="prose reason">{question.recognition.rationale}</p>{/if}
+      {#if question.recognition.rationale}<div class="prose reason"><Message text={question.recognition.rationale} {data} {root} /></div>{/if}
     {/if}
   {:else if question.state === 'withdrawn' && question.withdrawal}
     <Notice id="question-withdrawn" class="muted">Withdrawn by {actorName(data, question.withdrawal.actor)}</Notice>
-    <p class="prose reason">{question.withdrawal.reason}</p>
+    <div class="prose reason"><Message text={question.withdrawal.reason} {data} {root} /></div>
   {:else if question.state === 'superseded'}
     <p class="muted">{replacement ? actorName(data, replacement.actor) : 'The asker'} replaced this decision{replacement?.thread === question.thread ? ' with a later question in this conversation' : ' in a later conversation'}.</p>
   {:else if question.state === 'stale'}<Notice id="question-stale" class="question-stale-line">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</Notice>
