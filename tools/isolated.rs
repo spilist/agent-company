@@ -25,13 +25,13 @@ mod tests;
 const CLIENTS: [&str; 3] = ["ac", "overlord", "tmux"];
 const PRIVATE: &str = "/tmp/home";
 
-fn require(path: &str) -> io::Result<()> {
+fn require(path: &str, hint: &str) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     if !Path::new(path)
         .metadata()
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     {
-        return Err(io::Error::other(format!("test isolation requires {path}")));
+        return Err(io::Error::other(format!("tests need {path}: {hint}")));
     }
     Ok(())
 }
@@ -105,8 +105,9 @@ fn browser(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
 
 fn sandbox(targets: &Targets) -> io::Result<Command> {
     let root = &targets.root;
-    require("/usr/bin/bwrap")?;
-    require("/usr/bin/strace")?;
+    require("/usr/bin/bwrap", "install Bubblewrap")?;
+    let strace = format!("{}/.tools/bin/strace", root.display());
+    require(&strace, "run cargo xtask archives in the main checkout")?;
     let cwd = env::current_dir()?;
     let mut cmd = Command::new("/usr/bin/bwrap");
     if let Some(fd) = env::var("AC_VERIFY_LEASE_FD")
@@ -168,6 +169,8 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
         }
         readonly(&mut cmd, path, targets)?;
     }
+    targets.check_mount(strace.as_ref())?;
+    cmd.arg("--ro-bind").arg(&strace).arg("/guard/strace");
     for client in CLIENTS {
         cmd.args(["--ro-bind", "/usr/bin/false"])
             .arg(format!("/guard/{client}"));
@@ -179,16 +182,12 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
         "--remount-ro",
         "/",
         "--",
-        "/usr/bin/strace",
-        "-f",
-        "-q",
+        "/guard/strace",
+        "-fq",
         "--seccomp-bpf",
-        "-s",
-        "4096",
-        "-e",
-        "trace=%file,connect",
-        "-o",
-        "/proc/self/fd/1",
+        "-s4096",
+        "-etrace=%file,connect",
+        "-o/proc/self/fd/1",
         "--",
     ])
     .arg(root.join("target/test-output"));
