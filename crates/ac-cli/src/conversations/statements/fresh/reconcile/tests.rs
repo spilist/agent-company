@@ -70,7 +70,7 @@ fn a_receipt_counts_only_for_the_one_message_it_can_have_become() {
     let meta = |second| shape("meta", "m-1", second, "note");
     let [start, given, note] = [(1, "zero"), (10, "first"), (27, "note")];
     let [compacted, unowned] = [(5, "compacted"), (5, "unowned")];
-    let cases: [(&[Value], Receipts, &[i64]); 25] = [
+    let cases: [(&[Value], Receipts, &[i64]); 26] = [
         (&same, &[(5, "same"), (6, "same")], &[]),
         (&twice, &[one, two], &[]),
         (&twice, &[two, one], &[1, 2]),
@@ -87,6 +87,7 @@ fn a_receipt_counts_only_for_the_one_message_it_can_have_become() {
         (&lone, &[(3, "again")], &[1]),
         (&lone, &[(-120, "again")], &[1]),
         (&lone, &[(i64::MAX, "again")], &[1]),
+        (&late(1), &[(24, "first"), (30, "again")], &[]),
         (&late(26), &[(1, "first"), (30, "again")], &[]),
         (&late(27), &[(1, "first"), (30, "again")], &[1]),
         (&[meta(2), first(10)], &[given, note], &[2]),
@@ -185,12 +186,15 @@ fn only_a_positive_mark_near_in_time_accounts_for_an_unarchived_receipt() {
     conflict["promptSource"] = json!("system");
     let mut sidechain = task(10);
     sidechain["isSidechain"] = json!(true);
+    let mut unsourced = task(10);
+    unsourced.as_object_mut().unwrap().remove("promptSource");
+    let draft = shape("enqueue", "", 9, "draft");
     let enqueue = |second| shape("enqueue", "", second, "note");
     let popped = |content| shape("popAll", "", 12, content);
     let dequeue = || shape("dequeue", "", 12, "");
     let plain = |second| shape("command", "u-1", second, "note");
     let (note, sent) = ("automated:meta", "automated:task-notification");
-    let cases: [(Vec<Value>, &[i64], &[&str]); 21] = [
+    let cases: [(Vec<Value>, &[i64], &[&str]); 23] = [
         (vec![enqueue(10), dequeue(), task(10)], &[10], &[sent]),
         (vec![enqueue(20), removed, absorbed()], &[203], &[sent]),
         (vec![enqueue(20), absorbed()], &[203], &[""]),
@@ -199,6 +203,12 @@ fn only_a_positive_mark_near_in_time_accounts_for_an_unarchived_receipt() {
         (vec![enqueue(10), dequeue(), popped("note")], &[10], &[""]),
         (vec![enqueue(10), popped("note\nmore")], &[10], &[""]),
         (vec![enqueue(10), popped("note"), plain(14)], &[10], &[""]),
+        (
+            vec![draft, enqueue(10), popped("draft\nnote")],
+            &[10],
+            &[""],
+        ),
+        (vec![unsourced], &[10], &[sent]),
         (vec![plain(10)], &[10], &[""]),
         (vec![conflict], &[10], &[""]),
         (vec![sidechain], &[10], &[""]),

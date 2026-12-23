@@ -97,7 +97,7 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
         json!({"type": "queue-operation", "operation": operation, "content": "draft",
             "timestamp": "2026-12-08T00:00:06.000Z", "sessionId": SESSION})
     };
-    let long = "Second in the same turn. ".repeat(30) + "End.";
+    let long = "둘째 말, in the same turn. ".repeat(60) + "End.";
     let fixture = Fixture::new(&[typed("a-1", 5, "First.")]);
     fixture.receive("claude", Some(&fixture.log), 5, "First.");
     let (first, stderr) = fixture.status();

@@ -13,6 +13,7 @@ const ENV: &[u8] = b"# fixture\r\nexport SAMPLE='fictional-value\nHIDDEN=x'\r\nE
 fn start(home: &Path, args: &[&str], input: &[u8], stdout: Stdio) -> Child {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("HOME", home)
+        .current_dir(home)
         .arg("vault")
         .args(args)
         .stdin(Stdio::piped())
@@ -228,15 +229,9 @@ fn set_succeeds_for_two_updates_of_the_same_scope() {
         let settings = &receipt(&finish(child, 0))["settings"];
         assert_eq!(*settings, json!({"ID":true,"KEEP":true}));
     }
-    let args = ["deliver", "fixture", "live", "--", "tee"];
-    let path = home.join("final");
-    vault(
-        home,
-        &[&args[..], &[path.to_str().unwrap()]].concat(),
-        b"",
-        0,
-    );
-    let stored = fs::read_to_string(path).unwrap();
+    let args = ["deliver", "fixture", "live", "--", "tee", "final"];
+    vault(home, &args, b"", 0);
+    let stored = fs::read_to_string(home.join("final")).unwrap();
     let either = ["first", "second"].map(|one| format!("ID=synthetic-{one}\nKEEP=old\n"));
     assert!(either.contains(&stored), "{stored}");
 }

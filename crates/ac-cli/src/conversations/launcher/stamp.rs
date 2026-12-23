@@ -99,8 +99,10 @@ mod tests {
         let (target, link) = (temp.path().join("real.rs"), temp.path().join("link.rs"));
         fs::write(&target, "fn one() {}").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
+        let other = temp.path().join("other.rs");
+        fs::write(&other, "fn other() {}").unwrap();
         for path in [target.clone(), link] {
-            let files = [path];
+            let files = [path, other.clone()];
             let before = link_and_target_stamp(&files).unwrap();
             assert_eq!(link_and_target_stamp(&files).unwrap(), before);
             std::thread::sleep(std::time::Duration::from_millis(20));
