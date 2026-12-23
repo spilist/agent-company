@@ -91,7 +91,8 @@ The login identifies a tailnet account only on a connection from another machine
 The route exists only behind Tailscale Serve, so a source outside those ranges, such as a container or virtual machine on this machine whose address cannot be bound here, is refused, and so is a tailnet that uses other ranges.
 Any other untagged device signed in to that account, and any page served from the same HTTPS origin, can obtain the credential, so the variable belongs only on an origin that serves nothing else.
 Workspace APIs use no ambient authentication cookie.
-Requests are bounded, responses are not cached, and source text and evidence links are escaped or restricted to HTTP(S).
+Requests are bounded, and source text and evidence links are escaped or restricted to HTTP(S).
+Browsers keep the built scripts and styles [for a year](server/headers.rs) and store no other response.
 The [operations guide](../../../../web/Workspace.md) owns startup, exposure and credential recovery.
 
 ## Connected conversation over stdio
@@ -554,6 +555,7 @@ The snapshot is read for the credential's identity, and the page renders what it
 `work_sources` projects each visible conversation-first `work` interpretation's (in a task read, only that task's own) source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
 A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
 This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
+Never link a terminal message to work by session, turn, hook prompt ID or time alone: a message queued during a turn carries the first message's prompt ID.
 `reach ENDPOINT CREDENTIAL_FILE [HOST]` gives the commander and the current main [every machine in one reading](<worker/Worker Contract.md#every-machine-in-one-reading>).
 `task-sources ENDPOINT CREDENTIAL_FILE TASK` derives the worker's `origin` from the task-selected snapshot on every outcome, naming records by ID and count without copying bodies.
 Its `kind` is `work` when a `work` interpretation names the task, `commander_open` when the commander wrote the task's first revision and `delegated_open` otherwise; `words` follows [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) `originWords`: `verified` with at least one recovered commander message, `none_in_scope` for a verified scope without one, and `unknown` for an unlinked, unverified or missing source, so a delegated `open` or an absent projection never reads as zero.
