@@ -12,6 +12,8 @@ pub const NPM: &str = "12.2.3";
 pub const TLC: &str = "1.7.4";
 pub const JAR: &str = ".tools/lib/tla2tools.jar";
 const TLC_SHA: &str = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88";
+const STRACE: &str = "7.4";
+const STRACE_SHA: &str = "0f25f761009ddf1da342570ee30ebcda48306a30a88c3689aa99f7ee8f4ec2b4";
 fn digest(name: &str, target: &str) -> Result<&'static str> {
     Ok(match (name, target) {
         ("AWIKI", "x86_64-unknown-linux-gnu") => {
@@ -131,6 +133,37 @@ pub fn tlc() -> Result {
         TLC_SHA,
         None,
     )
+}
+
+pub fn strace() -> Result {
+    let (path, receipt) = (".tools/bin/strace", ".tools/bin/strace.sha256");
+    if Path::new(path).is_file() && fs::read_to_string(receipt).is_ok_and(|r| r == STRACE_SHA) {
+        return Ok(());
+    }
+    let archive = format!("{path}.tar.xz");
+    install(
+        &archive,
+        &format!("strace/strace/releases/download/v{STRACE}/strace-{STRACE}.tar.xz"),
+        STRACE_SHA,
+        None,
+    )?;
+    let dir = tempfile::tempdir_in(".tools")?;
+    run(command("tar")
+        .args(["--strip-components=1", "-xJf", &archive, "-C"])
+        .arg(dir.path()))?;
+    run(command(
+        dir.path()
+            .join("configure")
+            .to_str()
+            .ok_or("Invalid checkout path")?,
+    )
+    .args(["-q", "--disable-mpers"])
+    .current_dir(&dir))?;
+    run(command("make").args(["-s", "-j4"]).current_dir(&dir))?;
+    fs::rename(dir.path().join("src/strace"), path)?;
+    fs::remove_file(archive)?;
+    fs::write(receipt, STRACE_SHA)?;
+    Ok(())
 }
 
 // A machine pin is independent of the executable and of archive receipts.
@@ -284,6 +317,9 @@ pub fn archives() -> Result {
     nose()?;
     docs_tools()?;
     tool("ELAN", "elan-init", ELAN, "")?;
+    if cfg!(target_os = "linux") {
+        strace()?;
+    }
     tlc()
 }
 
