@@ -104,9 +104,6 @@ interface InstallSample {
   rev: string; at: number; ms: number; local_ms?: number;
   ci?: { pr: number; run: number; queue_seconds: number; run_seconds: number };
 }
-type BoardJournal = Omit<Journal, 'entries' | 'missions'> & {
-  missions: { id: string; revisions: { title: string }[] }[];
-};
 
 export interface HomePromise { id: string; thread: string; actor: string; body: string; deadline: string; overdue: boolean }
 export interface HomeResult { mission: string; task: string; title: string; thread: string | null; at: string | null; by: string | null }
@@ -131,7 +128,7 @@ export interface Workspace {
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
-  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: BoardJournal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
+  schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
   perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   installed?: Installed | null;
@@ -168,7 +165,7 @@ export interface Listing {
   boards: Workspace['boards']; repositories: Repository[];
   frames: Pick<Frame, 'id' | 'title'>[];
   comments: Pick<Comment, 'thread' | 'body' | 'landing_review'>[];
-  journal: { tasks: (Pick<Task, 'id' | 'mission'> & { revisions: Pick<TaskRevision, 'title'>[] })[]; missions: BoardJournal['missions'] };
+  journal: { tasks: (Pick<Task, 'id' | 'mission'> & { revisions: Pick<TaskRevision, 'title'>[] })[]; missions: Journal['missions'] };
   wiki: { publications: Pick<Publication, 'id' | 'title' | 'state'>[] };
   seat?: Workspace['seat'];
   push_decisions?: number | null; push_delivery?: Workspace['push_delivery'];
