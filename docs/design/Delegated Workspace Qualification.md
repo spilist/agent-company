@@ -46,7 +46,7 @@ The observed browser used validated Tailnet TLS through an existing authorized c
 
 That real use exposed a missing mobile case: a pinned GitHub document URL expanded the 390-pixel page to 819 pixels.
 The [browser scenario](../../web/tests/workspace.spec.ts) now uses that actual reference shape and failed on the previous implementation.
-Commit `5ba90f856538468dcbeaf618ed1cea4aa0447490` makes the [conversation panel](../../web/src/Discussion.svelte) wrap its reference text; all 11 web scenarios passed, followed by installed 390- and 1440-pixel observations with no overflow or page errors.
+Commit `5ba90f856538468dcbeaf618ed1cea4aa0447490` makes the conversation panel wrap its reference text; all 11 web scenarios passed, followed by installed 390- and 1440-pixel observations with no overflow or page errors.
 The candidate update preserved all existing schema-4 rows.
 
 Task `ws-14535896-9f64-4977-b790-5b1245653a02-task` reached technical acceptance by its explicitly named consumer `main-codex`, under the original grant.

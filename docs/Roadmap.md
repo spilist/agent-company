@@ -141,6 +141,7 @@ Record a baseline first, then compare wakes that ended without work, notices for
 ## Directions from the commander
 
 These directions shaped the picture above and still bind it.
+These are interpretations of the commander's corrections; the original conversations hold the exact words and permission limits.
 
 - Show the command structure, visual order and details on demand, and organize the board by outcomes across products.
 - Keep a small, adjustable limit on [open goals](<../web/Workspace.md#open-goal-limit>).
@@ -154,6 +155,7 @@ These directions shaped the picture above and still bind it.
 
 When a correction changes the destination or the order, update this page and align the board.
 A changed requirement needs its own revision and fresh evidence.
+Keep the source and the replaced choice findable, and preserve accepted work and active task contracts.
 
 ## Formal verification outcomes
 
