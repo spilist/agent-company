@@ -135,6 +135,13 @@ fn main_can_review_acknowledged_comments_on_delegated_work_and_withdraw_by_id() 
     assert_eq!(show["goals"][0]["work"][0]["undecided"], false);
     assert_eq!(show["decisions"], json!([]));
     assert_eq!(offers(), json!([]));
+    let key = std::fs::read_to_string(w.credential("worker-a")).unwrap();
+    let context = ureq::get(format!("{}/api/question-context?thread={task}", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .call();
+    let context: Value = context.unwrap().body_mut().read_json().unwrap();
+    assert_eq!(context["id"], "choose");
+    assert_eq!(context["state"], "withdrawn");
     w.apply("later", "worker-a", question(&w, &task, "commander"));
     assert_eq!(w.show()["questions"][0]["state"], "withdrawn");
     assert_eq!(w.show()["questions"][1]["supersedes"], Value::Null);

@@ -299,6 +299,11 @@ fn premortem_has_no_baseline_or_wake_from_an_empty_timer_receipt() {
     let check = sample(&mut w, 4);
     let notice = &check["checks"]["ws-begin"]["notice"];
     assert_eq!(notice, "premortem-ws-begin");
+    let shown = w.show();
+    let mut comments = shown["comments"].as_array().unwrap().iter();
+    let posted = comments.find(|c| c["id"] == *notice).unwrap();
+    let body = posted["body"].as_str().unwrap();
+    assert!(body.contains("sortie ws-begin owned by worker-a"), "{body}");
     let again = sample(&mut w, 5);
     assert_eq!(again["checks"]["ws-begin"]["notice"], *notice);
     let pending_before_report = main_pending(&w);

@@ -265,6 +265,9 @@ fn rejected_verdict_reaches_next_taker_in_result_and_thread() {
     w.apply("reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":basis_after_report,"report":report_id,"verdict":"reject","summary":"Still needs the verdict comment.","evidence":[{"reference":"consumer:check","observation":"Rejected because X missing."}]}));
     let generation = w.show()["threads"][0]["generation"].as_u64().unwrap();
     w.apply("unroute", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":generation,"expected":w.basis(),"session":null,"reason":"Free for next taker after reject"}));
+    w.apply("route", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":generation + 1,"expected":w.basis(),"session":"worker-b","reason":"Assign only"}));
+    let assigned = w.show()["comments"].to_string();
+    assert!(!assigned.contains("-verdict"), "{assigned}");
     let basis_ready = w.basis();
     let second = w.apply(
         "second-take",
