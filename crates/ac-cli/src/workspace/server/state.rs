@@ -445,8 +445,11 @@ pub(super) async fn snapshot(
         } else {
             views::Wait::Held
         };
-        let screen = if kind == "board" && screen.refresh {
-            screen
+        let refresh = kind == "board" && screen.refresh;
+        let recent = refresh && screen.scope.as_deref() == Some(views::recent::SCOPE);
+        let screen = if refresh {
+            let scope = screen.scope.filter(|_| !recent);
+            ScreenHeaders { scope, ..screen }
         } else {
             Default::default()
         };
@@ -458,6 +461,13 @@ pub(super) async fn snapshot(
                 return Ok((status, later, Extension(spent), Json(body)).into_response());
             }
             Err(failure) => return Err(views::refuse(failure)),
+        };
+        let (ready, known) = match recent {
+            true => (
+                views::recent::cut(ready).await.map_err(views::refuse)?,
+                None,
+            ),
+            false => (ready, known),
         };
         let answer = app.views.answer(&actor.0, ready, known, &headers).await;
         let mut response = answer.map_err(views::refuse)?;
