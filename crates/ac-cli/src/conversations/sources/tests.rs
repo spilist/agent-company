@@ -45,6 +45,12 @@ fn a_container_is_read_only_to_the_recorded_length_and_an_original_must_not_grow
     let placed = store(&db, &archive, None, &digest, &incoming, &mut created).unwrap();
     created.keep();
     assert_eq!((placed.action, placed.added), (StoreAction::Open, 8));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let file = container_path(&archive, placed.container);
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
     std::fs::OpenOptions::new()
         .append(true)
         .open(container_path(&archive, placed.container))
@@ -70,4 +76,13 @@ fn a_container_is_read_only_to_the_recorded_length_and_an_original_must_not_grow
         .unwrap();
     assert!(stored.verify(|_| Ok(())).is_err());
     assert!(open_snapshot(directory.path(), "not a digest").is_err());
+    #[cfg(target_os = "linux")]
+    {
+        let fifo = crate::storage::digest(b"fifo");
+        let made = std::process::Command::new("mkfifo")
+            .arg(original_path(&archive, &fifo))
+            .status();
+        assert!(made.unwrap().success());
+        assert!(open_snapshot(directory.path(), &fifo).is_err());
+    }
 }

@@ -1,6 +1,5 @@
 mod generated;
 mod github;
-pub(crate) use github::ordinary_issue;
 mod markdown;
 mod writes;
 

@@ -41,10 +41,6 @@ def storeAction (recorded present : Bool) (stored incoming : Nat) (agrees : Bool
 def agree (stored incoming : List UInt8) : Bool :=
   stored.take incoming.length == incoming.take stored.length
 
-/-- An unreferenced file refers to a container only when the container already holds all of it. -/
-def holds (stored incoming : Nat) (agrees : Bool) : Bool :=
-  agrees && incoming ≤ stored
-
 structure Record (D : Type) where
   digest : D
   container : Nat
@@ -412,74 +408,6 @@ theorem past_depends_on_order (tailAgrees : Bool) (a b c d : Nat)
     (less : a < b ↔ c < d) (same : a = b ↔ c = d) :
     pastOf a b tailAgrees = pastOf c d tailAgrees := by
   simp [pastOf, less, same]
-
-theorem holds_depends_on_order (agrees : Bool) (a b c d : Nat) (same : b ≤ a ↔ d ≤ c) :
-    holds a b agrees = holds c d agrees := by
-  simp [holds, same]
-
-/-- A container that holds an unreferenced file is referred to without writing a byte. -/
-theorem held_file_writes_nothing (stored incoming : Nat) (agrees : Bool) (past : Past)
-    (held : holds stored incoming agrees = true) (present : past ≠ .missing) :
-    storeAction false true stored incoming agrees past = .refer ∨
-      storeAction false true stored incoming agrees past = .byLength := by
-  have facts : agrees = true ∧ incoming ≤ stored := by simpa [holds] using held
-  by_cases same : stored = incoming
-  · simp [storeAction, facts.1, same, present]
-  · have : ¬ stored < incoming := by omega
-    simp [storeAction, facts.1, same, this, present]
-
-/-- The length to rebuild a damaged container to: the longest of its snapshots' original files
-that still verifies. Each original is given as its length and whether it verifies. -/
-def rebuildFrom : List (Nat × Bool) → Option Nat
-  | [] => none
-  | (length, verifies) :: rest =>
-    if verifies then
-      match rebuildFrom rest with
-      | none => some length
-      | some best => some (max length best)
-    else rebuildFrom rest
-
-theorem rebuild_uses_a_verifying_original (originals : List (Nat × Bool)) (chosen : Nat)
-    (found : rebuildFrom originals = some chosen) : (chosen, true) ∈ originals := by
-  induction originals generalizing chosen with
-  | nil => simp [rebuildFrom] at found
-  | cons original rest step =>
-    obtain ⟨length, verifies⟩ := original
-    cases verifies with
-    | false => exact List.mem_cons_of_mem _ (step chosen (by simpa [rebuildFrom] using found))
-    | true =>
-      cases best : rebuildFrom rest with
-      | none =>
-        have : length = chosen := by simpa [rebuildFrom, best] using found
-        subst this; exact List.mem_cons_self
-      | some other =>
-        have same : max length other = chosen := by simpa [rebuildFrom, best] using found
-        by_cases longer : other ≤ length
-        · have : length = chosen := by rw [← same]; exact (Nat.max_eq_left longer).symm
-          subst this; exact List.mem_cons_self
-        · have : other = chosen := by rw [← same]; exact (Nat.max_eq_right (by omega)).symm
-          subst this; exact List.mem_cons_of_mem _ (step other best)
-
-theorem rebuild_uses_the_longest_verifying_original (originals : List (Nat × Bool))
-    (length : Nat) (verifying : (length, true) ∈ originals) :
-    ∃ chosen, rebuildFrom originals = some chosen ∧ length ≤ chosen := by
-  induction originals with
-  | nil => simp at verifying
-  | cons original rest step =>
-    obtain ⟨first, verifies⟩ := original
-    rcases List.mem_cons.mp verifying with here | later
-    · have same : first = length ∧ verifies = true := by
-        have := Prod.mk.inj here; exact ⟨this.1.symm, this.2.symm⟩
-      obtain ⟨rfl, rfl⟩ := same
-      cases best : rebuildFrom rest with
-      | none => exact ⟨first, by simp [rebuildFrom, best], Nat.le_refl _⟩
-      | some other => exact ⟨max first other, by simp [rebuildFrom, best], Nat.le_max_left _ _⟩
-    · obtain ⟨chosen, found, bound⟩ := step later
-      cases verifies with
-      | false => exact ⟨chosen, by simpa [rebuildFrom] using found, bound⟩
-      | true =>
-        exact ⟨max first chosen, by simp [rebuildFrom, found],
-          Nat.le_trans bound (Nat.le_max_right _ _)⟩
 
 def StoreAction.rust : StoreAction → String
   | .known => "Known"

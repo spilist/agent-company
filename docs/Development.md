@@ -185,7 +185,7 @@ ac issues template design > /tmp/decision-draft.md
 
 Choose a dedicated persistent `STORE` directory outside the source repository, such as `$HOME/.local/share/agent-company`.
 `ac conversations import AGENT STORE LOG...` archives the logs of one agent CLI, `codex` or `claude`, into the same store.
-`ac conversations migrate-sources STORE` reports how the archive's source bytes are stored and moves an older store to one container per log.
+`ac conversations migrate-sources STORE` reads the archive's source bytes back and reports how they are stored.
 Conversation selection requires the provider's actual head and all referenced ancestors; imports alone preserve archives without selecting a head.
 Issue commands require an authenticated `gh` and an explicit repository; retain each draft key when recovering its write.
 
@@ -334,7 +334,6 @@ Never link `.tools` itself: a hook build writes its generation there and selects
 Other temporary files go under one `mktemp -d` directory that is purged before the work is reported.
 The hook build bounds its generations and the build directory, `ac workspace upgrade` bounds releases and backups, and the slot count and a size limit applied at release bound working copies and the build output inside each.
 Conversation imports keep [one copy of each provider log](<../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>) and append only its new bytes, so the archive grows with the logs and not with the number of imports; a rewritten log adds one more copy.
-A store from before that holds one file per import until `ac conversations migrate-sources STORE --apply` and then `--drop-originals` are run.
 When adding anything that writes repeatedly, such as a log, a generation, a backup or a cache, add its bound in the same change.
 Evidence bytes, such as a reviewed source archive, a build output or a capture, go in the workspace store's `evidence` folder and never under `docs`.
 `cargo xtask docs-verify` runs `ac docs check --profile files docs`, which refuses any archive and any file over 100 KiB there.

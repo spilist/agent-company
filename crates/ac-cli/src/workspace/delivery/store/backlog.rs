@@ -17,7 +17,6 @@ const STAMP: &str = "SELECT json_array(
     (SELECT json_array(COUNT(*),COUNT(seen_at)) FROM workspace_deliveries),
     (SELECT id FROM workspace_deliveries ORDER BY rowid DESC LIMIT 1),
     (SELECT json_array(COUNT(*),MAX(id),COUNT(ended_at),MAX(ended_at)) FROM workspace_occurrences),
-    (SELECT json_array(COUNT(*),COUNT(stopped_at)) FROM workspace_issue_watches),
     (SELECT json_array(COUNT(finished_at),MAX(finished_at)) FROM workspace_schedule_runs),
     (SELECT json_array(COUNT(*),COUNT(resolved_at)) FROM workspace_publications),
     (SELECT MAX(rowid) FROM workspace_threads))";

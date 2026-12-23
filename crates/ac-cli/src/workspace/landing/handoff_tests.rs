@@ -84,7 +84,6 @@ impl Fixture {
         f.report = task(&f.db)["latest_report"].as_str().unwrap().to_owned();
         f.db.execute_batch(
             "CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL, review_commit TEXT, review_receipt TEXT) STRICT;
-             CREATE TABLE landing_queue_attempt(task TEXT PRIMARY KEY, report TEXT NOT NULL) STRICT;
              CREATE TABLE landing_install_fence(task TEXT PRIMARY KEY, report TEXT NOT NULL, merged_commit TEXT NOT NULL) STRICT;",
         )
         .unwrap();
@@ -168,10 +167,6 @@ fn an_unresumed_repair_returns_to_ready_with_its_checkpoint_and_a_member_takes_i
     assert_eq!(f.phase(), "reported", "inside the grace");
     f.age(310);
     for (fault, undo) in [
-        (
-            "INSERT INTO landing_queue_attempt VALUES('ws-open-task','x')",
-            "DELETE FROM landing_queue_attempt",
-        ),
         (
             "INSERT INTO landing_install_fence VALUES('ws-open-task','x','y')",
             "DELETE FROM landing_install_fence",

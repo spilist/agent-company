@@ -299,7 +299,6 @@ theorem no_commander_message_is_never_verified (linked verified : Bool) :
 rust_module rules where
   emit_type Origin "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn classify
-  emit_fn permitsHumanSource
   emit_type Sender "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type Standing "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type Claim "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"

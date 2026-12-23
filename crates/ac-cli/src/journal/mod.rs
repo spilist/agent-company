@@ -3,7 +3,6 @@ pub(crate) mod intent;
 mod operations;
 pub(crate) mod outcomes;
 pub(crate) mod prerequisites;
-mod source_record;
 pub(crate) mod store;
 pub(crate) mod types;
 

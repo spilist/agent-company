@@ -152,33 +152,6 @@ pub fn store_action(recorded: bool, present: bool, stored: u64, incoming: u64, a
     }
 }
 
-/// An unreferenced file refers to a container only when the container already holds all of it.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn holds(stored: u64, incoming: u64, agrees: bool) -> bool {
-    agrees && (incoming <= stored)
-}
-
-/// The length to rebuild a damaged container to: the longest of its snapshots' original files
-/// that still verifies. Each original is given as its length and whether it verifies.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn rebuild_from(x: &[(u64, bool)]) -> Option<u64> {
-    match &x[..] {
-        [] => None,
-        [(length, verifies), rest @ ..] => {
-            if *verifies {
-                match rebuild_from(rest) {
-                    None => Some(*length),
-                    Some(best) => Some((*length).max(best)),
-                }
-            } else {
-                rebuild_from(rest)
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Disposition {
@@ -318,8 +291,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "before_cut" => before_cut(Case::read(&args[0]), Case::read(&args[1])).show(),
         "past_of" => past_of(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "store_action" => store_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
-        "holds" => holds(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "rebuild_from" => rebuild_from(&<Vec<(u64, bool)>>::read(&args[0])).show(),
         _ => return None,
     })
 }
