@@ -26,7 +26,7 @@ The [Lean rules](../../journal/spec/Landing.lean) own these choices.
 - A run, merge, installation, uncertain publication, incomplete external review or explicit `unknown` verdict keeps its lane.
 - A report that waits for an installation choice, for repair, or for main's decision on a complete and stable external review frees it. A new pass or blocker makes the queue read that discussion once more, and counts only if it names what was read.
 - When main records a blocker or main moves past an integration, the queue asks GitHub to cancel its Verify run and frees the lane. It keeps the lane while GitHub refuses, has not listed the run, or has not shown a rerun the queue requested. The hold log names which.
-- A withdrawn report whose PR was requested keeps its lane until that PR is listed and its run stopped. A PR that is still not listed after half an hour frees the lane, and its `landing-github-pr-create-*` file stays for inspection.
+- A withdrawn report whose PR was requested keeps its lane until that PR is listed and its run stopped. A PR that is still not listed after half an hour frees the lane, and its `landing-github-pr-create-*` file stays for inspection. The half-hour limit is only for a PR never confirmed; a confirmed PR that leaves the listing keeps the lane for reconciliation. A listed PR that has had no Verify run half an hour after its creation is treated as having none, which frees the lane.
 - A publication recorded without its integration identity needs reconciliation before the queue publishes again.
 - A superseded PR that was merged keeps the lane for reconciliation.
 

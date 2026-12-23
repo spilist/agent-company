@@ -128,6 +128,7 @@ Write a test for a failure that would harm a lasting user outcome, such as a los
   A freshly written stub can fail with ETXTBSY, so where that matters run an existing shell on a data file.
 - In macOS WebKit a catch-all Playwright route made diagrams fall back to source, so intercept only the fixture's origin.
 - A fixture server with a nonblocking listener should not assume that accepted streams are blocking on macOS.
+- `a_listener_lost_after_idle_before_the_post_leaves_input_pending_for_reconnect` can fail with no delivery regression, when its thread stalls past the product's two-second read limit before answering or another test takes the released port before it binds again.
 - Remove temporary probes before handoff. Record one-off reproductions and measurements in the review evidence.
 
 The [launcher](../tools/isolated.rs) gives each suite on Linux private processes, network, home and temporary files, and a read-only checkout.
