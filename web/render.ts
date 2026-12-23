@@ -3,7 +3,6 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { globSync, readFileSync } from 'node:fs';
 import { layout, type Projection } from './src/layout.ts';
-import type { Journal } from './src/journal.ts';
 import { parse, compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 
@@ -12,11 +11,7 @@ if (mode === 'styles') styles();
 else if (mode === 'company') {
   const data: Projection = JSON.parse(await readFile(input, 'utf8'));
   await renderPage('Company', { data, graphs: data.views.map(layout) });
-} else if (mode === 'journal') {
-  const data: Journal = JSON.parse(await readFile(input, 'utf8'));
-  if (data.schema !== 'ac.journal.v1') throw new Error('Unsupported journal projection; regenerate with ac journal show.');
-  await renderPage('Journal', { data });
-} else throw new Error('Expected company, journal or styles.');
+} else throw new Error('Expected company or styles.');
 
 async function renderPage(name: string, props: Record<string, unknown>) {
   const filename = `src/${name}.svelte`;
@@ -39,7 +34,7 @@ async function renderPage(name: string, props: Record<string, unknown>) {
 // Let Svelte locate declarations and dynamic styles. Rust checks their values.
 function styles() {
   const rows: unknown[] = [];
-  for (const file of globSync('src/**/*.{svelte,css}', { exclude: ['src/Journal.svelte', 'src/Company.svelte'] })) {
+  for (const file of globSync('src/**/*.{svelte,css}', { exclude: ['src/Company.svelte'] })) {
     const source = readFileSync(file, 'utf8');
     const css = file.endsWith('.css');
     const tree = parse(css ? `<style>${source}</style>` : source, { modern: true });

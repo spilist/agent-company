@@ -185,4 +185,3 @@ The bounds and invariants live in [Journal.cfg](spec/Journal.cfg); this is bound
 A qualification mutation that disables claim generation advancement produces a `SingleGeneration` counterexample.
 
 Use `cargo xtask generate` after changing the formal definition and `cargo xtask verify` for its consumers, proofs, concurrency model and adapter boundaries.
-The [shared view](../../../../web/Journal.md) renders a consistent observed snapshot from `ac journal show`; it does not infer acceptance from a merge, a report or passing checks.

@@ -69,9 +69,6 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
-  | ["rules"] =>
-    (← IO.getStdout).putStr formatDocument
-    return 0
   | ["ir"] =>
     (← IO.getStdout).putStr ir
     return 0
@@ -93,5 +90,5 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (toJson cases).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | cases | eval | relation-cases"
+    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | ir | cases | eval | relation-cases"
     return 2

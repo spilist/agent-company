@@ -100,7 +100,7 @@ An unregistered survivor is published and fails the unit even if applying the re
 A failed apply or slot release also fails the unit. The last line names each cause.
 A release whose cleanup is incomplete still succeeds and says so on its own line.
 Retry an uncertain apply with the saved request unchanged before the next run.
-Use `ac mutation list` to inspect the probes after `cargo xtask formal`, or `ac mutation audit` to repeat the test attribution audit in a disposable clean slot.
+Use `ac mutation list` to inspect the probes after `cargo xtask formal`.
 Survivors must appear in `tools/mutation/registry.json` with a reason.
 
 After merge main registers a dedicated session for mutation readings because each observe replaces the session’s previous set.
@@ -108,7 +108,7 @@ Set `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL` (the absolute path to it
 The unit assumes the checkout at `~/codes/agent-company`, the installed workspace runtime, and working Cargo and Lean toolchains.
 From the checkout, main runs `systemctl --user link "$PWD/deploy/agent-company-mutation.service" "$PWD/deploy/agent-company-mutation.timer"`, then `systemctl --user daemon-reload` and `systemctl --user enable --now agent-company-mutation.timer`.
 Translated rules keep no dedicated tests: the shared compare per spec already names each rule, and daily mutants only prove the compare is intact.
-Handwritten tests that only restate a translated output are deleted; the ones kept name their boundary in the registry.
+Handwritten tests that only restate a translated output are deleted.
 Reconsider a Cargo-level mutation tool only if the operator set here misses a class of survivors for a full cycle.
 
 Mutant survival does not say whether a newly added test is needed, so the same daily run also shows the tests that changed for a person to review.
@@ -141,7 +141,7 @@ Review the listed diffs: a negative assertion that follows a refused action, suc
 Commit the deletions and rewrites, then run `ac mutation review --advance REASON [--to COMMIT]`, which moves the reviewed commit to COMMIT (HEAD by default, so what merged after the reader looked can stay listed) only when the [rule](../../crates/ac-cli/src/docs/spec/Contract.lean) `testReviewAdvances` holds for an observed range and a stated reason, and appends the range, the file count and the reason to `test_review.history`, writing the registry with sorted keys.
 The command exits nonzero only when the range cannot be observed; unreviewed files are the expected daily state.
 If the reviewed commit stops being an ancestor of main, as after a rewritten history, the reading stays unknown until a reviewed change sets `test_review.reviewed` by hand to the commit through which the tests were actually reviewed, with the reason in its commit message.
-Past registry rows and history are never counted in the day's reading.
+Past history is never counted in the day's reading.
 The commit that records the review cannot name itself, so its own test edits are listed the next day.
 The first reviewed commit is `aec3c558`, the last registry audit, because no later test was reviewed.
 
@@ -149,11 +149,11 @@ The first reviewed commit is `aec3c558`, the last registry audit, because no lat
 
 `cargo xtask verify` stays unchanged: no diff in the `verify` target or in `.github/workflows/verify.yml` triggers.
 `cargo xtask mutation` runs once and publishes a report; daily result appears under `conditions` on the board after `ac workspace apply` of the generated observe request.
-The registry names every surviving mutant with a reason, and every handwritten test that catches no mutant alone with its verdict; tests named for deletion are removed, and the affected suites pass without them.
+The registry names every surviving mutant with a reason.
 
 ## Measured acceptance
 
 First full run (this change): 500 mutants attempted across 269 rules from 8 specs, 500 killed, 0 survived, 0 errors, exit 0, distributed journal 385, workspace/duty 28, issues 26, conversations 19, docs 16, slots 14, workspace/schedule 9, company 3.
 Per-mutant rebuild+test costs seconds, so a full daily run completes well below the 24-hour budget, while the per-commit `cargo xtask verify` is untouched.
-The audit measured solo kills for the four duplicated tests before deletion and all are 0; after deletion `audit-result.json` records the outcomes as 0 without repeating the retired probes, while the preserved registry records the pre-deletion measurement and comparisons.
-The registry (`tools/mutation/registry.json`) names every handwritten test that catches no mutant alone with its verdict; tests named for deletion are deleted in this change (seat_act tests, schedule emitted-rules differential, landing tails, issues check coverage), and the affected domains pass without them.
+The audit measured solo kills for the four duplicated tests before deletion and all are 0.
+The tests that caught no mutant alone are deleted in this change (seat_act tests, schedule emitted-rules differential, landing tails, issues check coverage), and the affected domains pass without them.
