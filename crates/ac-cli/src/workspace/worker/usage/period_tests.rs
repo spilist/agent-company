@@ -112,7 +112,6 @@ fn a_report_joins_the_tokens_devices_and_outcomes_of_its_period() -> Result<()> 
     let now = machines::now();
     let apply = super::tests::journal(root);
     super::tests::register(&apply, &[("s1", "claude", "worker")]);
-    // Granted after the sampled event, so that the event is nobody's work.
     super::tests::grant(&apply, &super::tests::source(root), "s1");
     let quota = json!({"positive":true,"updated_at":now - 2*3_600_000,"reset_at":now + 3_600_000});
     let local = json!({"host":"localbox","checked_at":now,"agents":{"codex":{"profile":"recognized","observer":true,"configured":true,"quota":quota}}});
