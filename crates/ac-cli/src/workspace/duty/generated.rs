@@ -101,70 +101,6 @@ fn duty_bridge() {
     }
 }
 
-/// Compare against the previous install until an incident pins that baseline.
-/// The pinned baseline survives pruning of the previous sample.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SampleBasis {
-    Missing,
-    Previous,
-    Pinned,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sample_basis(active: bool, previous: bool) -> SampleBasis {
-    if active {
-        SampleBasis::Pinned
-    } else if previous {
-        SampleBasis::Previous
-    } else {
-        SampleBasis::Missing
-    }
-}
-
-/// An older opening without a recorded origin can only be acknowledged
-/// if it already committed. Follow-up comments have a deterministic task ID.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SampleDelivery {
-    Acknowledge,
-    Retire,
-    Send,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sample_delivery(committed: bool, opening: bool, valid_origin: bool) -> SampleDelivery {
-    if committed {
-        SampleDelivery::Acknowledge
-    } else if opening && !valid_origin {
-        SampleDelivery::Retire
-    } else {
-        SampleDelivery::Send
-    }
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn defer_invalid(installed: bool, slow: bool) -> bool {
-    installed && slow
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retain_retired_baseline(active_matches: bool) -> bool {
-    active_matches
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sample_paused(paused: bool, configured: bool, transient: bool) -> bool {
-    if transient {
-        paused
-    } else {
-        !configured
-    }
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn sample_limit() -> u64 {
@@ -176,55 +112,6 @@ pub fn sample_limit() -> u64 {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn sample_start(count: u64) -> u64 {
     count.saturating_sub(sample_limit())
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retry_full(count: u64) -> bool {
-    sample_limit() <= count
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retry_frozen(overflow: bool, replay: bool) -> bool {
-    overflow && !replay
-}
-
-/// An open incident closes only when paired reads show the new release clearly faster. A good sample
-/// without that evidence is noted once and leaves it open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SampleAction {
-    Skip,
-    OpenWork,
-    Evidence,
-    Recover,
-    Unproven,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sample_action(configured: bool, active: bool, measured: bool, confirmed: bool, slow: bool, improved: bool, noted: bool) -> SampleAction {
-    if !measured {
-        SampleAction::Skip
-    } else if active {
-        if slow {
-            if confirmed && configured {
-                SampleAction::Evidence
-            } else {
-                SampleAction::Skip
-            }
-        } else if improved {
-            SampleAction::Recover
-        } else if configured && !noted {
-            SampleAction::Unproven
-        } else {
-            SampleAction::Skip
-        }
-    } else if (confirmed && slow) && configured {
-        SampleAction::OpenWork
-    } else {
-        SampleAction::Skip
-    }
 }
 
 /// A budget state is unknown (0), healthy (1), warning (2) or abnormal (3). Abnormal ends only when
@@ -493,70 +380,6 @@ pub fn label(is_outage: bool, x: Placement) -> String {
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for SampleBasis {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Missing" => Self::Missing,
-            "Previous" => Self::Previous,
-            "Pinned" => Self::Pinned,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Missing => serde_json::json!(["Missing"]),
-            Self::Previous => serde_json::json!(["Previous"]),
-            Self::Pinned => serde_json::json!(["Pinned"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for SampleDelivery {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Acknowledge" => Self::Acknowledge,
-            "Retire" => Self::Retire,
-            "Send" => Self::Send,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Acknowledge => serde_json::json!(["Acknowledge"]),
-            Self::Retire => serde_json::json!(["Retire"]),
-            Self::Send => serde_json::json!(["Send"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for SampleAction {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Skip" => Self::Skip,
-            "OpenWork" => Self::OpenWork,
-            "Evidence" => Self::Evidence,
-            "Recover" => Self::Recover,
-            "Unproven" => Self::Unproven,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Skip => serde_json::json!(["Skip"]),
-            Self::OpenWork => serde_json::json!(["OpenWork"]),
-            Self::Evidence => serde_json::json!(["Evidence"]),
-            Self::Recover => serde_json::json!(["Recover"]),
-            Self::Unproven => serde_json::json!(["Unproven"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
 impl crate::test_lean::Case for Seen {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -662,16 +485,8 @@ impl crate::test_lean::Case for Placement {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
-        "sample_basis" => sample_basis(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "sample_delivery" => sample_delivery(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "defer_invalid" => defer_invalid(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "retain_retired_baseline" => retain_retired_baseline(Case::read(&args[0])).show(),
-        "sample_paused" => sample_paused(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "sample_limit" => sample_limit().show(),
         "sample_start" => sample_start(Case::read(&args[0])).show(),
-        "retry_full" => retry_full(Case::read(&args[0])).show(),
-        "retry_frozen" => retry_frozen(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "budget_step" => budget_step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
