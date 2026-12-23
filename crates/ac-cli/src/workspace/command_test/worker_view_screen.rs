@@ -41,7 +41,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    for n in 0..12 {
+    for n in 0..32 {
         let body = format!("record-{n} {}", "x".repeat(40_000));
         w.apply(
             &format!("record-{n}"),
@@ -137,8 +137,8 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     );
     let mut lens = (full_len, screen_len);
     for (id, author, growth) in [
-        ("record-12", "worker-a", 2_048),
-        ("said-13", "commander", 4_096),
+        ("record-32", "worker-a", 2_048),
+        ("said-33", "commander", 4_096),
     ] {
         w.apply(
             id,

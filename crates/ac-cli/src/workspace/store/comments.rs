@@ -163,7 +163,7 @@ pub(super) struct SelectedPreview {
 }
 
 const SELECTED_BUDGET: i64 = 64 * 1024;
-const UNSENT_BUDGET: i64 = 2 * SELECTED_BUDGET;
+const UNSENT_BUDGET: i64 = 16 * SELECTED_BUDGET;
 
 pub(super) fn preview(
     tx: &Connection,
