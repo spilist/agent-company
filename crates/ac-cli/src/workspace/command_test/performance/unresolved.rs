@@ -70,6 +70,7 @@ fn an_unresolved_incident_waits_for_its_main_and_is_not_picked_up_by_a_seat() {
     install(&w, 5, &origin);
     let repeated = latest(&series)["id"].as_str().unwrap().to_owned();
     install_confirmation(&w, &[], 0, 0, &origin);
+    let queued = latest(&series);
     let root = w.directory.path();
     fs::write(root.join("agents.json"), "[]").unwrap();
     fs::write(root.join("seat-enabled"), "").unwrap();
@@ -77,6 +78,11 @@ fn an_unresolved_incident_waits_for_its_main_and_is_not_picked_up_by_a_seat() {
     w.start();
     w.apply("automatic","commander",json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Check automatic pickup","expected":0}));
     drained();
+    let next = series.with_extension("next");
+    fs::write(&next, queued.to_string()).unwrap();
+    fs::rename(next, &series).unwrap();
+    drained();
+    assert_eq!(latest(&series)["state"]["active"]["id"], slow["id"]);
     let checked = until("seat loop checks ready work", || {
         w.show()["seat"]["reason"].as_str().map(str::to_owned)
     });

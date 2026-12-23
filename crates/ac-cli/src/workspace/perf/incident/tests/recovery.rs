@@ -227,6 +227,7 @@ fn an_unpaired_stored_recovery_reopens_its_incident_until_a_paired_one_closes_it
             "pending":[{"id":"recovery","rev":"same","at":now_secs(),"ms":310.0,
                 "recovered":true,"baseline":base("stored")}]}});
         fs::write(series_file(root), format!("{row}\n")).unwrap();
+        assert!(state(root).pending[0].unproven);
         assert!(!closes(root, &state(root).pending[0]));
         add(root, ms, Some("valid"), build);
         let state = state(root);
