@@ -57,7 +57,7 @@ Neither resumed a receiver, changed state or delegated further.
 
 **P1 — Act Before Ship:** the installed snapshot has actual binding and receipt but no pilot task, claim, interpretation, reply, handoff or result.
 The parent retains the failed/incomplete window, keeps the PR draft and labels the installed result a preview.
-The [qualification](<../Conversation Workspace Qualification.md>) owns the missing observations; they remain a blocker for autonomous-company promotion.
+The missing observations remain a blocker for autonomous-company promotion.
 
 **P2 — Act Before Ship:** independent post-stop inspection found three accepted historical tasks, each without comments or receiver, displayed as “Needs an owner.”
 The previous browser displayed their terminal outcome; the new attention projection introduced the drift.

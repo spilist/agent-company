@@ -754,6 +754,7 @@ A generated test compares the compiled step with direct Lean results and probes 
 The commander may register an unknown syntactically valid kind; registration does not enable delivery or prove a provider is running.
 Delivery types to whichever pane overlord reports as running the registered provider session; the kind is shown and decides nothing there.
 Schema 7 preserves existing session and request rows while preventing older controllers and snapshot readers from opening the upgraded journal; older standalone key tooling is not protected by that schema gate.
+Do not run old standalone tools on the upgraded store.
 Rollback to an older release and backup requires preservation and reconciliation of later work.
 
 ## Standing conditions

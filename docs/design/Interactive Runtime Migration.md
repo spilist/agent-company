@@ -32,8 +32,8 @@ The inspected legacy source at `86d01ca05abb70f00c1029c936d405012d4d34e8` has di
 `seats/run.sh` has separate `codex exec`, `opencode run` and other carrier branches for an attempt; `bin/main-watch.sh` repeatedly collects distinct watcher events; `bin/side_wake.py` locates an interactive pane locally or through SSH and sends a notification after screen checks.
 These observations concern source paths, not a complete audit of all installed triggers or their current authority.
 Current ac delivery already submits a direct native turn to an enrolled local Codex provider and retains a durable batch and uncertainty; its client and server currently require Codex and must be generalized through a reviewed migration, its [contract](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) does not implement tmux transport or Claude delivery.
-The [live CLI observations](<Live CLI Delivery Qualification.md>) establish separate local Codex and Claude interactive turns, and an SSH input arrival without an authenticated remote model response.
-They do not establish installed ac delivery over SSH.
+Separate local Codex and Claude interactive turns have been observed, as has an SSH input arrival without an authenticated remote model response.
+These do not establish installed ac delivery over SSH.
 
 ## Required boundaries
 
