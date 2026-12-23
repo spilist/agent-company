@@ -135,7 +135,8 @@ It rechecks the login before spawning and records a refusal in `status` if it ch
 Only a unique, matching observation with positive remaining usage in every window qualifies, except for the OpenCode free route below.
 Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude routes that require positive credit.
 An expired reset time needs a new observation.
-When none qualifies, no slot is claimed and the seat loop retries with its existing backoff.
+When none qualifies, no slot is claimed. The seat and resume loops then start nothing for 30 seconds and try again, so a CLI switched on or usage that returns is used within about 30 seconds.
+A start refused for its own task's reason rests that task alone for the same 30 seconds.
 
 On the enabled loop the seat timer also touches Overlord every five minutes while idle.
 Its demand-driven collector normally refreshes every ten minutes and checks earlier near a reset.
@@ -380,8 +381,8 @@ A timer is the controller's `every` clock, not an OS timer: the workspace server
 When three or more current ac reports are ready for final validation or own a merge or installation fence, local and remote pickup and new hand starts defer ac work.
 Other repositories stay eligible. Checks in progress, open decisions before reservation, manual reports and installed results awaiting assessment consume no capacity. Resumes keep their existing rules. In-flight workers keep passing through `resume` while the loop is off; seat off never closes a session main started. The loop needs both `AC_SEAT_KEY` and the resume key: a started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. After a main rotation each tick follows the store's own copy of the current main key instead of erroring every tick. Hand starts and resume restarts do not write the seat ledger; only seat starts do, so a hand start never opens the ledger and a resume sortie is counted through sorties. The commander switch is the `seat_loop` command (`enabled`, full `skip` list, `reason`), shown on the company index with the last tick reason, and `worker-agents.json` mirroring only writes entries whose skip state changed, restoring only entries the loop itself disabled, by temp file plus rename. Wasted sessions are `wasted` in the company stats: a sortie with no report plus a ledger start that never took. A failure that never held a slot is refunded with backoff; a failure that held a slot keeps its reservation, so two failed starts sunset one basis instead of retrying forever.
 
-Home and look show [seat delays](seat_backoff.rs#delay) per ready task because the last tick can stop at a different task or truncate its summary.
-For the current attempt basis, an active seat retry takes precedence over a cooldown, then the restart limit applies.
+Home and look show [start waits](resume.rs#waiting) per ready task because the last tick can stop at a different task or truncate its summary.
+A wait for every task takes precedence over the task's own wait, then the restart limit applies.
 The [board validator](holdings.rs#ledger_tag) tracks each ledger table independently since they appear on first use and deadlines expire without a write.
 
 ## Open

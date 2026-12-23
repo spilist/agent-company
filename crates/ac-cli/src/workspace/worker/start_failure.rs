@@ -1,17 +1,26 @@
 #[derive(Debug)]
 pub(crate) struct StartFailure {
     pub message: String,
+    pub no_cli: bool,
 }
 
 impl StartFailure {
     pub(super) fn pre(message: String) -> Self {
-        Self { message }
+        Self {
+            message,
+            no_cli: false,
+        }
+    }
+
+    pub(super) fn no_cli(error: Box<dyn std::error::Error>) -> Self {
+        Self {
+            message: error.to_string(),
+            no_cli: true,
+        }
     }
 
     pub(super) fn held<E: std::fmt::Display>(error: E) -> Self {
-        Self {
-            message: error.to_string(),
-        }
+        Self::pre(error.to_string())
     }
 }
 

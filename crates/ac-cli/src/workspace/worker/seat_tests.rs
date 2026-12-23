@@ -1,4 +1,3 @@
-use super::super::seat_backoff::seat_cooldown;
 use super::*;
 use serde_json::json;
 
@@ -74,23 +73,6 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
     )
     .unwrap();
     assert!(!landing_full(&db).unwrap());
-}
-
-#[test]
-fn refused_backoff_is_per_task_and_resets_with_the_basis() {
-    let store = tempfile::tempdir().unwrap();
-    let db = reserved_db(store.path()).unwrap();
-    assert!(seat_cooldown(&db, "task", "").unwrap().is_none());
-    seat_backoff_set(
-        store.path(),
-        "task",
-        "",
-        "Slot 1 could not be prepared\nSlot 2 could not",
-    );
-    let (_, cause) = seat_cooldown(&db, "task", "").unwrap().unwrap();
-    assert_eq!(cause, " after: Slot 1 could not be prepared");
-    assert!(seat_cooldown(&db, "task", "new-report").unwrap().is_none());
-    assert!(seat_cooldown(&db, "other", "").unwrap().is_none());
 }
 
 #[test]
