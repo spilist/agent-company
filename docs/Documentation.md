@@ -8,7 +8,7 @@ Each fact has one owner; other pages link to it.
 - **Short.** One idea per paragraph, at most 80 words. Start with a summary, then lists for rules, numbers for steps, tables for choices and code blocks for commands.
 - **Useful.** Keep what a reader needs to act. When you add, replace what it supersedes instead of appending.
 
-A decision may keep one source ID at its end.
+A decision may link one public source.
 Review and qualification records under `docs/design/` and ADRs may name the revision and date they judged.
 
 ## Files
