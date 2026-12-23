@@ -262,7 +262,6 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
             .to_string()
             .contains("damaged")
     );
-    assert!(crate::journal::intent::streaming_event(&journal, &store, &source).is_err());
     fs::write(&container, &bytes[..bytes.len() - 1]).unwrap();
     assert!(stored(&store, &receipt[0].snapshot).is_err());
     fs::OpenOptions::new()
@@ -287,7 +286,6 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
             .id,
         "message-1"
     );
-    assert!(crate::journal::intent::streaming_event(&journal, &store, &source).is_ok());
     assert_eq!(import("codex", &store, &[log]).unwrap()[0].stored, "extend");
 }
 

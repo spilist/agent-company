@@ -23,7 +23,6 @@ pub struct Failure {
     pub reason: String,
 }
 
-/// One source the journal names; SESSION EVENT SNAPSHOT are the arguments of source-digest.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Citation {
     pub session: Option<String>,
@@ -57,7 +56,6 @@ pub struct Report {
     pub stored: Checked,
     pub journal: Checked,
     pub citations: Vec<Citation>,
-    /// Original files that no snapshot row names; they are stored and kept like any other.
     pub unreferenced: Vec<Unreferenced>,
     pub other_files: Vec<Named>,
 }
