@@ -141,6 +141,9 @@ fn local_holds_survive_unmapped_offers_in_either_order_and_keep_shared_evidence(
         assert_eq!(reserved["task"],SECOND);
         w.apply("repo","commander",json!({"operation":"repository","slug":"other-repo","reason":"No checkout here"}));
         w.apply(key,"commander",json!({"operation":"open","title":"Missing checkout","body":"Other work","requirements":"Done","consumer":"commander","repository":"other-repo"}));
+        if key=="before" {
+            w.apply("asked","commander",json!({"operation":"comment","thread":"ws-before-task","body":"Do this one first."}));
+        }
         let list = answer(&w,"fixture",discover("fixture"));
         let index = usize::from(key=="third");
         assert_eq!(list["offers"][index]["repository"],"other-repo");
