@@ -11,6 +11,19 @@ export const open = (page: Page, title: string) => page.getByRole('button', { na
 /** The written messages of the open conversation. */
 export const kept = (page: Page) => pane(page).getByRole('group', { name: 'Written message', exact: true });
 export const message = (page: Page) => pane(page).getByRole('textbox', { name: 'Message', exact: true });
+/** The moment in which nothing under a second tap can act has passed. */
+export const turned = (page: Page) => expect(pane(page).locator('.aim[aria-disabled]')).toHaveCount(0);
+/** The conversation's one input, turned to its open decision by the person. */
+export async function toAnswer(page: Page) {
+  await pane(page).getByRole('button', { name: /^Answer the decision/ }).click();
+  await expect(pane(page).getByRole('form', { name: 'Decision answer composer', exact: true })).toBeVisible();
+  await turned(page);
+}
+/** The same input, turned back to the conversation by the person. */
+export async function toMessage(page: Page) {
+  await pane(page).getByRole('button', { name: /^(Write a message|Message · )/ }).click();
+  await expect(message(page)).toBeVisible();
+}
 /** The composer's send button, whatever it currently says it sends. */
 export const send = (page: Page) => pane(page).locator('button.send');
 
@@ -153,4 +166,19 @@ export function markSend(page: Page) {
       return fetch(...args);
     };
   });
+}
+
+/** A choice of a decision once it has stood still on the screen long enough to be read, as a person presses it. */
+export async function stood(button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  await button.evaluate(async (el: HTMLButtonElement) => {
+    let at = '', since = 0;
+    for (;;) {
+      const { x, y } = el.getBoundingClientRect(), now = performance.now();
+      if (`${x} ${y}` !== at) { at = `${x} ${y}`; since = now; }
+      if (now - since >= 700 && !el.disabled) return;
+      await new Promise(requestAnimationFrame);
+    }
+  });
+  return button;
 }

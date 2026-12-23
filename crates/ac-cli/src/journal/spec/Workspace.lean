@@ -18,7 +18,7 @@ inductive Guard where
   deriving Repr, DecidableEq
 
 inductive Capability where
-  | create | work | manage | assess | publish
+  | create | work | manage | assess | publish | standIn
   deriving Repr, DecidableEq
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,

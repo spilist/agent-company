@@ -1,7 +1,7 @@
 import { rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, expect, type Page, type Route } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { test, expect, type Browser, type Page, type Route } from '@playwright/test';
+import { Fixture, workspaceTest } from './workspace-fixture.ts';
 import { workspaceAccessKey } from '../src/workspace.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64');
@@ -549,4 +549,53 @@ test('a rejected stored key is named at once and offered again while the identit
     await expect(page.getByRole('textbox', { name: 'New request', exact: true })).toBeVisible();
     await expect(told).toHaveCount(0);
   } finally { await f.closeRouted(page); }
+});
+
+test.describe('plain words', () => {
+  const test = workspaceTest;
+  const sizes = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
+  const open = (browser: Browser, size: { width: number; height: number }) => browser.newContext({ viewport: size, hasTouch: size.width === 390, isMobile: size.width === 390 });
+  /** The words on the screen, without what a closed disclosure holds. */
+  const seen = (page: Page, selector = '.stage') => page.locator(selector).first().innerText();
+
+  async function company(f: Fixture) {
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: '첫 사용이 도움 없이 되게 해 주세요.', session: 'fixture-codex' })).result.thread as string;
+    await f.enroll();
+    const source = (await f.state()).comments[0].source;
+    const mission = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: (await f.thread(thread)).basis, mission: null, mission_revision: null, title: '처음 쓰는 사람이 혼자 설치한다', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object as string;
+    const work = async (title: string, consumer = 'fixture-codex', session: string | null = null) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: (await f.thread(thread)).basis, mission, mission_revision: 1, title, requirements: '1. 실패한 호출을 남긴다.\n2. 원인을 적는다.', consumer, session })).result.object as string;
+    return { thread, mission, work };
+  }
+
+  for (const size of sizes) {
+    test.describe(`at ${size.width}px`, () => {
+      test.use({ workspaceSessions: ['fixture-codex', 'fixture-claude'] });
+      test('a session without a name of its own is shown by its role, never by its ID', async ({ browser, workspace: f }) => {
+        const { thread, mission, work } = await company(f);
+        const task = await work('설치 기록을 살핀다', 'fixture-codex', 'fixture-claude');
+        await f.apply('fixture-codex', { operation: 'comment', thread, body: '기록을 살피는 일을 시작했습니다.' });
+        await f.apply('fixture-claude', { operation: 'comment', thread: task, body: '실패한 호출을 찾았습니다.' });
+        const context = await open(browser, size), page = await context.newPage();
+        await f.connect(page);
+        expect(await seen(page)).not.toContain('fixture-');
+        await page.goto(`${f.origin}/agent-company/ac/${encodeURIComponent(`mission:${mission}`)}`);
+        await expect(page.locator('.doing')).toContainText('설치 기록을 살핀다');
+        await expect(page.locator('.doing')).toContainText('Claude worker');
+        expect(await seen(page)).not.toContain('fixture-');
+        await page.goto(`${f.origin}/agent-company/ac/${encodeURIComponent(`mission:${mission}`)}/${task}`);
+        const said = page.getByRole('article', { name: 'Message from Claude worker', exact: true });
+        await expect(page.locator('.pane')).toContainText('실패한 호출을 찾았습니다.');
+        await expect(said).toBeVisible();
+        expect(await seen(page, '.pane')).not.toContain('fixture-');
+        // The ID stays one tap away for whoever needs the record.
+        await said.getByLabel('Message options').click();
+        await expect(said.locator('.source')).toContainText('Agent-authored message by fixture-claude');
+        // Another session takes the role over: the past main is marked, and a registered label is kept as written.
+        await f.apply('fixture-codex', { operation: 'bind', commission: (await f.state()).commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Hand the role over', evidence: [{ reference: 'fixture', observation: 'The next owner is registered' }] });
+        const names = (await f.state()).sessions.map(s => [s.id, s.label, s.name]);
+        expect(names).toEqual([['fixture-claude', 'fixture-claude', 'main'], ['fixture-codex', 'fixture-codex', 'former main']]);
+        await context.close();
+      });
+    });
+  }
 });

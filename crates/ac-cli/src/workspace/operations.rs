@@ -30,7 +30,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         );
     }
     let target = support::target_key(db, request)?;
-    let registered = |name: &str| store::load_session(db, name).is_ok();
+    let registered = |name: &str| authority::registered(db, name);
     let session = generated::session_actor(&request.actor, registered(&request.actor));
     let commander = request.actor == "commander";
     let administrator = commander || request.actor == "administration";
