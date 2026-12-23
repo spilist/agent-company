@@ -1,7 +1,8 @@
 What a verification run may skip, reuse or share, and how CI divides it.
 
 [Development](../../docs/Development.md#verify-a-change) says which command to run; this page serves whoever changes the runner.
-Any input that cannot be read or matched selects the full checks.
+A change or earlier result that cannot be read selects the full checks.
+A pull request whose merge commit has unexpected parents fails the plan instead.
 
 ## Documentation-only scope
 
@@ -9,7 +10,7 @@ A change runs only the documentation and structural checks when [every changed p
 
 - It lies directly in `docs/design/reviews/` and ends in `.md`, `.yaml` or `.yml`, but not in `.spec.md`, `.fixture.md` or `.test.md`.
 - No tracked file names that path literally. A local run searches both the branch head and `origin/main`.
-- The local tree is clean, or the pull request's merge commit has the expected parents.
+- For a local run, the tree is clean.
 
 Decision records, agent prompts, reviewer settings and workflow files always run in full.
 A program that reads review records must first take its inputs out of this scope.
@@ -29,6 +30,7 @@ A program that reads review records must first take its inputs out of this scope
 - A full local pass is reused only for the same clean tree, checkout, scope, tool versions, installed browser and environment. [The fingerprint](reuse.rs#fingerprint_for) lists them.
 - A model result is kept while its [declared inputs](<../../docs/design/reviews/Local Verification.md#kept-model-results>) are unchanged. Rust and browser tests always run.
 - A pull request reuses its latest earlier CI run only for the same head, base and merged tree, when every suite passed. Documentation is checked again, and a manual rerun never reuses.
+- A result for the documentation-only scope never stands for a wider change.
 - A push to main skips the suites only when the merged pull request verified the same tree and base.
 
 A moved base runs in full, because even review prose can feed new code.

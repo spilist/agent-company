@@ -88,7 +88,7 @@ The [verification contract](<../tools/xtask/Verification Contract.md>) owns what
 
 Every test must pass alone and in the full run, on an idle or a loaded machine.
 A test your change does not touch that fails only in the full run shows a defect in the test, its fixture or the product.
-Post the test and its output on the task conversation before running the gate again.
+Post the test and its output on the task conversation, with which of the three it is when you know, before running the gate again.
 A pass on the second run does not explain the first.
 
 ### Source rules

@@ -35,13 +35,13 @@ An entry started by hand can keep running a deleted executable.
 
 | What the check or unit log says | What to do |
 |---|---|
-| The executable differs | Check the unit's arguments, then restart only that entry. |
+| The executable differs | Check the unit's arguments, then have the operator restart only that entry from the current release. |
 | Compact status is unavailable | Upgrade the workspace controller, then restart the entry with the same settings. |
 | The response exceeds the check's limit | Inspect the response size; the read is unverified. |
 | The entry never listens | Read its unit log; it reads the workspace before it listens. |
 
 A local pass proves one read by this host.
-Confirm the client separately by asking it for a known current fact from the conversation.
+Confirm the client separately by asking it for a known current fact from the conversation; a request log or an account setting does not show that it can read.
 
 ## Publish a fixed address
 
@@ -94,4 +94,5 @@ The fixed-address check proves only the path from the host that runs it, not whi
 When nothing answers, read the serving host's entry log to separate a stopped entry from an unreachable controller, a Serve error or a policy refusal.
 
 To change a token, replace it on every serving host and in the client together.
+To go back to an earlier host, check every remaining handler, token copy and entry.
 If the controller's own host stops, no other host can provide its journal through this address.
