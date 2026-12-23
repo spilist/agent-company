@@ -109,11 +109,14 @@ fn unreadable_active_opening_is_checked_before_replaying_the_correction() {
     let before = latest.state.unwrap();
     assert_eq!((before.pending.len(), before.retries.len()), (1, 1));
     valid_origins(root, &["corrected"]);
-    tick(root, "unused", &mut None).unwrap();
+    let mut idle = None;
+    tick(root, "unused", &mut idle).unwrap();
     let opening = state(root).pending[0].clone();
     assert_eq!(opening.id, latest.id);
     assert_eq!(opening.baseline.id, latest.id);
     assert_eq!(opening.baseline.origin.as_deref(), Some("corrected"));
+    let next = tick(root, "unused", &mut idle);
+    assert!(next.is_err(), "the opening is still owed");
 }
 
 #[test]
@@ -166,6 +169,9 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
     let mut state = State::default();
     let mut row = row("same", None, 850., None);
     let limit = crate::workspace::duty::generated::sample_limit() as usize;
+    let before = super::tests::row("before", None, 300., None);
+    let slow = super::tests::row("retained", None, 850., Some(slower()));
+    state.record(Some("valid"), Some(&before), &slow, true, false, true);
     for index in 0..(limit + 10) {
         let origin = if index % 2 == 0 { Some("valid") } else { None };
         state.record(origin, None, &row, true, false, index == 0);
@@ -203,6 +209,9 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
         !resumed.overflow_pending && !resumed.paused,
         "a frozen queue resumes without a retained sample"
     );
+    let kept: Vec<_> = resumed.pending.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(kept, ["retained"]);
+    assert!(resumed.active.is_some());
 }
 
 #[test]
@@ -334,12 +343,15 @@ fn an_opening_without_a_valid_origin_is_retired_with_its_follow_ups_unless_it_wa
         queued.pending.push(later);
         last.state = Some(queued);
         write_rows_atomic(&series_file(root), &[last.clone()]).unwrap();
-        tick(root, "unused", &mut None).unwrap();
+        let mut idle = None;
+        tick(root, "unused", &mut idle).unwrap();
         let retired = super::tests::state(root);
         assert!(retired.active.is_none());
         let kept: Vec<_> = retired.pending.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(kept, ["later"]);
         assert_eq!(retired.deferred.unwrap().rev, "before");
+        let next = tick(root, "unused", &mut idle);
+        assert!(next.is_err(), "the later opening is still owed");
     }
     let mut queue = state.clone();
     let mut earlier = queue.pending[0].clone();
