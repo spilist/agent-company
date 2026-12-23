@@ -238,6 +238,38 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(also).toHaveAttribute('data-also', judged);
     await expect(also).toContainText('Human review result');
     await expect(page).toHaveTitle('(1) Agent Company');
+
+    await touch.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    await f.apply('commander', { operation: 'wip', limit: 9, reason: 'Four more goals for the peers.' });
+    for (const [slug, apart] of [['installation-observations-review', 'review'], ['installation-observations-mobile', 'mobile'], ['service-red-release-observations', 'red'], ['service-web-release-observations', 'web']] as const) {
+      await f.apply('commander', { operation: 'repository', slug, remote: null, reason: 'A peer product.' });
+      const peer = (await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: (await f.thread(first)).basis, mission: null, mission_revision: null, repository: slug, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
+      const own = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: peer, mission_revision: 1, repository: slug, title: 'Observe first use', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+      const item = region(touch).locator(`[data-decision="${await ask(own, 'Which scope is reserved for this observation?', [])}"]`);
+      const product = item.getByRole('link', { name: slug, exact: true });
+      const named = item.getByRole('link', { name: 'First use works', exact: true });
+      await expect(product).toHaveAttribute('title', slug);
+      await expect(product).toHaveAttribute('href', `/agent-company/${slug}`);
+      await expect(named).toHaveAttribute('href', `/agent-company/${slug}/mission:${peer}`);
+      for (const width of [320, 390]) {
+        await touch.setViewportSize({ width, height: 844 });
+        expect(await product.evaluate((link, apart) => {
+          const box = link.getBoundingClientRect(), range = document.createRange(), texts = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+          while (texts.nextNode()) {
+            const at = texts.currentNode.textContent!.indexOf(apart);
+            if (at < 0) continue;
+            range.setStart(texts.currentNode, at); range.setEnd(texts.currentNode, at + apart.length);
+            const part = range.getBoundingClientRect();
+            return part.left >= box.left - 1 && part.right <= box.right + 1;
+          }
+        }, apart), `${width}: ${slug} shows ${apart}`).toBe(true);
+      }
+      await item.locator('a.grounds').focus();
+      await touch.keyboard.press('Tab');
+      await expect(product).toBeFocused();
+      await touch.keyboard.press('Tab');
+      await expect(named).toBeFocused();
+    }
   } finally { await phone.close(); await f.close(); }
 });
 
