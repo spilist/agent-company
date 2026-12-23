@@ -241,7 +241,6 @@ pub fn execute(
         Command::EndReporter { .. } => super::readings::end_reporter(db, request, at),
         Command::Amend { .. } => super::amendments::execute(db, request, at),
         Command::Comment { .. } => super::promises::comment(db, request, at),
-        Command::Partition { .. } => super::partition::execute(db, request, at),
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
         | Command::RebindPromise { .. }

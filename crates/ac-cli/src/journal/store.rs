@@ -49,7 +49,7 @@ pub(crate) fn begin(connection: &mut Connection) -> Result<rusqlite::Transaction
             include_str!("../workspace/promises.sql"),
             include_str!("../workspace/wip.sql"),
             include_str!("../workspace/delivery/nudge.sql"),
-            include_str!("../workspace/partition.sql"),
+            "PRAGMA user_version = 20;",
             include_str!("../workspace/terminal.sql"),
             include_str!("../workspace/retro.sql"),
             include_str!("../workspace/schedule/schema.sql"),

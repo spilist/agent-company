@@ -242,25 +242,6 @@ fn schema18_upgrade_creates_nudge_reservations() {
 }
 
 #[test]
-fn schema19_upgrade_creates_partition_history() {
-    let w = migrate_fixture(
-        "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_partitions; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=19;",
-    );
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    assert_eq!(
-        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
-            .unwrap(),
-        29
-    );
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM workspace_partitions", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
-}
-
-#[test]
 fn schema20_upgrade_adds_terminal_opening_history() {
     let w = migrate_fixture(
         "ALTER TABLE workspace_promises DROP COLUMN outcome_kind; ALTER TABLE workspace_promises DROP COLUMN outcome_reference; ALTER TABLE workspace_promises DROP COLUMN outcome_phase; ALTER TABLE workspace_promises DROP COLUMN notified_at; DROP TABLE workspace_schedule_runs; DROP TABLE workspace_schedules; DROP TABLE workspace_terminal_openings; DROP INDEX workspace_comment_reports; ALTER TABLE workspace_comments DROP COLUMN report_commit; ALTER TABLE workspace_comments DROP COLUMN report; PRAGMA user_version=20;",
