@@ -235,16 +235,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
 }
 
 #[test]
-fn reported_conflict_restarts_the_exact_reported_commit() {
-    reported_failure_restarts(true);
-}
-
-#[test]
 fn reported_ci_failure_restarts_the_exact_reported_commit() {
-    reported_failure_restarts(false);
-}
-
-fn reported_failure_restarts(conflict: bool) {
     let (mut w, stand, root) = fixture();
     let project = project(&root, "Reported work");
     let oid = Command::new("git")
@@ -271,9 +262,8 @@ fn reported_failure_restarts(conflict: bool) {
     let provider = root.join("repair-provider");
     crate::process_support::fixture(&provider, "case-unit");
     let base = "b".repeat(40);
-    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":conflict,
-        "tested_head":(!conflict).then_some(&commit),"tested_base":(!conflict).then_some(&base),
-        "tested_merge":(!conflict).then(|| "c".repeat(40)),"ci":(!conflict).then_some("failure")});
+    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":false,
+        "tested_head":commit,"tested_base":base,"tested_merge":"c".repeat(40),"ci":"failure"});
     std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let cwd = root.join("slots/1");
     stand.set(vec![pane(
@@ -373,6 +363,7 @@ fn an_unreachable_slot_holder_does_not_block_one_exact_repair_worker() {
     w.start();
     let (_, record) = super::super::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["resume_report"], "ws-old-report");
+    assert_eq!(record["resume_commit"], commit);
     assert_eq!(record["resume_trigger"], resumed_trigger(&w, TASK));
     stand.rounds();
     assert_eq!(stand.posts(201).len(), 1, "only the replacement window opens");

@@ -41,14 +41,6 @@ fn officer_replay_for_1003() {
             json!(remaining).as_array().unwrap().clone(),
             "{stage}"
         );
-        eprintln!(
-            "OBSERVED {}",
-            json!({
-                "stage":stage, "latest":latest["comment"],"reply":latest["reply"]["comment"],
-                "settled":latest["settled"],"left":ids(&current["left"]),"owed":ids(&state["owed_replies"]),
-                "source":latest["source"]["id"], "digest":latest["digest"]
-            })
-        );
     };
     observe("01 no answer");
     w.apply(
@@ -59,14 +51,24 @@ fn officer_replay_for_1003() {
     observe("02 ordinary legacy note");
     w.apply("link","worker-a",json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"answered","reference":"note"}));
     observe("03 explicit legacy outcome");
+    let original = officer(&w)["latest"].clone();
     w.apply(
         "edit",
         "commander",
         json!({"operation":"amend","thread":thread,"comment":"intent","body":"New text."}),
     );
     observe("04 corrected and unanswered");
+    let corrected = officer(&w);
+    assert_eq!(corrected["latest"]["body"], "New text.");
+    assert_eq!(corrected["latest"]["source"], original["source"]);
+    assert_ne!(corrected["latest"]["digest"], original["digest"]);
+    assert_eq!(
+        corrected["left"][0]["digest"],
+        corrected["latest"]["digest"]
+    );
     w.apply("missing-digest","worker-a",json!({"operation":"comment","thread":thread,"body":"No recorded version.","in_reply_to":"intent"}));
     observe("05 explicit but missing version");
+    assert_eq!(officer(&w), corrected);
     w.apply("current","worker-a",json!({"operation":"promise","thread":thread,"source":"intent","body":"Deferred check.","deadline":"2030-01-01T00:00:00Z"}));
     observe("06 promise with server-stamped digest");
     w.apply(
@@ -112,6 +114,7 @@ fn officer_replay_for_1003() {
     assert_ne!(edited, original);
     w.apply("relay-again","worker-b",json!({"operation":"comment","thread":thread,"body":"On the correction.","in_reply_to":"relay","reply_digest":edited}));
     observe("16 exact corrected reply");
+    assert_eq!(officer(&w)["latest"]["reply"]["actor"], "worker-b");
 }
 
 #[test]
@@ -124,29 +127,15 @@ fn a_link_must_also_come_from_a_main() {
         json!({"operation":"comment","thread":thread,"body":"General note."}),
     );
     let mark = json!({"operation":"message_outcome","thread":thread,"source":"intent","kind":"answered","reference":"general"});
-    let output = w
-        .command("peer-link", "worker-b", mark.clone())
+    w.command("peer-link", "worker-b", mark.clone())
         .output()
         .unwrap();
     let after = officer(&w);
-    eprintln!(
-        "LINK peer-mark accepted={} reply={} settled={} left={}",
-        output.status.success(),
-        after["latest"]["reply"]["comment"],
-        after["latest"]["settled"],
-        after["left"].as_array().unwrap().len()
-    );
     assert_eq!(after["latest"]["reply"], json!(null));
     assert_eq!(after["latest"]["settled"], false);
     assert_eq!(after["left"].as_array().unwrap().len(), 1);
     w.apply("main-link", "worker-a", mark);
     let confirmed = officer(&w);
-    eprintln!(
-        "LINK main-mark reply={} settled={} left={}",
-        confirmed["latest"]["reply"]["comment"],
-        confirmed["latest"]["settled"],
-        confirmed["left"].as_array().unwrap().len()
-    );
     assert_eq!(confirmed["latest"]["reply"]["comment"], "general");
     assert_eq!(confirmed["latest"]["settled"], true);
     assert_eq!(confirmed["left"], json!([]));
@@ -260,78 +249,6 @@ fn a_vacant_officer_seat_keeps_what_is_left_once_and_clears_only_when_a_main_hol
         "{:?}",
         left(&w)
     );
-}
-
-#[test]
-fn the_officer_keeps_the_original_source_and_only_a_reply_to_the_current_text() {
-    let w = Workspace::new();
-    let thread = crate::conversation::start(&w);
-    w.apply(
-        "answer",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"in_reply_to":"intent","body":"Original answer."}),
-    );
-    let original = officer(&w);
-    assert_eq!(original["latest"]["reply"]["comment"], "answer");
-    assert_eq!(original["latest"]["settled"], true);
-    assert_eq!(original["left"], json!([]));
-    w.apply(
-        "correction",
-        "commander",
-        json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected request."}),
-    );
-    let corrected = officer(&w);
-    let latest = &corrected["latest"];
-    assert_eq!(latest["body"], "Corrected request.");
-    assert_eq!(latest["source"], original["latest"]["source"]);
-    assert_ne!(latest["digest"], original["latest"]["digest"]);
-    assert_eq!(latest["reply"], json!(null));
-    assert_eq!(latest["settled"], false);
-    assert_eq!(corrected["left"][0]["digest"], latest["digest"]);
-    w.apply(
-        "unversioned",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"in_reply_to":"intent","body":"Version unknown."}),
-    );
-    assert_eq!(officer(&w), corrected);
-}
-
-#[test]
-fn a_relay_request_needs_a_new_reply_after_a_correction() {
-    let w = Workspace::new();
-    let thread = crate::conversation::start(&w);
-    w.apply(
-        "relay",
-        "worker-b",
-        json!({"operation":"comment","thread":thread,"request_reply":true,"body":"Unverified user quote relayed by a session\nOriginal."}),
-    );
-    let original = officer(&w);
-    let answer = |key: &str, view: &serde_json::Value| {
-        w.apply(
-            key,
-            "worker-a",
-            json!({"operation":"comment","thread":thread,"in_reply_to":"relay","reply_digest":view["latest"]["digest"],"body":"Confirmed."}),
-        );
-    };
-    answer("first", &original);
-    assert_eq!(officer(&w)["latest"]["reply"]["comment"], "first");
-    w.apply(
-        "relay-edit",
-        "worker-b",
-        json!({"operation":"amend","thread":thread,"comment":"relay","body":"Unverified user quote relayed by a session\nCorrection."}),
-    );
-    let corrected = officer(&w);
-    assert_eq!(corrected["latest"]["reply"], json!(null));
-    assert_ne!(corrected["latest"]["digest"], original["latest"]["digest"]);
-    answer("again", &corrected);
-    let answered = officer(&w);
-    assert_eq!(
-        answered["latest"]["reply"],
-        json!({"actor":"worker-a","comment":"again"})
-    );
-    assert_eq!(answered["latest"]["settled"], true);
-    assert_eq!(answered["left"][0]["comment"], "intent");
-    assert_eq!(answered["left"].as_array().unwrap().len(), 1);
 }
 
 #[test]

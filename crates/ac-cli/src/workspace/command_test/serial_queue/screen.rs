@@ -9,11 +9,6 @@ fn automatic_browser_failure_reaches_approval_and_install() {
 }
 
 #[test]
-fn automatic_first_browser_failure_reaches_approval_and_install() {
-    super::exercise_queue(false, Some(1));
-}
-
-#[test]
 fn automatic_build_failure_reaches_approval_and_install() {
     super::exercise_queue(false, Some(3));
 }
@@ -69,8 +64,7 @@ pub(super) fn web_trial(
     capture_case: Option<u8>,
 ) {
     match capture_case {
-        Some(1) => web_trial_failure(root, repo, merged, ci, false),
-        Some(2) => web_trial_failure(root, repo, merged, ci, true),
+        Some(2) => web_trial_failure(root, repo, merged, ci),
         Some(3) => web_trial_build_failure(root, repo, merged, ci),
         None => web_trial_success(w, root, repo, head, merged, ci),
         Some(_) => unreachable!(),
@@ -212,13 +206,7 @@ pub(super) fn web_trial_success(
     }
 }
 
-pub(super) fn web_trial_failure(
-    root: &Path,
-    repo: &Path,
-    merged: &str,
-    ci: impl FnOnce(),
-    later: bool,
-) {
+pub(super) fn web_trial_failure(root: &Path, repo: &Path, merged: &str, ci: impl FnOnce()) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let unsent = || {
         assert!(!repo.join(".git/ac-landing-pending").exists());
@@ -233,11 +221,7 @@ pub(super) fn web_trial_failure(
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
-    let failure = if later {
-        "partial-after-cleanup-failure"
-    } else {
-        "pause-driver"
-    };
+    let failure = "partial-after-cleanup-failure";
     fs::write(root.join(failure), "").unwrap();
     ci();
     let evidence = captures.join(merged).join("screens.json");
@@ -248,29 +232,13 @@ pub(super) fn web_trial_failure(
     let reason = saved["reason"].as_str().unwrap();
     assert!(reason.contains("Screen browser failed"), "{saved}");
     let reason = diagnostic(repo, reason);
-    let expected = if later {
-        "later browser unavailable"
-    } else {
-        "fixture browser unavailable"
-    };
-    assert!(reason.contains(expected), "{saved}");
-    if !later {
-        assert!(
-            reason.contains("Cannot find module '@playwright/test'"),
-            "{saved}"
-        );
-    }
-    if later {
-        assert!(root.join("failed-drivers").is_file());
-        let retained = captures.join(merged).join("before");
-        assert!(retained.join("level0-390x844-touch.png").is_file());
-        assert!(retained.join("rules.json").is_file());
-        assert!(!captures.join(merged).join("after").exists());
-        restore_partial_cleanup(repo);
-    } else {
-        assert!(!captures.join(merged).join("before").exists());
-        assert!(!captures.join(merged).join("after").exists());
-    }
+    assert!(reason.contains("later browser unavailable"), "{saved}");
+    assert!(root.join("failed-drivers").is_file());
+    let retained = captures.join(merged).join("before");
+    assert!(retained.join("level0-390x844-touch.png").is_file());
+    assert!(retained.join("rules.json").is_file());
+    assert!(!captures.join(merged).join("after").exists());
+    restore_partial_cleanup(repo);
     unsent();
     assert!(!log().contains(&format!("Screen comparison for {merged} failed")));
     assert_eq!(

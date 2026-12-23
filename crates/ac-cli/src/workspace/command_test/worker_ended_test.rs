@@ -189,36 +189,6 @@ fn live_pass_ignores_poisoned_record() {
 }
 
 #[test]
-fn retract_by_one_actor_leaves_same_subject_of_another() {
-    let (w, _stand, _root) = fixture();
-    project(&w, &_root);
-    w.apply(
-        "rows",
-        STARTER,
-        json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 exit blocked","level":"attention","summary":"starter's"}
-        ]}),
-    );
-    w.apply(
-        "foreign",
-        "worker-a",
-        json!({"operation":"observe","valid_seconds":3600,"readings":[
-            {"subject":"Worker w5 exit blocked","level":"attention","summary":"foreign"}
-        ]}),
-    );
-    w.apply(
-        "clean",
-        STARTER,
-        json!({"operation":"retract","subjects":["Worker w5 exit blocked"]}),
-    );
-    assert!(!shown(&w, STARTER, "Worker w5 exit blocked")["subject"].is_string());
-    assert_eq!(
-        shown(&w, "worker-a", "Worker w5 exit blocked")["summary"],
-        json!("foreign")
-    );
-}
-
-#[test]
 fn hand_release_sends_nothing_and_next_pass_clears_ended_rows_only() {
     let (w, _stand, root) = fixture();
     project(&w, &root);

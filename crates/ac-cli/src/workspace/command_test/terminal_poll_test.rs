@@ -315,6 +315,13 @@ fn completing_a_partial_marked_line_clears_confirmed_pending_on_a_conditional_po
     let (tag, body) = settle(&w, |body| one(body) && events(body) == ["first"]);
     assert_eq!(events(&body), ["first"], "{body}");
     assert_eq!(body["terminal"]["captured_later"], 1, "{body}");
+    let snapshots = || -> i64 {
+        rusqlite::Connection::open(w.store.join("conversations.sqlite3"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM snapshots", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = snapshots();
     writeln!(file).unwrap();
     let (_, body) = settled(
         &w,
@@ -328,6 +335,7 @@ fn completing_a_partial_marked_line_clears_confirmed_pending_on_a_conditional_po
         0,
         "{body}"
     );
+    assert_eq!(snapshots(), before, "{body}");
 }
 
 #[test]
