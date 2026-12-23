@@ -197,6 +197,7 @@ pub fn execute(
         }
         Command::Discuss {
             target,
+            follow_up: _,
             body,
             session,
             images,
