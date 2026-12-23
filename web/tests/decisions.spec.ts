@@ -164,6 +164,9 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const answer = answered.comments.find(c => c.id === answered.questions.find(q => q.id === three)!.answer)!;
     expect([answer.thread, answer.actor, answer.body]).toEqual([other, 'commander', 'Keep the last three']);
 
+    await written.getByRole('link', { name: 'ac', exact: true }).click();
+    await expect(page).toHaveURL(/\/agent-company\/ac$/);
+    await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
     await written.getByRole('link', { name: 'First use works', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}$`));
     await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
