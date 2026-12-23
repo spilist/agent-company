@@ -2,7 +2,6 @@ use super::Workspace;
 use super::delivery::worker::{AGENT, STARTER, git, register_starter};
 use super::delivery::{Overlord, until};
 use serde_json::{Value, json};
-use std::os::unix::fs::PermissionsExt;
 
 pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
     let project = root.join("project");
@@ -13,8 +12,7 @@ pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
         &project,
         &["commit", "--quiet", "--allow-empty", "--message", "First"],
     );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(root.join("bin/codex"), AGENT);
     std::fs::write(
         root.join("repositories.json"),
         json!({"ac": project}).to_string(),

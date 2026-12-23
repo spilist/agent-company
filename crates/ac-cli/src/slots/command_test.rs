@@ -183,7 +183,13 @@ fn an_oversized_slot_keeps_independent_builds_only_when_they_fit() {
     assert!(!tree.join("target").exists());
     assert_eq!(fs::read(tree.join("cache/built")).unwrap(), b"warm");
     fs::write(tree.join("cache/built"), vec![0; 3 * 1024 * 1024]).unwrap();
+    let sealed = tree.join(".tools/context-generations/gen.a");
+    fs::create_dir_all(&sealed).unwrap();
+    fs::write(sealed.join("ac-context"), "").unwrap();
+    let read_only = std::os::unix::fs::PermissionsExt::from_mode(0o555);
+    fs::set_permissions(&sealed, read_only).unwrap();
     release(&next);
+    assert!(!tree.join(".tools").exists());
     assert!(!tree.join("cache").exists() && tree.join("source.txt").exists());
 }
 

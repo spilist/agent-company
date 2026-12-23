@@ -3,7 +3,7 @@ use crate::{conversation::Workspace, delivery::worker_helpers::age_take};
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
 };
@@ -174,8 +174,7 @@ fn the_next_wake_takes_over_a_cut_off_task_beside_a_live_member() {
     );
     age_take(&w, "ws-request-task");
     let cli = root.join("bin/claude");
-    fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
-    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(&cli, crate::delivery::worker::AGENT);
 
     let early = machine.wake(&w);
     assert_eq!(early["act"], "covered", "{early}");

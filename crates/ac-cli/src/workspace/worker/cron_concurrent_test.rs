@@ -1,5 +1,8 @@
 #![cfg(target_os = "linux")]
 
+#[path = "../../testing/executable.rs"]
+pub mod executable;
+
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -128,11 +131,7 @@ fn member(root: &Path, script: &str) {
                 .success()
         );
     }
-    fs::write(&fake, format!(concat!("#!", "/bin/sh\n{}"), script)).unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    executable::script(&fake, format!(concat!("#!", "/bin/sh\n{}"), script));
 }
 
 #[test]

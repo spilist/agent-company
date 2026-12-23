@@ -14,8 +14,7 @@ fn queue_pass_context_reaches_real_local_start() {
         project(&root, "Public fixture");
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("codex"), AGENT).unwrap();
-        std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+        crate::fixture::executable::script(bin.join("codex"), AGENT);
         w.apply("request","commander",json!({"operation":"open","title":"Example","body":"Check","requirements":"Verified result","consumer":"commander"}));
         register_starter(&w);
         let slot = root.join("slots/1");
