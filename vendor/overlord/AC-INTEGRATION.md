@@ -53,7 +53,7 @@ It makes no deployment claim.
 | --- | --- |
 | 9e083db, af7d86d | Keep Codex's Ready transition across a final write on the same scan. A later write cancels recovery. Preserve Pi error state through checkpoint and tail recovery, reread legacy Pi transcripts once and skip redundant context reads. |
 | 397e3f6, 5ca108f | Ignore failed accounts when scheduling reset retries. Keep explicit Expect headers while suppressing automatic POST negotiation. |
-| d2b4d65, 3608362 | [Cycle from the viewed pane](<../../docs/design/reviews/Overlord Pane Cycling.md>) using IDs and restore the window policy even after a layout error. |
+| d2b4d65, 3608362 | Cycle from the viewed pane using IDs and restore the window policy even after a layout error. The check covers stable layouts on Linux. A concurrent pane move between the two commands remains unqualified. |
 | 7d23705 | Keep the existing per-start preview key and resource checks in the HTTP helpers. |
 | 8c10cd6 | Delivery maintainers must preserve prompt recovery and duplicate suppression across lock eviction before importing per-pane locks. |
 | 8f102ef, 7c7af7d | Daemon maintainers should replay a slow viewer disconnect and inherited pipe shutdown under isolation before changing stream queues and process groups. |
@@ -95,7 +95,10 @@ preedit repairs and keyboard spacing.
   [PR 38](https://github.com/corca-ai/overlord/pull/38) matches the Rust and
   browser handling of international bare links and their shared examples.
   [PR 39](https://github.com/corca-ai/overlord/pull/39) matches the fixed
-  12-second idle and 4-second active checks for [silent completions](<../../docs/design/reviews/Overlord Silent Completion.md>).
+  12-second idle and 4-second active checks for silent completions.
+  Shorter jobs can still finish unseen.
+  A peer that cannot be read keeps its previous snapshot, so a job that starts
+  and ends in that gap is never seen.
   All three merged upstream. Keep the targeted push delivery and the regression
   cases for an account ID collision and a silent task following prolonged idle.
 - Local changes retain peer and board access checks, terminal renderer and font
@@ -107,5 +110,5 @@ The extra protection against stale readings is local. Upstream's size-optimized
 release profile still awaits an install build-time comparison. This review covers
 source and isolated fixtures. Deployment and live observation remain separate.
 
-
 Local OpenCode delivery adds a `delivery` string to `/api/sessions` (`prompt` when the private server is discovered, `none` when a readable process is not standalone, `unknown` when discovery fails or is incomplete, plus `typed` for typed-input CLIs) and a `delivery` list to `/api/capabilities`. For an idle OpenCode session whose standalone TUI child is found on Linux, `/api/keys` with `delivery: true` reads the child's loopback port and `OPENCODE_PASSWORD` from `/proc` and POSTs an idempotent queued prompt to `/api/session/{id}/prompt` without typing; other CLIs keep the guarded tmux path. The OpenCode observer also reads the latest delivered user message as `latest_request`. The daemon unit tests exercise the fake HTTP status split and idempotency; a real OpenCode observation remains deployment evidence.
+
