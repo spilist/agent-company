@@ -413,7 +413,7 @@ test('a failed version check retries, and a new edit during a slow check protect
   } finally { await f.close(); }
 });
 
-test('an open written edit defers reload and a conversation has no manual Done control', async ({ page }) => {
+test('words outside the composer defer reload and a conversation has no manual Done control', async ({ page }) => {
   const f = await started(page);
   try {
     await open(page, 'Alpha plan');
@@ -432,8 +432,18 @@ test('an open written edit defers reload and a conversation has no manual Done c
     await wake();
     await page.waitForTimeout(200);
     await expect(edit).toHaveValue('Final draft');
-    const loaded = page.waitForEvent('load');
+    const find = page.getByRole('textbox', { name: 'Find a conversation' });
+    await find.fill('Alpha');
+    let reloads = 0;
+    page.on('request', request => { if (request.isNavigationRequest()) reloads++; });
     await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(edit).toHaveCount(0);
+    await wake();
+    await page.waitForTimeout(400);
+    expect(reloads).toBe(0);
+    const loaded = page.waitForEvent('load');
+    await find.fill('');
+    await find.blur();
     await loaded;
     await page.unroute(manifest);
     await wake();

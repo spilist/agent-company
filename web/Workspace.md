@@ -27,7 +27,7 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Finish or cancel an open message edit first, and save or close any Settings form you are editing.
+Only the composer stores its words here, so text typed in any other field holds the reload until you clear or close that field.
 The page waits for uploads and writes and checks the version again before reloading.
 If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
 Refresh manually after the server finishes switching builds.

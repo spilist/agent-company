@@ -99,7 +99,7 @@ export class PageRelease {
   ready = $state(false);
   private uploads = 0;
   private editor: Element | null = null;
-  private settingsEdits = new WeakMap<Element, number>();
+  private touched = new Set<HTMLInputElement>();
   private pressing = false;
   private choosing = false;
   private checking?: AbortController;
@@ -159,21 +159,14 @@ export class PageRelease {
       if (!this.ready || this.pressing || this.choosing || this.uploads || this.writing()) return;
       const active = document.activeElement;
       if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
-      if (Array.from(document.querySelectorAll('.company-settings form')).some(form => this.settingsEdits.has(form))) return;
-      if (document.querySelector('.amend, [aria-busy=true]')) return;
+      if ([...this.touched].some(field => field.isConnected && field.value && !field.matches('.composer .text'))) return;
+      if (document.querySelector('[aria-busy=true]')) return;
       sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, actor: this.actor() ?? null, view: this.view(),
         stage: position('.stage'), pane: position('.pane-body') }));
       sessionStorage.setItem(attemptKey, pair);
       this.navigating = true;
       location.reload();
     } catch { /* @recovery The next poll retries after a restart or an incomplete response. */ }
-  }
-
-  async saving(form: HTMLFormElement, result: Promise<boolean>) {
-    const edit = this.settingsEdits.get(form);
-    const saved = await result;
-    if (saved && this.settingsEdits.get(form) === edit) this.settingsEdits.delete(form);
-    return saved;
   }
 
   settled(sent = false) {
@@ -187,10 +180,9 @@ export class PageRelease {
     const wake = () => { if (document.hidden) this.pressing = false; void this.check(); };
     const edit = (event: Event) => {
       const field = event.target;
-      if (!(field instanceof Element)) return;
-      const form = event.type === 'input' && field.closest('.company-settings form');
-      if (form) this.settingsEdits.set(form, (this.settingsEdits.get(form) ?? 0) + 1);
-      if (field.matches('textarea, input:not([type=file]), [contenteditable=true]')) this.editor = field;
+      if (!(field instanceof Element) || !field.matches('textarea, input:not([type=file])')) return;
+      this.editor = field;
+      this.touched.add(field as HTMLInputElement);
     };
     document.addEventListener('input', edit, options);
     document.addEventListener('click', event => {
