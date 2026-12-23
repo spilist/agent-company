@@ -8,7 +8,7 @@ At revision `53487f4dddfdde41063edf53627820ab6e86a0d0`, the workspace requires t
 A comment received after a proposal does not invalidate that proposal or its displayed currentness.
 The local journal contains real self-development work, but the workspace filters out tasks without a native workspace assignment.
 Independent critiques were absent from the recent design, implementation and shipment boundaries.
-The [operating coverage map](<../Operating Coverage.md>) distinguishes this drift from explicitly deferred work.
+The [operating coverage page](<../Operating Coverage.md>) separates what ac owns from what is left elsewhere on purpose or still missing.
 
 ## Change and sequence
 
