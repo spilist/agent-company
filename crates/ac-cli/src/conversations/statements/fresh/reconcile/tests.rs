@@ -236,6 +236,12 @@ fn only_a_positive_mark_near_in_time_accounts_for_an_unarchived_receipt() {
                 evidence
             })
             .collect();
+        let withdrawn: Vec<i64> = (2..)
+            .zip(&found)
+            .filter(|(_, evidence)| **evidence == "withdrawn")
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(captures.withdrawn_ids(), withdrawn);
         assert_eq!(
             (captures.person, &found[..]),
             (1, expected),
