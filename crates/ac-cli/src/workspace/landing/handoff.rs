@@ -29,7 +29,6 @@ struct Due {
 fn progressing(db: &Connection, work: &Work) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2 AND status IN ('active','done'))
-             OR EXISTS(SELECT 1 FROM landing_queue_attempt WHERE task=?1)
              OR EXISTS(SELECT 1 FROM landing_install_fence WHERE task=?1)",
         params![work.task, work.report],
         |r| r.get(0),

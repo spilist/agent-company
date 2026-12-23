@@ -28,6 +28,8 @@ export interface StateRead {
   completedOrder: number | null;
   settled: boolean;
   failed: boolean;
+  /** The page gave this read up for a newer one, as when a tap overtakes a poll. */
+  cancelled: boolean;
   stale: boolean;
   whole: boolean;
 }
@@ -39,7 +41,7 @@ export function recordState(page: Page) {
   let order = 0;
   page.on('request', request => {
     if (!request.url().endsWith('/api/state')) return;
-    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, stale: false, whole: request.headers()['ac-view'] === 'board' && !request.headers()['ac-refresh'] };
+    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false, cancelled: false, stale: false, whole: request.headers()['ac-view'] === 'board' && !request.headers()['ac-refresh'] };
     pending.set(request, read);
     reads.push(read);
   });
@@ -64,7 +66,8 @@ export function recordState(page: Page) {
     if (!read) return;
     pending.delete(request);
     read.completedOrder = ++order;
-    read.failed = true;
+    read.cancelled = request.failure()?.errorText === 'net::ERR_ABORTED';
+    read.failed = !read.cancelled;
     read.status = 0;
     read.settled = true;
   });
@@ -327,6 +330,7 @@ export async function expectState(reads: StateRead[], ...views: string[]) {
     if (!reads.every(r => r.settled)) return false;
     let before: StateRead | undefined;
     for (const read of reads) {
+      if (read.cancelled) continue;
       expect(read.failed).toBe(false);
       if (read.status === 304) expect(read.view).toBe(received.at(-1));
       else {

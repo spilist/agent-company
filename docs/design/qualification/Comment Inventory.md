@@ -1,5 +1,5 @@
 This page records how to read the remaining explanatory-comment scope and which owned area is next, so a passing new-comment gate does not hide the work that remains.
-The [document contract](<../../../crates/ac-cli/src/docs/Document Contract.md>) owns the comment check and the [structure decision](<../../adr/Issue Admission and Structure.md>) owns the zero-comment rule and its machine-annotation exceptions.
+The [document contract](<../../../crates/ac-cli/src/docs/Document Contract.md>) owns the comment check and its machine-annotation exceptions, and the [structure decision](<../../adr/Issue Admission and Structure.md>) owns the zero-comment rule.
 
 ## Reading the remaining scope
 

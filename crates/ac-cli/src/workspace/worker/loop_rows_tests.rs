@@ -1,5 +1,5 @@
 use super::{
-    client, fresh, limit_recovery, lost_seat, machines,
+    client, fresh, limit_recovery, lost_seat,
     reclaim::{self, named},
     resume, sweep,
 };
@@ -415,7 +415,7 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
         f.answer();
         let attempts = resume::attempts_db(root).unwrap();
         let retry = |task: &str, report: &str, trigger: &str, seconds: i64| {
-            let sql = "INSERT INTO retry_after(task,report,trigger,deadline,failures) VALUES(?1,?2,?3,unixepoch('now')+?4,1)";
+            let sql = "INSERT INTO start_waits VALUES(?1,?2,?3,unixepoch('now')+?4,'')";
             attempts
                 .execute(sql, rusqlite::params![task, report, trigger, seconds])
                 .unwrap();
@@ -433,8 +433,6 @@ fn the_resume_loop_rests_until_the_store_changes_or_a_deadline_passes() {
             "the nearest retry decides, {rest}"
         );
 
-        let policy = machines::pull::policy(root).unwrap();
-        assert!(policy.tasks.is_empty());
         f.warn();
         let (rest, reads) = tick(false);
         assert_eq!(

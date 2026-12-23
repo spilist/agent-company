@@ -4,7 +4,7 @@ profile: design
 
 A named worker on another machine (`oc`, `mc`) receives its conversation input exactly once, with a receipt, even while the seat is disconnected and reconnects. The consumer is the commander, who sees on the same page whether a message to a remote worker is waiting, sent, or seen, and every session that receives remote input.
 
-Provenance: `show` does not hold a commander original for this task. The task's `work_sources` coverage digest is absent (`unknown`), and the originating conversation's commander comments cover page layout, not delivery. This note therefore reads the requirements' verbatim quote, [`docs/Legacy Priorities.md`](../Legacy Priorities.md) (“Reliable addressed delivery”), and the record [`docs/Install.md`](../Install.md) “What does not exist yet” rolls up. Missing historical coverage is reported, not treated as empty.
+Provenance: `show` does not hold a commander original for this task. The task's `work_sources` coverage digest is absent (`unknown`), and the originating conversation's commander comments cover page layout, not delivery. This note therefore reads the requirements' verbatim quote, the earlier system's need for reliable addressed delivery ([coverage](<../Operating Coverage.md>)), and the record [`docs/Install.md`](../Install.md) “What does not exist yet” rolls up. Missing historical coverage is reported, not treated as empty.
 
 ## Existing practice
 

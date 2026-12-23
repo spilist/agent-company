@@ -68,12 +68,6 @@ struct Observation {
     #[serde(default)]
     mode: Option<String>,
     #[serde(default)]
-    queue_policy_verified: bool,
-    #[serde(default)]
-    queue_state: Option<String>,
-    #[serde(default)]
-    merged_commit_checks_verified: bool,
-    #[serde(default)]
     merging: bool,
     #[serde(default, rename = "pull_id")]
     _pull_id: Option<String>,
@@ -131,19 +125,6 @@ fn invoke(store: &Path, provider: &Path, request: &Value) -> Result<Value> {
     )?)?)
 }
 
-/// Called only after the supervisor durably marked this report's enqueue as attempted.
-pub fn send_enqueue(store: &Path, provider: &Path, work: &Work) -> Result<()> {
-    let result = invoke(
-        store,
-        provider,
-        &json!({"operation":"enqueue", "work":work, "expected_head":work.commit}),
-    )?;
-    if result != json!({"ok":true}) {
-        return Err("Enqueue outcome unknown; retain fence and re-observe".into());
-    }
-    Ok(())
-}
-
 /// The durable report fence is already committed before this potentially slow local operation.
 pub fn send_prepare(store: &Path, provider: &Path, work: &Work, merged: &str) -> Result<()> {
     if !oid(merged) {
@@ -168,18 +149,9 @@ pub fn pass(
     provider: &Path,
     work: &Work,
     fence_commit: Option<&str>,
-    queue_attempted: bool,
 ) -> Result<Value> {
     let response = observe(store, provider, work)?;
-    pass_observed(
-        store,
-        provider,
-        work,
-        fence_commit,
-        queue_attempted,
-        false,
-        response,
-    )
+    pass_observed(store, provider, work, fence_commit, false, response)
 }
 pub fn observe(store: &Path, provider: &Path, work: &Work) -> Result<Value> {
     invoke(
@@ -187,11 +159,6 @@ pub fn observe(store: &Path, provider: &Path, work: &Work) -> Result<Value> {
         provider,
         &json!({"operation":"observe", "work":work}),
     )
-}
-/// Main-only state for the red-main board reading. Only the built-in GitHub
-/// provider implements it; other providers leave the board to their own observe.
-pub fn observe_main(store: &Path, provider: &Path) -> Result<Value> {
-    invoke(store, provider, &json!({"operation":"main_state"}))
 }
 struct LandingLock(std::fs::File);
 
@@ -224,7 +191,6 @@ pub fn pass_observed(
     provider: &Path,
     work: &Work,
     fence_commit: Option<&str>,
-    queue_attempted: bool,
     rerun_attempted: bool,
     response: Value,
 ) -> Result<Value> {
@@ -252,8 +218,7 @@ pub fn pass_observed(
         return Err("nonexistent pull request has contradictory observation".into());
     }
     if o.exists
-        && (o.head.as_deref().is_none_or(|v| !oid(v))
-            || (o.mode.as_deref() != Some("queue") && o.base.as_deref().is_none_or(|v| !oid(v))))
+        && (o.head.as_deref().is_none_or(|v| !oid(v)) || o.base.as_deref().is_none_or(|v| !oid(v)))
     {
         return Err("pull request head and base must be exact object IDs".into());
     }
@@ -292,94 +257,41 @@ pub fn pass_observed(
     if o.review_commit.as_deref().is_some_and(|v| !oid(v)) {
         return Err("observed review commit is invalid".into());
     }
-    let matching = generated::head_matches(&work.commit, &o.head);
-    let tested_current = generated::current_test(
-        &o.head,
-        &o.base,
-        &o.tested_head,
-        &o.tested_base,
-        &o.tested_merge,
-    );
-    let sha_current = matching && tested_current;
-    let current = tested_current;
-    let facts = generated::Facts {
-        present: o.exists,
-        matching: matching
-            && generated::merge_proven(
-                &o.ci,
-                &o.head,
-                &o.tested_head,
-                &o.tested_base,
-                &o.tested_merge,
-                &o.merged_commit,
-            ),
-        failed: generated::ci_failure(o.conflict, current, &o.ci),
-        tested: generated::ci_success(current, &o.ci),
-        merged: o.merged_commit.is_some(),
-        installed: o.installed_commit.is_some(),
-    };
-    if o.mode
-        .as_deref()
-        .is_some_and(|mode| mode != "queue" && mode != "sha")
-    {
+    if o.mode.as_deref() != Some("sha") {
         return Err("Unknown landing provider mode".into());
     }
-    let queue = o.mode.as_deref() == Some("queue");
-    let sha = o.mode.as_deref() == Some("sha");
-    let action = if sha {
-        generated::sha_action(&generated::ShaFacts {
-            present: o.exists,
-            merged: o.merged_commit.is_some(),
-            installed: o.installed_commit.is_some(),
-            merging: o.merging,
-            conflict: o.conflict,
-            current: sha_current,
-            main_red: generated::main_red(&o.main_ci),
-            rerun_attempted,
-            review_blocked: generated::review_blocked(&o.review),
-            review_passed: generated::review_passed(&o.review),
-            already_failing: o.already_failing,
-            ci: o.ci.clone(),
-        })
-    } else if queue {
-        generated::queue_action(
-            &generated::QueueFacts {
-                present: o.exists,
-                policy: o.queue_policy_verified,
-                matching,
-                attempted: queue_attempted,
-                merged: o.merged_commit.is_some(),
-                verified: o.merged_commit_checks_verified,
-                installed: o.installed_commit.is_some(),
-            },
-            &o.queue_state,
-        )
-    } else {
-        generated::action(&facts)
-    };
-    if queue
-        && generated::queue_unprotected(
-            &o.queue_state,
-            queue_attempted,
-            fence_commit.is_some(),
-            o.conflict,
-        )
-    {
-        return Err("Queue activity was not initiated under this report's durable fence; reconcile it externally".into());
-    }
+    let current = generated::head_matches(&work.commit, &o.head)
+        && generated::current_test(
+            &o.head,
+            &o.base,
+            &o.tested_head,
+            &o.tested_base,
+            &o.tested_merge,
+        );
+    let action = generated::sha_action(&generated::ShaFacts {
+        present: o.exists,
+        merged: o.merged_commit.is_some(),
+        installed: o.installed_commit.is_some(),
+        merging: o.merging,
+        conflict: o.conflict,
+        current,
+        main_red: generated::main_red(&o.main_ci),
+        rerun_attempted,
+        review_blocked: generated::review_blocked(&o.review),
+        review_passed: generated::review_passed(&o.review),
+        already_failing: o.already_failing,
+        ci: o.ci.clone(),
+    });
     let operation = match action {
         Action::Open => Some("open"),
         Action::Merge => Some("merge"),
         Action::Install => Some("install"),
         Action::Wait | Action::Retry | Action::Done => None,
-        Action::Enqueue => Some("enqueue"),
         Action::Rerun => Some("rerun"),
     };
-    if matches!(operation, Some("merge" | "install" | "enqueue")) {
+    if matches!(operation, Some("merge" | "install")) {
         let candidate = if operation == Some("merge") {
             o.tested_merge.as_deref()
-        } else if operation == Some("enqueue") {
-            Some(work.commit.as_str())
         } else {
             o.merged_commit.as_deref()
         };
@@ -389,9 +301,6 @@ pub fn pass_observed(
                 json!({"action":"fence_install", "task":work.task, "report":work.report, "merged_commit":candidate}),
             );
         }
-    }
-    if operation == Some("enqueue") {
-        return Ok(json!({"action":"reserve_enqueue", "task":work.task, "report":work.report}));
     }
     let mut install_notices = Value::Null;
     if operation == Some("install")
@@ -403,7 +312,7 @@ pub fn pass_observed(
             .ok_or("Missing merged revision")?;
         let Some(checkout) = o.checkout.as_deref() else {
             return Ok(
-                json!({"action":"prepare_install", "task":work.task, "report":work.report, "merged_commit":merged, "queue":queue}),
+                json!({"action":"prepare_install", "task":work.task, "report":work.report, "merged_commit":merged}),
             );
         };
         let reservation = store.join("landing-install.json");
@@ -424,7 +333,7 @@ pub fn pass_observed(
             let record: Value = serde_json::from_slice(&std::fs::read(&reservation)?)?;
             if record["report"] != work.report || record["commit"] != merged {
                 return Ok(
-                    json!({"action":"wait", "task":work.task, "report":work.report, "merged":true, "queue":queue}),
+                    json!({"action":"wait", "task":work.task, "report":work.report, "merged":true}),
                 );
             }
             let state = installer::supervise(store, Path::new(&systemctl))?;
@@ -468,7 +377,7 @@ pub fn pass_observed(
         }
     }
     Ok(
-        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":queue || (sha && o.merging), "review_commit":o.review_commit, "review_receipt":o.review_receipt,
+        json!({"action":action, "task":work.task, "report":work.report, "merged":o.merged_commit.is_some(), "queue":o.merging, "review_commit":o.review_commit, "review_receipt":o.review_receipt,
         "install_notices":install_notices}),
     )
 }

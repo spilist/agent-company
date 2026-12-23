@@ -56,13 +56,10 @@ fn attempts_db(store: &Path) -> Option<rusqlite::Connection> {
 fn ledger_tag(db: &rusqlite::Connection, now: i64) -> String {
     let rows = |sql: &str| db.query_row(sql, [now], |r| r.get::<_, String>(0)).ok();
     let attempts = db.query_row("SELECT json_group_array(json_array(task,report,trigger,last,count) ORDER BY task) FROM attempts", [], |r| r.get::<_, String>(0)).ok();
-    let retries = rows(
-        "SELECT json_group_array(json_array(task,report,deadline) ORDER BY task) FROM retry_after WHERE trigger='seat' AND deadline>?1",
+    let waits = rows(
+        "SELECT json_group_array(json_array(task,report,deadline) ORDER BY task) FROM start_waits WHERE deadline>?1",
     );
-    let cooldowns = rows(
-        "SELECT json_group_array(json_array(key,value) ORDER BY key) FROM seat_state WHERE key GLOB 'backoff:*' AND json_valid(value) AND json_extract(value,'$.deadline')>?1",
-    );
-    crate::storage::digest(&serde_json::to_vec(&(attempts, retries, cooldowns)).unwrap_or_default())
+    crate::storage::digest(&serde_json::to_vec(&(attempts, waits)).unwrap_or_default())
 }
 
 fn records() -> Vec<Option<String>> {
@@ -85,15 +82,14 @@ pub(crate) fn beside_store(store: &Path) -> String {
     let ledger = attempts_db(store).map(|db| {
         [
             "SELECT json_group_array(json_array(task,report,trigger,last,count)) FROM attempts",
-            "SELECT json_group_array(json_array(task,report,trigger,deadline)) FROM retry_after",
+            "SELECT json_group_array(json_array(task,report,trigger,deadline)) FROM start_waits",
             "SELECT json_group_array(json_array(name,task,host,generation,state)) FROM peer_starts",
         ]
         .map(|sql| db.query_row(sql, [], |r| r.get::<_, String>(0)).ok())
     });
     let mut marks = super::sweep::retained_names(store);
     marks.sort();
-    let policy = fs::read(store.join(super::machines::pull::POLICY)).ok();
-    let seen = (slots::stamp(), records(), ledger, policy, marks);
+    let seen = (slots::stamp(), records(), ledger, marks);
     crate::storage::digest(&serde_json::to_vec(&seen).unwrap_or_default())
 }
 
@@ -112,10 +108,8 @@ pub(super) fn tag(root: &Path) -> (Option<String>, Vec<Option<String>>, String) 
 fn ledger_tag_expires_waits_without_a_write() {
     let db = rusqlite::Connection::open_in_memory().unwrap();
     db.execute_batch(
-        "CREATE TABLE seat_state(key,value);
-        CREATE TABLE retry_after(task,report,trigger,deadline);
-        INSERT INTO retry_after VALUES('a','','seat',10);
-        INSERT INTO seat_state VALUES('backoff:b',json_object('deadline',11));",
+        "CREATE TABLE start_waits(task,report,trigger,deadline);
+        INSERT INTO start_waits VALUES('a','','seat',10),('every task','','machine',11);",
     )
     .unwrap();
     assert_ne!(ledger_tag(&db, 9), ledger_tag(&db, 10));
@@ -154,17 +148,17 @@ fn blocker(
 ) -> Result<Option<String>> {
     let basis = super::seat_policy::attempt_basis_task(task);
     let trigger = super::seat::TRIGGER;
-    let pending = if db.table_exists(None, "retry_after")? {
-        resume::pending_in(db, &task.id, basis, trigger)?
-    } else {
-        None
-    };
-    if let Some(reason) = super::seat_backoff::delay(db, &task.id, basis, pending)? {
-        return Ok(Some(reason));
+    if db.table_exists(None, "attempts")?
+        && resume::next_attempt(db, &task.id, basis, trigger)?.is_none()
+    {
+        return Ok(Some(format!("restart limit reached · {}", task.id)));
     }
-    let limited = db.table_exists(None, "attempts")?
-        && resume::next_attempt(db, &task.id, basis, trigger)?.is_none();
-    Ok(limited.then(|| format!("restart limit reached · {}", task.id)))
+    for start in [resume::EVERY_TASK, [&task.id, basis, trigger]] {
+        if let Some((_, reason)) = resume::waiting(db, start)? {
+            return Ok(Some(reason));
+        }
+    }
+    Ok(None)
 }
 
 /// Why each ready task is not offered, read once for a board from the slot record as last

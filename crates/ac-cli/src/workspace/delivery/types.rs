@@ -87,7 +87,7 @@ pub struct PriorMain {
     pub attempt: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct Projection {
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub prior_main: std::collections::BTreeMap<String, PriorMain>,

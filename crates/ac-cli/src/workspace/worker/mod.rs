@@ -77,9 +77,6 @@ fn start(
     } else {
         resume::launch_lock_except(store, task, automatic, ignore_holders)?
     };
-    if machines::pull::policy(store)?.tasks.contains_key(task) {
-        return Err(format!("Task {task} is reserved for peer pickup in worker-pull.json").into());
-    }
     if held(name).is_ok() {
         return Err(format!("Worker {name} already holds a slot; follow it with pass").into());
     }
@@ -139,7 +136,10 @@ fn start(
         .split_once(':')
         .map_or((requested, None), |(a, m)| (a, Some(m)));
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
-        (Some(rotation::select(&store, &base)?), None)
+        (
+            Some(rotation::select(&store, &base).map_err(StartFailure::every_task)?),
+            None,
+        )
     } else {
         let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
         let model = launch::model(worker, explicit)?;

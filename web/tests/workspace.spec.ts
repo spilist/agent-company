@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { covers, heldBy, lacking } from '../src/boardScope.ts';
 import { mergeScreen, screenHeaders, workspaceAccessKey, type Workspace } from '../src/workspace.ts';
 import { join } from 'node:path';
+import { stood } from './comment-fixture.ts';
 import { Fixture, wake } from './workspace-fixture.ts';
 
 test('ordinary text and images become distinct post-its, source-linked work and several stable whiteboards', async ({ page }, info) => {
@@ -112,11 +113,12 @@ test('bound inline choices remain current across new input between display and a
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which scope is reserved for this observation?', options: ['Installation only','Whole first use'], respondent: 'commander', affects: [], supersedes: null });
     await expect(pane.getByRole('button', { name: 'Installation only', exact: true })).toBeVisible();
+    await pane.getByRole('button', { name: 'Answer the decision', exact: true }).click();
     await pane.getByLabel('Your answer', { exact: true }).fill('A more precise written answer.');
     await page.reload();
     await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('A more precise written answer.');
     await page.route('**/api/commands', async route => { await f.apply('commander', { operation: 'comment', thread, body: 'A new constraint arrived after the choice was displayed.' }); await route.continue(); }, { times: 1 });
-    await pane.getByRole('button', { name: 'Installation only', exact: true }).click();
+    await (await stood(pane.getByRole('button', { name: 'Installation only', exact: true }))).click();
     await expect(page.getByText('Response recorded · this question is closed.')).toBeVisible();
     expect((await f.state()).questions[0].answer).toBeTruthy();
     expect((await f.state()).comments.at(-1)!.actor).toBe('commander');
@@ -232,7 +234,7 @@ test('a shared question exposes every affected identity and context from the ove
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await page.getByRole('button', { name: /^Open conversation: One shared deployment rule/ }).click();
     await page.getByText('Delivery', { exact: true }).click();
-    await expect(page.getByText(/message waits for fixture-codex/)).toBeVisible();
+    await expect(page.getByText(/message waits for main/)).toBeVisible();
     await expect(page.getByLabel('Input delivery', { exact: true }).getByText('Not delivered: AC_OVERLORD is not set')).toBeVisible();
     await page.setViewportSize({ width: 390, height: 1000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

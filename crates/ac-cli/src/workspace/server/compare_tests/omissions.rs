@@ -148,27 +148,6 @@ fn a_narrow_answer_keeps_each_kind_of_row_that_only_one_rule_names() {
              INSERT INTO worker_runs VALUES ('worker','ws-running-task','codex','This machine');",
         )
         .unwrap();
-    let at = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-    let facts = json!({"observed_at":at,"mobility":"fixed","power":null,"charging":null,"intent":"absent","server":null,"os":"macos"});
-    let here = json!({"host":"here","checked_at":at,"agents":{},"machine":facts});
-    std::fs::write(
-        root.join("worker-local.json"),
-        json!([here, []]).to_string(),
-    )
-    .unwrap();
-    apply(
-        "linked",
-        "main",
-        json!({"operation":"work","thread":"ws-aside-thread","basis":basis("ws-aside-thread"),"mission":waiting,"mission_revision":1,"title":"Linked","requirements":"1. Run it on Linux","consumer":"commander","session":null}),
-    );
-    let first = answer(&app(root), "commander", Read::First(None), true);
-    let machines = &first["home"]["machines"];
-    assert!(
-        machines.to_string().contains("1 ready need Linux"),
-        "{machines}"
-    );
-    check("linked work that needs Linux");
-
     ask("undelivered", "ws-beside-thread", json!([]), None);
     settle("undelivered", "ws-beside-thread");
     let lost = json!({"session":"main","receiver":"unmatched","label":"","detail":"","observed_at":"2026-12-22T00:00:00.000Z"});

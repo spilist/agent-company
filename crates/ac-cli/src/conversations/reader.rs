@@ -28,14 +28,6 @@ pub(crate) fn names_agents(db: &Connection) -> Result<bool> {
     Ok(db.query_row(column, [], |row| row.get(0))?)
 }
 
-pub(crate) fn snapshot_agent(db: &Connection, digest: &str) -> Result<Option<String>> {
-    if !names_agents(db)? {
-        return Ok(None);
-    }
-    let recorded = "SELECT agent FROM snapshots WHERE digest = ?1";
-    Ok(db.query_row(recorded, [digest], |row| row.get(0))?)
-}
-
 pub fn read(root: &Path, session: &str, around: Option<&str>) -> Result<Conversation> {
     read_view(root, session, around, false)
 }

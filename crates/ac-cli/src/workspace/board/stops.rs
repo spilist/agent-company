@@ -6,16 +6,16 @@ pub(super) const NO_REVIEWER: &str =
     "Waiting for a designated reviewer with current assessment authority";
 pub const UNKNOWN: &str = "Unknown · ";
 
-pub fn stops(
+pub fn stops<'a, C>(
     db: &rusqlite::Connection,
-    goals: &mut [Goal],
-    threads: &[Thread],
+    works: impl Iterator<Item = &'a mut super::GoalWork>,
+    threads: &[Thread<C>],
     journal: &Journal,
     asked: &[super::QuestionView],
     delivery: &crate::workspace::delivery::Projection,
     mut delays: std::collections::BTreeMap<String, String>,
 ) -> super::Result<()> {
-    for work in goals.iter_mut().flat_map(|g| &mut g.work) {
+    for work in works {
         if work.undecided {
             continue;
         }

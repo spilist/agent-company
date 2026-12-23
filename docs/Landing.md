@@ -302,8 +302,7 @@ A PR whose commit is not on main is never closed: it may still wait for a decisi
 Nothing is read beside a merge hold, an installation or a red main.
 A sweep reads at most 500 open PRs and closes at most ten, and the next pass continues. A failed read or closure is tried again after ten minutes.
 
-The hold log names each PR the queue left open and why, as of the last sweep; a named task that changes phase starts another sweep.
-A PR of a report still waiting in the queue is not named.
+The hold log names a PR the queue could not close. A PR it left open is listed only by the command below; when its task changes phase another sweep starts.
 An accepted or cancelled task whose commit never reached main was abandoned or landed as another commit. Match the task before closing that PR by hand.
 A PR the queue cannot identify, such as one whose head it cannot rebuild, also stays with main.
 

@@ -10,17 +10,6 @@ export function labelOf(source: Pick<Listing, 'labels' | 'boards'>, id: string) 
   return task && { title: task.title, board: source.boards.list.some(b => b.key === key) ? key : 'other' };
 }
 export const boardKeyOf = (source: First | Workspace, id: string) => source.boards.list.find(b => b.threads.includes(id))?.key ?? ('labels' in source ? labelOf(source, id)?.board : undefined) ?? '';
-export function forgetHeld(id: string) {
-  for (const key of Object.keys(localStorage)) {
-    if (!key.startsWith('ac.compose.')) continue;
-    try {
-      const draft = JSON.parse(localStorage.getItem(key) ?? '{}');
-      if (draft.keeping?.id !== id) continue;
-      delete draft.keeping;
-      if (draft.body || draft.images?.length) localStorage.setItem(key, JSON.stringify(draft)); else localStorage.removeItem(key);
-    } catch { continue; }
-  }
-}
 const isBoard = (part: string) => part === 'other' || part.includes(':');
 export const scopeOfPath = (parts: string[]) => parts.find(isBoard) ?? '';
 export const threadOfPath = (parts: string[]) => { const at = parts.findIndex(isBoard); return at >= 0 ? parts[at + 1] || undefined : undefined; };

@@ -404,7 +404,6 @@ pub struct History {
     pub owed_replies: Vec<super::owed::OwedReply>,
     pub promises: Vec<super::promises::Promise>,
     pub message_outcomes: Vec<super::promises::MessageOutcome>,
-    pub message_partitions: Vec<super::partition::Partition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal: Option<super::store::terminal::Terminal>,
 }
@@ -420,7 +419,7 @@ pub struct View {
     pub schema: &'static str,
     pub actor: Option<String>,
     pub journal: Journal,
-    pub sessions: Vec<Session>,
+    pub sessions: Vec<super::lifecycle::NamedSession>,
     pub grants: Vec<GrantView>,
     pub commissions: Vec<CommissionView>,
     pub frames: Vec<Frame>,
