@@ -112,7 +112,7 @@ fn handle_event(
             recent::capture(&db()?, env, name, hook)?;
             Ok("{}\n".into())
         }
-        Moment::Start | Moment::Clear => recent::start(&db()?, env, session),
+        Moment::Start | Moment::Clear => handoff(&db()?, env, session),
         Moment::Resume | Moment::Compact => {
             let mut out = String::from(
                 "After compaction or resume: restore the active task from user inputs and workspace evidence before asking the user to repeat it. ",
@@ -250,7 +250,7 @@ fn recover(
     let executable = executable
         .to_str()
         .ok_or("Hook executable path is not UTF-8")?;
-    out.push_str(&format!("Find corrections across this checkout with ac conversations recent or by label with ac conversations goal GOAL. Inspect captured input history with {} conversations inputs {} and follow next_after. Store: {}. Before repeating work, confirm the session from conversations inputs. From ac, use authorized ac workspace show ENDPOINT KEY | ac workspace work-index 0 {name} SESSION (see relief skill for selective reads). Failure leaves work unknown.\n", quote(executable), quote(session), env.state.join(STORE).display()));
+    out.push_str(&format!("Find corrections across this checkout with ac conversations recent. Inspect captured input history with {} conversations inputs {} and follow next_after. Store: {}. Before repeating work, confirm the session from conversations inputs. From ac, use authorized ac workspace show ENDPOINT KEY | ac workspace work-index 0 {name} SESSION (see relief skill for selective reads). Failure leaves work unknown.\n", quote(executable), quote(session), env.state.join(STORE).display()));
     let locate = || adapter.locate(&env.vars, session, source).path;
     let tail = match checked_source(&locate, |path| read_tail(adapter, path)) {
         Ok((path, tail)) => {
@@ -346,7 +346,6 @@ fn open_store(root: &Path) -> Result<Connection> {
     }
     tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS input_event_checkout ON input_event(checkout, id);
-         CREATE INDEX IF NOT EXISTS input_event_goal ON input_event(goal, id);
          CREATE INDEX IF NOT EXISTS input_event_turn ON input_event(session, turn);
          CREATE INDEX IF NOT EXISTS input_event_repeat ON input_event(repeat_of) WHERE repeat_of IS NOT NULL;
          CREATE TABLE IF NOT EXISTS input_gap (

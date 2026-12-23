@@ -220,7 +220,6 @@ fn codex_log_from_hook_source_catches_up_through_the_same_path() {
         .args(["--status", "--deliveries", store.to_str().unwrap()])
         .env("HOME", &state)
         .env("XDG_STATE_HOME", &state)
-        .env_remove("AC_CONTEXT_GOAL")
         .output()
         .unwrap();
     assert!(

@@ -35,7 +35,6 @@ fn run_event(root: &std::path::Path, provider: &str, prompt: &str, name: &str) -
         .env("HOME", root)
         .env("XDG_STATE_HOME", root)
         .env("XDG_RUNTIME_DIR", root.join("run"))
-        .env("AC_CONTEXT_GOAL", "shared")
         .env("CLAUDE_PROJECT_DIR", root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -230,11 +229,9 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             .unwrap();
         assert_eq!(count, 1);
     }
-    let feed = recent::read(root, &["goal", "shared"]);
-    assert_eq!(feed["entries"].as_array().unwrap().len(), 4);
-    assert_eq!(feed["entries"][0]["excerpt"], "captured");
     let local = recent::read(root, &["recent"]);
-    assert_eq!(local["entries"], feed["entries"]);
+    assert_eq!(local["entries"].as_array().unwrap().len(), 4);
+    assert_eq!(local["entries"][0]["excerpt"], "captured");
     let nested = recent::read_in(root, &root.join("nested"), &["recent"]);
     assert_eq!(nested["entries"].as_array().unwrap().len(), 4);
     assert_eq!(nested, local);

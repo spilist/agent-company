@@ -282,7 +282,6 @@ fn two_concurrent_cli_reads_import_one_extension_without_conflict_or_false_zero(
             .args(["--status", "--deliveries", store.to_str().unwrap()])
             .env("HOME", &state)
             .env("XDG_STATE_HOME", &state)
-            .env_remove("AC_CONTEXT_GOAL")
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()

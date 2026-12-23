@@ -229,32 +229,28 @@ Foreign-thread ancestry, legacy rollback interpretation, compressed logs, Claude
 ## Finding corrections across sessions
 
 The [context hook](#context-hook-recovery) captures prompt submissions independently of the availability of the session responsible for the work.
-On a prompt log that predates goal labels, `recent` reads the original rows without changing the log.
+On a prompt log from before repeat counts, `recent` reads the original rows without changing the log.
 It returns null for repeat counts and recent gaps because that version did not record them.
-From anywhere in the checkout, run `ac conversations recent [BEFORE_ID]` to see the latest local submissions in that checkout, including side sessions with no assigned goal.
+From anywhere in the checkout, run `ac conversations recent [BEFORE_ID]` to see the latest local submissions in that checkout, including side sessions.
 Capture and lookup share the nearest enclosing directory with a `.git` file or directory, keeping linked worktrees separate even when one sits inside another.
 Outside Git the direct hook and reader keep the working directory as the scope.
 The [worktree test record](<../../../../docs/design/reviews/Prompt Checkout.md>) describes the regression and the limits for older captures.
-To connect several checkouts to the same goal, launch each client with the same `AC_CONTEXT_GOAL` value and run `ac conversations goal GOAL [BEFORE_ID]` from any checkout sharing that local state.
-This label is an exact match supplied by the caller and confers no authority.
-At startup or clear, a labeled session receives the count and lookup command for that label in place of the default checkout predecessor's excerpts.
-Use a distinct label for unrelated goals.
-A rebuilt hook upgrades the input log on first use and leaves older rows unlabeled.
+A rebuilt hook upgrades the input log on first use.
 
 The [local reader](context_hook/recent.rs) returns ten excerpts in reverse capture order, the provider, session, turn, source path when available, and the next older page's exclusive `next_before` cursor.
 Use `ac conversations input SESSION ID` for the original text and `ac conversations inputs SESSION` for the order of all receipts.
-New submissions with the same nonempty turn, provider, session, checkout, goal, source and exact text increment the first copy's visible repeat count through a reference recorded in the same SQLite insert.
+New submissions with the same nonempty turn, provider, session, checkout, source and exact text increment the first copy's visible repeat count through a reference recorded in the same SQLite insert.
 This keeps a late replay from displacing a correction in these views.
 A deliberate identical submission can look like a replay, so the raw log retains every receipt.
 Without a turn ID each submission remains visible separately.
 Read the originals and check selected lineage before interpreting intent.
 
-A missing prompt on a recognized submission with a session ID leaves the latest failure time per provider, session, checkout and goal in the local database.
+A missing prompt on a recognized submission with a session ID leaves the latest failure time per provider, session and checkout in the local database.
 Each page reports up to ten recent such gaps in scope.
 Missing hook calls, unavailable storage, disconnected clients and history before activation remain unknown.
 The index reads only the local prompt log, which can include automated input.
 It neither retrieves assistant replies nor attests to authorship, approval, delivery, reading or execution.
-The [process tests](command_test/recent.rs) exercise the hook and reader with separate sessions, scoped and unscoped inputs, a late replay, an incomplete submission and a new correction during pagination.
+The [process tests](command_test/recent.rs) exercise the hook and reader with separate sessions, a late replay, an incomplete submission and a new correction during pagination.
 
 ## Context hook recovery
 

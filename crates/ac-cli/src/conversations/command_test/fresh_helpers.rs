@@ -122,7 +122,6 @@ pub fn ac(store: &Path, state: &Path, session: &str, args: &[&str]) -> std::proc
         .args(args)
         .env("HOME", state)
         .env("XDG_STATE_HOME", state)
-        .env_remove("AC_CONTEXT_GOAL")
         .output()
         .unwrap()
 }
