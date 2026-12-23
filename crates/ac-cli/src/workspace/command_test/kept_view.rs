@@ -149,15 +149,34 @@ fn a_page_downloads_a_change_it_shows_and_nothing_for_a_repeated_report() {
     page.settle();
     let sequence = || condition(&w.show())["report_sequence"].as_u64().unwrap();
     let mut last = sequence();
-    for round in 0..3 {
+    let from = |tag: &str, base: &str| {
+        w.http
+            .get(format!("{}/api/state", w.endpoint))
+            .header("Authorization", w.authorization("commander"))
+            .header("AC-View", "board")
+            .header("AC-Refresh", "1")
+            .header("If-None-Match", tag)
+            .header("AC-Base", base)
+            .call()
+            .unwrap()
+    };
+    let whole = from("none", "none");
+    let named = |name: &str| whole.headers()[name].to_str().unwrap();
+    let (tag, base) = (named("etag"), named("ac-base"));
+    for round in 0..17 {
         report(&format!("same-{round}"), "Broken");
         assert!(sequence() > last);
         last = sequence();
         assert_eq!(page.statuses(), [304, 304, 304], "round {round}");
+        let again = from(tag, base);
+        assert_eq!(again.status().as_u16(), 304);
+        assert_ne!(again.headers()["ac-base"], base);
     }
     let looked = w.show_in_view("commander", "look");
     assert!(condition(&looked)["observed_at"].is_string());
     report("worse", "Broken in two places");
+    let changed: Value = from(tag, base).body_mut().read_json().unwrap();
+    assert!(changed["change"].is_object(), "the whole board came again");
     let answers = page.poll();
     for (status, body) in &answers {
         assert_eq!(*status, 200);
