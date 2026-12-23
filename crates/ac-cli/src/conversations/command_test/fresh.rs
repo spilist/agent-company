@@ -102,10 +102,18 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
     fixture.receive("claude", Some(&fixture.log), 5, "First.");
     let (first, stderr) = fixture.status();
     assert_eq!((events(&first), &stderr[..]), (vec!["a-1"], ""));
-    let mut rows = vec![typed("a-2", 5, &long), queue("enqueue"), queue("popAll")];
+    let drafted = [queue("enqueue"), queue("popAll")];
+    let mut rows = [
+        vec![typed("a-2", 5, &long)],
+        drafted.to_vec(),
+        drafted.to_vec(),
+    ]
+    .concat();
     fixture.write(&rows);
     fixture.receive("claude", Some(&fixture.log), 5, &long);
-    fixture.receive("claude", Some(&fixture.log), 6, "draft");
+    for _ in 0..2 {
+        fixture.receive("claude", Some(&fixture.log), 6, "draft");
+    }
     let other = fixture.directory.path().join("codex.jsonl");
     let codex = |id: &str, origin: &str, text: &str| {
         json!({"type": "response_item", "timestamp": "2026-12-08T00:00:07.000Z",
@@ -131,14 +139,14 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
         shown["freshness"],
         json!({"read_through": "2026-12-08T00:00:07.000Z", "captured_later": 0,
             "captures": {"person": 3, "sent_by_ac": 0, "automated": 0, "unmatched_ids": [],
-                "unarchived": [{"id": 3, "evidence": "withdrawn"}]},
+                "unarchived": [{"id": 3, "evidence": "withdrawn"}, {"id": 4, "evidence": "withdrawn"}]},
             "sources": [source("claude", &fixture.log, "imported"), source("codex", &other, "imported")],
             "deliveries_read": true, "unread": []})
     );
     assert_eq!(
         stderr,
         format!(
-            "Session {SESSION}: captured prompt(s) [3] were withdrawn before delivery; the agent never received them.\n"
+            "Session {SESSION}: captured prompt(s) [3, 4] were withdrawn before delivery; the agent never received them.\n"
         )
     );
     rows.extend((0..407).map(|i| {
@@ -163,7 +171,7 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
         listed[3..]
             .iter()
             .copied()
-            .eq(rows[3..].iter().map(|row| row["uuid"].as_str().unwrap()))
+            .eq(rows[5..].iter().map(|row| row["uuid"].as_str().unwrap()))
     );
     let freshness = &grown["freshness"];
     assert_eq!(freshness["captured_later"], 0, "{freshness}");
@@ -239,6 +247,10 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
         assert!(freshness["unread"].to_string().contains(reason), "{shown}");
         if reason == "recorded source is unavailable" {
             assert_eq!(freshness["captures"]["person"], 1);
+        }
+        if reason.starts_with("501 ") {
+            let ids = json!((2..=502).collect::<Vec<i64>>());
+            assert_eq!(freshness["captures"]["unmatched_ids"], ids);
         }
         assert!(stderr.contains("Coverage unknown") && stderr.contains(reason));
         let plain = fixture.command(&["statements", SESSION]).output().unwrap();
