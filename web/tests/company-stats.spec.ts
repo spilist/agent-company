@@ -500,7 +500,7 @@ test('whole inline code references respect collisions, checkout access and readi
 		const thread = await f.say(page, 'Review the reading list.');
 		await f.enroll();
 		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-			title: 'Reading list', markdown: '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md` and `.private/Secret.md` and `./.private/Secret.md`',
+			title: 'Reading list', markdown: '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md` and `.private/Secret.md` and `./.private/Secret.md` and `web/Workspace.md` and `X/Runbook.md`',
 			critique: { required: 0, reason: 'Routine fixture', exception: null } });
 		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
 		const state = await f.state();
@@ -512,7 +512,7 @@ test('whole inline code references respect collisions, checkout access and readi
 		const url = f.origin + '/agent-company/?wiki=' + id;
 		await page.goto(url);
 		const code = page.locator('.markdown code');
-		await expect(code.locator('a')).toHaveText(['Decisions', './docs/Decisions.md:2–4']);
+		await expect(code.locator('a')).toHaveText(['Decisions', './docs/Decisions.md:2–4', 'web/Workspace.md']);
 		for (const index of [0, 1]) {
 			await code.nth(index).getByRole('link').click();
 			await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/Decisions.md');
@@ -524,7 +524,7 @@ test('whole inline code references respect collisions, checkout access and readi
 		}
 		state.actor = 'fixture-codex';
 		await page.reload();
-		await expect(code).toHaveCount(6);
+		await expect(code).toHaveCount(8);
 		await expect(code.locator('a')).toHaveCount(0);
 	} finally { await f.close(); }
 });
@@ -608,10 +608,42 @@ test.describe('Browser timings', () => {
 			for (const row of [...board, ...comment]) expect(row).toEqual([expect.any(Number), expect.any(Number)]);
 			await expect(panel).toContainText(board.map((row: number[]) => row[1]).join(' → ') + ' ms');
 			await expect(panel).toContainText(comment.map((row: number[]) => row[1]).join(' → ') + ' ms');
+
+			await page.getByRole('button', { name: 'Home', exact: true }).click();
+			await f.whole(page);
+			await f.zoom(page);
+			await open(page, 'Alpha plan');
+			await page.evaluate(() => {
+				const set = Storage.prototype.setItem;
+				Storage.prototype.setItem = function(key, value) {
+					if (key.startsWith('ac.timings.')) throw new Error('Unavailable');
+					set.call(this, key, value);
+				};
+			});
+			for (const deferred of [true, false]) {
+				await field.evaluate((el, later) => {
+					const interrupt = () => {
+						Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+						document.dispatchEvent(new Event('visibilitychange'));
+						Reflect.deleteProperty(document, 'hidden');
+						document.dispatchEvent(new Event('visibilitychange'));
+					};
+					el.addEventListener('input', () => later ? requestAnimationFrame(interrupt) : interrupt(), { once: true });
+				}, deferred);
+				await field.press('a');
+				await frames(page);
+			}
+			await field.press('c');
+			await frames(page);
+			await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			await index(page);
+			await expect(panel).toContainText('Storage unavailable');
+			await expect(panel).toContainText('Background interval excluded');
+			await expect(panel).toContainText('Comment edit · 4 samples');
 		} finally { await f.close(); }
 	});
 
-	test('only a bounded numerical batch survives disconnect and another account starts empty', async ({ page }) => {
+	test('only a bounded numerical batch survives disconnect and another account starts empty', async ({ page, context }) => {
 		const f = await started(page);
 		try {
 			await page.evaluate(() => {
@@ -632,13 +664,20 @@ test.describe('Browser timings', () => {
 				};
 			});
 			const field = message(page);
-			for (const key of ['a', 'b', 'c']) { await field.press(key); await frames(page); }
+			const peer = await context.newPage();
+			await peer.goto(f.origin + '/agent-company/_app/version.json');
+			await peer.evaluate(() => localStorage.setItem('ac.timings.commander', JSON.stringify({ board: [], comment: Array.from({ length: 18 }, () => [Date.now(), 456]) })));
+			await field.press('a');
+			await frames(page);
+			await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			for (const key of ['b', 'c']) { await field.press(key); await frames(page); }
 			await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 			await page.getByRole('button', { name: 'Settings', exact: true }).click();
 			await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-			await expect(page.locator('body')).toHaveAttribute('data-writes', '1');
+			await expect(page.locator('body')).toHaveAttribute('data-writes', '2');
 			const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
 			expect(saved.comment).toHaveLength(20);
+			expect(saved.comment.slice(0, 17).map((row: number[]) => row[1])).toEqual(Array(17).fill(456));
 			expect(saved.board).toEqual([]);
 			await page.getByLabel('Access key', { exact: true }).fill(readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim());
 			await page.getByRole('button', { name: 'Connect', exact: true }).click();
