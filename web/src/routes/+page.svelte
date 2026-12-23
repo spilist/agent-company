@@ -240,7 +240,7 @@
     pending = submission;
     return await retry(command.operation === 'discuss' ? openFrom : undefined);
   }
-  $effect(() => { if (token && !busy && pending && !pending.committed) { const timer = setTimeout(() => void retry(undefined, true), 30000); return () => clearTimeout(timer); } });
+  const repeats = $derived(!!pending && !pending.committed && (!!pending.draft || !['comment', 'discuss'].includes(String(pending.input.command.operation)) || outbox.posted(pending.input.key) || written.some(w => w.id === pending!.input.key))); $effect(() => { if (token && !busy && repeats) { const timer = setTimeout(() => void retry(undefined, true), 30000); return () => clearTimeout(timer); } });
   async function retry(openFrom?: string, quiet = false) {
     if (!pending || pending.committed || busy || pending.actor !== shown?.actor) return false;
     busy = true; error = '';
@@ -248,7 +248,7 @@
     const current = () => epoch === connection && shown?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(receiptTimeoutMs) });
-      if (response.status >= 500) throw new Error(`Workspace unavailable (${response.status}).`);
+      if (response.status >= 500 || response.status === 401) throw new Error(`Workspace unavailable (${response.status}).`);
       const result = await response.json().catch(cause => { if (response.ok) throw cause; return {}; });
       if (!response.ok) {
         const detail = result.error ?? 'The operation was rejected. Read the current conversation before trying again.', key = submission.input.key;

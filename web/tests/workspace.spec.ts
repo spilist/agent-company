@@ -71,7 +71,7 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
   page.on('request', request => { if (request.url().endsWith('/api/commands') && request.method() === 'POST') submissions.push(request.postDataJSON()); });
   try {
     await f.start(); await f.connect(page);
-    await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('failed'); }, { times: 1 });
+    await page.route('**/api/commands', async route => { await route.fetch(); await route.fulfill({ status: 502, body: 'Bad Gateway' }); }, { times: 1 });
     await (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true }).fill('Retain the ordinary words even when the receipt is lost.');
     await (await f.fresh(page)).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Written message', exact: true })).toContainText('Sending');
@@ -86,10 +86,13 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.clock.install();
     await page.reload();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
-    await page.route('**/api/commands', async route => { expect(await page.getByRole('button', { name: 'Retry saved submission' }).count()).toBe(1); await route.continue(); }, { times: 1 }); // The notice keeps its place while the page repeats the send.
+    await page.route('**/api/commands', async route => { expect(await page.getByRole('button', { name: 'Retry saved submission' }).count()).toBe(1); await route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }); }, { times: 1 }); // The notice keeps its place while the page repeats the send, and neither 5xx nor 401 says it was not recorded.
+    await page.clock.fastForward(30000);
+    await expect.poll(() => submissions.length).toBe(2);
+    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
     await page.clock.fastForward(30000);
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
-    expect(submissions).toHaveLength(2); expect(submissions[1]).toEqual(submissions[0]);
+    expect(submissions).toEqual(Array(3).fill(submissions[0]));
     expect((await f.state()).threads).toHaveLength(1); expect((await f.state()).comments).toHaveLength(1); expect((await f.state()).journal.tasks).toHaveLength(0);
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Open conversation:/ }).first().click();

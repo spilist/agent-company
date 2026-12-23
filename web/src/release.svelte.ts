@@ -100,7 +100,7 @@ export class PageRelease {
   ready = $state(false);
   private uploads = 0;
   private editor: Element | null = null;
-  private touched = new Set<HTMLInputElement>();
+  private touched = new WeakSet<Element>();
   private press = new Press(() => this.settled());
   private choosing = false;
   private checking?: AbortController;
@@ -160,7 +160,7 @@ export class PageRelease {
       if (!this.ready || this.press.down || this.choosing || this.uploads || this.writing()) return;
       const active = document.activeElement;
       if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
-      if ([...this.touched].some(field => field.isConnected && field.value && !field.matches('.composer .text'))) return;
+      if ([...document.querySelectorAll<HTMLInputElement>('textarea, input')].some(field => this.touched.has(field) && field.value && !field.matches('.composer .text, .find input, [type=search]'))) return;
       if (document.querySelector('[aria-busy=true]')) return;
       sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, actor: this.actor() ?? null, view: this.view(),
         stage: position('.stage'), pane: position('.pane-body') }));
@@ -184,7 +184,7 @@ export class PageRelease {
       const field = event.target;
       if (!(field instanceof Element) || !field.matches('textarea, input:not([type=file])')) return;
       this.editor = field;
-      this.touched.add(field as HTMLInputElement);
+      this.touched.add(field);
     };
     document.addEventListener('input', edit, options);
     document.addEventListener('click', event => {

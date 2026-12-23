@@ -217,6 +217,14 @@ test('a short disconnect is quiet while long failure, uncertain input and login 
     const retry = page.getByRole('button', { name: 'Retry saved submission', exact: true });
     await expect(retry).toBeVisible();
     await expect(page.getByText(/no confirmed receipt/)).toBeVisible();
+    // Once its message is deleted on another device, only the person may send it again.
+    let repeats = 0; page.on('request', r => { if (r.url().endsWith('/api/commands')) repeats++; });
+    const { id, revision } = (await f.state()).drafts![0]!;
+    expect((await page.request.delete(`${f.origin}/agent-company/api/drafts/${id}?revision=${revision}`, { headers: { Authorization: `Bearer ${f.token}` } })).ok()).toBe(true);
+    const read = page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === 200);
+    await page.clock.runFor(3000); await read; await page.waitForTimeout(300); await page.clock.runFor(31000);
+    expect(repeats).toBe(0);
+    await expect(retry).toBeEnabled();
     // Login need is a visible prompt, not hidden behind a quiet stale line.
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();

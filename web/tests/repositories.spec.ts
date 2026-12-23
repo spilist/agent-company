@@ -134,6 +134,14 @@ test('repository release request waits for settings and carries the verified rev
     await page.getByLabel('Executor session').selectOption('fixture-codex');
     await page.getByRole('button', { name: 'Add setting' }).click();
     await page.getByLabel('Setting name').fill('SITE');
+    // Words this browser does not store hold a version reload, also after they lose the focus.
+    let reloads = 0; page.on('request', r => { if (r.isNavigationRequest()) reloads++; });
+    await page.route('**/_app/version.json', route => route.fulfill({ json: { version: 'a'.repeat(40) } }));
+    await page.getByLabel('Setting name').blur();
+    await expect(page.getByText('New version ready', { exact: true })).toBeVisible();
+    await page.waitForTimeout(400);
+    expect(reloads).toBe(0);
+    await page.unroute('**/_app/version.json');
     const save = page.getByRole('button', { name: 'Save target' });
     await save.click();
     const request = page.getByRole('button', { name: 'Request release to preview' });

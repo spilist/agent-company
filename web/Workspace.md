@@ -27,7 +27,7 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Only the composer stores its words here, so text typed in any other field holds the reload until you clear or close that field.
+Only the composer stores its words here, so text typed in any other field but a search holds the reload until you clear or close that field.
 The page waits for uploads and writes and checks the version again before reloading.
 While a finger or a mouse button is down, no [answer of the server](src/press.ts) reaches the page until the click has been handled, so a control stays under the finger that presses it. An answer waits for at most a second. A press without a click, such as a scroll or a key of the on-screen keyboard, is over a tenth of a second after it lifts. Only the first finger counts.
 A read that fails does not stop a press already made: the write is sent and says itself how it went.
@@ -85,7 +85,7 @@ These labels describe the submission only.
 The delivery indicator reports what the receiver has seen.
 A refused message remains editable above the input with its reason.
 If the draft save fails after you reopen the conversation, the original text and pictures return before anything you have typed since.
-**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input. The page also repeats it every 30 seconds with the same key; an answer of 4xx is a refusal and hands the words back.
+**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input. The page also repeats it every 30 seconds with the same key, unless its written message was deleted elsewhere; a 4xx answer other than 401 is a refusal and hands the words back.
 In an open conversation the retry button appears just above the input, leaving the first message in a short conversation in place.
 A resize that brings the bottom into view while you read older messages does not restart automatic scrolling.
 Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
