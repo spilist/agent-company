@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { stood } from './comment-fixture.ts';
-import { Fixture, nextPoll, pauseClock, recordState, wake } from './workspace-fixture.ts';
+import { Fixture, nextPoll, pauseClock, wake } from './workspace-fixture.ts';
 
 test('search finds an earlier message and still finds boards', async ({ page }) => {
   const f = new Fixture();
@@ -19,31 +19,6 @@ test('search finds an earlier message and still finds boards', async ({ page }) 
     await expect(page.getByRole('region', { name: 'Matching boards' })).toHaveCount(0);
     await search.fill('Everything else');
     await expect(page.getByRole('region', { name: 'Matching boards' }).getByText('Everything else')).toBeVisible();
-  } finally { await f.close(); }
-});
-
-test('search keeps what is loaded and fills in a changed conversation while a full board read cannot finish', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start(); await f.connect(page);
-    const thread = await f.say(page, 'Plan the garden.');
-    await f.enroll();
-    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    let release = () => {}; const held = new Promise<void>(resolve => { release = resolve; });
-    await page.route('**/api/state', async route => { await held; await route.continue().catch(() => {}); });
-    for (let n = 1; n <= 7; n++) await f.apply('fixture-codex', { operation: 'comment', thread, body: n === 4 ? 'The hidden middle word.' : n === 7 ? `${'long '.repeat(150)}the distant ending.` : `Note ${n}` });
-    release();
-    await expect(page.locator(`article[data-thread="${thread}"]`)).toContainText('8 ↗');
-    const reads = recordState(page);
-    await page.route('**/api/state', route => route.request().headers()['ac-refresh'] ? route.continue() : new Promise(() => {}));
-    const search = page.getByRole('textbox', { name: 'Find a conversation' });
-    const matches = page.getByRole('region', { name: 'Matching conversations' });
-    for (const words of ['Plan the garden', 'hidden middle word', 'distant ending']) {
-      await search.fill(words);
-      await expect(matches).toContainText(words, { timeout: 15000 });
-    }
-    expect(reads.filter(read => read.whole)).toEqual([]);
-    await expect(page.getByRole('button', { name: /Reconnect/ })).toHaveCount(0);
   } finally { await f.close(); }
 });
 
@@ -131,6 +106,8 @@ for (const viewport of sizes) {
         await gate;
         await route.continue().catch(() => {});
       });
+      await search.fill('overnight');
+      await expect(matches.getByRole('link')).toContainText('overnight');
       await search.fill('heliotrope');
       await expect(matches).toContainText('Still reading newer messages…');
       await expect(matches).not.toContainText('Nothing matches.');

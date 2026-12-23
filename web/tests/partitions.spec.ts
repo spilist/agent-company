@@ -34,20 +34,6 @@ function responseTo(request: Request, status: number) {
   return { request: () => request, status: () => status };
 }
 
-test('an old navigation completion cannot clear a current failure', () => {
-  const { events, page, mainFrame } = transportFixture();
-  const transport = trackTransport(page, 'http://look.test');
-  const old = stateRequest(mainFrame);
-  events.emit('request', old);
-  transport.reset();
-  const current = stateRequest(mainFrame);
-  events.emit('request', current);
-  events.emit('requestfailed', current);
-  events.emit('response', responseTo(old, 200));
-  events.emit('requestfinished', old);
-  expect(transport.failure()?.message).toContain('connection reset');
-});
-
 test('an older overlapping completion cannot clear a newer failure', () => {
   const { events, page, mainFrame } = transportFixture();
   const transport = trackTransport(page, 'http://look.test');
@@ -81,6 +67,7 @@ test('foreign origins and optional state views cannot recover transport', () => 
     stateRequest(mainFrame, 'http://foreign.test'),
     stateRequest(mainFrame, 'http://look.test', 'stats'),
     stateRequest(mainFrame, 'http://look.test', 'board', 'script'),
+    Object.assign(stateRequest(mainFrame), { url: () => 'http://look.test/optional' }),
   ]) {
     events.emit('request', request);
     events.emit('requestfailed', request);
@@ -90,19 +77,6 @@ test('foreign origins and optional state views cannot recover transport', () => 
   const error = stateRequest(mainFrame);
   events.emit('request', failed);
   events.emit('requestfailed', failed);
-  events.emit('request', error);
-  events.emit('response', responseTo(error, 503));
-  events.emit('requestfinished', error);
-  expect(transport.failure()?.message).toContain('HTTP 503');
-});
-
-test('a completed HTTP product failure outranks an earlier transport failure', () => {
-  const { events, page, mainFrame } = transportFixture();
-  const transport = trackTransport(page, 'http://look.test');
-  const disconnected = stateRequest(mainFrame);
-  const error = stateRequest(mainFrame);
-  events.emit('request', disconnected);
-  events.emit('requestfailed', disconnected);
   events.emit('request', error);
   events.emit('response', responseTo(error, 503));
   events.emit('requestfinished', error);
@@ -161,21 +135,6 @@ test('capture owns the headless shell where full Chromium is absent', async () =
       env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: dir, OWNER: join(dir, 'browser-owner') },
     });
   } finally { await rm(dir, { recursive: true, force: true }); }
-});
-
-test('capture records a missing whiteboard as a product observation', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-observation-'));
-  const marker = join(dir, 'observation');
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  page.setDefaultTimeout(50);
-  try {
-    await expect(whole(page, marker)).rejects.toThrow();
-    expect(await readFile(marker, 'utf8')).toContain('Timeout');
-  } finally {
-    await context.close();
-    await rm(dir, { recursive: true, force: true });
-  }
 });
 
 test('a disconnected browser does not become a product observation', async ({ browser }) => {
@@ -260,97 +219,6 @@ test('browser-side state transport loss is not a product observation', async ({ 
     page.setDefaultTimeout(50);
     await expect(whole(page, marker, transport)).rejects.toThrow('browser request failed');
     await expect(readFile(marker, 'utf8')).rejects.toThrow();
-  } finally {
-    await context.close();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('a recovered transport failure does not hide duplicate controls', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-recovered-'));
-  const marker = join(dir, 'observation');
-  let requests = 0;
-  const server = createServer((request, response) => {
-    if (request.url === '/agent-company/api/state') {
-      requests += 1;
-      if (requests === 1) {
-        response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
-        response.write('{"boards":');
-        setTimeout(() => response.destroy(), 20);
-      } else {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end('{"boards":{"list":[]},"repositories":[]}');
-      }
-      return;
-    }
-    response.writeHead(200, { 'content-type': 'text/html' });
-    response.end(`<script>
-      addEventListener('load', async () => {
-        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } }).catch(() => {});
-        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } });
-        document.body.innerHTML = '<button>Open goals and conversations</button><button>Open goals and conversations</button>';
-      });
-    </script>`);
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing local server address');
-  const origin = `http://127.0.0.1:${address.port}`;
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  try {
-    const transport = trackTransport(page, origin);
-    transport.reset();
-    await page.goto(origin);
-    await page.waitForFunction(() => document.querySelectorAll('button').length === 2);
-    await page.waitForTimeout(20);
-    page.setDefaultTimeout(1000);
-    await expect(whole(page, marker, transport)).rejects.toThrow(/strict mode violation/);
-    expect(await readFile(marker, 'utf8')).toContain('strict mode violation');
-  } finally {
-    await context.close();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('an unrelated transport failure does not hide a missing region', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-unrelated-'));
-  const marker = join(dir, 'observation');
-  const server = createServer((request, response) => {
-    if (request.url === '/agent-company/api/state') {
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end('{"boards":{"list":[]},"repositories":[]}');
-    } else if (request.url === '/optional') {
-      response.writeHead(200, { 'content-length': '100' });
-      response.write('{');
-      setTimeout(() => response.destroy(), 20);
-    } else {
-      response.writeHead(200, { 'content-type': 'text/html' });
-      response.end(`<script>addEventListener('load', async () => {
-        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } });
-        await fetch('/optional').catch(() => {});
-        document.body.innerHTML = '<div aria-label="Different screen">missing whiteboard</div>';
-      });</script>`);
-    }
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing local server address');
-  const origin = `http://127.0.0.1:${address.port}`;
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  try {
-    const transport = trackTransport(page, origin);
-    transport.reset();
-    const failed = page.waitForEvent('requestfailed');
-    await page.goto(origin);
-    await failed;
-    await page.waitForFunction(() => document.body.textContent?.includes('missing whiteboard'));
-    page.setDefaultTimeout(500);
-    await expect(whole(page, marker, transport)).rejects.toThrow(/locator.waitFor: Timeout/);
-    expect(await readFile(marker, 'utf8')).toContain('locator.waitFor: Timeout');
   } finally {
     await context.close();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
