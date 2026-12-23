@@ -31,7 +31,7 @@ The [integration tests](../../../crates/ac-cli/src/workspace/command_test/builti
 - With the internal review passed, observe the missing external review before supplying an external blocker. Main's decision must trigger repair with the external reason. Sharing this PR saves one workspace, server restart, repository and remote. A blocker already visible on the first lookup of the PR is no longer a separate case.
 - Keep the [internal blocker](../../../crates/ac-cli/src/workspace/command_test/builtin_cases.rs) independent. It must trigger repair without waiting for main to approve the external review.
 
-The [serial queue](<Serial Landing.md>) uses its own review path.
+The [serial queue](../../Landing.md#automatic-queue-handoff) uses its own review path.
 
 ## Replay
 
