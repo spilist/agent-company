@@ -267,19 +267,20 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
         ("cancelled", "12", 15, 115, "review", None, None),
     ];
     for (task, second, commit, head, reference, ..) in rows {
+        let report = format!("r-{task}");
         let document = json!({
             "id":task, "repository":if task == "nowhere" { "unknown" } else { "app" },
             "state":{"phase":if task == "cancelled" { task } else { "accepted" }},
-            "latest_report":if task == "unlinked" { "another" } else { task },
+            "latest_report":if task == "unlinked" { "another" } else { &report },
             "revisions":[{"consumer":"buyer"}],
-            "reports":[{"id":task,"commit":format!("{commit:040x}")}],
+            "reports":[{"id":report,"commit":format!("{commit:040x}")}],
             "assessments":[
-                {"consumer":"buyer","report":task,"recorded_at":"1970-01-01T00:00:00Z","verdict":"reject","evidence":[]},
-                {"consumer":if task == "successor" { task } else { "buyer" },"report":task,"verdict":"accept",
+                {"consumer":"buyer","report":report,"recorded_at":"1970-01-01T00:00:00Z","verdict":"reject","evidence":[]},
+                {"consumer":if task == "successor" { task } else { "buyer" },"report":report,"verdict":"accept",
                  "recorded_at":format!("1970-01-01T00:00:{second}Z"),"evidence":[{"reference":reference,"observation":"confirmed"}]}
             ]
         });
-        let landed = if task == "missing" { "replaced" } else { task };
+        let landed = if task == "missing" { "replaced" } else { &report };
         let receipt = if task == "unreviewed" {
             "{}"
         } else {
@@ -296,7 +297,7 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
         )?;
         db.execute(
             "INSERT INTO workspace_report_gates VALUES(?,?)",
-            [task, gate],
+            [&report, gate],
         )?;
     }
     let mut mains = crate::workspace::lifecycle::Mains::default();
