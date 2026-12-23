@@ -1,40 +1,18 @@
 use super::*;
 
-pub(super) fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
-    append_with_validation(
-        store,
-        revision,
-        ms,
-        origin,
-        false,
-        false,
-        Some(timing::Build::fixture(true)),
-    )
-}
-
-pub(super) fn append_with_validation(
-    store: &Path,
-    revision: &str,
-    ms: f64,
-    origin: Option<&str>,
-    invalid: bool,
-    transient: bool,
-    build: Option<timing::Build>,
-) -> Result<()> {
+fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
     append_sample(
         store,
         revision,
         ms,
         origin,
-        invalid,
-        transient,
-        build.map(|b| (ms, b)),
+        Some(timing::Build::fixture(true)),
     )
 }
 
 fn unreproduced(store: &Path, revision: &str, ms: f64) {
     let build = Some(timing::Build::fixture(false));
-    append_with_validation(store, revision, ms, None, false, false, build).unwrap();
+    append_sample(store, revision, ms, None, build).unwrap();
 }
 
 #[test]
@@ -81,20 +59,11 @@ fn old_revision_is_unknown_not_current() {
 }
 
 #[test]
-fn unconfirmed_slowdown_is_unknown_and_opens_no_work() {
+fn unconfirmed_slowdown_is_unknown() {
     let dir = tempfile::tempdir().unwrap();
     let store = dir.path();
     append(store, "a", 640.0, None).unwrap();
-    append_with_validation(
-        store,
-        "b",
-        7700.0,
-        None,
-        false,
-        false,
-        Some(timing::Build::fixture(false)),
-    )
-    .unwrap();
+    unreproduced(store, "b", 7700.0);
     let result = status(store);
     assert_eq!(result.level, Level::Unknown, "{result:?}");
     assert!(
@@ -144,7 +113,6 @@ fn bound_and_floor_hold() {
         rows.push(Row {
             id: i.to_string(),
             rev: format!("r{i}"),
-            state: None,
             ..rows[1].clone()
         });
     }

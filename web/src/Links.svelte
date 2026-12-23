@@ -180,7 +180,7 @@
         <p class="muted">First view starts at navigation and can end on the compact home before the full board loads. It excludes sign-in and Back or Forward visits. Comment edits start at native input or a virtual keyboard preview or edit. Nearby edits count once. Both estimates end at the second animation frame after the change and skip hidden intervals. Actual paint may differ.</p>
       </section>
     {/if}
-    <p class="muted">State build is flagged above 1.5× the retained baseline when that baseline took at least 100 ms and alternating previous/current executables reproduce the slowdown on the same host. Install timings and that comparison come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
+    <p class="muted">State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms. Install timings and that comparison come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
     {#if stats}
       {#if clocked.missed}<Notice id="links-stats-stale">Statistics could not be read again · showing the last ones</Notice>{/if}
       <h3>Workers per task</h3>

@@ -18,9 +18,9 @@ STORE. It stops the active agent-company-* user units, copies everything in STOR
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
 the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS.
 It then takes the median of five full workspace snapshot times, alternates the previous and current executables over the
-same read several times, and appends the confirmation with `{rev, at, ms, first_ms?, build?, local_ms?, ci?}`
+same read several times, and appends the confirmation with `{rev, at, ms, build?, local_ms?, ci?}`
 to `evidence/perf-series.jsonl` (30 days, 500 lines, flock). An absent or failed comparison cannot
-open an incident and never fails the install. The private diagnostics stay out of public history.
+open work and never fails the install. The private diagnostics stay out of public history.
 It then removes every release except this one and the one it replaced, and every such
 backup except the three newest.
 Write-once evidence (including the state-build series), append-only source containers, releases and earlier backups are not copied.
