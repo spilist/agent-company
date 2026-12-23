@@ -172,10 +172,10 @@ fn an_unknown_in_coverage_is_said_without_prompt_text_and_keeps_archived_stateme
             let absent = f.directory.path().join("absent.jsonl");
             f.receive("claude", Some(&absent), 5, "Private words.");
         }),
-        ("121 captured prompt(s) could not be matched", &|f| {
+        ("501 captured prompt(s) could not be matched", &|f| {
             one(f);
             let many = "INSERT INTO input_event(session,turn,text,provider,source,at)
-                WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<120)
+                WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<500)
                 SELECT session,turn,'Private words. ' || i,provider,source,at+20 FROM input_event, n WHERE id=1";
             f.hook().execute(many, []).unwrap();
             f.receive("claude", Some(&f.log), 10, "Private words.");
