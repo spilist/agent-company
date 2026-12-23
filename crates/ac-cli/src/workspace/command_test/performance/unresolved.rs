@@ -69,6 +69,7 @@ fn an_unresolved_incident_waits_for_its_main_and_is_not_picked_up_by_a_seat() {
 
     install(&w, 5, &origin);
     let repeated = latest(&series)["id"].as_str().unwrap().to_owned();
+    install_confirmation(&w, &[], 0, 0, &origin);
     let root = w.directory.path();
     fs::write(root.join("agents.json"), "[]").unwrap();
     fs::write(root.join("seat-enabled"), "").unwrap();
@@ -114,7 +115,14 @@ fn an_unresolved_incident_waits_for_its_main_and_is_not_picked_up_by_a_seat() {
         .iter()
         .filter(|c| c["thread"] == task)
         .collect();
-    assert_eq!(comments.len(), 2);
+    assert_eq!(comments.len(), 3);
+    let asked = |c: &&&Value| {
+        c["body"]
+            .as_str()
+            .unwrap()
+            .contains("the incident stays open")
+    };
+    assert_eq!(comments.iter().filter(asked).count(), 1);
     let persisting = comments.iter().filter(|c| {
         let body = c["body"].as_str().unwrap();
         body.contains("Regression persists") && body.contains(&repeated)

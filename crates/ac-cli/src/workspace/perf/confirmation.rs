@@ -260,6 +260,13 @@ mod tests {
         assert_eq!(timed_within(endless, dir.path(), false, limit), None);
         let quick = timed_within(Path::new("/usr/bin/true"), dir.path(), true, TIMEOUT);
         assert!(quick.is_some_and(|took| took > 0), "{quick:?}");
+        let current = dir.path().join("runtime/current");
+        fs::create_dir_all(&current).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/true", current.join("ac")).unwrap();
+        assert!(
+            measure(dir.path(), None).is_none(),
+            "nothing to compare with"
+        );
     }
 
     #[test]

@@ -78,6 +78,8 @@ fn row(id: &str, first_ms: Option<f64>, ms: f64, build: Option<timing::Build>) -
 
 fn record(state: &mut State, previous: Option<&Row>, current: &Row) {
     state.record(Some("origin"), previous, current, true, false, false);
+    // Every upgrade is a new process: only the stored state continues.
+    *state = serde_json::from_value(json!(state)).unwrap();
 }
 
 mod median;
@@ -135,6 +137,15 @@ fn retries_preserve_sample_order_after_database_recovery() {
     let root = dir.path();
     add(root, 300., None, slower());
     add_transient(root, 850., slower());
+    // An earlier build kept the pairs on the sample and no verdict beside it.
+    let mut old = json!(last(root));
+    let retry = &mut old["state"]["retries"][0];
+    retry["current"]["build"] = json!(slower());
+    retry
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key != "observation" && key != "improved");
+    write_rows_atomic(&series_file(root), &[serde_json::from_value(old).unwrap()]).unwrap();
     add(root, 300., None, faster());
     valid_origins(root, &["valid"]);
     tick(root, "unused", &mut None).unwrap();
@@ -178,14 +189,16 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
     let pending_before = state.pending.len();
     record(&mut state, Some(&row), &slowed);
     assert_eq!(state.pending.len(), pending_before);
+    state.paused = true;
     row.state = Some(state);
     write_rows_atomic(&series_file(root), &[row]).unwrap();
     let status = status(root);
     assert_eq!(status.level, Level::Unknown);
     assert!(status.summary.contains("backlog overflow"));
     tick(root, "unused", &mut None).unwrap();
+    let resumed = super::tests::state(root);
     assert!(
-        !super::tests::state(root).overflow_pending,
+        !resumed.overflow_pending && !resumed.paused,
         "a frozen queue resumes without a retained sample"
     );
 }

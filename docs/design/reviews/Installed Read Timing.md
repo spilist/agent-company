@@ -89,21 +89,17 @@ The [timing tests](../../../crates/ac-cli/src/workspace/perf/timing/tests.rs) re
 Each replay adds four simulated readings, one repeat of the first value and three around the observed repeat median.
 Historical rows alone cannot establish the result of reads never taken.
 The lock check exercises one snapshot separately because one delayed open should disappear from an install median.
-The [installation fixture](../../../crates/ac-cli/src/workspace/command_test/performance/delay.rs) holds the upgrade marker read in the inputs phase for 850 ms twice or throughout the install.
-Only the sustained delay should open work, and a later fast install should record recovery against the original baseline.
+Only a sustained delay should open work, and a later fast install should record recovery against the original baseline.
 
-A transition check starts with an active incident lacking a measurement method and delays only the first read of the next install.
-The median is fast but the first read still exceeds the original threshold.
+An active incident can lack a measurement method while only the first read of the next install is slow.
+The median is then fast but the first read still exceeds the original threshold.
 Using that median for the old incident would send a false recovery.
 The recorder selects the compatible elapsed time before invoking the existing incident decision and retains that time in the event.
-The installation check requires a persistence comment, then a single recovery after an undelayed install.
 
 A legacy baseline also uses the current median for a new opening: with a 550 ms legacy baseline and first and median readings of 800 ms and 950 ms, the first read is 1.45× while the median is 1.73×.
 The opening records the 950 ms median instead of silently making it the next baseline and hiding the sustained slowdown.
-The incident unit check covers that decision directly, and the variable-delay installation fixture reproduces it through an install whose first read is held 500 ms and remaining four reads 1000 ms, asserting that the recorded median opens and delivers work against the legacy baseline.
 
 How the baseline was measured does not say which measure opened the incident.
 With that same 550 ms legacy baseline, an install reading 500 ms first and 1000 ms by median opens on the median, and judging the next identical install by its first read would record a false recovery while the median stayed slow.
 The active baseline therefore records whether a median opened it, and only a single-read opening keeps first-read recovery; stored incidents lack the record and keep their original behaviour.
 A consecutive-install unit check opens, persists and recovers on medians with every first read below the threshold, and fails on the earlier recorder at the second install.
-The installation fixture repeats the held install and then an undelayed one, requiring one persistence comment and one recovery, while the legacy fixture removes both records to keep exercising stored incidents.
