@@ -235,6 +235,17 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
     let shown = w.show();
     assert_eq!(shown["next"]["action"], "assess", "{}", shown["next"]);
     assert_eq!(shown["next"]["actor"], "worker-b", "{}", shown["next"]);
+    assert_eq!(shown["next"]["task"], b, "{}", shown["next"]);
+    assert_eq!(
+        shown["next"]["condition"],
+        "Counterexample: the follow-up task is hidden. Ruled out by the next condition."
+    );
+    let text = look(&w);
+    assert!(text.contains(&format!("next assess {b} ")), "{text}");
+    let reports_b = |view: &Value| {
+        let tasks = view["journal"]["tasks"].as_array().unwrap();
+        tasks.iter().find(|t| t["id"] == b).unwrap()["reports"].clone()
+    };
     accept(
         &w,
         "accept-b",
@@ -243,6 +254,7 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
         "the follow-up task is hidden.",
     );
     let after = w.show();
+    assert_eq!(reports_b(&after), reports_b(&shown));
     let after_a = after["journal"]["tasks"]
         .as_array()
         .unwrap()
@@ -260,64 +272,6 @@ fn an_existing_follow_up_condition_is_next_and_only_a_fresh_grant_takes_it() {
             "old grant preserved"
         );
     }
-    assert!(
-        after["next"]["reason"]
-            .as_str()
-            .is_some_and(|r| r.starts_with("awaiting_outcome:")),
-        "{}",
-        after["next"]
-    );
-}
-
-#[test]
-fn a_reported_condition_names_its_independent_consumer_to_assess() {
-    let w = Workspace::new();
-    let requirements = "1. Counterexample: the report is judged by its author.\nRuled out by an independent consumer.";
-    w.apply(
-        "report-task",
-        "commander",
-        json!({"operation":"open","title":"Independent judge","body":"Deliver and assess",
-            "requirements":requirements,"consumer":"worker-b","session":"worker-a"}),
-    );
-    let task = "ws-report-task-task";
-    grant(
-        &w,
-        "grant-work",
-        "worker-a",
-        json!({"kind":"target","key":format!("task:{task}")}),
-        "work",
-    );
-    grant(
-        &w,
-        "grant-assess",
-        "worker-b",
-        json!({"kind":"target","key":format!("task:{task}")}),
-        "assess",
-    );
-    let taken = take(&w, "take", "worker-a", task);
-    let sortie = taken["result"]["key"].as_str().unwrap().to_owned();
-    report(&w, "report", "worker-a", task, &sortie);
-    let before_report = w.show()["journal"]["tasks"][0]["reports"].clone();
-    let next = w.show()["next"].clone();
-    assert_eq!(next["action"], "assess", "{next}");
-    assert_eq!(next["task"], task, "{next}");
-    assert_eq!(next["actor"], "worker-b", "{next}");
-    let text = look(&w);
-    assert!(text.contains(&format!("next assess {task} ")), "{text}");
-    assert_eq!(
-        next["condition"],
-        "Counterexample: the report is judged by its author. Ruled out by an independent consumer.",
-        "{next}"
-    );
-    accept(
-        &w,
-        "accept",
-        "worker-b",
-        task,
-        "the report is judged by its author.",
-    );
-    let after = w.show();
-    assert_eq!(after["journal"]["tasks"][0]["reports"], before_report);
     assert!(
         after["next"]["reason"]
             .as_str()

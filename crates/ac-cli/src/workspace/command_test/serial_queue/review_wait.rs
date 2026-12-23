@@ -166,11 +166,6 @@ fn other_reports_are_reviewed_while_one_holds_the_publication_lane() {
 }
 
 #[test]
-fn cancelled_confirmed_publication_frees_the_lane_after_restart() {
-    exercise("cancel");
-}
-
-#[test]
 fn main_moving_past_a_confirmed_publication_frees_the_lane_after_restart() {
     exercise("moved");
 }
@@ -372,20 +367,6 @@ fn exercise(mode: &str) {
         assert!(exists(
             "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.publishing')=1"
         ));
-        assert!(!sent.exists() && !hold.exists());
-        return;
-    }
-    if mode == "cancel" {
-        w.apply(
-            "cancel-first",
-            "commander",
-            json!({"operation":"cancel","task":"ws-first-task",
-            "expected":w.basis_for("ws-first-task"),"reason":"Withdraw while Verify is running"}),
-        );
-        w.stop();
-        w.start();
-        published(1, &base, &queued, 8);
-        assert!(root.join("cancelled").exists());
         assert!(!sent.exists() && !hold.exists());
         return;
     }

@@ -62,6 +62,13 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     assert_eq!(screen_status, 200);
     let screen: Value = serde_json::from_slice(&screen).unwrap();
     assert_eq!(screen["screen"], true);
+    let cut = format!("record-0 {}…", "x".repeat(503));
+    let shown = screen["comments"].as_array().unwrap();
+    assert!(
+        shown
+            .iter()
+            .any(|c| c["body"] == cut.as_str() && c["preview"] == true)
+    );
     assert_eq!(
         screen["threads"],
         serde_json::from_slice::<Value>(&full).unwrap()["threads"]
@@ -390,6 +397,8 @@ fn the_screen_only_replays_new_edits_of_the_open_thread() {
     assert_eq!(changes["comment_cursors"][&thread], latest.as_str());
     let closed = read("state", &[("ac-view", "board"), ("ac-refresh", "1")]);
     assert!(closed.get("comment_cursors").is_none() && closed.get("amendment_cursors").is_none());
+    let shown = closed["comments"].as_array().unwrap();
+    assert!(!shown.is_empty() && shown.iter().all(|c| c["preview"] == true));
     assert!(!contains(&read("state", &refresh("3")), "a-1"));
     let cached = |cursor: &'static str, tag: &str| {
         let mut headers = refresh(cursor).to_vec();

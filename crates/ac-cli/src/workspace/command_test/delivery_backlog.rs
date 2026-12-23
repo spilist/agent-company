@@ -71,7 +71,14 @@ fn handoff_counts_an_answer_only_when_main_duty_received_its_current_text() {
         w.apply(key, "worker-c", json!({"operation":"acknowledge","thread":thread,"comment":row,"digest":digest}));
     };
     read("read-in-tenure", "hand-in");
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("worker-a-grant", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Second worker"}));
+    let crossing = ask(&w, &thread, "asks-crossing", "worker-a");
     rotate_main(&w, || {});
+    answer(&w, &thread, "worker-a", "crossing", "asks-crossing", &crossing);
+    let next = w.show()["delivery"]["pending"].clone();
+    let next = next.as_array().unwrap().iter().find(|p| p["thread"] == thread && p["session"] == "worker-e").unwrap();
+    assert!(next["messages"].as_array().unwrap().iter().any(|m| m["id"] == "crossing"), "{next}");
     read("read-after-relief", "hand-late");
     let attempt = |row: &str, log: &str, seen: bool, hook: bool| {
         sql(&w, &format!(
@@ -103,8 +110,6 @@ fn handoff_counts_an_answer_only_when_main_duty_received_its_current_text() {
     // and, while the conversation is unmoved, an attempt recorded before claims carried a position.
     assert_eq!(pending(), json!(["hand-late", "log-revoke", "log-sent", "none"]));
     // Another assignment moves the conversation: the earlier attempt no longer proves its route.
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("worker-a-grant", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Second worker"}));
     let assign = |key: &str, session: &str| {
         let t = w.show()["threads"][0].clone();
         w.apply(key, "worker-e", json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":session,"reason":"Moved"}));

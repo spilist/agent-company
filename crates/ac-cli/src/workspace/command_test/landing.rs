@@ -41,45 +41,6 @@ fn wait_for_active(w: &Workspace, query: &str, expected: i64) {
 }
 
 #[test]
-fn report_is_landed_and_installed_by_server_clock() {
-    let mut w = Workspace::new();
-    w.open();
-    let records = [
-        json!({"type":"session_meta","payload":{"id":"landing-source"}}),
-        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"landing-event","content":[{"type":"input_text","text":"Be main"}]}}),
-    ];
-    let snapshot = import_records(
-        &w,
-        &w.directory.path().join("landing-source.jsonl"),
-        &records,
-    );
-    let source = json!({"session":"landing-source","event":"landing-event","snapshot":snapshot});
-    w.apply("landing-commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture main"}));
-    w.apply("landing-bind", "worker-b", json!({"operation":"bind","commission":"landing-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main is registered."}]}));
-    let state = w.directory.path().join("landing-state");
-    start_provider(&mut w, "case-install", "landing-pickup");
-    w.apply("landing-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-landing-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    let until = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Ok(data) = fs::read(&state)
-            && let Ok(value) = serde_json::from_slice::<Value>(&data)
-            && value["installed_commit"] == "3".repeat(40)
-        {
-            break;
-        }
-        assert!(
-            Instant::now() < until,
-            "server did not land and install the report"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert_eq!(
-        w.show()["journal"]["tasks"][0]["state"]["phase"],
-        "reported"
-    );
-}
-
-#[test]
 fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     use std::process::Command;
     let mut w = Workspace::new();

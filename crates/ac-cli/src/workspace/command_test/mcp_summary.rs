@@ -179,6 +179,10 @@ fn the_short_status_says_why_a_task_made_here_is_held_or_stopped() {
     };
     hold(600, "Wait for the gate");
     assert_eq!(why(json!({})), "Wait for the gate · commander");
+    let home = w.show()["home"]["blocked"][0].clone();
+    assert_eq!(home["task"], task);
+    assert_eq!(home["state"], "on_hold");
+    assert_eq!(home["reason"], "Wait for the gate · commander");
     assert_eq!(why(json!({"board":"full"})), why(json!({})));
     hold(0, "Gate passed");
     let take = json!({"operation":"take","task":task,"expected":w.basis()});
