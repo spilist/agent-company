@@ -90,6 +90,9 @@ With the repairs in place and the following defects injected into the product, e
 
 ## What stays open
 
+- A report recorded one pass after another waits for the earlier report's install when a generic provider installs inside the pass.
+  The [provider contract](<../../../crates/ac-cli/src/workspace/landing/Provider.md>) states this delay.
+  The built-in adapter launches its install as a separate unit and is not affected.
 - The daily retro writes a comment and a conversation at its hour, so a before-and-after comparison of `comments` or `threads` that spans that moment differs.
 - The launcher waits three seconds of wall-clock time for leftover processes after a test exits.
 - The listener test fails with a timeout that names the refused send when its own thread stalls for more than the product's two-second read limit between the server's connection and the answer to its read.

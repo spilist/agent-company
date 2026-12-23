@@ -54,12 +54,11 @@ Shrinking needs no bookkeeping: a shorter file passes and its before-to-after ro
 
 ## Shrinking the current over-500 files
 
-Thirteen files are over 500 lines on the merge-base. The owner of each file splits it along its existing concern the next time that file is meaningfully changed; no central list edit is needed and each shrink shows in the before-to-after output.
+Twelve files are over 500 lines on the merge-base. The owner of each file splits it along its existing concern the next time that file is meaningfully changed; no central list edit is needed and each shrink shows in the before-to-after output.
 
 | File | Lines | Shrink direction |
 |---|---|---|
 | `crates/ac-cli/src/workspace/command_test.rs` | 975 | Move cases into the existing `command_test/` modules by concern. |
-| `crates/ac-cli/src/workspace/command_test/builtin_github_test.rs` | 766 | Split builtin GitHub cases from delivery cases. |
 | `crates/ac-cli/src/conversations/context_hook/tests.rs` | 655 | Split hook input and recovery cases by owner. |
 | `crates/ac-cli/src/workspace/command_test/delivery.rs` | 599 | Split by delivery operation. |
 | `crates/ac-cli/src/journal/spec/Board.lean` | 598 | Split board rules by vocabulary. |
@@ -76,4 +75,4 @@ Thirteen files are over 500 lines on the merge-base. The owner of each file spli
 
 A file growing past its base record fails, a new file over 500 lines fails, and an ordinary one-line edit at the same length passes with no list to update.
 The generated Rust matches the Lean definition and verification prints the seven category totals plus the before-to-after rows.
-Each of the fourteen files above shrinks in a later change owned by its area; this design records who and how without scheduling a separate shrink issue.
+Each of the twelve files above shrinks in a later change owned by its area; this design records who and how without scheduling a separate shrink issue.

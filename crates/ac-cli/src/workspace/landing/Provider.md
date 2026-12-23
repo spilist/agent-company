@@ -1,11 +1,13 @@
 The [supervisor](supervisor.rs) lands delivered reports of `spilist/agent-company` through the [ac queue](serial.rs) in process; operators follow the [landing guide](../../../../../docs/Landing.md).
-It lands no other repository and refuses any other `AC_LANDING_` configuration.
+It lands no other repository. Once `AC_LANDING_PROVIDER` is set, it refuses to run with another provider, repository or slug, or without managed installation.
 On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
 
 The supervisor lands only the explicit commit of a current, delivered report.
 A checkout's HEAD or prose is never evidence of that commit.
 While a merge or installation is fenced, changes to the task, its mission, the main role and main's own authority are refused.
 An uncertain effect keeps its fence until it is reconciled.
+The [installer](installer.rs) runs in its own `ac-landing-*` user unit, outside the units the upgrade stops.
+A missing unit or uncertain result is left for an operator.
 Landing never accepts the work: acceptance remains the consumer's decision.
 
 ## Order and lanes of the ac queue
@@ -132,9 +134,6 @@ A restart that began under five minutes ago, or landing still pursuing the repor
 
 The rejection says whether a freshly fetched origin ref holds the checkpoint.
 It never names the session-wide `worker/<session>` ref, which members sharing a session name can move for another task.
-
-The [installer](installer.rs) runs in its own `ac-landing-*` user unit, outside the units the upgrade stops.
-A missing unit or uncertain result is left for an operator.
 
 ## Arrival review for the managed ac queue
 
