@@ -17,7 +17,7 @@ A product has enduring [areas of responsibility](Areas.yaml), a mission has a fi
 Count an outcome once even when several repositories deliver it.
 A quiet product needs no invented activity.
 
-To qualify [delivery](<design/Live CLI Delivery Qualification.md>), follow local and remote input through busy sessions, interactive questions, disconnection during submission and a change of main.
+To qualify [delivery](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>), follow local and remote input through busy sessions, interactive questions, disconnection during submission and a change of main.
 Before retiring a hook, timer or service, verify the new owner, delivery and recovery, then confirm that the old trigger stops.
 
 ## One memory across conversations

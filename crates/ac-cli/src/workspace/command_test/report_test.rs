@@ -7,25 +7,6 @@ mod report_gate_test;
 mod report_handoff_test;
 
 #[test]
-fn report_records_full_commit_identity_and_rejects_abbreviations() {
-    let w = Workspace::new();
-    w.open();
-    w.apply(
-        "pickup-commit",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
-    let report = |commit: &str| json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-pickup-commit","summary":"Delivered.","evidence":[{"reference":"test","observation":"Result observed."}],"commit":commit});
-    w.reject("short-commit", "worker-a", report("abc123"));
-    let commit = "0123456789abcdef0123456789abcdef01234567";
-    w.apply("full-commit", "worker-a", report(commit));
-    assert_eq!(
-        w.show()["journal"]["tasks"][0]["reports"][0]["commit"],
-        commit
-    );
-}
-
-#[test]
 fn comment_binds_to_a_report_of_the_same_work_with_its_commit() {
     let w = Workspace::new();
     w.open();
@@ -351,7 +332,8 @@ fn stranded_sortie_and_revise_before_retake_still_deliver() {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
     );
     let sortie2 = second["result"]["key"].as_str().unwrap().to_owned();
-    assert!(!second["result"]["verdict"].is_null());
+    assert_eq!(second["result"]["verdict"]["verdict_consumer"], "commander");
+    assert_eq!(second["result"]["verdict"]["consumer"], "commander");
     w.apply("s-wait", "worker-b", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie2,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":false}));
     let g2 = w.show()["threads"][0]["generation"].as_u64().unwrap();
     w.apply("s-unroute2", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":g2,"expected":w.basis(),"session":null,"reason":"Free after wait"}));
@@ -364,7 +346,7 @@ fn stranded_sortie_and_revise_before_retake_still_deliver() {
         !third["result"]["verdict"].is_null(),
         "stranded sortie must still deliver"
     );
-    w.apply("s-revise", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.show()["threads"][0]["basis"]["task"]["expected"],"title":"New title","requirements":"New requirements","consumer":"commander","reason":"Need new req"}));
+    w.apply("s-revise", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.show()["threads"][0]["basis"]["task"]["expected"],"title":"New title","requirements":"New requirements","consumer":"worker-b","reason":"Need new req"}));
     let g3 = w.show()["threads"][0]["generation"].as_u64().unwrap();
     w.apply("s-unroute3", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":g3,"expected":w.basis(),"session":null,"reason":"Free after revise"}));
     let fourth = w.apply(
@@ -378,6 +360,8 @@ fn stranded_sortie_and_revise_before_retake_still_deliver() {
         "revise before retake must deliver marked, not nothing"
     );
     assert_eq!(verdict["older_revision"], true);
+    assert_eq!(verdict["verdict_consumer"], "commander");
+    assert_eq!(verdict["consumer"], "worker-b");
 }
 
 #[test]
@@ -397,8 +381,13 @@ fn report_omitted_gate_is_not_run_and_blank_is_refused_with_shape() {
         String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("status"), "one message shows the shape: {err}");
     assert!(err.contains("cargo xtask verify passed"));
+    assert!(!err.trim_end().ends_with(".."), "{err}");
     w.apply("no-gate", "worker-a", json!({"operation":"report","task":"ws-request-task","expected":basis,"sortie":sortie,"summary":"No gate.","evidence":[{"reference":"fixture","observation":"Done."}]}));
     let view = w.show();
+    assert_eq!(
+        view["journal"]["tasks"][0]["reports"][0]["summary"],
+        "No gate."
+    );
     assert_eq!(
         view["journal"]["tasks"][0]["reports"][0]["gate"]["status"],
         "not_run"

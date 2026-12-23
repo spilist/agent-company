@@ -30,6 +30,7 @@ The runtime publication schema remains an implementation decision.
 
 Support manual restart and consistent backup restoration after stopping the previous writer.
 Preserve local artifacts during disconnection and suspend new assignments and unauthorized effects.
+Git push and filesystem synchronization do not serve as a multi-host ownership protocol.
 Automatic failover follows demonstrated availability needs; controller recovery is separate from [main-session replacement](<Company and Conversations.md>).
 
 ## Alternatives

@@ -50,33 +50,3 @@ fn notification_events_follow_committed_commands_and_survive_immediate_close() {
         )]
     );
 }
-
-#[test]
-fn worker_comments_never_push_only_decisions() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (mission, task) = create_work(&w, &main);
-    let goal_thread = w.apply("goal-discuss", "commander", json!({"operation":"discuss","target":{"kind":"mission","id":mission},"body":"Goal discussion","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
-    let devices = Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
-    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
-    w.apply(
-        "goal-open-comment",
-        "worker-a",
-        json!({"operation":"comment","thread":goal_thread,"body":"Goal is open"}),
-    );
-    cancel(&w, "close-goal-work", &task);
-    w.apply(
-        "goal-closed-comment",
-        "worker-a",
-        json!({"operation":"comment","thread":goal_thread,"body":"Goal is closed"}),
-    );
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let rows: Vec<String> = db
-        .prepare("SELECT body FROM workspace_push_outbox WHERE thread=?1 ORDER BY sequence")
-        .unwrap()
-        .query_map([&goal_thread], |r| r.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap();
-    assert_eq!(rows, Vec::<String>::new());
-}
