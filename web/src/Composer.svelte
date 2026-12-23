@@ -193,7 +193,7 @@
   const sendHint = $derived(`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`);
   // What this editor restored and the record it last read or wrote, kept until the editor is edited.
   let restored: { key: string; body: string; images: ImageRef[]; keeping: Held | null; original: string | null; lost?: string; failed: string } | undefined;
-  let resumed: Held | null = null, tried: Held | undefined; // A write that got no answer may be recorded: the same words keep its id.
+  let resumed: Held | null = null, tried: Held | undefined;
   let detach = () => {}, visit = 0;
   function open(key: string) {
     finishInput(); detach(); loaded = false; visit += 1;
