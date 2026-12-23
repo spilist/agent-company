@@ -80,7 +80,7 @@ A computed command, a dynamic import and hooks outside the checkout are left to 
 
 ## Public repository
 
-[Worker publication](../../../../docs/Landing.md#worker-publication), the pre-push hook and the built-in GitHub provider for this repository use the [same check](public/mod.rs) on full commit IDs.
+[Worker publication](../../../../docs/Landing.md#worker-publication), the pre-push hook and the ac queue use the [same check](public/mod.rs) on full commit IDs.
 Git supplies every commit reachable from those IDs outside local `origin/main`, including side branches and earlier drafts.
 The hook skips deletions and refuses objects other than commits.
 The checkout must have complete history and an up-to-date tracking ref.

@@ -1,15 +1,8 @@
 use super::*;
-use std::fs;
+use serde_json::json;
+use std::process::Command;
 
 const HEAD: &str = "1111111111111111111111111111111111111111";
-const BASE: &str = "2222222222222222222222222222222222222222";
-const CANDIDATE: &str = "3333333333333333333333333333333333333333";
-
-fn provider(dir: &Path) -> std::path::PathBuf {
-    let script = dir.join("provider");
-    crate::process_support::fixture(&script, "case-unit");
-    script
-}
 
 fn work() -> Work {
     Work {
@@ -17,26 +10,6 @@ fn work() -> Work {
         report: "report".into(),
         commit: HEAD.into(),
     }
-}
-
-fn action(dir: &Path, provider: &Path) -> String {
-    pass(dir, provider, &work(), Some(CANDIDATE)).unwrap()["action"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn recover_failed_merge(dir: &Path, provider: &Path, fault: &str) -> String {
-    fs::write(dir.join(fault), "").unwrap();
-    let error = pass(dir, provider, &work(), Some(CANDIDATE)).unwrap_err();
-    let state: Value =
-        serde_json::from_slice(&fs::read(dir.join("landing-state")).unwrap()).unwrap();
-    match fault {
-        "move-base" => assert_eq!(state["base"], "4".repeat(40), "{error}"),
-        "lose-response" => assert_eq!(state["merged_commit"], CANDIDATE, "{error}"),
-        _ => panic!("unknown merge fault"),
-    }
-    action(dir, provider)
 }
 
 #[test]
@@ -268,152 +241,6 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
             .body,
         "Clarified"
     );
-}
-
-#[test]
-fn opens_tests_exact_integration_then_merges_and_installs() {
-    let dir = tempfile::tempdir().unwrap();
-    let provider = provider(dir.path());
-    for expected in ["open", "merge", "install", "done"] {
-        assert_eq!(
-            pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap()["action"],
-            expected
-        );
-    }
-    let state: Value =
-        serde_json::from_slice(&fs::read(dir.path().join("landing-state")).unwrap()).unwrap();
-    assert_eq!(state["installed_commit"], CANDIDATE);
-}
-
-#[test]
-fn stale_ci_waits_and_current_failure_requests_rework() {
-    let dir = tempfile::tempdir().unwrap();
-    let provider = provider(dir.path());
-    pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap();
-    let path = dir.path().join("landing-state");
-    let mut state: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    state["tested_base"] = json!(HEAD);
-    fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
-    assert_eq!(action(dir.path(), &provider), "wait");
-    state["tested_base"] = json!(BASE);
-    state["ci"] = json!("failure");
-    fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
-    assert_eq!(action(dir.path(), &provider), "retry");
-    state["ci"] = json!("pending");
-    state["conflict"] = json!(true);
-    fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
-    assert_eq!(action(dir.path(), &provider), "retry");
-}
-
-#[test]
-fn lost_merge_response_recovers_by_observing_the_committed_effect() {
-    let dir = tempfile::tempdir().unwrap();
-    let provider = provider(dir.path());
-    pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap();
-    assert_eq!(
-        recover_failed_merge(dir.path(), &provider, "lose-response"),
-        "install"
-    );
-    assert_eq!(
-        pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap()["action"],
-        "done"
-    );
-}
-
-#[test]
-fn base_movement_at_merge_is_refused_and_ci_becomes_stale() {
-    let dir = tempfile::tempdir().unwrap();
-    let provider = provider(dir.path());
-    pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap();
-    assert_eq!(
-        recover_failed_merge(dir.path(), &provider, "move-base"),
-        "wait"
-    );
-}
-
-fn sha_state(ci: &str) -> Value {
-    json!({"mode":"sha","exists":true,"head":HEAD,"base":BASE,"tested_head":HEAD,"tested_base":BASE,"tested_merge":HEAD,"ci":ci,"conflict":false,"merged_commit":null,"installed_commit":null,"main_ci":"success","main_head":BASE,"run_id":"20","failed_jobs":[],"already_failing":false,"review":"pass"})
-}
-
-#[test]
-fn sha_infra_reruns_once_then_retries() {
-    let dir = tempfile::tempdir().unwrap();
-    let script = provider(dir.path());
-    let path = dir.path().join("landing-state");
-    // Unlike cancellation, a timeout is valid only for the tested CI, never main.
-    fs::write(&path, sha_state("timed_out").to_string()).unwrap();
-    let observed = observe(dir.path(), &script, &work()).unwrap();
-    let run = |state, attempted| {
-        pass_observed(dir.path(), &script, &work(), None, attempted, state).unwrap()
-    };
-    assert_eq!(run(observed.clone(), false)["action"], "rerun");
-    assert_eq!(run(observed, true)["action"], "retry");
-    assert_eq!(fs::read(dir.path().join("reruns")).unwrap(), b"1");
-}
-
-#[test]
-fn sha_test_failure_retries_without_rerun_and_red_waits() {
-    let dir = tempfile::tempdir().unwrap();
-    let absent = dir.path().join("no-effects");
-    let action = |state| {
-        pass_observed(dir.path(), &absent, &work(), None, false, state).unwrap()["action"].clone()
-    };
-    assert_eq!(action(sha_state("failure")), "retry");
-    let mut red = sha_state("success");
-    red["main_ci"] = json!("failure");
-    assert_eq!(action(red), "wait");
-    let mut review = sha_state("success");
-    review["review"] = json!("blocker");
-    assert_eq!(action(review), "retry");
-    let mut already = sha_state("failure");
-    already["already_failing"] = json!(true);
-    assert_eq!(action(already), "wait");
-    let mut conflict = sha_state("success");
-    conflict["conflict"] = json!(true);
-    assert_eq!(action(conflict), "retry");
-    // 검토 없음(unknown or missing) is never a pass: it waits even with green CI.
-    let mut unknown = sha_state("success");
-    unknown["review"] = json!("unknown");
-    assert_eq!(action(unknown), "wait");
-    let mut missing = sha_state("success");
-    missing["review"] = json!(null);
-    assert_eq!(action(missing), "wait");
-    let mut merging = sha_state("success");
-    merging["merging"] = json!(true);
-    let waiting = pass_observed(dir.path(), &absent, &work(), None, false, merging).unwrap();
-    assert_eq!(waiting["action"], "wait");
-    assert_eq!(waiting["queue"], true);
-    for mode in [json!(null), json!("queue")] {
-        let mut unreviewed = sha_state("success");
-        unreviewed["mode"] = mode;
-        let refused = pass_observed(dir.path(), &absent, &work(), None, false, unreviewed);
-        assert!(refused.is_err_and(|e| e.to_string() == "Unknown landing provider mode"));
-    }
-}
-
-#[test]
-fn review_receipt_is_carried_without_a_new_merge_gate() {
-    let dir = tempfile::tempdir().unwrap();
-    let script = provider(dir.path());
-    assert_eq!(action(dir.path(), &script), "open");
-    let opened = observe(dir.path(), &script, &work()).unwrap();
-    let write = |review_commit: &str, review_receipt: &str| {
-        let mut state = opened.clone();
-        state["review_commit"] = json!(review_commit);
-        state["review_receipt"] = json!(review_receipt);
-        fs::write(dir.path().join("landing-state"), state.to_string()).unwrap();
-    };
-    write(HEAD, "review-head-1");
-    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE)).unwrap();
-    // The receipt follows the shipping record; the merge decision still follows CI and the exact head.
-    assert_eq!(result["review_commit"], HEAD);
-    assert_eq!(result["review_receipt"], "review-head-1");
-    assert_eq!(result["action"], "merge");
-    // A stale review head is carried, not gated: landing still follows its existing head rule.
-    write(&"4".repeat(40), "review-stale");
-    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE)).unwrap();
-    assert_eq!(result["review_commit"], "4".repeat(40));
-    assert_eq!(result["action"], "merge");
 }
 
 #[test]

@@ -64,12 +64,9 @@ fn rejected_repair(case: Repair) {
     w.apply("old-report", "old-worker", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}));
     // The reporting worker ended and its pass returned the conversation to main.
     w.apply("back", STARTER, json!({"operation":"return_thread","thread":TASK,"generation":w.show()["threads"][0]["generation"],"session":"old-worker"}));
+    request_repair(&w);
     w.stop();
     fs::write(root.join("resume-enabled"), "").unwrap();
-    crate::process_support::fixture(&root.join("repair-provider"), "case-unit");
-    let base = "b".repeat(40);
-    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":false,"tested_head":commit,"tested_base":base,"tested_merge":"c".repeat(40),"ci":"failure"});
-    fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let mut slots = root.join("slots");
     if matches!(case, Repair::Cancelled) {
         let real = root.join("real-slots");
@@ -99,7 +96,6 @@ fn rejected_repair(case: Repair) {
     let name = name.as_str();
     w.stop();
     fs::remove_file(root.join("resume-enabled")).unwrap();
-    fs::remove_file(root.join("landing-state")).unwrap();
     w.start();
     let tree = cwd.join("tree");
     assert_eq!(out(&tree, &["rev-parse", "HEAD"]), commit);

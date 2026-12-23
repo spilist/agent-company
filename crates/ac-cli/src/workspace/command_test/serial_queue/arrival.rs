@@ -90,9 +90,7 @@ fn pending(file: &str) -> Workspace {
         json!({"ac":repo}).to_string(),
     )
     .unwrap();
-    for file in ["serial-queue", "builtin-landing"] {
-        fs::write(root.join(file), "").unwrap();
-    }
+    fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
     w
 }
