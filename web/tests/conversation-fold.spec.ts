@@ -167,6 +167,24 @@ test('Recent shows what I said to main in the terminal beside web posts, without
   } finally { await page.close(); await f.close(); }
 });
 
+test('a newer agent post while a finished thread stays open refolds it after being read', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const { goal, task } = await finishedTask(f, page, 'Keep this finished thread open.');
+    await page.goto(`${f.origin}/agent-company/ac/mission:${goal}`);
+    await page.getByRole('button', { name: '✓ Done · Finish the thread', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    const reader = page.waitForResponse('**/api/conversation-fold');
+    await f.apply('fixture-codex', { operation: 'comment', thread: task, body: 'Agent post while the commander is watching.' });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    expect((await reader).ok()).toBe(true);
+    await expect.poll(async () => (await f.thread(task)).done).toBe(true);
+    await expect(pane).toContainText('Agent post while the commander is watching.');
+  } finally { await f.close(); }
+});
+
 test('dedicated HTTP statements reach Recent and the main hook with only their own replies', async ({ page }, info) => {
   test.setTimeout(60000);
   const f = new Fixture();

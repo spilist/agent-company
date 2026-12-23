@@ -723,6 +723,97 @@ test.describe('phone notice lifetimes', () => {
     } finally { await f.close(); }
   });
 
+  test('the answer clipboard notice obeys the same lifetime and next-input clearance', async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Alpha plan', session: 'fixture-codex' })).result.thread as string;
+      await f.enroll();
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path?', options: [], respondent: 'commander', affects: [], supersedes: null });
+      await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+      await pauseClock(page);
+      await f.connect(page);
+      await f.zoom(page);
+      await open(page, 'Alpha plan');
+      await page.clock.runFor(600); // The input rests half a second before a press turns it.
+      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
+      const field = pane(page).getByLabel('Your answer', { exact: true });
+      await field.tap();
+      const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+      await expect(keyboard).toBeVisible();
+      await keyboard.getByRole('button', { name: languageKey, exact: true }).tap();
+      await page.clock.runFor(16);
+      await clipboard(page, 'empty');
+      const notice = pane(page).locator('[data-notice="composer-clipboard"]');
+      const paste = async () => {
+        await keyboard.getByRole('button', { name: 'Control', exact: true }).tap();
+        await keyboard.getByRole('button', { name: 'v', exact: true }).tap();
+      };
+      await paste();
+      await expect(notice).toBeVisible();
+      await expect(notice).toContainText('The clipboard was empty, so nothing was pasted.');
+      await expect(notice).toBeInViewport();
+      await shot(page, info, 'answer-clipboard-shown-390');
+      await page.clock.fastForward(7001);
+      await expect(notice).toHaveCount(0);
+      await paste();
+      await expect(notice).toBeVisible();
+      await keyboard.getByRole('button', { name: 'q', exact: true }).tap();
+      await expect(notice).toHaveCount(0);
+      await expect(field).toHaveValue('q');
+    } finally { await f.close(); }
+  });
+
+  test('one cancelled observation stays quiet and the reconnect banner leaves after a successful read', async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      await discuss(f, ['Alpha plan', 'Beta plan']);
+      await pauseClock(page);
+      await f.connect(page);
+      const banner = page.locator('[data-notice="workspace-disconnected"]');
+      await expect(banner).toHaveCount(0);
+      await page.evaluate(() => {
+        const seen: boolean[] = [];
+        (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen = seen;
+        const record = () => seen.push(!!document.querySelector('[data-notice="workspace-disconnected"], [data-notice="workspace-stale"]'));
+        new MutationObserver(record).observe(document.body, { childList: true, subtree: true });
+        record();
+      });
+      const seen = () => page.evaluate(() => (window as unknown as { __disconnectSeen: boolean[] }).__disconnectSeen.some(Boolean));
+      const read = async (after = 3000) => {
+        const started = page.waitForRequest('**/api/state');
+        await page.clock.fastForward(after);
+        await (await (await started).response())?.finished();
+        await page.waitForTimeout(120);
+      };
+      await page.route('**/api/state', route => route.abort('failed'), { times: 1 });
+      await read();
+      expect(await seen()).toBe(false);
+      await read();
+      await expect(banner).toHaveCount(0);
+      expect(await seen()).toBe(false);
+      await page.route('**/api/state', route => route.abort('failed'));
+      await read();
+      await expect(banner).toHaveCount(0);
+      await read();
+      await expect(banner).toHaveCount(0);
+      await expect(page.locator('[data-notice="workspace-stale"]')).toBeVisible();
+      await read(9000);
+      await expect(banner).toBeVisible();
+      await expect(page.locator('[data-notice="workspace-stale"]')).toHaveCount(0);
+      await expect(banner).toContainText('Disconnected · showing last observation.');
+      const reconnect = banner.getByRole('button', { name: 'Reconnect', exact: true });
+      await expect(reconnect).toBeInViewport();
+      await shot(page, info, 'reconnect-banner-shown-390');
+      await page.unroute('**/api/state');
+      await reconnect.tap();
+      await expect(banner).toHaveCount(0);
+      await shot(page, info, 'reconnect-banner-cleared-390');
+      await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+    } finally { await f.close(); }
+  });
+
   test('uncertain submission and login need stay past a minute and clear when the cause resolves', async ({ page }, info) => {
     const f = new Fixture();
     try {

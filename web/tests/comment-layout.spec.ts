@@ -543,7 +543,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
   const type = async (page: Page, letters: string) => { for (const letter of letters) if (touch) await page.getByRole('group', { name: 'Virtual keyboard' }).getByRole('button', { name: letter, exact: true }).tap(); else await page.keyboard.type(letter); };
   const hide = async (page: Page) => { if (touch) await press(page, 'Hide keyboard'); else await answerInput(page).blur(); };
 
-  if (touch) for (const typed of ['', 'Thanks, ']) test(`words typed and sent where Message was stay a message when a decision arrives over ${typed ? 'a draft' : 'an empty input'}`, async ({ page }, info) => {
+  for (const typed of ['', 'Thanks, ']) test(`words typed and sent where Message was stay a message when a decision arrives over ${typed ? 'a draft' : 'an empty input'}`, async ({ page }, info) => {
     const { f, ask, said, decision } = await conversation(page);
     try {
       await open(page, 'Alpha plan');
@@ -554,7 +554,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       const control = pane(page).getByRole('button', { name: 'Answer the decision', exact: true });
       await expect(control).toBeVisible();
       await expect(pane(page).getByRole('status').filter({ hasText: 'Ship it now?' })).toBeVisible();
-      expect((await box(control)).height).toBeGreaterThanOrEqual(44);
+      expect((await box(control)).height).toBeGreaterThanOrEqual(touch ? 44 : 30);
       expect((await box(control)).width).toBeGreaterThan((await box(message(page))).width - 40);
       await shot(page, info, `w${width}-message-target`);
       await at(page, field);
@@ -567,7 +567,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.close(); }
   });
 
-  for (const how of touch ? ['answered', 'superseded'] : ['answered']) test(`an answer being typed keeps its words, cursor and keyboard when its decision is ${how} elsewhere`, async ({ page }, info) => {
+  for (const how of ['answered', 'superseded']) test(`an answer being typed keeps its words, cursor and keyboard when its decision is ${how} elsewhere`, async ({ page }, info) => {
     const { f, ask, closed, said } = await conversation(page);
     try {
       const question = await ask();
@@ -759,7 +759,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
     } finally { await f.close(); }
   });
 
-  if (touch) test('a tap that opens a conversation cannot also send or choose what appears under it', async ({ page }) => {
+  test('a tap that opens a conversation cannot also send or choose what appears under it', async ({ page }) => {
     const { f, ask, said, decision } = await conversation(page);
     try {
       await ask();

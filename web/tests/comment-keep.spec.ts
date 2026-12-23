@@ -185,6 +185,28 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
   } finally { await f.closeRouted(page); }
 });
 
+const png = { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
+
+test('image upload progress is readable on a phone while the file is being preserved', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Attach an image here', session: 'fixture-codex' })).result.thread as string;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    await page.goto(`${f.origin}/agent-company/other/${thread}`);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    let release!: () => void;
+    const held = new Promise<void>(done => release = done);
+    await page.route('**/api/images', async route => { await held; await route.continue(); });
+    await pane.getByLabel('Attach images', { exact: true }).setInputFiles(png);
+    await expect(pane.getByRole('status').filter({ hasText: 'Uploading image 1 of 1…' })).toBeVisible();
+    release();
+    await expect(pane.locator('.thumb img')).toBeVisible();
+    await expect(pane.getByRole('status').filter({ hasText: 'Uploading image' })).toHaveCount(0);
+  } finally { await f.closeRouted(page); }
+});
+
 test('a phone conversation uses the full width and flattens nested boxes instead of cutting prose width', async ({ page, browser }) => {
   const f = new Fixture();
   try {
