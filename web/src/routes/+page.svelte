@@ -76,7 +76,7 @@
   let seatSkip = $state(''), seatReason = $state(''), seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false, keyRefused = $state(false), observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
-  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, held: Held = {}, listening: ReturnType<typeof bySilence> | undefined;
+  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, held: Held = {};
   const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (refreshing) refreshAfterCommit = true; else void refresh(); });
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -155,7 +155,7 @@
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const wanted = intent, scoping = restoring || gone ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = !!gone || wanted?.kind === 'whole';
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : !!data && scope === scoping && !gone && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = listening = bySilence(); observation = controller; let answered = false;
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false;
     try {
       const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); const active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data);
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : screenHeaders(scope === scoping ? data : null, active)), ...(scoping ? { 'AC-Scope': scoping } : {}) };
@@ -365,7 +365,7 @@
     const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; reconnect('normal');
-    const wake = () => { if (!document.hidden) reconnect('normal'); }, returned = () => { if (!document.hidden && refreshing && listening?.asleep()) supersede(); else wake(); };
+    const wake = () => { if (!document.hidden) reconnect('normal'); };
     const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
     const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { visited = true; landing = here(); if ((scope || intent?.kind === 'scope') && !landing.length && !location.search) { landing = null; selected = ''; zoomed = ''; leaveScope(); } else if (landing.length || location.search) need(undefined, false, scopeFor(scopeOfPath(landing)), threadOfPath(landing) || undefined); } };
     const pushed = (event: MessageEvent) => {
@@ -375,8 +375,8 @@
       event.ports[0]?.postMessage(matches);
     };
     if (navigator.serviceWorker?.addEventListener) navigator.serviceWorker.addEventListener('message', pushed);
-    window.addEventListener('online', wake); document.addEventListener('visibilitychange', returned); window.addEventListener('popstate', back); window.addEventListener('notice-input', writing);
-    return () => { stopTiming(); observation?.abort(); clearTimeout(again503); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); window.removeEventListener('notice-input', writing); document.removeEventListener('visibilitychange', returned); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back); window.addEventListener('notice-input', writing);
+    return () => { stopTiming(); observation?.abort(); clearTimeout(again503); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); window.removeEventListener('notice-input', writing); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing && lands(landing)) { const at = landing; landing = null; arrive(at); } else if (scope && zoomed && zoomed !== scope && !intent) need(undefined, false, zoomed, selected || undefined); });
