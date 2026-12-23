@@ -2,7 +2,8 @@ ac replaces an earlier operating system that ran the company for a month before 
 This page answers one question: which of that system's responsibilities does ac own, which are left elsewhere on purpose, and which are still missing.
 The [live board](../web/Workspace.md) owns the state of any work opened from it, and the [roadmap](Roadmap.md) owns the order.
 
-The old system is the checkout at `~/.cache/ceal-orchestration`, which stays readable and is not run.
+The old system is the checkout at `~/.cache/ceal-orchestration`, which stays readable.
+Read the old checkout but do not run it; nothing in it is recorded as retired, and some machines still run hooks from it.
 Git keeps a comparison of its individual files: run `git log --diff-filter=D -1 --format=%h -- 'docs/Legacy Priorities.md'` and read `docs/Legacy *.md` at the parent of that commit.
 
 ## What ac owns
@@ -58,7 +59,7 @@ The order is a judgment of harm first, then lost time.
 | Product health after release | Told main when a live product failed, slowed down or failed its smoke test | ac knows which revision was released, not whether it works | A failing product check becomes a condition with an owner and clears after recovery |
 | Feedback triage | Read new user feedback for the commander, classified it and gave each item one owner | Each product needs somebody to remember to look | One item reaches one tracked outcome, and an interrupted run resumes without a loss or a duplicate |
 | Regular independent look at the whole operation | A reviewer with fresh context named what main had stopped noticing | Reviews examine one change, never the operation | An overdue review stays visible until a new independent result and its answers are recorded |
-| Landing for other products | Reviewed, checked and merged product pull requests without main | Every other product still needs a person at each step | A second repository's report reaches a verified release with no step typed by main |
+| Landing for other products | Reviewed, checked and merged product pull requests without main | Every other product still needs a person at each step | A second repository's report reaches a verified release with no step typed by main. Each approval holds only for the exact revision reviewed, and a missing receipt counts as unknown, not as a pass |
 | Closing a promise from the other side | Let the commander close a promise, and closed one when the named member replied | A finished promise stays open and raises a false reminder | The commander closes one on the page, and a named session's reply closes the promise that waited for it |
 | Versions across machines | Kept every machine on the same runner and rules, updated agent CLIs and recorded failed updates | A peer's build is invisible and the script behind its timer is outside the repository | Machines shows each build and CLI version, and a stale one is updated or says why not |
 | Backup apart from upgrades | The original brief asks for backup with a proven restore | Copies are made only at upgrade, on the same disk, without evidence and sources | A daily copy on another disk or machine restores into a separate store |
@@ -72,11 +73,13 @@ Three more need the commander's answer before they count as work: members on Win
 
 ## Before retiring something old
 
-1. Choose for each responsibility whether to reuse, port, replace, keep or drop it, and name the new owner.
+1. Choose for each responsibility whether to reuse, port, replace, keep or drop it, with a reason, and name the new owner.
 2. Settle unfinished work and uncertain effects.
 3. Observe the new owner at the real caller, with a way back.
-4. Confirm that the old writer has stopped.
+   Check each trigger separately, and show sustained operation, before retiring its old writer.
+4. Before cutover, record the exact source revision, caller, state, installation, new owner, replay and recovery evidence, and the condition that shows the old writer has stopped.
+5. Confirm that the old writer has stopped.
    A missing log line does not show that; an unknown state stays unknown.
 
-This page permits none of these acts.
-Before removing the old checkout, look for links into it in each machine's agent settings, because its command guards and compaction hooks are run from there.
+Nothing on this page, including the missing list, permits changing the charter, installing remote effects or stopping a live trigger.
+Before removing the old checkout, look for links into it in each machine's agent settings, because its command guards, compaction hooks, Stop hooks and mods are run from there.
