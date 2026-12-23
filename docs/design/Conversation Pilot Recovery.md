@@ -1,4 +1,4 @@
-This follow-up repairs the observed startup and measurement failures in the [first pilot](<Conversation Workspace Qualification.md>) after the operator explicitly requested another attempt.
+This follow-up repairs the observed startup and measurement failures in the first pilot after the operator explicitly requested another attempt.
 It retains that failed window and its zero outcomes; the new observation cannot retroactively qualify it.
 The same [consumer contract](<Conversation Workspace Contract.md>) and standing first-use goal remain in force.
 
@@ -66,4 +66,4 @@ Before starting, retain the exact protocol, generated guide, guard, replay evide
 After the run, judge the actual consumer trace and accounting against this frozen version, preserving the earlier pilot alongside it.
 Do not merge or describe continuing responsibility as qualified while required real outcomes or correctness findings remain unresolved.
 
-The [retained recovery result](<Conversation Pilot Recovery Qualification.md>) records the actual second window, its startup interventions, token stop and remaining incomplete consumer outcome.
+The recovery result in Git history records the actual second window, its startup interventions, token stop and remaining incomplete consumer outcome.

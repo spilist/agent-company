@@ -54,4 +54,4 @@ This candidate has no claimed installed result until separately integrated, depl
 
 The [implementation review](<reviews/Provider Identity Implementation.md>) preserves the independent verdicts, repairs and bounded follow-ups.
 
-The [qualification record](<Provider Identity Qualification.md>) distinguishes the installed continuity observation from isolated new-provider tests.
+The qualification record in Git history distinguishes the installed continuity observation from isolated new-provider tests.

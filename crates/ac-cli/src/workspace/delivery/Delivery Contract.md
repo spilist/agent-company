@@ -167,6 +167,8 @@ Overlord cuts `latest_request` to 240 characters, so the id leads the text; a pe
 ac holds nothing about a particular agent CLI: detection, state, session ids, the input box and what a provider wraps around a paste are overlord's, and every 409 is treated alike.
 The conversation archive attributes a row naming a recorded delivery of its own session to ac whether or not it was seen here.
 Typing is not reading, work completion or knowledge incorporation, and a typed text grants no authority.
+A Codex terminal with a read-only sandbox blocks the connection that `ac workspace` commands make.
+A rapid Codex input sequence left Enter as a newline instead of submitting, because Codex suppresses Enter submission during a paste burst; a named tmux buffer, `paste-buffer -p`, and a separate Enter preserved the intended messages exactly.
 
 ## The hook channel
 
