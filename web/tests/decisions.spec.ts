@@ -368,7 +368,10 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await expect(made).toContainText('Only after a trial.');
     await made.evaluate(section => { new MutationObserver(() => { if (!section.isConnected) document.body.dataset.lost = 'yes'; }).observe(document.body, { childList: true, subtree: true }); });
     await page.getByRole('textbox', { name: 'Find a conversation' }).fill('Heard while reading');
+    const searched = page.waitForResponse(async response => response.url().includes('/api/find') && (await response.text()).includes('Heard while reading.'), { timeout: 20000 });
+    const read = searched.then(() => page.waitForResponse(response => response.url().endsWith('/api/state') && response.request().headers()['ac-thread'] === thread, { timeout: 20000 }));
     await f.apply('fixture-codex', { operation: 'comment', thread: other, body: 'Heard while reading.' });
+    await read;
     await expect(page.getByRole('region', { name: 'Matching conversations' })).toContainText('Heard while reading', { timeout: 15000 });
     await expect(made).toContainText('Only after a trial.');
     await expect(page.locator('body')).not.toHaveAttribute('data-lost');
