@@ -138,13 +138,13 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
       const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis,
         body: 'Read this decision?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null });
-      for (const [query, content] of [
-        [`read=thread&id=${thread}`, 'Read this conversation.'],
-        [`wiki=${wiki.key}`, 'Read this guide.'],
-        [`read=decision&id=${question.key}`, 'Read this decision?'],
-      ]) {
-        const url = f.origin + '/agent-company/?' + query;
-        const credentials: string[] = [];
+      // A page or decision names its conversation only through the board, so its text takes one read more.
+      for (const [query, content, needed] of [
+        [`read=thread&id=${thread}`, 'Read this conversation.', 1],
+        [`wiki=${wiki.key}`, 'Read this guide.', 2],
+        [`read=decision&id=${question.key}`, 'Read this decision?', 2],
+      ] as const) {
+        const url = f.origin + '/agent-company/?' + query, credentials: string[] = [];
         await page.route('**/api/state', route => {
           credentials.push(route.request().headers().authorization);
           return credentials.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
@@ -157,7 +157,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
         expect(credentials).toEqual([key]);
         await notice.getByRole('button', { name: 'Reconnect' }).click();
         await expect(page.getByRole('article')).toContainText(content);
-        expect({ again: credentials.length > 1, keys: [...new Set(credentials)] }).toEqual({ again: true, keys: [key] });
+        expect(credentials, query).toEqual(Array(1 + needed).fill(key));
         await expect(page).toHaveURL(url);
         await expect(notice).toHaveCount(0);
         await page.unroute('**/api/state');

@@ -76,8 +76,8 @@
   let seatSkip = $state(''), seatReason = $state(''), seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false, keyRefused = $state(false), observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
-  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, held: Held = {};
-  const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (refreshing) refreshAfterCommit = true; else void refresh(); });
+  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, filling = '', held: Held = {};
+  const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
@@ -157,7 +157,7 @@
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : !!data && scope === scoping && !gone && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false;
     try {
-      const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); const active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data);
+      const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); const active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : screenHeaders(scope === scoping ? data : null, active)), ...(scoping ? { 'AC-Scope': scoping } : {}) };
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, silence.signal]) });
       // An answer to a key no longer in use belongs to nobody on this page.
