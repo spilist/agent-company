@@ -81,7 +81,7 @@ Main and the other sessions have independent two-second polling clocks so a slow
 Both patrols read one [shared selection](store/backlog.rs) of waiting receivers and open sends.
 It is taken again when a [stamp](store/backlog.rs#STAMP) of the rows it depends on moves, so commits that carry no input, such as pane observations, do not repeat it.
 While input waits, each pass still reads the panes, so a pane that becomes free is typed into without a new selection.
-The stamp names the last command other than `observe`, then the rows a controller writes without one: its notices, sends taken and withdrawn, occurrences the clock settles, issue watches, finished schedule runs, adopted publications, landing progress and checks, and the conversations it opens.
+The stamp names the last command other than `observe`, then the rows a controller writes without one: its notices, sends taken and withdrawn, occurrences the clock settles, finished schedule runs, adopted publications, landing progress and checks, and the conversations it opens.
 A withdrawn send frees its row for the next one, so the last send is known by its random identity.
 It is sampled before the selection reads anything, so a commit in between causes one more selection. A selection whose needed hook marker could not be written is not reused.
 The query asks who may receive a message before it asks whether the message is retired, because the first question rejects nearly every old row from its own columns and the second parses requests and task documents.

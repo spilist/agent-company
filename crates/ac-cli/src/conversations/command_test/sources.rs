@@ -123,13 +123,6 @@ impl Archive {
         child.wait().unwrap();
         reader.execute_batch("COMMIT;").unwrap();
     }
-
-    fn source_digest(&self, session: &str, event: &str, snapshot: &str) -> Output {
-        ac(&self.store, &["workspace", "source-digest"])
-            .args([session, event, snapshot])
-            .output()
-            .unwrap()
-    }
 }
 
 #[test]
@@ -268,15 +261,21 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
         before["citations"],
         json!([{"session": "a", "event": "a-1", "snapshot": digest(&a1)}])
     );
-    let read = done(archive.source_digest("a", "a-1", &digest(&a1)));
 
+    let original = archive.file(&format!("{}.jsonl", digest(&a2)));
+    let mut damaged = a2.clone();
+    damaged[3] ^= 1;
+    fs::write(&original, &damaged).unwrap();
+    let refused = archive.import("a.jsonl", &a3);
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("digest in its name"));
+    assert!(!refused.status.success());
+    fs::write(&original, &a2).unwrap();
     let grown = done(archive.import("a.jsonl", &a3));
     assert_eq!(grown[0]["stored"], "extend");
     let after = done(archive.migrate("--check"));
     assert_eq!(after["snapshots"]["verified_from_containers"], 3);
     assert_eq!(after["stored"]["verified_from_containers"], 3);
     assert_eq!(after["journal"]["verified_from_containers"], 1);
-    assert_eq!(done(archive.source_digest("a", "a-1", &digest(&a1))), read);
 
     let container = archive.file("1.container");
     let mut flipped = a3.clone();
@@ -294,10 +293,25 @@ fn check_reads_back_snapshots_citations_and_originals_and_names_a_damaged_contai
             .unwrap();
         assert!(reason.contains("1.container"), "{reason}");
         assert!(reason.contains("from a copy of `sources`"), "{reason}");
-        let digested = archive.source_digest("a", "a-1", &digest(&a1));
-        assert!(String::from_utf8_lossy(&digested.stderr).contains("1.container"));
     }
     fs::write(&container, &a3).unwrap();
     done(archive.migrate("--check"));
     assert_eq!(archive.migrate("--apply").status.code(), Some(2));
+
+    let (unnamed, bytes) = (digest(b"unnamed"), 7);
+    fs::write(archive.file("2.container"), b"unnamed").unwrap();
+    let db = archive.database();
+    for sql in [
+        "INSERT INTO containers (id, length, digest) VALUES (2, ?2, ?1)",
+        "INSERT INTO stored_snapshots (digest, container, length) VALUES (?1, 2, ?2)",
+    ] {
+        db.execute(sql, rusqlite::params![unnamed, bytes]).unwrap();
+    }
+    done(archive.migrate("--check"));
+    fs::write(archive.file("2.container"), b"damaged").unwrap();
+    let checked = archive.migrate("--check");
+    assert_eq!(checked.status.code(), Some(1));
+    let checked: Value = serde_json::from_slice(&checked.stdout).unwrap();
+    assert_eq!(checked["snapshots"]["failed"], json!([]));
+    assert_eq!(checked["stored"]["failed"][0]["digest"], unnamed);
 }
