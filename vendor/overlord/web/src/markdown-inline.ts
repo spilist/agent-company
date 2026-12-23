@@ -23,10 +23,9 @@ export const LIMIT = Symbol('Markdown complexity limit');
 export class Budget {
   private work: number;
   private nodes = 10_000;
-  constructor(
-    length: number,
-    readonly typed = false,
-  ) {
+  readonly typed: boolean;
+  constructor(length: number, typed = false) {
+    this.typed = typed;
     this.work = Math.max(1024, length * 12);
   }
   spend(amount: number): void {
