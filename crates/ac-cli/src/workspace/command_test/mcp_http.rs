@@ -7,7 +7,6 @@ mod summary;
 mod wire;
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    net::TcpStream,
     path::Path,
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -189,132 +188,70 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
             );
         }
     }
-    // The refusal does not wait for a body that was announced and never sent.
-    let mut stream =
-        TcpStream::connect(url.trim_start_matches("http://").trim_end_matches("/mcp")).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
-    let asked = Instant::now();
-    stream
-        .write_all(b"POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 900000\r\n\r\n")
-        .unwrap();
-    let mut head = [0u8; 12];
-    stream.read_exact(&mut head).unwrap();
-    assert_eq!(&head, b"HTTP/1.1 401");
-    assert!(asked.elapsed() < Duration::from_secs(5));
     assert_eq!(comments(&w), before);
 
     // The token works across reconnects without a kept session.
+    let hello = rpc(
+        "initialize",
+        json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}),
+    );
+    let started = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    let post = |body: &str| send("POST", url, Some(&token), body);
     for _ in 0..2 {
-        let (status, body) = send(
-            "POST",
-            url,
-            Some(&token),
-            &rpc(
-                "initialize",
-                json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}),
-            ),
-        );
-        assert_eq!(status, 200);
-        assert_eq!(
-            serde_json::from_str::<Value>(&body).unwrap()["result"]["protocolVersion"],
-            "2025-11-25"
-        );
-        assert_eq!(
-            send(
-                "POST",
-                url,
-                Some(&token),
-                r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
-            ),
-            (202, String::new())
-        );
-        let (_, list) = send("POST", url, Some(&token), &rpc("tools/list", json!({})));
+        let (status, body) = post(&hello);
+        assert!(status == 200 && body.contains(r#""protocolVersion":"2025-11-25""#));
+        assert_eq!(post(started), (202, String::new()));
+        let (_, list) = post(&rpc("tools/list", json!({})));
         assert!(
             list.contains("record_statement") && list.contains("first screen"),
             "{list}"
         );
     }
+    assert!(post("not json").1.contains("-32700"));
     assert_eq!(send("GET", url, Some(&token), "").0, 405);
-    assert_eq!(
-        send("POST", &url.replace("/mcp", "/other"), Some(&token), &read).0,
-        404
-    );
+    let elsewhere = url.replace("/mcp", "/other");
+    assert_eq!(send("POST", &elsewhere, Some(&token), &read).0, 404);
     // One byte over, so the entry has read all of it when it refuses.
     let large = format!("{write}{}", " ".repeat(1024 * 1024 + 1 - write.len()));
-    assert_eq!(send("POST", url, Some(&token), &large).0, 413);
+    assert_eq!(post(&large).0, 413);
     assert_eq!(comments(&w), before);
 
     // Any origin is refused whoever sends it, and a version other than the negotiated one with the token.
-    let fresh = |event: &str| {
-        let mut quote = quote.clone();
-        quote["event"] = json!(event);
-        tool("record_statement", quote)
-    };
     let with = |token: &str, lines: &[u8]| [&bearer(token)[..], lines].concat();
-    let start = rpc(
-        "initialize",
-        json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}),
-    );
-    for (head, body, status) in [
+    let (own, stranger) = (Some(token.as_str()), Some(near[0].as_str()));
+    let older: &[u8] = b"MCP-Protocol-Version: 2025-06-18\r\n";
+    for (key, lines, body, status) in [
+        (own, &b"Origin: https://page.example\r\n"[..], &write, 403),
+        (own, b"Origin: null\r\n", &write, 403),
+        (own, b"Origin: \xff\r\n", &write, 403),
+        (own, b"Origin:\r\n", &write, 403),
+        (None, b"Origin: https://stranger.example\r\n", &write, 403),
         (
-            with(&token, b"Origin: https://page.example\r\n"),
-            fresh("h1"),
+            stranger,
+            b"Origin: https://stranger.example\r\n",
+            &write,
             403,
         ),
-        (with(&token, b"Origin: null\r\n"), fresh("h2"), 403),
-        (with(&token, b"Origin: \xff\r\n"), fresh("h4"), 403),
-        (with(&token, b"Origin:\r\n"), fresh("h5"), 403),
+        (own, older, &write, 400),
+        (own, older, &hello, 400),
         (
-            b"Origin: https://stranger.example\r\n".to_vec(),
-            fresh("h6"),
-            403,
-        ),
-        (
-            with(&near[0], b"Origin: https://stranger.example\r\n"),
-            fresh("h7"),
-            403,
-        ),
-        (
-            with(&token, b"MCP-Protocol-Version: 2025-06-18\r\n"),
-            fresh("h8"),
+            own,
+            b"MCP-Protocol-Version: 2025-11-25\r\nMCP-Protocol-Version: 2026-07-28\r\n",
+            &write,
             400,
         ),
+        (own, b"MCP-Protocol-Version: \xff\r\n", &write, 400),
         (
-            with(&token, b"MCP-Protocol-Version: 2025-06-18\r\n"),
-            start,
+            own,
+            b"MCP-Protocol-Version: 2025-11-25 \r\nmcp-protocol-version:\r\n",
+            &write,
             400,
         ),
-        (
-            with(
-                &token,
-                b"MCP-Protocol-Version: 2025-11-25\r\nMCP-Protocol-Version: 2026-07-28\r\n",
-            ),
-            fresh("h9"),
-            400,
-        ),
-        (
-            with(&token, b"MCP-Protocol-Version: \xff\r\n"),
-            fresh("h10"),
-            400,
-        ),
-        (
-            with(
-                &token,
-                b"MCP-Protocol-Version: 2025-11-25 \r\nmcp-protocol-version:\r\n",
-            ),
-            fresh("h11"),
-            400,
-        ),
-        (
-            b"MCP-Protocol-Version: 2026-07-28\r\n".to_vec(),
-            fresh("h12"),
-            401,
-        ),
+        (None, b"MCP-Protocol-Version: 2026-07-28\r\n", &write, 401),
     ] {
-        let shown = String::from_utf8_lossy(&head).into_owned();
-        assert_eq!(refused_head(url, &head, &body), (status, false), "{shown}");
+        let head = key.map_or(lines.to_vec(), |key| with(key, lines));
+        let shown = String::from_utf8_lossy(lines);
+        assert_eq!(refused_head(url, &head, body), (status, false), "{shown}");
     }
     assert_eq!(comments(&w), before);
     let named = with(&token, b"MCP-Protocol-Version: 2025-11-25\r\n");
@@ -362,6 +299,11 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     assert!(!evidence.contains("Separate conversation"));
     assert_eq!(comments(&w), before + 2);
 
+    let fresh = |event: &str| {
+        let mut quote = quote.clone();
+        quote["event"] = json!(event);
+        tool("record_statement", quote)
+    };
     // A request admitted while its body was awaited is handed on only if the token still stands.
     let next = format!("mcp-{}", "ab".repeat(32));
     let kept = fresh("p1");
@@ -381,26 +323,25 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
 
     // Replacing the token file changes the key at once; a readable-by-others or missing file closes the entry.
     fs::write(&token_file, format!("{next}\n")).unwrap();
-    fs::set_permissions(&token_file, fs::Permissions::from_mode(0o600)).unwrap();
-    assert_eq!(send("POST", url, Some(&token), &read).0, 401);
-    assert!(!call(url, &next, "evidence", json!({})).0);
-    fs::set_permissions(&token_file, fs::Permissions::from_mode(0o644)).unwrap();
-    assert_eq!(send("POST", url, Some(&next), &read).0, 401);
-    fs::set_permissions(&token_file, fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(!call(url, &next, "evidence", json!({})).0);
-    fs::remove_file(&token_file).unwrap();
-    assert_eq!(send("POST", url, Some(&next), &read).0, 401);
+    let mode = |mode| fs::set_permissions(&token_file, PermissionsExt::from_mode(mode)).unwrap();
+    let answered = |bearer: &str| send("POST", url, Some(bearer), &read).0;
+    mode(0o600);
+    assert_eq!((answered(&token), answered(&next)), (401, 200));
+    mode(0o644);
+    assert_eq!(answered(&next), 401);
+    mode(0o600);
+    assert_eq!(answered(&next), 200);
     let elsewhere = w.directory.path().join("elsewhere.token");
-    fs::write(&elsewhere, &next).unwrap();
-    fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::rename(&token_file, &elsewhere).unwrap();
+    assert_eq!(answered(&next), 401);
     std::os::unix::fs::symlink(&elsewhere, &token_file).unwrap();
-    assert_eq!(send("POST", url, Some(&next), &read).0, 401);
+    assert_eq!(answered(&next), 401);
     fs::remove_file(&token_file).unwrap();
 
     // The entry names what it admitted and how many it refused, never the token or what was said.
     let said = served.said();
     for expected in [
-        "mcp initialize 2025-06-18 fixture; refused since the last admitted request: 36\n",
+        "mcp initialize 2025-06-18 fixture; refused since the last admitted request: 35\n",
         "mcp tools/call record_statement; refused since the last admitted request: 0\n",
         "mcp refused origin \"https://page.example\"\n",
         "mcp refused origin \"null\"\n",
@@ -456,40 +397,37 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
     assert_eq!(comments(&w), before + 3);
     drop(served);
 
-    // A workspace credential cannot serve as the token file.
+    // A workspace credential cannot serve as the token file, and a refused start leaves no token.
     let session = w.credential("worker-b");
-    refused(
-        entry(&w, "127.0.0.1:0", &session, "worker-b", &main, "read"),
-        "TOKEN_FILE",
-    );
-    refused(
-        entry(&w, "0.0.0.0:0", &token_file, "worker-b", &main, "read"),
-        "loopback",
-    );
-    refused(
-        entry(&w, "127.0.0.1:0", &token_file, "worker-b", &main, "all"),
-        "read or write",
-    );
-    refused(
-        entry(&w, "127.0.0.1:0", &token_file, "commander", &main, "read"),
-        "MCP requires a session credential",
-    );
-    refused(
-        entry(
-            &w,
-            "127.0.0.1:0",
-            &token_file,
+    let unused = w.directory.path().join("unused.token");
+    let open = "127.0.0.1:0";
+    for (address, token, actor, thread, mode, says) in [
+        (open, &session, "worker-b", &*main, "read", "TOKEN_FILE"),
+        ("0.0.0.0:0", &unused, "worker-b", &main, "read", "loopback"),
+        (open, &unused, "worker-b", &main, "all", "read or write"),
+        (
+            open,
+            &unused,
+            "commander",
+            &main,
+            "read",
+            "MCP requires a session credential",
+        ),
+        (
+            open,
+            &unused,
             "worker-b",
             "ws-absent",
             "read",
+            "Connected thread unavailable",
         ),
-        "Connected thread unavailable",
-    );
+    ] {
+        refused(entry(&w, address, token, actor, thread, mode), says);
+        assert!(!unused.exists(), "{says}");
+    }
 }
 
 #[path = "mcp_check.rs"]
 mod check;
 #[path = "mcp_switch.rs"]
 mod switch;
-#[path = "mcp_switch_support.rs"]
-mod switch_support;

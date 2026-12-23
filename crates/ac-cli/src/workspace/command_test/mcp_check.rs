@@ -34,152 +34,65 @@ fn report(w: &Workspace, address: &str, token: &Path, main: &str, owner: Option<
 }
 
 #[test]
-fn watch_confirms_the_connected_read_after_a_tool_error() {
+fn watch_tells_the_owner_a_lasting_missing_listener_and_then_each_new_fault_once() {
     let w = Workspace::new();
     let main = start(&w);
+    let owner = crate::duty::conversation(&w, "owner", "worker-b");
     w.apply("context", "worker-a", frame(&w, &main));
     create_work(&w, &main);
     let token = w.directory.path().join("watch.token");
-    let served = serve(&w, &token, &main, "read");
-    let address = served
-        .url
-        .trim_start_matches("http://")
-        .trim_end_matches("/mcp");
-    let watch = || report(&w, address, &token, &main, None);
+    let first = serve(&w, &token, &main, "read");
+    let address = first.url.replace("http://", "").replace("/mcp", "");
+    drop(first);
+    let watch = || report(&w, &address, &token, &main, Some("worker-b"));
+    let told = |count: usize, says: &[&str]| {
+        let notes = crate::duty::posts_by(&w, "worker-a");
+        assert_eq!(notes.len(), count, "{notes:?}");
+        let note = notes.last().unwrap();
+        let body = note["body"].as_str().unwrap();
+        assert!(says.iter().all(|word| body.contains(word)), "{body}");
+        assert_eq!(note["thread"], owner);
+    };
+    let starting = watch();
+    assert_eq!(starting["level"], "unknown");
+    assert!(starting["occurrence"].is_null());
+    assert!(crate::duty::posts_by(&w, "worker-a").is_empty());
+    crate::duty::age_first_report(&w, 70, [300, 60, 60]);
+    assert!(watch()["occurrence"].is_object());
+    told(1, &["startup log"]);
+
+    let copy = w.directory.path().join("previous-ac");
+    crate::fixture::executable::install(env!("CARGO_BIN_EXE_ac"), &copy);
+    let current = entry(&w, &address, &token, "worker-b", &main, "read");
+    let mut previous = Command::new(&copy);
+    previous
+        .args(current.get_args())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let different = launch(previous);
+    for _ in 0..2 {
+        assert_eq!(watch()["level"], "attention");
+        told(2, &["executable differs", "runtime/current"]);
+    }
+    drop(different);
+    let served = launch(current);
     let key = w.credential("worker-b");
     let saved = fs::read(&key).unwrap();
     fs::write(&key, "invalid").unwrap();
-    let failure = watch();
-    assert_eq!(failure["level"], "attention");
-    assert!(
-        failure["summary"].as_str().unwrap().contains("tool error"),
-        "{failure}"
-    );
-    assert!(
-        w.show()["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|r| r["body"].as_str().unwrap().contains("tool error"))
-    );
+    assert_eq!(watch()["level"], "attention");
+    told(3, &["tool error"]);
     fs::write(&key, saved).unwrap();
-    assert_eq!(watch()["level"], "ok");
-    let (_, text) = call(
-        &served.url,
-        &fs::read_to_string(token).unwrap(),
-        "status",
-        json!({}),
-    );
+    let fresh = watch();
+    assert_eq!(fresh["level"], "ok");
+    let summary = fresh["summary"].as_str().unwrap();
+    assert!(summary.contains("Remote client unverified"), "{summary}");
+    let bearer = fs::read_to_string(&token).unwrap();
+    let (_, text) = call(&served.url, &bearer, "status", json!({}));
     let status: Value = serde_json::from_str(&text).unwrap();
     for field in ["frames", "interpretations"] {
         assert_eq!(status[field], w.show()[field]);
         assert!(!status[field].as_array().unwrap().is_empty());
     }
-}
-
-#[test]
-fn a_starting_listener_leaves_the_owner_notice_for_the_confirmed_fault() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let owner = crate::duty::conversation(&w, "owner", "worker-b");
-    let token = w.directory.path().join("watch.token");
-    let first = serve(&w, &token, &main, "read");
-    let address = first
-        .url
-        .trim_start_matches("http://")
-        .trim_end_matches("/mcp")
-        .to_owned();
-    drop(first);
-    let watch = || report(&w, &address, &token, &main, Some("worker-b"));
-    let posts = || crate::duty::posts_by(&w, "worker-a");
-    let start = watch();
-    assert_eq!(start["level"], "unknown");
-    assert!(start["occurrence"].is_null() && posts().is_empty());
-
-    let ac = Path::new(env!("CARGO_BIN_EXE_ac"));
-    let copy = w.directory.path().join("previous-ac");
-    crate::fixture::executable::install(ac, &copy);
-    let reopen = || entry(&w, &address, &token, "worker-b", &main, "read");
-    let mut old = Command::new(&copy);
-    old.args(reopen().get_args())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let different = launch(old);
-    let fault = watch();
-    assert_eq!(fault["level"], "attention");
-    assert!(
-        fault["summary"]
-            .as_str()
-            .unwrap()
-            .contains("executable differs")
-    );
-    assert_eq!(watch()["occurrence"]["id"], fault["occurrence"]["id"]);
-    let notes = posts();
-    assert_eq!(notes.len(), 1);
-    assert_eq!(notes[0]["thread"], owner);
-    let text = notes[0]["body"].as_str().unwrap();
-    assert!(text.contains("executable differs") && text.contains("runtime/current"));
-
-    drop(different);
-    let fixed = launch(reopen());
-    let fresh = watch();
-    assert_eq!(fresh["level"], "ok");
-    assert!(
-        fresh["summary"]
-            .as_str()
-            .unwrap()
-            .contains("Remote client unverified")
-    );
-    assert_eq!(fresh["occurrence"]["id"], fault["occurrence"]["id"]);
-    let age = || crate::duty::age_first_report(&w, 70, [300, 60, 60]);
-    age();
-    let settled = watch();
-    assert_eq!(settled["level"], "ok");
-    assert!(settled["occurrence"].is_null());
-    assert_eq!(posts().len(), 1);
-
-    drop(fixed);
-    assert_eq!(watch()["level"], "unknown");
-    age();
-    assert!(watch()["occurrence"].is_object());
-    assert_eq!(watch()["level"], "unknown");
-    let notes = posts();
-    assert_eq!(notes.len(), 2);
-    assert_eq!(notes[1]["thread"], owner);
-    assert!(notes[1]["body"].as_str().unwrap().contains("startup log"));
-
-    let different = launch({
-        let mut command = Command::new(&copy);
-        command
-            .args(reopen().get_args())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        command
-    });
-    assert_eq!(watch()["level"], "attention");
-    assert_eq!(watch()["level"], "attention");
-    let notes = posts();
-    assert_eq!(notes.len(), 3);
-    assert_eq!(notes[2]["thread"], owner);
-    assert!(
-        notes[2]["body"]
-            .as_str()
-            .unwrap()
-            .contains("executable differs")
-    );
-    drop(different);
-    let restored_bridge = launch(reopen());
-    let credential = w.credential("worker-b");
-    let saved_credential = fs::read(&credential).unwrap();
-    fs::write(&credential, "invalid").unwrap();
-    assert_eq!(watch()["level"], "attention");
-    assert_eq!(watch()["level"], "attention");
-    let notes = posts();
-    assert_eq!(notes.len(), 4);
-    assert_eq!(notes[3]["thread"], owner);
-    assert!(notes[3]["body"].as_str().unwrap().contains("tool error"));
-    fs::write(credential, saved_credential).unwrap();
-    drop(restored_bridge);
 }
 
 #[path = "mcp_old_controller.rs"]

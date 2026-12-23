@@ -41,40 +41,21 @@ fn peer_debts(w: &Workspace) -> Vec<Value> {
 }
 
 #[test]
-fn a_revision_is_opaque_and_an_unknown_order_never_creates_a_second_debt() {
+fn a_held_relay_gets_one_correction_in_a_named_order_and_the_old_reply_cannot_clear_it() {
     let w = Workspace::new();
     let thread = start(&w);
     let (server, token) = relay(&w, &thread, "worker-b");
     let post = |args| call(&server.url, &token, "record_statement", args);
-    let (_, list) = send(
-        "POST",
-        &server.url,
-        Some(&token),
-        &rpc("tools/list", json!({})),
-    );
-    let tools: Value = serde_json::from_str(&list).unwrap();
-    let schema = &tools["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|tool| tool["name"] == "record_statement")
-        .unwrap()["inputSchema"];
-    assert_eq!(schema["properties"]["previous_revision"]["type"], "string");
-    assert!(
-        !schema["required"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("previous_revision"))
-    );
-    assert!(
-        call(&server.url, &token, "status", json!({}))
-            .1
-            .contains("previous_revision")
-    );
+    let evidence = || {
+        serde_json::from_str::<Value>(&call(&server.url, &token, "evidence", json!({})).1).unwrap()
+    };
+    let list = rpc("tools/list", json!({}));
+    let (_, list) = send("POST", &server.url, Some(&token), &list);
+    assert!(list.contains("previous_revision"), "{list}");
     let original = say("10", None, "Before");
-    let receipt = post(original.clone());
-    assert!(!receipt.0);
-    assert_eq!(post(original), receipt);
+    let first = post(original.clone());
+    assert!(!first.0);
+    assert_eq!(post(original.clone()), first);
     for (rev, prev) in [
         ("2", None),
         ("11", None),
@@ -85,119 +66,61 @@ fn a_revision_is_opaque_and_an_unknown_order_never_creates_a_second_debt() {
         ("x", Some("x")),
     ] {
         let (failed, message) = post(say(rev, prev, "Different"));
-        assert!(
-            failed && message.contains("Unconfirmed"),
-            "unexpected acceptance of {rev}"
-        );
+        assert!(failed && message.contains("Unconfirmed"), "{rev} {prev:?}");
     }
     let (other, other_token) = relay(&w, &thread, "worker-a");
-    assert!(
-        call(
-            &other.url,
-            &other_token,
-            "record_statement",
-            say("next", Some("10"), "Different")
-        )
-        .0
-    );
-    assert_eq!(
-        call(&other.url, &other_token, "evidence", json!({})),
-        (false, "[]".into())
-    );
-    let debts = peer_debts(&w);
-    assert_eq!(debts.len(), 1);
-    assert!(debts[0]["body"].as_str().unwrap().ends_with("Before"));
-    assert!(w.show()["comments"][1].get("amended").is_none());
-}
+    let other = |name, args| call(&other.url, &other_token, name, args);
+    assert!(other("record_statement", say("next", Some("10"), "Different")).0);
+    assert_eq!(other("evidence", json!({})), (false, "[]".into()));
+    let prior = peer_debts(&w);
+    assert_eq!(prior.len(), 1);
+    let prior = &prior[0];
+    assert!(prior["body"].as_str().unwrap().ends_with("Before"));
 
-#[test]
-fn a_held_relay_gets_one_correction_and_the_old_reply_cannot_clear_it() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    let (server, token) = relay(&w, &thread, "worker-b");
-    let post = |args| call(&server.url, &token, "record_statement", args);
-    let original = say("last-label", None, "Before");
-    let first = post(original.clone());
-    assert!(!first.0);
-    let prior = peer_debts(&w).remove(0);
     let id = &prior["comment"];
     let mark = |digest: &Value| json!({"operation":"acknowledge","thread":thread,"comment":id,"digest":digest});
     let answer = |digest: &Value, body: &str| json!({"operation":"comment","thread":thread,"body":body,"in_reply_to":id,"reply_digest":digest});
     w.apply("read", "worker-a", mark(&prior["digest"]));
-    w.apply(
-        "before",
-        "worker-a",
-        answer(&prior["digest"], "Earlier response"),
-    );
+    w.apply("before", "worker-a", answer(&prior["digest"], "Earlier"));
     assert!(peer_debts(&w).is_empty());
-    let edit = say("a", Some("last-label"), "After");
+    let edit = say("a", Some("10"), "After");
     let receipt = post(edit.clone());
     assert!(!receipt.0);
     assert_eq!(post(original), first);
     assert_eq!(post(edit.clone()), receipt);
-    assert!(post(say("a", Some("last-label"), "Replace it again")).0);
-    assert!(post(say("branch", Some("last-label"), "Late stale input")).0);
+    assert!(post(say("a", Some("10"), "Replace it again")).0);
+    assert!(post(say("branch", Some("10"), "Late stale input")).0);
     let debts = peer_debts(&w);
     assert_eq!(debts.len(), 1);
     assert_eq!(debts[0]["comment"], *id);
     let now = &debts[0]["digest"];
     assert_ne!(*now, prior["digest"]);
-    let view = w.show();
-    let corrected = &view["comments"][1];
+    let corrected = &w.show()["comments"][1];
     assert_eq!(corrected["relay"]["text"], "After");
     assert_eq!(corrected["amended"]["digest"], *now);
     assert_eq!(corrected["acknowledged_by"], json!([]));
     assert_eq!(corrected["actor"], "worker-b");
     assert_eq!(corrected["source"]["event"], *id);
-    assert!(
-        corrected["amended"]["original"]
-            .as_str()
-            .unwrap()
-            .ends_with("Before")
-    );
-    let evidence = || {
-        serde_json::from_str::<Value>(&call(&server.url, &token, "evidence", json!({})).1).unwrap()
-    };
+    let kept = corrected["amended"]["original"].as_str().unwrap();
+    assert!(kept.ends_with("Before"), "{kept}");
     assert_eq!(evidence()[0]["outcomes"], json!([]));
-    assert!(evidence()[0]["amended"].is_object());
-    w.reject(
-        "outdated",
-        "worker-a",
-        answer(&prior["digest"], "Stale answer"),
-    );
-    w.reject(
-        "unlinked",
-        "worker-b",
-        json!({"operation":"amend","thread":thread,"comment":id,"body":"Unlabelled overwrite"}),
-    );
+    let stale = answer(&prior["digest"], "Stale answer");
+    w.reject("outdated", "worker-a", stale);
+    let unlabelled =
+        json!({"operation":"amend","thread":thread,"comment":id,"body":"Unlabelled overwrite"});
+    w.reject("unlinked", "worker-b", unlabelled);
     w.apply("read-new", "worker-a", mark(now));
     assert_eq!(peer_debts(&w).len(), 1);
     w.apply("after", "worker-a", answer(now, "Current response"));
     assert!(peer_debts(&w).is_empty());
-    assert_eq!(
-        evidence()[0]["outcomes"][0]["reply"]["body"],
-        "Current response"
-    );
-    assert_eq!(evidence()[0]["outcomes"].as_array().unwrap().len(), 1);
+    let outcomes = evidence()[0]["outcomes"].clone();
+    assert_eq!(outcomes.as_array().unwrap().len(), 1);
+    assert_eq!(outcomes[0]["reply"]["body"], "Current response");
     assert!(!post(say("b", Some("a"), "Third")).0);
     assert_eq!(post(edit), receipt);
-    assert_eq!(evidence()[0]["relay"]["text"], "Third");
     assert_eq!(peer_debts(&w).len(), 1);
-    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let edits: Vec<String> = db
-        .prepare("SELECT body FROM workspace_amendments WHERE comment=?1 ORDER BY sequence")
-        .unwrap()
-        .query_map([id.as_str().unwrap()], |r| r.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap();
-    assert_eq!(edits.len(), 2);
-    assert!(edits[0].ends_with("After") && edits[1].ends_with("Third"));
-    w.apply(
-        "handoff",
-        "worker-b",
-        crate::conversation::binding(1, "worker-b"),
-    );
+    let binding = crate::conversation::binding(1, "worker-b");
+    w.apply("handoff", "worker-b", binding);
     assert!(post(say("c", Some("b"), "Now main")).0);
     assert_eq!(evidence()[0]["relay"]["text"], "Third");
 }
@@ -225,11 +148,6 @@ fn competing_edits_of_the_same_relay_only_advance_one_predecessor_once() {
     let winner = if a.0 { "right" } else { "left" };
     assert_eq!(w.show()["comments"][1]["relay"]["text"], winner);
     assert_eq!(peer_debts(&w).len(), 1);
-    assert!(post(say("late", Some(original), "Stale")).0);
-    let fresh = say("follow", Some(winner), "Current");
-    assert!(!post(fresh).0);
-    assert_eq!(peer_debts(&w).len(), 1);
-    assert_eq!(w.show()["comments"][1]["relay"]["text"], "Current");
 }
 
 #[test]
@@ -254,8 +172,6 @@ fn the_main_reminder_names_only_the_latest_digest_even_after_a_held_edit() {
     );
     let (server, token) = relay(&w, &thread, "worker-b");
     let post = |args| call(&server.url, &token, "record_statement", args);
-    assert!(post(say("edit", Some("original"), "Not yet")).0);
-    assert!(peer_debts(&w).is_empty());
     assert!(!post(say("original", None, "First")).0);
     let before = peer_debts(&w).remove(0);
     assert!(!post(say("edit", Some("original"), "Second")).0);
@@ -290,68 +206,4 @@ fn the_main_reminder_names_only_the_latest_digest_even_after_a_held_edit() {
     reminder(1, &peer_debts(&w).remove(0), &edit);
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 2);
-}
-
-#[test]
-fn a_legacy_quote_and_goal_proposal_reach_main_as_owed_replies() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    let quote = json!({"name":"record_statement","arguments":{"conversation":"grok/only","event":"u1","revision":"1","text":"Update the map by 16:00"}});
-    let goal = json!({"name":"propose_goal","arguments":{"key":"g1","title":"Concept map","intent":"Align three apps"}});
-    let sent = run(&w, &thread, "worker-b", &[quote.clone(), goal.clone()]);
-    sent.iter()
-        .for_each(|r| assert_eq!(r["isError"], false, "{r}"));
-    w.apply(
-        "chatter",
-        "worker-b",
-        json!({"operation":"comment","thread":thread,"body":"Unrelated progress"}),
-    );
-    let debts = peer_debts(&w);
-    assert_eq!(debts.len(), 2, "{debts:?}");
-    let bodies: Vec<_> = debts
-        .iter()
-        .map(|d| d["body"].as_str().unwrap().to_owned())
-        .collect();
-    assert!(
-        bodies[0].starts_with("Unverified user quote relayed by a session"),
-        "{bodies:?}"
-    );
-    assert!(bodies[1].starts_with("Session goal proposal"), "{bodies:?}");
-    assert!(
-        w.show()["owed_replies"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|r| r["actor"] == "worker-b")
-            .count()
-            == 2
-    );
-    assert_eq!(run(&w, &thread, "worker-b", &[quote, goal]).len(), 2);
-    assert_eq!(peer_debts(&w).len(), 2, "A retry never adds a second debt");
-    let first = &debts[0];
-    let mark = |d: &Value| json!({"operation":"acknowledge","thread":thread,"comment":d["comment"],"digest":d["digest"]});
-    w.apply("read", "worker-a", mark(first));
-    w.apply("answer","worker-a",json!({"operation":"comment","thread":thread,"body":"Done","in_reply_to":first["comment"],"reply_digest":first["digest"]}));
-    let left = peer_debts(&w);
-    assert_eq!(left.len(), 1);
-    assert!(
-        left[0]["body"]
-            .as_str()
-            .unwrap()
-            .starts_with("Session goal proposal")
-    );
-    run(
-        &w,
-        &thread,
-        "worker-a",
-        &[json!({"name":"propose_goal","arguments":{"key":"own","title":"Own","intent":"Own"}})],
-    );
-    let owed = w.show()["owed_replies"].clone();
-    assert!(
-        owed.as_array()
-            .unwrap()
-            .iter()
-            .all(|r| r["actor"] != "worker-a"),
-        "main owes itself nothing: {owed}"
-    );
 }

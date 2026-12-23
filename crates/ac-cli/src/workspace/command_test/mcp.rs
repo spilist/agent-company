@@ -130,8 +130,27 @@ fn session_tools_preserve_provenance_retry_keys_and_the_deciding_actor() {
         rejected[0]["content"][0]["text"],
         "MCP requires a session credential"
     );
+    let own = json!({"name":"propose_goal","arguments":{"key":"own","title":"Own","intent":"Own"}});
     let state = w.show();
     assert_eq!(state["comments"].as_array().unwrap().len(), 7);
+    data(&run(&w, &main, "worker-a", &[own])[0]);
+    let owed: Vec<_> = w.show()["owed_replies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["actor"] != "commander")
+        .map(|row| {
+            row["body"]
+                .as_str()
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let quote = "Unverified user quote relayed by a session";
+    assert_eq!(owed, [quote, quote, "Session goal proposal"]);
     assert_eq!(state["journal"]["missions"], json!([]));
     assert_eq!(state["questions"][0]["current"], true);
     w.apply("confirmed","commander",json!({"operation":"answer","thread":main,"question":"choice","basis":q["response_basis"],"body":"Whole first use"}));
@@ -145,18 +164,12 @@ fn a_task_thread_is_read_narrowed_to_the_task_and_not_through_the_whole_snapshot
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    w.apply(
-        "note",
-        "commander",
-        json!({"operation":"comment","thread":task,"body":"A note on the task"}),
-    );
+    let note = json!({"operation":"comment","thread":task,"body":"A note on the task"});
+    w.apply("note", "commander", note);
     let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute(
-        "UPDATE workspace_comments SET source='{}' WHERE thread=?1",
-        [&other],
-    )
-    .unwrap();
+    let poison = "UPDATE workspace_comments SET source='{}' WHERE thread=?1";
+    db.execute(poison, [&other]).unwrap();
     let whole = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "show", &w.endpoint])
         .arg(w.credential("commander"))
@@ -170,13 +183,6 @@ fn a_task_thread_is_read_narrowed_to_the_task_and_not_through_the_whole_snapshot
         &[json!({"name":"status"}), json!({"name":"evidence"})],
     );
     assert_eq!(data(&out[0])["thread"]["id"], task);
-    let evidence = data(&out[1]);
-    assert!(
-        evidence
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["body"] == "A note on the task"),
-        "{evidence}"
-    );
+    let evidence = data(&out[1]).to_string();
+    assert!(evidence.contains("A note on the task"), "{evidence}");
 }
