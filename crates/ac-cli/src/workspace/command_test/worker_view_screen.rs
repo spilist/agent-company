@@ -228,23 +228,18 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
 fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     let w = Workspace::new();
     w.accepted();
+    let basis = || thread(&w, "ws-request-task")["basis"].clone();
+    w.apply("asked", "commander", json!({"operation":"question","thread":"ws-request-task","basis":basis(),"body":"Which scope?","options":[],"respondent":"worker-a","affects":[],"supersedes":null}));
+    w.apply("answered", "worker-a", json!({"operation":"answer","thread":"ws-request-task","question":"asked","basis":basis(),"body":"All of it"}));
     w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
     w.apply("publication", "commander", w.publish("proposal"));
-    w.apply(
-        "follow-up",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"task","id":"ws-request-task"},"body":"What changed?","follow_up":"proposal"}),
-    );
+    w.apply("beside", "commander", json!({"operation":"discuss","target":{"kind":"task","id":"ws-request-task"},"body":"What changed?","session":null}));
     let _held = w.hold_revision();
-    let (_, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
-    let (_, screen) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    let full: Value = serde_json::from_slice(&full).unwrap();
-    let screen: Value = serde_json::from_slice(&screen).unwrap();
+    let read = |headers: &[(&str, &str)]| -> Value {
+        serde_json::from_slice(&read_headers(&w, "commander", "state", headers).1).unwrap()
+    };
+    let full = read(&[("ac-view", "board")]);
+    let screen = read(&[("ac-view", "board"), ("ac-refresh", "1")]);
     assert_eq!(screen["screen"], true);
     for key in [
         "threads",
@@ -263,51 +258,36 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     ] {
         assert_eq!(screen[key], full[key], "{key}");
     }
+    for path in [
+        "/wiki/report_reviews",
+        "/wiki/publications/0/current",
+        "/wiki/publications/0/status",
+        "/panes",
+        "/read_publications",
+    ] {
+        assert_eq!(screen.pointer(path), full.pointer(path), "{path}");
+    }
+    let selected = read(&[
+        ("ac-view", "board"),
+        ("ac-refresh", "1"),
+        ("ac-thread", "ws-request-task"),
+    ]);
     assert_eq!(
-        screen["wiki"]["report_reviews"],
-        full["wiki"]["report_reviews"]
+        full["wiki"]["proposals"][0]["decisions"][0]["answer_body"],
+        "All of it"
     );
-    assert_eq!(
-        screen["wiki"]["publications"][0]["current"],
-        full["wiki"]["publications"][0]["current"]
-    );
-    assert_eq!(
-        screen["wiki"]["publications"][0]["status"],
-        full["wiki"]["publications"][0]["status"]
-    );
-    assert!(
-        !full["wiki"]["proposals"][0]["raised"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
-    let (_, selected) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[
-            ("ac-view", "board"),
-            ("ac-refresh", "1"),
-            ("ac-thread", "ws-request-task"),
-        ],
-    );
-    let selected: Value = serde_json::from_slice(&selected).unwrap();
-    assert_eq!(
-        selected["wiki"]["proposals"][0]["raised"],
-        full["wiki"]["proposals"][0]["raised"]
-    );
-    assert_eq!(
-        selected["wiki"]["publications"][0]["raised"],
-        full["wiki"]["publications"][0]["raised"]
-    );
+    for path in [
+        "/wiki/proposals/0/decisions",
+        "/wiki/publications/0/decisions",
+    ] {
+        assert_eq!(selected.pointer(path), full.pointer(path), "{path}");
+    }
     assert!(screen["journal"].get("entries").is_none());
     assert!(
         screen["journal"]["missions"][0]["revisions"][0]
             .get("intent")
             .is_none()
     );
-    assert_eq!(screen["panes"], full["panes"]);
-    assert_eq!(screen["read_publications"], full["read_publications"]);
 }
 
 #[test]

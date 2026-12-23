@@ -9,13 +9,12 @@
   import { covers } from './boardScope.ts';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
-  const recorded = $derived(comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, at: value.recorded_at, value }))
-    .sort((a, b) => a.at.localeCompare(b.at)));
+  const recorded = $derived(comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, value })).sort((a, b) => a.value.recorded_at.localeCompare(b.value.recorded_at)));
   const entries = $derived([...recorded, ...outgoing.map(value => ({ kind: 'outgoing' as const, key: `message:${value.id}`, value }))]);
   let editing = $state('');
   let editingDigest = $state('');

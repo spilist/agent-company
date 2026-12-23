@@ -27,8 +27,11 @@ A tab opened before these checks shipped needs one manual reload.
 An idle page reloads at its current address, restoring the board, conversation and article reading positions.
 When an article reflows during reload, the reader keeps the visible block in place until you interact with the page.
 While typing, **New version ready** appears until you send or leave the field.
-Finish or cancel an open message edit first, and save or close any Settings form you are editing.
+Only the composer stores its words here, so text typed in any other field but a search holds the reload until you clear or close that field.
 The page waits for uploads and writes and checks the version again before reloading.
+While a finger or a mouse button is down, no [answer of the server](src/press.ts) reaches the page until the click has been handled, so a control stays under the finger that presses it. An answer waits for at most a second. A press without a click, such as a scroll or a key of the on-screen keyboard, is over a tenth of a second after it lifts. Only the first finger counts.
+A read that fails does not stop a press already made: the write is sent and says itself how it went.
+The [arrival check](tests/send-shift.spec.ts) puts a finger on a control of each kind of screen, on a phone and a desktop, lets an answer in and fails when anything moves or the press is lost.
 If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
 Refresh manually after the server finishes switching builds.
 For a screenshot, attach it while viewing the page you want to report.
@@ -62,7 +65,7 @@ The send button of an input says what it will do, **Send**, **Write and send all
 It, **Send N written** in the header at desktop width, and Ctrl/⌘+Shift+Enter anywhere on the page send everything written, on every post-it, in the order written; an open edit of a written message is saved first, and in an input that key first keeps the text being typed.
 When an open edit cannot be saved, nothing is sent and its input says so.
 A message the workspace refuses stays written with the reason shown, and the others still leave.
-When the workspace cannot be reached or refuses, Write keeps nothing: the text returns to its input, before anything typed since, and the input says beneath it that the text was not kept and is still there.
+When the workspace cannot be reached or refuses, Write keeps nothing: the text returns to its input, before anything typed since, and the input says beneath it that the text was not kept and is still there. Writing it again unchanged keeps one message, even if the first was kept after all; edited words, or a conversation opened again, count as another.
 Text typed and not yet written is remembered by that browser alone and shows nowhere once its conversation is closed.
 A key that ends an input-method composition writes and sends nothing.
 The [comment writing review](<../docs/design/reviews/Comment Writing.md>) records what two independent reviews found in these steps and how each finding was settled.
@@ -83,7 +86,7 @@ These labels describe the submission only.
 The delivery indicator reports what the receiver has seen.
 A refused message remains editable above the input with its reason.
 If the draft save fails after you reopen the conversation, the original text and pictures return before anything you have typed since.
-**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input.
+**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input. Only that button sends it again. A 4xx answer other than 401 is a refusal and hands the words back. When another tab settled the same send, the next read, always of the full board, ends it here too, because that tab may have sent refused words again.
 In an open conversation the retry button appears just above the input, leaving the first message in a short conversation in place.
 A resize that brings the bottom into view while you read older messages does not restart automatic scrolling.
 Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
@@ -188,7 +191,7 @@ The workspace uses stored machine surveys, preserves the existing allowlist admi
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
 While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
 
-The server's bounded `home` projection feeds the phone's first home and `ac workspace look`: open promises in deadline order with overdue first, the newest accepted change including one that closed its goal, each unsettled goal's accepted/total and latest accepted result plus working/ready/awaiting-assessment/waiting/held/queued counts, blocked, held or waiting tasks each with its recorded reason, stalled facts (missing live main, goal limit reached, attention/unknown standing checks), each machine's working and idle CLIs, and commander conversations with no task made since their latest message. Decisions and their cards come from the same snapshot; the `Go to goals` shortcut is gone.
+The server's bounded `home` projection feeds the phone's first home and `ac workspace look`: open promises in deadline order with overdue first, each unsettled goal's accepted/total and latest accepted result plus working/ready/awaiting-assessment/waiting/held/queued counts, blocked, held or waiting tasks each with its recorded reason, stalled facts (missing live main, goal limit reached, attention/unknown standing checks), each machine's working and idle CLIs, and commander conversations with no task made since their latest message. Decisions and their cards come from the same snapshot; the `Go to goals` shortcut is gone.
 Each goal's default card shows its latest accepted result and working/ready-for-pickup/awaiting-assessment/waiting/on-hold/queued state; the remaining pulse turns (Lean `pulseShown`, `pulseTurn`, `turnSince`) are one open away under Work details, with raw resume prose (`why`) and step prose not rendered, a worker registered without a name named by its engine, the current holder named as main and a past holder as former main after handoff or revocation.
 Accepted does not mean installed: the installed build and whether its measured start confirms it sit in the closed Build details beside the goals of the home repository, and nothing claims that a task's commit is in it.
 A goal whose work is all accepted or cancelled with no recorded outcome remains on the board as remaining, marked Awaiting goal outcome; a closed goal with undecided work keeps its card, marked Achieved, Stopped or Legacy closed without claiming a decision is pending on the goal, until its questions settle, and the count beside Goals names such closed goals with open questions apart from the open ones. An accepted or cancelled work list alone never marks a goal closed; `conclude_goal` records whether an achieved or stopped goal is closed, and a goal already closed before outcomes were recorded shows as legacy closed.
@@ -236,7 +239,7 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
-Before a phone loads the full board, either one opens the question in place with its choices under the grounds: a choice answers without loading the board, nothing can be chosen in the first half second so that a double tap sends nothing, no poll reads the board while the answer is on its way, and a question with saved words is answered in its conversation instead. If the full board then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
+Before a phone loads the full board, either one opens the question in place with its choices under the grounds: a choice answers without loading the board, nothing can be chosen in the first half second so that a double tap sends nothing, no poll reads the board while the answer is on its way, and a question with saved words is answered in its conversation instead. When such an answer gets no receipt, the card stays and Retry sends the kept answer without loading the board; a reload loads it to check. If the full board then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
@@ -309,7 +312,7 @@ When the browser resizes the whole page the frame already fits the shorter page.
 At normal scale the fit also corrects browser focus panning in standalone mode or while editing a system field.
 
 Mouse hover styles and shortcut hints require a fine hover pointer and no coarse pointer.
-Touch releases after a hold cancel the action without showing a hint.
+A touch that stays on Write or Send for long acts when it lifts and shows no hint; sliding off the button before lifting cancels it.
 Write and Send expose their shortcuts through accessible descriptions.
 The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records the observations and emulation limits.
 
@@ -386,7 +389,7 @@ When that task reports, main adds the owner’s result to the same conversation 
 When the cause is a redundant check, link the existing test review and its result instead of collecting checks again; the [2026-12-20 review](<../docs/design/reviews/Daily Test Review 2026-12-20.md>) lists what it completed and carried.
 
 Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no commander reply.
-The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
+The commander changes the schedule with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
 `ac workspace show` carries the schedule and the boldest retro under `retro`.
 
 ## Promises and outcomes

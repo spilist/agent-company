@@ -89,7 +89,6 @@ fn home_lines_read_one_projection_without_message_body_or_installed_hash() {
             {"id":"p1","thread":"t1","actor":"s1","body":"a promise body that board text must not print","deadline":"2026-12-01T00:00:00Z","overdue":true},
             {"id":"p2","thread":"t1","actor":"s1","body":"another body","deadline":"2099-01-01T00:00:00Z","overdue":false}
         ],
-        "recent": {"mission":"m1","task":"task0","title":"Latest accepted change","thread":"t1","at":"2026-12-11T00:00:00Z","by":"s1"},
         "goals": [{"mission":"m1","repository":"ac","title":"Open goal","closed":false,"met":2,"total":3,"last":{"mission":"m1","task":"task0","title":"Latest accepted change","thread":"t1","at":"2026-12-11T00:00:00Z","by":"s1"},"latest_known":true,"open":4,"working":1,"ready":1,"reported":1,"waiting":1,"held":0,"queued":0,"more":0}],
         "blocked": [{"mission":"m1","goal_title":"Open goal","task":"task9","title":"Blocked task","thread":"t1","state":"on_hold","reason":"Gate failed · not queued · verify again · fail","who":"judge-a","main":false,"former":false,"since":"2026-12-11T00:00:00Z"}],
         "stalled": {"main_missing":false,"main_receiver":{"session":"main","receiver":"approximate","label":"Waiting: overlord is not certain which session the pane runs","detail":"","action":"Reopen this session exactly","pending":3,"observed_at":"2026-12-11T00:00:00Z"},"wip_full":true,"wip_open":5,"wip_limit":5,"conditions_attention":1,"conditions_unknown":0,"conditions_board":"area:ac:company"},
@@ -98,7 +97,6 @@ fn home_lines_read_one_projection_without_message_body_or_installed_hash() {
     let all = board_lines(&view, "E", "K").join("\n");
     assert!(all.contains("promises open 2 overdue 1"));
     assert!(all.contains("promise p1 thread t1 due 2026-12-01T00:00:00Z overdue true"));
-    assert!(all.contains("recent Latest accepted change thread t1 at 2026-12-11T00:00:00Z"));
     assert!(all.contains("goal m1 Open goal met 2 of 3 accepted working 1 ready 1 reported 1 waiting 1 held 0 queued 0 open 4 last Latest accepted change"));
     assert!(all.contains("blocked 1"));
     assert!(all.contains(

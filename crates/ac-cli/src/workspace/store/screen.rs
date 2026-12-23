@@ -160,7 +160,6 @@ pub(super) fn trim(
                 row.remove("html");
                 row.remove("reviews");
                 row.remove("decisions");
-                row.remove("raised");
             }
         }
     }

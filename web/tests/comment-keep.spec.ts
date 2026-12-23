@@ -72,8 +72,7 @@ test('a slow write shows its text as being written at once, keeps what is typed 
 test('a write whose answer comes after the page has read it from the workspace shows once', async ({ page }) => {
   const f = await started(page);
   try {
-    let answer = () => {};
-    const answered = new Promise<void>(done => { answer = done; });
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
     await page.route('**/api/drafts/**', async route => { const response = await route.fetch(); await answered; return route.fulfill({ response }); });
     await open(page, 'Alpha plan');
     await message(page).fill('Kept before its answer');
@@ -88,7 +87,7 @@ test('a write whose answer comes after the page has read it from the workspace s
   } finally { await f.close(); }
 });
 
-test('a refused write is said at the input in words, and the text returns to the input before what was typed since', async ({ page }, info) => {
+test('a refused write is said at the input in words, and the text returns to the input before what was typed since; one kept without an answer stays one', async ({ page }, info) => {
   const f = await started(page);
   try {
     const drafts = await held(page);
@@ -111,6 +110,17 @@ test('a refused write is said at the input in words, and the text returns to the
     drafts.answer();
     await expect(kept(page)).toContainText('Refused text\ntyped since');
     await expect(said(page)).toHaveCount(0);
+    await page.route('**/api/drafts/**', async route => { await route.fetch(); await route.abort(); }, { times: 1 });
+    await message(page).fill('Once');
+    await write(page).click();
+    await expect(kept(page)).toHaveCount(2);
+    await expect(message(page)).toHaveValue('Once');
+    await write(page).click();
+    await expect(message(page)).toHaveValue('');
+    await message(page).fill('Next');
+    await write(page).click(); drafts.answer(); // The write asked first gets it.
+    await expect(kept(page).filter({ hasText: 'Next' })).toHaveCount(1);
+    expect((await f.state()).drafts!.map(draft => draft.command.body)).toEqual(['Refused text\ntyped since', 'Once', 'Next']);
   } finally { await f.close(); }
 });
 

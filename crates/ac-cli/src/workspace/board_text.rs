@@ -146,15 +146,6 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
                 )
             },
         );
-        if let Some(recent) = home.get("recent").and_then(Value::as_object) {
-            lines.push(format!(
-                "recent {} thread {} at {} {}",
-                text(&recent["title"]),
-                text(&recent["thread"]),
-                text(&recent["at"]),
-                drill(".home.recent")
-            ));
-        }
         if let Some(stalled) = home.get("stalled") {
             stalled::append(&mut lines, stalled);
         }
