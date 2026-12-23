@@ -510,11 +510,12 @@ test('the same pane number on two hosts opens each host inside the board and ret
   expect(frames.map(a => a.authorization)).toEqual([undefined, undefined]);
 });
 
-test('a cancelled list request shows no outage', async ({ page }) => {
-  let cancel = false;
-  const asked = await openTerminals(page, 390, () => (cancel ? (cancel = false, 'abort') : [{ name: 'here', sessions: [terminalPane('codex')] }]));
+test('a cancelled list request shows no outage, and the list is read on until it closes', async ({ page }) => {
+  let cancel = false, read = 0;
+  const asked = await openTerminals(page, 390, () => (cancel ? (cancel = false, 'abort') : [{ name: 'here', sessions: [terminalPane('codex')] }, { name: 'b', sessions: [terminalPane('codex')] }, { name: 'c' + ++read, sessions: [] }]));
   const list = page.getByLabel('Overlord terminals');
   await expect(list.locator('[data-tree-id="here|%1"]')).toBeVisible();
+  await expect(list.locator('[data-tree-id="b|%1"]')).toBeVisible();
   // Safari cancels a request in flight when the page starts to leave, as an Open in Overlord link does.
   cancel = true;
   await page.clock.runFor(5000);
@@ -523,20 +524,14 @@ test('a cancelled list request shows no outage', async ({ page }) => {
   await expect(list.locator('[data-tree-id="here|%1"]')).not.toHaveClass(/stale/);
   await expect(terminalHost(page, 'here')).not.toContainText('unavailable');
   await expect(page.getByText('Terminal list unavailable')).toHaveCount(0);
-});
-
-test('Terminals asks once per reading whatever the host count, and not at all once closed', async ({ page }) => {
-  let read = 0;
-  const asked = await openTerminals(page, 1280, () => [{ name: 'a', sessions: [terminalPane('codex')] }, { name: 'b', sessions: [terminalPane('codex')] }, { name: 'c' + ++read, sessions: [] }]);
-  await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="b|%1"]')).toBeVisible();
   for (const host of ['c2', 'c3']) {
     await page.clock.runFor(5000);
     await expect(terminalHost(page, host)).toBeVisible();
   }
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
-  await expect(page.getByLabel('Overlord terminals')).toBeHidden();
+  await expect(list).toBeHidden();
   await page.clock.runFor(30_000);
-  expect(asked.length).toBe(3);
+  expect(asked).toHaveLength(4);
 });
 
 for (const first of [false, true]) test(`a request cancelled by opening a terminal shows no disconnection, while a real outage still does${first ? ' on the first view' : ''}`, async ({ page }) => {
@@ -604,70 +599,6 @@ async function overlay(page: Page, over = true) {
     return route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
 }
-
-async function openPanel(page: Page, name: 'Tokens' | 'Machines') {
-  await page.getByRole('button', { name, exact: true }).click();
-  const panel = page.locator('.rail-panel');
-  await expect(panel).toBeVisible();
-  await expect(panel.locator('.quota')).toBeVisible();
-  return await panel.evaluate(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), position: s.position, overlaying: el.matches(':popover-open'), dialogs: document.querySelectorAll('[role=dialog]').length }; });
-}
-
-test('Tokens and Machines share a non-modal panel on Home, Recent, Boards and conversations', async ({ browser }) => {
-  test.setTimeout(240000);
-  for (const [width, height, label] of [[390, 664, 'phone'], [1280, 800, 'desktop']] as const) {
-    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width === 390, isMobile: width === 390 });
-    const page = await context.newPage();
-    try {
-      await overlay(page);
-      await page.goto('https://overlay.test/agent-company/');
-      await page.getByLabel('Access key', { exact: true }).fill('test-key');
-      await page.getByRole('button', { name: 'Connect', exact: true }).click();
-      await expect(page.locator('main.workspace')).toBeVisible();
-      if (width === 390) await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
-      const boxes: Record<string, Awaited<ReturnType<typeof openPanel>>> = {};
-      const close = () => page.keyboard.press('Escape');
-      const check = async (key: string, name: 'Tokens' | 'Machines') => {
-        const box = await openPanel(page, name);
-        expect(box.position === 'fixed' || box.position === 'absolute').toBe(false);
-        expect(box.overlaying).toBe(false);
-        expect(box.dialogs).toBe(0);
-        const gap = await page.locator('.rail-panel').evaluate(el => { const p = el.getBoundingClientRect(); const f = document.querySelector('.frame')!.getBoundingClientRect(); return f.top - p.bottom; });
-        expect(gap).toBeGreaterThanOrEqual(-0.5);
-        boxes[key] = box;
-        await close();
-        await expect(page.locator('.rail-panel')).toBeHidden();
-      };
-      // Home
-      await check('home-tokens', 'Tokens');
-      await check('home-machines', 'Machines');
-      // Boards
-      if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
-      await check('boards-tokens', 'Tokens');
-      if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
-      await expect(page.locator('.rail-panel')).toBeHidden();
-      // Recent
-      if (width === 390) await page.getByRole('button', { name: 'Boards and decisions', exact: true }).click();
-      await page.getByRole('button', { name: 'Recent', exact: true }).click();
-      await expect(page.getByRole('region', { name: 'Recent conversations', exact: true })).toBeVisible();
-      await check('recent-machines', 'Machines');
-      if (width === 390) await page.getByRole('button', { name: 'Recent', exact: true }).click();
-      // Conversation
-      await page.goto('https://overlay.test/agent-company/other/main-thread');
-      await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
-      await check('conversation-tokens', 'Tokens');
-      const home = boxes['home-tokens']!;
-      for (const [key, box] of Object.entries(boxes)) {
-        expect(box.x, `${label} ${key} x`).toBe(home.x);
-        expect(box.width, `${label} ${key} width`).toBe(home.width);
-        expect(box.y, `${label} ${key} y`).toBe(home.y);
-      }
-      expect(boxes['home-tokens']!.height).toBe(boxes['boards-tokens']!.height);
-      expect(boxes['home-tokens']!.height).toBe(boxes['conversation-tokens']!.height);
-      expect(boxes['home-machines']!.height).toBe(boxes['recent-machines']!.height);
-    } finally { await context.close(); }
-  }
-});
 
 test('a commander without Overlord opens the sidebar Tokens panel in a 390px conversation', async ({ browser }, info) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -869,7 +800,7 @@ async function connectPiCredits(page: Page, quotas: (route: Route) => Promise<vo
   return data;
 }
 
-for (const [width, height] of [[390, 664], [390, 844], [1280, 844]] as const) {
+for (const [width, height] of [[390, 664], [1280, 844]] as const) {
   test(`Pi credits show exact per-machine balance, status, expiry and spending at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.clock.install();

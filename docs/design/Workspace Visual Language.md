@@ -68,7 +68,7 @@ The standalone journal and company exports and vendored controls have separate l
 Grid tracks, positioning, heights, styles written by scripts and the meaning of a chosen colour still need rendered review.
 
 Use `/agent-company/design/?only=stack&capture=1&theme=dark` and its light counterpart for the live composition.
-The [browser check](../../web/tests/first-screen.spec.ts) compares actual fields and records with the inner edges of their container, checks surface roles and opens the touch keyboard.
+No test measures it: look at the edges, the surface roles and the open touch keyboard yourself.
 Keep the desktop example wide enough to expose an accidental reading-column limit.
 
 ## Reference and result

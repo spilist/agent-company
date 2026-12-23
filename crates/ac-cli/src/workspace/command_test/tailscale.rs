@@ -8,12 +8,14 @@ use self::tailscale_api::FakeApi;
 use super::*;
 use std::{
     io::Write,
-    process::Stdio,
+    process::{Output, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
-fn cli(w: &Workspace, api: &FakeApi, args: &[&str]) -> std::process::Output {
+const THREAD: &str = "ws-request-task";
+
+fn cli(w: &Workspace, api: &FakeApi, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(args)
         .env("HOME", w.directory.path())
@@ -22,27 +24,85 @@ fn cli(w: &Workspace, api: &FakeApi, args: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-fn seed_vault(w: &Workspace) {
+fn import_credentials(w: &Workspace, id: &str, secret: &str) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["vault", "import", "ac", "tailscale"])
         .env("HOME", w.directory.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"TAILSCALE_OAUTH_CLIENT_ID=fixture-client\nTAILSCALE_OAUTH_CLIENT_SECRET=fixture-secret-123\n")
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
+    let document =
+        format!("TAILSCALE_OAUTH_CLIENT_ID={id}\nTAILSCALE_OAUTH_CLIENT_SECRET={secret}\n");
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(document.as_bytes()).unwrap();
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}
+
+fn seed_vault(w: &Workspace) {
+    import_credentials(w, "fixture-client", "fixture-secret-123");
+}
+
+fn propose_on(w: &Workspace, api: &FakeApi, thread: &str, kind: &str, rest: &[&str]) -> Output {
+    let credential = w.credential("commander");
+    let to = [&w.endpoint, credential.to_str().unwrap(), thread];
+    cli(
+        w,
+        api,
+        &[&["tailscale", kind, "propose"], &to, rest].concat(),
+    )
+}
+
+fn propose(w: &Workspace, api: &FakeApi, port: &str) -> Value {
+    let out = propose_on(w, api, THREAD, "acl", &["tag:grokbot", "svc:ac", port]);
+    printed(out)
+}
+
+fn printed(out: Output) -> Value {
     assert!(
-        output.status.success(),
+        out.status.success(),
         "{}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&out.stderr)
     );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn id_of(printed: &Value) -> &str {
+    printed["question"].as_str().unwrap()
+}
+
+fn replacement(w: &Workspace, old: &str) -> String {
+    let mut found = None;
+    let opened = wait_until(|| {
+        let shown = w.show();
+        let next = shown["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|one| one["thread"] == THREAD && one["current"] == true && one["id"] != old);
+        found = next.map(|one| one["id"].as_str().unwrap().to_owned());
+        found.is_some()
+    });
+    assert!(opened, "no new current decision replaced {old}");
+    found.unwrap()
+}
+
+fn noticed(w: &Workspace, text: &str) -> bool {
+    let shown = w.show();
+    shown["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|one| one["actor"] == "controller" && one["body"].as_str().unwrap().contains(text))
+}
+
+fn without_secrets(text: &str) {
+    assert!(!text.contains("fixture-secret-123") && !text.contains("fixture-token"));
+}
+
+fn server_log(w: &Workspace) -> String {
+    std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap()
 }
 
 fn started(api: &FakeApi) -> Workspace {
@@ -113,157 +173,69 @@ fn tailscale_board_decision_applies_with_conflict_recovery_and_secret_boundary()
     });
     let api = FakeApi::start(initial.clone());
     let w = started(&api);
-    let cred = w.credential("commander");
-    let cred = cred.to_str().unwrap();
-    let endpoint = w.endpoint.as_str();
-    let thread = "ws-request-task";
-    let bad = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "acl",
-            "propose",
-            endpoint,
-            cred,
-            thread,
-            "tag:grokbot",
-            "device",
-            "10000",
-        ],
-    );
+    let machine = ["tag:grokbot", "device", "10000"];
+    let bad = propose_on(&w, &api, THREAD, "acl", &machine);
     assert!(
         !bad.status.success(),
         "a machine name cannot be a service destination"
     );
     assert_eq!(w.show()["questions"], json!([]));
     seed_vault(&w);
-    let out = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "acl",
-            "propose",
-            endpoint,
-            cred,
-            thread,
-            "tag:grokbot",
-            "svc:ac",
-            "10000",
-        ],
-    );
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let proposed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let proposed = propose(&w, &api, "10000");
     assert_eq!(proposed["state"], "proposed");
-    let first = proposed["question"].as_str().unwrap().to_owned();
-    let first_q = question(&w, &first);
-    assert!(first_q["grounds"].as_str().unwrap().contains("svc:ac"));
-    assert!(first_q["grounds"].as_str().unwrap().contains("tcp:10000"));
-    assert_eq!(first_q["options"], json!(["적용", "나중에"]));
+    let first = id_of(&proposed);
+    let asked = question(&w, first);
+    let grounds = asked["grounds"].as_str().unwrap();
+    assert!(grounds.contains("svc:ac") && grounds.contains("tcp:10000"));
+    assert_eq!(asked["options"], json!(["적용", "나중에"]));
     assert_eq!(api.policy(), initial);
-    let shown = w.show().to_string();
-    assert!(!shown.contains("fixture-secret-123"));
-    assert!(!shown.contains("fixture-token"));
+    without_secrets(&w.show().to_string());
+    without_secrets(&proposed.to_string());
     api.add_concurrent_change();
-    answer(&w, &first, "적용");
-    let opened = wait_until(|| {
-        w.show()["questions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|question| {
-                question["thread"] == thread
-                    && question["current"] == true
-                    && question["id"] != first
-            })
-    });
-    assert!(opened, "a conflict opens a new current decision");
-    let second = w.show()["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|question| question["thread"] == thread && question["current"] == true)
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_ne!(second, first);
-    let after_conflict = api.policy();
-    assert_eq!(after_conflict["hosts"]["other"], "100.64.0.9");
-    assert!(
-        after_conflict.get("grants").is_none(),
-        "overwrite must be refused"
-    );
-    assert!(w.show()["comments"].as_array().unwrap().iter().any(|c| {
-        c["actor"] == "controller" && c["body"].as_str().unwrap().contains("덮어쓰지 않았")
-    }));
-    let second_q = question(&w, &second);
-    assert!(second_q["grounds"].as_str().unwrap().contains("svc:ac"));
+    answer(&w, first, "적용");
+    let second = replacement(&w, first);
+    let mut expected = initial;
+    expected["hosts"] = json!({"other": "100.64.0.9"});
+    assert_eq!(api.policy(), expected, "overwrite must be refused");
+    assert!(noticed(&w, "덮어쓰지 않았"));
+    let asked = question(&w, &second);
+    assert!(asked["grounds"].as_str().unwrap().contains("svc:ac"));
     answer(&w, &second, "적용");
-    wait_for_acl(&w, &api, thread, 1, 10000, "적용했습니다");
-    let applied = api.policy();
-    assert_eq!(applied["acls"], initial["acls"]);
-    assert_eq!(applied["tagOwners"], initial["tagOwners"]);
-    assert_eq!(applied["groups"], initial["groups"]);
-    assert_eq!(applied["hosts"]["other"], "100.64.0.9");
-    assert_eq!(
-        applied["grants"][0],
-        json!({"src":["tag:grokbot"],"dst":["svc:ac"],"ip":["tcp:10000"]})
-    );
+    wait_for_acl(&w, &api, THREAD, 1, 10000, "적용했습니다");
+    expected["grants"] = json!([{"src":["tag:grokbot"],"dst":["svc:ac"],"ip":["tcp:10000"]}]);
+    assert_eq!(api.policy(), expected);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let requests: String = db
-        .query_row(
-            "SELECT group_concat(coalesce(request,'') || coalesce(receipt,''),'') FROM workspace_requests",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(!requests.contains("fixture-secret-123"));
-    assert!(!requests.contains("fixture-token"));
-    let plans: String = db
-        .query_row(
-            "SELECT group_concat(document,'') FROM workspace_tailscale_plans",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(!plans.contains("fixture-secret-123"));
-    assert!(!plans.contains("fixture-token"));
-    let stderr = std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap();
-    assert!(!stderr.contains("fixture-secret-123"));
-    assert!(!stderr.contains("fixture-token"));
+    for stored in [
+        "SELECT group_concat(coalesce(request,'') || coalesce(receipt,''),'') FROM workspace_requests",
+        "SELECT group_concat(document,'') FROM workspace_tailscale_plans",
+    ] {
+        let text: String = db.query_row(stored, [], |row| row.get(0)).unwrap();
+        without_secrets(&text);
+    }
+    without_secrets(&server_log(&w));
     let state = api.state.lock().unwrap();
-    assert!(
-        state
-            .oauth_forms
-            .iter()
-            .any(|form| form.contains("fixture-secret-123"))
-    );
-    assert!(
-        state
-            .auth_headers
-            .iter()
-            .all(|header| header == "Bearer fixture-token")
-    );
+    let sent = |form: &String| form.contains("fixture-secret-123");
+    assert!(state.oauth_forms.iter().any(sent));
+    let carried = |header: &String| header == "Bearer fixture-token";
+    assert!(state.auth_headers.iter().all(carried));
 }
 
 #[test]
 fn recognized_commander_reply_applies_and_session_answer_is_rejected() {
     let api = FakeApi::start(json!({"acls": []}));
     let w = started(&api);
-    let main_thread = w.apply(
-        "own-main",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"Own the product's first-use journey.","session":null}),
-    )["result"]["thread"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let discuss = |key, body| {
+        let command =
+            json!({"operation":"discuss","target":{"kind":"main"},"body":body,"session":null});
+        let opened = w.apply(key, "commander", command);
+        opened["result"]["thread"].as_str().unwrap().to_owned()
+    };
+    let one = |list: &str, id: &str| {
+        let shown = w.show();
+        let mut all = shown[list].as_array().unwrap().iter();
+        all.find(|one| one["id"] == id).unwrap().clone()
+    };
+    let main_thread = discuss("own-main", "Own the product's first-use journey.");
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
         "commission",
@@ -276,126 +248,49 @@ fn recognized_commander_reply_applies_and_session_answer_is_rejected() {
         json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"fixture bind","evidence":[{"reference":"fixture","observation":"Enrolled session bound."}]}),
     );
     seed_vault(&w);
-    let cred = w.credential("commander");
-    let cred = cred.to_str().unwrap();
-    let out = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "acl",
-            "propose",
-            &w.endpoint,
-            cred,
-            &main_thread,
-            "tag:grokbot",
-            "svc:ac",
-            "10000",
-        ],
+    let rule = ["tag:grokbot", "svc:ac", "10000"];
+    let proposed = printed(propose_on(&w, &api, &main_thread, "acl", &rule));
+    let qid = id_of(&proposed);
+    let basis = question(&w, qid)["response_basis"].clone();
+    let refused = |key, actor, command| {
+        let output = w.command(key, actor, command).output().unwrap();
+        assert!(!output.status.success(), "{key}");
+    };
+    refused(
+        "session-answer",
+        "worker-a",
+        json!({"operation":"answer","thread":main_thread,"question":qid,"basis":basis,"body":"적용"}),
     );
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let proposed: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let qid = proposed["question"].as_str().unwrap().to_owned();
-    let asked = question(&w, &qid);
-    let session_answer = w
-        .command(
-            "session-answer",
-            "worker-a",
-            json!({"operation":"answer","thread":main_thread,"question":qid,"basis":asked["response_basis"],"body":"적용"}),
-        )
-        .output()
-        .unwrap();
-    assert!(!session_answer.status.success());
     assert_eq!(api.policy().get("grants"), None);
     w.apply(
         "commander-reply",
         "commander",
         json!({"operation":"comment","thread":main_thread,"body":"적용해 주세요"}),
     );
-    let digest = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|comment| comment["id"] == "commander-reply")
-        .unwrap()["source"]["snapshot"]
-        .clone();
-    let basis = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|thread| thread["id"] == main_thread)
-        .unwrap()["basis"]
-        .clone();
+    let digest = one("comments", "commander-reply")["source"]["snapshot"].clone();
+    let basis = one("threads", &main_thread)["basis"].clone();
     w.apply(
         "recognize",
         "worker-a",
         json!({"operation":"recognize_answer","thread":main_thread,"question":qid,"basis":basis,"comment":"commander-reply","digest":digest,"choice":"적용","rationale":"사령관이 적용을 명확히 말했다"}),
     );
     wait_for_acl(&w, &api, &main_thread, 1, 10000, "적용했습니다");
-    let bad = w.apply(
-        "attempt-basis",
+    let other = discuss("attempt-basis", "second");
+    let basis = one("threads", &other)["basis"].clone();
+    refused(
+        "session-respondent",
         "commander",
-        json!({"operation":"discuss","target":{"kind":"main"},"body":"second","session":null}),
-    )["result"]["thread"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let bad_basis = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|thread| thread["id"] == bad)
-        .unwrap()["basis"]
-        .clone();
-    let denied = w
-        .command(
-            "session-respondent",
-            "commander",
-            json!({"operation":"question","thread":bad,"basis":bad_basis,"body":"Apply?","options":["적용","나중에"],"respondent":"worker-a","affects":[],"supersedes":null,"tailscale":{"kind":"acl","source":"tag:grokbot","service":"svc:ac","port":10000,"base_etag":"\"v1\""}}),
-        )
-        .output()
-        .unwrap();
-    assert!(
-        !denied.status.success(),
-        "only a commander question may carry an effect"
+        json!({"operation":"question","thread":other,"basis":basis,"body":"Apply?","options":["적용","나중에"],"respondent":"worker-a","affects":[],"supersedes":null,"tailscale":{"kind":"acl","source":"tag:grokbot","service":"svc:ac","port":10000,"base_etag":"\"v1\""}}),
     );
 }
 
 #[test]
-fn missing_oauth_decision_shows_exact_steps_and_continues_after_done() {
+fn missing_oauth_repeats_the_exact_steps_and_continues_once_the_vault_has_it() {
     let api = FakeApi::start(json!({"acls": []}));
     let w = started(&api);
-    let cred = w.credential("commander");
-    let cred = cred.to_str().unwrap();
-    let thread = "ws-request-task";
-    let out = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "acl",
-            "propose",
-            &w.endpoint,
-            cred,
-            thread,
-            "tag:grokbot",
-            "svc:ac",
-            "10000",
-        ],
-    );
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let opened: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let opened = propose(&w, &api, "10000");
     assert_eq!(opened["state"], "needs_oauth");
-    let setup = opened["question"].as_str().unwrap().to_owned();
-    let card = question(&w, &setup);
+    let card = question(&w, id_of(&opened));
     let grounds = card["grounds"].as_str().unwrap();
     for needed in [
         "console.tailscale.com/admin/settings/trust-credentials",
@@ -407,82 +302,22 @@ fn missing_oauth_decision_shows_exact_steps_and_continues_after_done() {
         assert!(grounds.contains(needed), "missing {needed} in {grounds}");
     }
     assert_eq!(card["options"], json!(["했다", "나중에"]));
-    assert_eq!(api.oauth_count(), 0);
-    assert_eq!(api.auth_count(), 0);
-    seed_vault(&w);
-    answer(&w, &setup, "했다");
-    let continued = wait_until(|| {
-        w.show()["questions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|question| question["thread"] == thread && question["current"] == true)
-    });
-    assert!(continued, "했다 with vault present opens the ACL decision");
-    let acl_question = w.show()["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|question| question["thread"] == thread && question["current"] == true)
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert_ne!(acl_question, setup);
-    let acl_card = question(&w, &acl_question);
-    assert!(acl_card["grounds"].as_str().unwrap().contains("svc:ac"));
-    assert_eq!(api.policy().get("grants"), None);
-    answer(&w, &acl_question, "적용");
-    wait_for_acl(&w, &api, thread, 1, 10000, "적용했습니다");
-}
-
-#[test]
-fn missing_vault_after_done_repeats_the_recipe_without_looping() {
-    let api = FakeApi::start(json!({}));
-    let w = started(&api);
-    let cred = w.credential("commander");
-    let cred = cred.to_str().unwrap();
-    let thread = "ws-request-task";
-    let out = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "acl",
-            "propose",
-            &w.endpoint,
-            cred,
-            thread,
-            "tag:grokbot",
-            "svc:ac",
-            "10000",
-        ],
-    );
-    assert!(out.status.success());
-    let opened: Value = serde_json::from_slice(&out.stdout).unwrap();
-    let setup = opened["question"].as_str().unwrap().to_owned();
-    answer(&w, &setup, "했다");
-    let commented = wait_until(|| {
-        w.show()["comments"].as_array().unwrap().iter().any(|c| {
-            c["actor"] == "controller" && c["body"].as_str().unwrap().contains("아직 없습니다")
-        })
-    });
-    assert!(commented);
+    answer(&w, id_of(&opened), "했다");
+    assert!(wait_until(|| noticed(&w, "아직 없습니다")));
+    assert!(noticed(&w, "ac vault set ac tailscale"));
     let shown = w.show();
-    let comment = shown["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["actor"] == "controller")
-        .unwrap();
-    let body = comment["body"].as_str().unwrap();
-    assert!(body.contains("ac vault set ac tailscale"));
-    assert!(
-        shown["questions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|question| question["current"] == false)
-    );
-    assert_eq!(api.auth_count(), 0);
+    let mut asked = shown["questions"].as_array().unwrap().iter();
+    assert!(asked.all(|question| question["current"] == false));
+    assert_eq!((api.oauth_count(), api.auth_count()), (0, 0));
+
+    let again = propose(&w, &api, "10000");
+    assert_eq!(again["state"], "needs_oauth");
+    seed_vault(&w);
+    answer(&w, id_of(&again), "했다");
+    let acl = replacement(&w, id_of(&again));
+    let card = question(&w, &acl);
+    assert!(card["grounds"].as_str().unwrap().contains("svc:ac"));
+    assert_eq!(api.policy().get("grants"), None);
+    answer(&w, &acl, "적용");
+    wait_for_acl(&w, &api, THREAD, 1, 10000, "적용했습니다");
 }

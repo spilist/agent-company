@@ -94,50 +94,24 @@ mod tests {
     }
 
     #[test]
-    fn rewriting_a_source_changes_its_stamp_even_at_the_same_size() {
-        let temp = tempfile::tempdir().unwrap();
-        let (a, b) = (temp.path().join("a.rs"), temp.path().join("b.rs"));
-        fs::write(&a, "fn one() {}").unwrap();
-        fs::write(&b, "fn two() {}").unwrap();
-        let files = [a.clone(), b];
-        let before = link_and_target_stamp(&files).unwrap();
-        assert_eq!(
-            link_and_target_stamp(&files).unwrap(),
-            before,
-            "reading changes nothing"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        fs::write(&a, "fn uno() {}").unwrap();
-        assert_ne!(link_and_target_stamp(&files).unwrap(), before);
-        assert!(link_and_target_stamp(&[temp.path().join("gone.rs")]).is_err());
-    }
-
-    #[test]
-    fn changing_the_target_of_a_linked_source_changes_its_stamp_though_the_link_does_not() {
+    fn rewriting_a_source_or_its_link_target_changes_its_stamp_even_at_the_same_size() {
         let temp = tempfile::tempdir().unwrap();
         let (target, link) = (temp.path().join("real.rs"), temp.path().join("link.rs"));
         fs::write(&target, "fn one() {}").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        let files = [link.clone()];
-        let before = link_and_target_stamp(&files).unwrap();
-        let link_before = link.symlink_metadata().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        fs::write(&target, "fn two() {}").unwrap();
-        let link_after = link.symlink_metadata().unwrap();
-        assert_eq!(
-            (
-                link_before.ino(),
-                link_before.mtime_nsec(),
-                link_before.len()
-            ),
-            (link_after.ino(), link_after.mtime_nsec(), link_after.len()),
-            "the link itself did not change"
-        );
-        assert_ne!(link_and_target_stamp(&files).unwrap(), before);
-        fs::remove_file(&target).unwrap();
-        assert!(
-            link_and_target_stamp(&files).is_err(),
-            "a dangling link is never fresh"
-        );
+        let other = temp.path().join("other.rs");
+        fs::write(&other, "fn other() {}").unwrap();
+        for path in [target.clone(), link] {
+            let files = [path, other.clone()];
+            let before = link_and_target_stamp(&files).unwrap();
+            assert_eq!(link_and_target_stamp(&files).unwrap(), before);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            fs::write(&target, "fn two() {}").unwrap();
+            assert_ne!(link_and_target_stamp(&files).unwrap(), before);
+        }
+        fs::rename(&target, temp.path().join("gone")).unwrap();
+        for name in ["real.rs", "link.rs"] {
+            assert!(link_and_target_stamp(&[temp.path().join(name)]).is_err());
+        }
     }
 }

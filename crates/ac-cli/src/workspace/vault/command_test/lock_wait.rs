@@ -165,6 +165,8 @@ fn set_cancelled_while_waiting_for_the_vault_lock_changes_nothing() {
             Cancel::Nothing => {
                 drop(lock);
                 assert_eq!(ended(&mut child, Duration::from_secs(10)), Some(0));
+                terminal.read(Duration::from_millis(500), |_| false);
+                assert!(terminal.printed("\"A\":true"));
                 matches(home.path(), b"A=fictional-new-a\nB=fictional-new-b\n");
                 continue;
             }
@@ -190,6 +192,8 @@ fn hidden_paste_reaches_the_receiver_in_full() {
     terminal.answer(b"A: ", format!("{value}\r").as_bytes());
     assert_eq!(ended(&mut child, Duration::from_secs(10)), Some(0));
     assert_eq!(terminal.modes(), original);
+    terminal.read(Duration::from_millis(500), |_| false);
+    assert!(!String::from_utf8_lossy(&terminal.output).contains("xxxx"));
     let actual =
         ac_cli::workspace::vault::optional_setting(home.path(), "fixture", "live", "A").unwrap();
     assert!(actual.as_ref() == Some(&value));
