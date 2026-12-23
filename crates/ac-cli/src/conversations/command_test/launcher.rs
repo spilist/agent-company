@@ -144,7 +144,6 @@ fn each_launcher_session_gets_its_first_warning_and_repeats_stay_quiet() {
 #[test]
 fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     use sha2_10::{Digest, Sha256};
-    use std::os::unix::fs::PermissionsExt;
     let (_tmp, root_buf) = launcher_tree();
     let root = root_buf.as_path();
     let dir = root.join(".tools/context-generations/gen.test");
@@ -173,10 +172,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         failure.push(b'\n');
     }
     let install = |content: &[u8]| {
-        let source = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(source.path(), content).unwrap();
-        executable::install(source.path(), &binary);
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        executable::script(&binary, content);
     };
     install(&success);
     seal();

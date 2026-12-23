@@ -67,7 +67,7 @@ fn a_model_check_refusal_does_not_blame_go_credit_when_go_is_positive() {
     record_free_limit_today(&root);
     stand.quotas(quota(ACCOUNT, "go", now_ms(), 70.0, None));
     let path = root.join("bin/opencode");
-    fs::write(
+    crate::fixture::executable::script(
         &path,
         concat!(
             "#!", "/bin/sh\n",
@@ -75,9 +75,7 @@ fn a_model_check_refusal_does_not_blame_go_credit_when_go_is_positive() {
             "while [ ! -e \"$HOME/stop-opencode\" ]; do sleep 0.05; done\n",
             "exit 0\n",
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+    );
     w.start();
     seat_loop::ready_task(&w);
     let store = w.store.to_str().unwrap().to_owned();

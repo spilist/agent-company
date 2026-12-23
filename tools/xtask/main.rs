@@ -349,7 +349,7 @@ fn dispatch(args: &[&str]) -> Result {
     match args {
         [] | ["verify"] => verify::run(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
-        ["rust-test", args @ ..] => rust_tests(args),
+        ["rust-test", args @ ..] => reuse::judged(&clean_tree(), || rust_tests(args)),
         ["isolation-test"] => isolation(false),
         ["isolated"] => helper("isolated"),
         ["hook-test"] => hook::test(false),
@@ -397,10 +397,12 @@ fn dispatch(args: &[&str]) -> Result {
         ["suites", ..] if env::consts::OS != "linux" => {
             Err("cargo xtask suites requires Linux; use cargo xtask verify here".into())
         }
-        ["suites", named @ ..] => verify::reserved(|| {
-            formal::build()?;
-            web::builds(&ac()?)?;
-            rust_parts::local(verify_run::suite_budget().1, named)
+        ["suites", named @ ..] => reuse::judged(&clean_tree(), || {
+            verify::reserved(|| {
+                formal::build()?;
+                web::builds(&ac()?)?;
+                rust_parts::local(verify_run::suite_budget().1, named)
+            })
         }),
         ["web-verify"] => web::verify(false),
         ["company-view"] => web::company(),
@@ -423,10 +425,6 @@ fn dispatch(args: &[&str]) -> Result {
         [model] if model.starts_with("model-") => {
             pins::tlc()?;
             formal::group(&model[6..])
-        }
-        ["broken-models", specs @ ..] if !specs.is_empty() => {
-            pins::tlc()?;
-            formal::broken(specs)
         }
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
         ["docs-verify"] => docs().map(drop),

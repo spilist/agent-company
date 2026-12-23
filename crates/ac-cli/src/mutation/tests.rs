@@ -1,22 +1,138 @@
-use super::{Value, daily, fs, items, json, report, review, verdict};
+use super::{Built, Value, daily, fs, items, json, judge, report, review, switch};
 use sha2_10::{Digest, Sha256};
-use std::path::Path;
+use std::{io::Write, path::Path};
+
+fn item(name: &str, kind: &'static str, text: &str, from: &str, to: &str) -> items::Item {
+    let start = text.find(from).unwrap();
+    items::Item {
+        rule: items::Rule {
+            spec: "journal",
+            module: "m".into(),
+            rule: "r".into(),
+            file: "generated.rs".into(),
+            test: format!("{}::a_chosen_mutant_decides_this_fixture", module_path!())
+                .replacen("ac_cli::", "", 1),
+        },
+        kind,
+        name: name.into(),
+        mode: "body",
+        start,
+        end: start + from.len(),
+        mutated: to.into(),
+    }
+}
 
 #[test]
-fn cargo_output_distinguishes_a_kill_from_a_missing_test_or_build_failure() {
-    assert_eq!(verdict(false, "error: could not compile"), "error:build");
+fn a_chosen_mutant_decides_this_fixture() {
+    let Ok(chosen) = std::env::var("AC_MUTANT") else {
+        return;
+    };
+    if chosen != "2" {
+        writeln!(std::io::stderr(), "mutant {chosen} is active").unwrap();
+    }
+    match chosen.as_str() {
+        "1" => panic!("the comparison noticed"),
+        "3" => std::process::exit(9),
+        "4" => std::thread::sleep(std::time::Duration::from_secs(60)),
+        _ => (),
+    }
+}
+
+#[test]
+fn every_mutant_is_judged_and_only_an_active_one_survives_or_dies() {
+    let text = "{ a }";
+    let names = ["quiet", "noticed", "inactive", "left", "hung", "invalid"];
+    let mut items: Vec<_> = names.map(|name| item(name, "eq", text, text, text)).into();
+    let built = Built {
+        binary: std::env::current_exe().unwrap(),
+        dir: ".".into(),
+        invalid: [(5, "a pattern is not covered".to_owned())].into(),
+        _originals: None,
+    };
+    let (rows, errors) = judge(&built, &items, 3, 5);
+    let reason = rows[5]["reason"].clone();
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|row| [&row["name"], &row["result"]].map(|text| text.as_str().unwrap()))
+        .collect();
+    let expected = [
+        ["quiet", "passed"],
+        ["noticed", "FAILED"],
+        ["inactive", "error:inactive"],
+        ["left", "error:runner"],
+        ["hung", "error:timeout"],
+        ["invalid", "error:build"],
+    ];
+    assert_eq!(rows, expected);
+    assert_eq!(reason, "a pattern is not covered");
+    assert!(errors.is_empty());
+
+    items.truncate(1);
+    items[0].rule.test = "no::such_test".into();
+    let (rows, errors) = judge(&built, &items, 1, 5);
+    assert!(rows.is_empty());
+    assert_eq!(errors[0]["result"], "error:no-test-ran");
+    let summary = json!({"attempted":0,"expected_count":1,"survivors":[],"errors":[]});
+    let none = json!({"survivors":[]});
+    let ok = report::publish(None, None, summary, &none, &[], json!({})).unwrap();
+    assert!(!ok, "fewer ran than were generated");
+}
+
+#[test]
+fn mutants_live_only_in_test_code_and_leave_the_product_text_as_it_was() {
+    let text = "pub fn r(a: bool) -> bool {\n    a == true\n}\n#[cfg(test)]\npub fn rule(name: &str) -> V {\n    match name {\n        \"r\" => r(true).show(),\n    }\n}\n";
+    let body = "{\n    a == true\n}";
+    let own = [
+        item("eq", "eq", text, body, "{\n    a != true\n}"),
+        item("bool", "bool", text, body, "{\n    a == false\n}"),
+        item("dispatch", "dispatch", text, "r(true).show()", "null"),
+    ];
+    let own: Vec<_> = own.iter().enumerate().collect();
+    let done = switch::Switched::new(text, &own).text;
+    assert_eq!(switch::released(&done), switch::released(text));
+    assert!(done.contains("a != true") && done.contains("a == false"));
+    assert!(done.contains("if mutant_switch::on(2) { null } else { r(true).show() }"));
+    let leaked = done.replacen("#[cfg(test)]\n{", "{", 1);
+    assert_ne!(switch::released(&leaked), switch::released(text));
+    let changed = done.replacen("a == true", "a  ==  true", 1);
+    assert_eq!(switch::released(&changed), switch::released(text));
+    let changed = done.replace("    a == true\n}\n#", "    a\n}\n#");
+    assert_ne!(switch::released(&changed), switch::released(text));
+}
+
+#[test]
+fn a_mutant_that_does_not_compile_fails_the_run_until_the_registry_gives_its_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.json");
+    let publish = |rows: Value, listed: Value| {
+        let summary =
+            json!({"attempted":2,"expected_count":2,"survivors":[],"errors":[],"invalid":rows});
+        let data = json!({"survivors":[],"invalid":listed});
+        let ok = report::publish(Some(&path), None, summary, &data, &[], json!({})).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        (ok, saved)
+    };
+    let row = json!([{"name":"m::r:bool","result":"error:build","reason":"pattern not covered"}]);
+    let listed = json!([{"mutant":"m::r:bool","reason":"It repeats a match arm."}]);
+    let (ok, saved) = publish(row.clone(), json!([]));
+    assert!(!ok, "a new one shows");
+    assert_eq!((&saved["errors"], &saved["invalid"]), (&row, &row));
+    let (ok, saved) = publish(row.clone(), listed.clone());
+    assert!(ok);
+    assert_eq!((&saved["errors"], &saved["invalid"]), (&json!([]), &row));
+    assert!(!publish(json!([]), listed).0, "a listed one compiles again");
+    assert!(!publish(row, json!([{"mutant":"m::r:bool","reason":" "}])).0);
+}
+
+#[test]
+fn the_ending_names_what_failed() {
     assert_eq!(
-        verdict(false, "error: test failed, to rerun pass --lib"),
-        "FAILED"
+        daily::ending(true, true, true, true),
+        "daily mutation check passed"
     );
-    assert_eq!(
-        verdict(true, "test result: ok. 0 passed; 0 failed"),
-        "error:no-test-ran"
-    );
-    assert_eq!(
-        verdict(true, "test result: ok. 1 passed; 0 failed"),
-        "passed"
-    );
+    let release = daily::ending(true, true, true, false);
+    assert!(release.contains("slot was not released") && !release.contains("the check failed"));
+    assert!(daily::ending(false, true, true, true).contains("the check failed"));
 }
 
 #[test]

@@ -188,6 +188,7 @@ mod old_controller;
 #[test]
 fn an_installed_executable_starts_while_other_threads_start_children() {
     let directory = tempfile::tempdir().unwrap();
+    let body = fs::read("/usr/bin/true").unwrap();
     let ended = std::sync::atomic::AtomicBool::new(false);
     let ended = &ended;
     let starts: Vec<_> = std::thread::scope(|scope| {
@@ -200,7 +201,11 @@ fn an_installed_executable_starts_while_other_threads_start_children() {
         }
         let starts = (0..100).map(|at| {
             let copy = directory.path().join(at.to_string());
-            crate::fixture::executable::install("/usr/bin/true", &copy);
+            if at % 2 == 0 {
+                crate::fixture::executable::install("/usr/bin/true", &copy);
+            } else {
+                crate::fixture::executable::script(&copy, &body);
+            }
             Command::new(copy).status().map(|status| status.success())
         });
         let starts = starts.collect();

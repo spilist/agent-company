@@ -25,6 +25,11 @@ fn bytes(path: &Path, complete: &mut bool) -> u64 {
     total
 }
 
+fn unseal(directory: &Path, tree: &Path) -> Result<()> {
+    let root = directory.parent().ok_or("A slot lies in its root")?;
+    crate::conversations::retire_slot_hooks(root, tree.strip_prefix(root)?)
+}
+
 pub(super) fn trim(directory: &Path, tree: &Path) -> Result<(u64, bool)> {
     let limit = match std::env::var("AC_SLOT_MEGABYTES") {
         Ok(text) => text
@@ -46,9 +51,14 @@ pub(super) fn trim(directory: &Path, tree: &Path) -> Result<(u64, bool)> {
             None
         };
         if generated::clear_remainder(remaining, limit)
-            && let Err(error) = git(tree, &["clean", "-ffdX"])
+            && let Err(error) = {
+                let _ = unseal(directory, tree);
+                git(tree, &["clean", "-ffdX"])
+            }
         {
-            eprintln!("Slot cleanup incomplete. {error}");
+            eprintln!(
+                "The slot is released, but its cleanup is incomplete and it may stay over budget. {error}"
+            );
         }
     }
     Ok((megabytes, trimmed))

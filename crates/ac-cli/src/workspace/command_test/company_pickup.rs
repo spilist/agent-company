@@ -141,8 +141,7 @@ fn cron_prompts_for_an_owned_sortie_and_retains_the_turn_log() {
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     let cli = bin.join("claude");
-    fs::write(&cli, crate::delivery::worker::AGENT).unwrap();
-    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(&cli, crate::delivery::worker::AGENT);
     let state = root.join("wake-state");
     let (endpoint, asked) = narrow::recorded(&w.endpoint, false);
     let child = Command::new(env!("CARGO_BIN_EXE_ac"))

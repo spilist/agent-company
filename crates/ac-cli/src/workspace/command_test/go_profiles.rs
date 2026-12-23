@@ -75,7 +75,7 @@ fn distinct_go_profiles_reach_the_seat_selector() {
 
 fn collect(root: &Path, pi: u8, oc: &str) -> Value {
     let curl = root.join("bin/curl");
-    fs::write(
+    crate::fixture::executable::script(
         &curl,
         format!(
             r#"#!/bin/sh
@@ -93,9 +93,7 @@ fi
 printf '{{"usage":{{"rolling":{{"percent":%s}},"weekly":{{"percent":1}},"monthly":{{"percent":0}}}}}}' "$used"
 "#
         ),
-    )
-    .unwrap();
-    fs::set_permissions(curl, PermissionsExt::from_mode(0o755)).unwrap();
+    );
     let result = refresh(root);
     let accounts = result["accounts"].as_array().unwrap();
     assert_eq!(
@@ -232,20 +230,19 @@ fn muse_refresh_is_bound_to_the_login_across_failure_and_restart() {
         refused(w, "0 exhausted");
         let profile = root.join(".config/muse/auth.json");
         let original = fs::read(&profile).unwrap();
-        fs::write(
+        crate::fixture::executable::script(
             &cli,
             good.replace(
                 "echo probe",
                 "echo '{}' > \"$HOME/.config/muse/auth.json\"\necho probe",
             ),
-        )
-        .unwrap();
+        );
         let changed = refresh(root);
         assert!(changed["accounts"][0]["error"].is_string());
         stand.quotas(first);
         refused(w, "0 exhausted");
         fs::write(profile, original).unwrap();
-        fs::write(&cli, good).unwrap();
+        crate::fixture::executable::script(&cli, good);
         let recovered = refresh(root);
         assert!(recovered["accounts"][0]["error"].is_null());
         stand.quotas(recovered);
