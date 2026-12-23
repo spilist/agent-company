@@ -34,7 +34,7 @@
   {#if open && trend?.length}
     <ol reversed>
       {#each [...trend].reverse() as sample}
-        <li><time datetime={new Date(sample.at * 1000).toISOString()}>{new Date(sample.at * 1000).toLocaleString()}</time> · {sample.view} · {sample.first_ms} ms server headers ready · {sample.build_ms} ms build · {sample.raw_bytes.toLocaleString()} bytes uncompressed · {sample.encoded_bytes.toLocaleString()} bytes {sample.encoding}</li>
+        <li><time datetime={new Date(sample.at * 1000).toISOString()}>{new Date(sample.at * 1000).toLocaleString()}</time> · {sample.view} · {sample.first_ms} ms server headers ready · {sample.build_ms} ms waited in the server · {sample.raw_bytes.toLocaleString()} bytes uncompressed · {sample.encoded_bytes.toLocaleString()} bytes {sample.encoding}</li>
       {/each}
     </ol>
   {:else if open && trend}<p>No completed response measurements yet.</p>{/if}

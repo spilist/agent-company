@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { started, open, pane, message, send, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
+import { started, open, pane, message, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
 import { Fixture, OVERLORD, listed, nextPoll, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
@@ -260,13 +260,15 @@ test.describe('phone workspace', () => {
       await page.reload();
       await open(page, 'First use, without the friction');
       const answer = pane(page).getByLabel('Your answer', { exact: true });
+      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
       await expect(answer).toHaveAttribute('placeholder', 'Your opinion (optional)');
       const controls = page.getByRole('button', { name: /keyboard/i });
       await expect(controls).toHaveCount(0);
       await shot(page, info, browserName + '-reading-decision');
       await answer.tap();
       await docked(page);
-      expect(await answer.evaluate(el => getComputedStyle(el, '::placeholder').color)).toBe('rgba(0, 0, 0, 0)');
+      // The one bottom input keeps its hint on focus, like the request and message inputs.
+      expect(await answer.evaluate(el => getComputedStyle(el, '::placeholder').color)).not.toBe('rgba(0, 0, 0, 0)');
       const keys = page.locator('.vkb-bottom');
       await expect(keys).toBeVisible();
       await shot(page, info, browserName + '-decision');
@@ -290,18 +292,53 @@ test.describe('phone workspace', () => {
       await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
       await expect(keys).toHaveCount(0);
       await expect(controls).toHaveCount(0);
-      await expect(message(page)).toBeVisible();
+      // The open decision takes the one bottom slot; the conversation's own input waits, hidden.
+      await expect(message(page)).toBeHidden();
       await expect(answer).toHaveValue('q');
 
       // A lost receipt must still be recoverable when the ordinary composer is hidden.
       await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
-      await message(page).fill('Unconfirmed');
-      await send(page).tap();
+      await answer.fill('Unconfirmed');
+      await pane(page).getByRole('button', { name: 'Comment', exact: true }).tap();
       const retry = page.getByRole('button', { name: 'Retry saved submission' });
       await expect(retry).toBeEnabled();
       await answer.tap();
       await docked(page);
       await expect(retry).toBeInViewport({ ratio: 1 });
+    } finally { await f.close(); }
+  });
+
+  test('opening the keyboard on a decision brings its choices above the input once', async ({ page, browserName }, info) => {
+    const f = await started(page);
+    try {
+      const thread = (await f.state()).comments[0].thread;
+      await f.enroll();
+      await f.frame(thread);
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(20) });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'When should we move the board?', options: ['Move now', 'Wait until tomorrow'], respondent: 'commander', affects: [], supersedes: null });
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Later discussion.\n'.repeat(45) });
+      await page.reload();
+      await open(page, 'First use, without the friction');
+      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
+      const reader = pane(page).locator('.pane-body');
+      const choices = ['Move now', 'Wait until tomorrow'].map(name => pane(page).getByRole('button', { name }));
+      // The commander is reading with the choices at the reader's bottom edge, later messages below.
+      await choices[0].evaluate(el => {
+        const box = el.closest('.pane-body')!;
+        box.scrollTop += el.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      });
+      for (const choice of choices) await expect(choice).toBeInViewport({ ratio: 1 });
+      const answer = pane(page).getByLabel('Your answer', { exact: true });
+      await answer.tap();
+      await docked(page);
+      await shot(page, info, browserName + '-choices-above-input');
+      for (const choice of choices) await expect(choice).toBeInViewport({ ratio: 1 });
+      // Scrolling stays the commander's: toward later messages and past the decision, nothing snaps back.
+      const opened = await scroll(reader);
+      for (let i = 0; i < 7; i++) await move(page, reader, 1, browserName === 'chromium');
+      await expect.poll(() => scroll(reader)).toBeGreaterThan(opened + 400);
+      await expect(choices[0]).not.toBeInViewport();
+      await expect(answer).toBeFocused();
     } finally { await f.close(); }
   });
 
@@ -715,6 +752,8 @@ test.describe('phone notice lifetimes', () => {
       await f.connect(page);
       await f.zoom(page);
       await open(page, 'Alpha plan');
+      await page.clock.runFor(600); // The input rests half a second before a press turns it.
+      await pane(page).getByRole('button', { name: 'Answer the decision', exact: true }).tap();
       const field = pane(page).getByLabel('Your answer', { exact: true });
       await field.tap();
       const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
@@ -722,7 +761,7 @@ test.describe('phone notice lifetimes', () => {
       await keyboard.getByRole('button', { name: languageKey, exact: true }).tap();
       await page.clock.runFor(16);
       await clipboard(page, 'empty');
-      const notice = pane(page).locator('[data-notice="answer-clipboard"]');
+      const notice = pane(page).locator('[data-notice="composer-clipboard"]');
       const paste = async () => {
         await keyboard.getByRole('button', { name: 'Control', exact: true }).tap();
         await keyboard.getByRole('button', { name: 'v', exact: true }).tap();

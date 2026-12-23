@@ -1,3 +1,6 @@
+#[path = "newer_build.rs"]
+mod newer_build;
+
 use super::Workspace;
 use rusqlite::{Connection, params_from_iter, types::Value as SqlValue};
 use serde_json::{Value, json};

@@ -1,6 +1,7 @@
 use super::{Result, generated, operations::nonblank, types::*};
 use crate::journal;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -49,6 +50,14 @@ pub struct Mains {
     pub live: Option<String>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct NamedSession {
+    #[serde(flatten)]
+    pub session: super::types::Session,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 impl Mains {
     pub fn read(db: &Connection) -> Result<Self> {
         super::delivery::main_history::ensure_binds(db)?;
@@ -67,6 +76,26 @@ impl Mains {
 
     pub fn held(&self, session: &str) -> bool {
         self.held.contains(session)
+    }
+
+    pub fn named(&self, sessions: Vec<super::types::Session>) -> Vec<NamedSession> {
+        let name = |s: &super::types::Session| {
+            if self.live.as_ref() == Some(&s.id) {
+                "main".to_owned()
+            } else if self.held(&s.id) {
+                "former main".to_owned()
+            } else {
+                let (first, rest) = s.engine.split_at_checked(1).unwrap_or(("", &s.engine));
+                format!("{}{rest} worker", first.to_uppercase())
+            }
+        };
+        sessions
+            .into_iter()
+            .map(|session| NamedSession {
+                name: (session.label == session.id).then(|| name(&session)),
+                session,
+            })
+            .collect()
     }
 
     /// The session a task's latest report waits on (Lean `shownJudge`).
@@ -203,6 +232,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     return Err("Enrollment must not repeat a session".into());
                 }
             }
+            super::authority::refuse_stand_in(capabilities)?;
             super::authority::validate_scope(db, scope)?;
             journal::intent::preserved(db, root, source)?;
             let c = Commission {

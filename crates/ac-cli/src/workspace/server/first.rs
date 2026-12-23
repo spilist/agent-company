@@ -154,7 +154,10 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
 
     let mut tasks: BTreeSet<String> = worked;
     let mut missions: BTreeSet<String> = ids(&decisions, "goal").filter_map(text).collect();
-    let mut sessions = BTreeSet::new();
+    let mut sessions: BTreeSet<String> = proposals
+        .iter()
+        .filter_map(|row| text(&row["session"]))
+        .collect();
     for row in home["promises"].as_array().into_iter().flatten() {
         sessions.extend(text(&row["actor"]));
     }
