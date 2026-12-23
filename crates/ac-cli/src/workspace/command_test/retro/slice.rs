@@ -15,7 +15,7 @@ fn rows_stay_inside_the_budget_and_rotate_until_every_acceptance_was_compared() 
     assert!(listed(&w).len() >= 4, "{:?}", listed(&w));
     let accepted: Vec<_> = (0..8)
         .map(|i| {
-            let task = link(&w, &thread, &mission, &format!("p{i:02}"), &long);
+            let task = link(&w, &thread, &mission, &format!("p{:02}", 7 - i), &long);
             accept(&w, &task, &format!("acc{i:02}"));
             task
         })
@@ -34,6 +34,7 @@ fn rows_stay_inside_the_budget_and_rotate_until_every_acceptance_was_compared() 
     next_retro(&mut w);
     let first = shown(&w, &accepted);
     let first_open = shown(&w, &open);
+    assert!(first.contains(&accepted[0]), "{first:?}");
     let late = accepted.iter().find(|task| !first.contains(task)).unwrap();
     assert!(!first_open.is_empty());
 

@@ -50,6 +50,7 @@ fn answering_the_replacement_never_revives_an_earlier_decision() {
         "worker-a",
         withdraw(&main, "goals", "Already settled"),
     );
+    say(&w, "aside", "commander", &main, "One more thought.");
     let confirm = answer(&main, "schedule", &next["response_basis"]);
     w.apply("confirm", "commander", confirm);
     assert_eq!(w.show()["decisions"], json!([]));

@@ -147,10 +147,11 @@ fn an_accepted_task_stays_listed_until_its_effect_is_compared_or_no_longer_trace
         let body = next_retro(&mut w);
         assert!(row(&body, &task).contains(&shown), "{body}");
     }
+    let latest = w.show()["retro"]["latest"]["thread"].clone();
     w.apply(
         "gone",
         "commander",
-        json!({"operation":"comment","thread":thread,"body":format!("ac:effect:stopped {task} no longer needed")}),
+        json!({"operation":"comment","thread":latest,"body":format!("ac:effect:stopped {task} no longer needed")}),
     );
     assert_eq!(
         standing_of(&w, &task),

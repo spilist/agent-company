@@ -33,6 +33,8 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
             json!([{"question":"asked","thread":task,"goal":mission,"repository":"ac"}]),
             "{step}"
         );
+        let status = &found(&view, "threads", "id", &task)["status"];
+        assert_eq!(status["state"], "your_decision", "{step}");
     };
     let step = |key: &str, actor: &str, command: Value| {
         let result = w.apply(key, actor, command)["result"].clone();
@@ -102,6 +104,18 @@ fn a_question_stays_open_and_answerable_through_everything_but_a_changed_premise
     let fresh = thread(&w, &task)["basis"].clone();
     w.apply("fresh-basis", "commander", answer(&task, "second", &fresh));
     assert_eq!(w.show()["questions"][1]["state"], "answered");
+
+    w.apply("third", "worker-b", question(&w, &task, "commander"));
+    change_requirements(&w, "changed", &task);
+    let main_view = w.show_as("worker-b");
+    let status = &found(&main_view, "threads", "id", &task)["status"];
+    assert_eq!(status["state"], "question_stale");
+    w.apply("bind-a-again", "worker-a", binding(2, "worker-a"));
+    let mut again = question(&w, &task, "commander");
+    again["supersedes"] = json!("third");
+    w.apply("again", "worker-a", again);
+    assert_eq!(w.show()["questions"][2]["state"], "superseded");
+    assert_eq!(w.show()["decisions"][0]["question"], "again");
 }
 
 #[test]
