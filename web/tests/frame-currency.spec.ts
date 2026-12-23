@@ -326,6 +326,11 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.keyboard.press('Escape');
   await expect(page.locator('.machines')).toBeHidden();
   await expect(page.getByLabel('Selected conversation')).toBeVisible();
+  await usage.click();
+  await expect(bar).toBeInViewport();
+  await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+  await expect(bar).toBeHidden();
+  await expect(note).toBeFocused();
   await page.route('**/api/quotas', route => route.fulfill({ status: 403 }));
   await page.reload();
   await usage.click();
