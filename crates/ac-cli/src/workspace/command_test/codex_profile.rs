@@ -222,15 +222,17 @@ fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
     let codex_home = root.join("codex-home");
     fs::write(root.join(".zshenv"), format!("export GATE_KEY={KEY}\n")).unwrap();
     fs::write(codex_home.join("og.config.toml"), GATE).unwrap();
-    let claude = || {
-        let listed = ac(&root, Some("og"), &["worker", "list"]).output().unwrap();
+    let claude = |setting| {
+        let listed = ac(&root, Some(setting), &["worker", "list"])
+            .output()
+            .unwrap();
         let rows: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
         rows.into_iter().find(|r| r["agent"] == "claude").unwrap()
     };
-    let other = claude();
+    let other = claude("-");
     let keyless = || {
         assert_eq!(told(&root, Some("og")).1["profile"], "keyless");
-        assert_eq!(claude(), other, "another CLI is unchanged");
+        assert_eq!(claude("og"), other, "another CLI is unchanged");
     };
     keyless();
     vault(&root, &format!("GATE_KEY={KEY}\n"));
