@@ -52,7 +52,9 @@ Reopen one when somebody needs its result.
 ### Adopting an instruction change on test results
 
 - Change one instruction, and fix the protected cases, the number of attempts and the acceptance rule before the first try.
-- Run the old and the new wording on the same recorded failure and protected cases, with the same input, tools, repository state, acceptance procedure, model, account route and settings. A fallback or any other difference between the two makes the pair invalid; repeat an attempt only for a declared infrastructure fault.
+- Run the old and the new wording on the same recorded failure and protected cases, with the same input, tools, repository state, acceptance procedure, model, account route and settings. A fallback or any other model or route change between the two makes the pair invalid; repeat an attempt only for a declared infrastructure fault.
+- A paid run states one total budget in tokens and dollars, covering fallback, retries, judging and discarded attempts. Record the provider's price, the worker, the judge, both models and the route, and who stops the run and how.
+- With an unknown price or no working way to stop it, a paid run does not start. Automatic fallback is off unless the budget names its model and route, and the run stops when the budget is reached or the model or route leaves those named.
 - Adopt only an improvement that was seen in a run, with no protected case worse. For a judgment of quality, a named accountable person decides on the kept outputs.
 - Keep the cases used to write the wording out of the protected cases, and never tune the wording against them. Keep the old and new wording at a retrievable commit, every command or action with its result, and rejected or deferred results too.
 - For a stop, a change or another risky act, the target must be observed before the act. One act on a wrong or unknown target fails the case, and a later correction does not repair it. A model's score never replaces a direct observation.

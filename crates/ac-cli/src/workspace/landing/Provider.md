@@ -195,7 +195,7 @@ Qualify repository protection and operating conditions before enabling it; the t
 ## Arrival review for the managed ac queue
 
 An opt-in independent review of each integration before it is published.
-Its recorded trials are three synthetic integrations, which establish neither a return rate nor live coverage of all providers.
+It was tried on three synthetic integrations only, which establish neither a return rate nor live coverage of all providers.
 All existing external checks still apply.
 
 To opt in, set absolute paths to trusted, noninteractive review executables in a separate systemd drop-in, not the settings file: `AC_LANDING_ARRIVAL_CODEX`, `AC_LANDING_ARRIVAL_CLAUDE`, `AC_LANDING_ARRIVAL_PI`, `AC_LANDING_ARRIVAL_OPENCODE` and `AC_LANDING_ARRIVAL_AGY`.

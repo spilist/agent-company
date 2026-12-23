@@ -62,7 +62,7 @@ The final `verify` job accepts a skipped suite only where the plan excluded it.
 - Only a successful run on main writes the shared tool and download caches, and a miss still runs every check.
 - Nose is unavailable there, so the local gate covers it.
 - `cargo xtask non-linux-build` compiles the runner for macOS.
-- Give a repository secret only to a job that never runs pull request code and cannot merge or approve. Before any checkout it checks that the pull request is open, not a draft, from this repository and opened by its owner; `pull_request_target` alone does not ensure this. Keep the secret in an environment limited to this repository, and give the job a token with the least permission it needs.
+- Should a pull request review job with a repository secret be added, it never runs pull request code, merges or approves. Before any checkout it checks that the pull request is open, not a draft, from this repository and opened by its owner; `pull_request_target` alone does not ensure this. Its secret stays in an environment limited to this repository, and its token has the least permission it needs.
 
 The run summary shows each phase's time; overlapping rows must not be added together.
 

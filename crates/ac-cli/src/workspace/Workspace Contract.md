@@ -556,7 +556,7 @@ The snapshot is read for the credential's identity, and the page renders what it
 `work_sources` projects each visible conversation-first `work` interpretation's (in a task read, only that task's own) source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
 A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
 This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
-Never link a terminal message to work by session, turn, hook prompt ID or time alone: several messages can share a turn, a stale process can use the same session, and a message queued during a turn carries the first message's prompt ID.
+Never link a terminal message to work by session, turn, hook prompt ID or time alone: several messages can share a turn, a stale process can use the same session, and with Claude Code's hook a message queued during a turn carries the first message's prompt ID.
 When the exact message cannot be shown, leave the work unlinked. A missing event, an ambiguous or incomplete transcript and an unknown origin read as unknown, never as the commander's.
 Before earlier terminal input is attached to work automatically, limit who may read it and record who may view each part, because it can hold private or unrelated words.
 When a worker may not read all of it, keep it with its owner and show the access as incomplete.
@@ -703,8 +703,8 @@ Schema 12 reduces a delivery attempt to when it was sent and seen, as the [deliv
 Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.
-Schema 21 adds the `workspace_terminal_openings` table.
-Only the commander can open one, for a conversation with exactly one linked task and a local checkout.
+Schema 21 adds the `workspace_terminal_openings` table, which records each terminal window opened through `/api/terminal-open`.
+Only the commander can open such a window, for a conversation with exactly one linked task, a registered repository with a local checkout and a loopback Overlord.
 An unanswered opening stays uncertain and is never sent again under its key.
 At 10,000 records it refuses and deletes nothing.
 Schema 22 adds promise outcome columns to `workspace_promises`: `outcome_kind`, `outcome_reference`, and `outcome_phase` bind a promise to one existing record (`task`, `comment`, or `commit`), and `notified_at` records the single overdue notification; a rebind keeps the original notification. When a bound outcome is observed exactly matching, the next write closes that promise with the matching record id as evidence and a resolution comment; the write that binds or rebinds a promise does not close it. Schema 22 also adds the `workspace_retros` table and the default retro schedule of 09:00(KST) every 24 hours, and changes no stored row.
