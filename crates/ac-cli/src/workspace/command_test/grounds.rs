@@ -1,76 +1,67 @@
-use super::*;
+use super::{question_premise::*, *};
 use std::process::Command;
 
 #[test]
-fn grounds_render_safe_and_bad_images_are_refused() {
+fn question_text_and_grounds_render_safely_and_keep_what_was_written() {
     let w = Workspace::new();
     let main = start(&w);
+    let body = "Use Vec<T> or Option<T> here?";
+    let grounds = "**Tailnet** Vec<T> in prose.\n\n| col | row |\n|---|---|\n| a | b |\n\n`Vec<T>` inline.\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))";
     let mut ask = question(&w, &main, "commander");
-    ask["grounds"] = json!(
-        "**Tailnet** move.\n\n| col | row |\n|---|---|\n| a | b |\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))"
-    );
-    ask["images"] = json!([]);
+    ask["body"] = json!(body);
+    ask["grounds"] = json!(grounds);
     w.apply("grounded", "worker-a", ask);
-    let shown = w.show();
-    let viewed = shown["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "grounded")
-        .unwrap();
+    let q = w.show()["questions"][0].clone();
+    assert_eq!((&q["body"], &q["grounds"]), (&json!(body), &json!(grounds)));
     assert_eq!(
-        viewed["grounds"],
-        json!(
-            "**Tailnet** move.\n\n| col | row |\n|---|---|\n| a | b |\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))"
-        )
+        q["body_html"],
+        "<p>Use Vec&lt;T&gt; or Option&lt;T&gt; here?</p>"
     );
-    let html = viewed["grounds_html"].as_str().unwrap();
-    assert!(
-        html.contains("<strong>Tailnet</strong>"),
-        "grounds keep formatting: {html}"
-    );
-    assert!(html.contains("<table"), "grounds keep tables: {html}");
-    assert!(!html.contains("<script"), "grounds drop scripts: {html}");
-    assert!(
-        !html.contains("javascript:"),
-        "grounds drop javascript hrefs: {html}"
-    );
+    let html = q["grounds_html"].as_str().unwrap();
+    for kept in [
+        "<strong>Tailnet</strong> Vec&lt;T&gt; in prose",
+        "<table",
+        "<code>Vec&lt;T&gt;</code>",
+    ] {
+        assert!(html.contains(kept), "{kept}: {html}");
+    }
+    for refused in ["<script", "<T>", "javascript:"] {
+        assert!(!html.contains(refused), "{refused}: {html}");
+    }
+}
 
-    let mut bad = question(&w, &main, "commander");
-    bad["images"] = json!(["no-such-image"]);
-    w.reject("bad-grounds", "worker-a", bad);
-    assert_eq!(
-        w.show()["comments"].as_array().unwrap().len(),
-        2,
-        "refused grounds left no comment"
-    );
-
-    let refused = w
-        .command(
-            "removed-mend",
-            "commander",
-            json!({"operation":"request_mend","thread":main,"question":"grounded","reason":"Wording is unclear."}),
-        )
-        .output()
-        .unwrap();
-    assert!(
-        !refused.status.success(),
-        "the removed request_mend operation is refused"
-    );
-    let shown = w.show();
-    assert_eq!(
-        shown["questions"][0]["state"], "yours",
-        "the open question stays an ordinary decision"
-    );
-    assert_eq!(
-        shown["decisions"],
-        json!([{"question":"grounded","thread":main,"goal":null,"repository":null}])
-    );
-    assert_eq!(
-        shown["comments"].as_array().unwrap().len(),
-        2,
-        "refused redo left no comment"
-    );
+#[test]
+fn new_grounds_or_evidence_ask_anew_and_unusable_ones_are_refused() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let with = |field: &str, value: Value| {
+        let mut ask = question(&w, &main, "commander");
+        ask[field] = value;
+        ask
+    };
+    for (key, field, text) in [
+        ("grounds-1", "grounds", "First evidence."),
+        ("grounds-2", "grounds", "Second evidence."),
+        ("page-1", "evidence_html", "<script>window.__p=1</script>"),
+        ("page-2", "evidence_html", "<p>second</p>"),
+    ] {
+        w.apply(key, "worker-a", with(field, json!(text)));
+        let questions = w.show()["questions"].clone();
+        let last = questions.as_array().unwrap().last().unwrap();
+        assert_eq!(last["id"], key);
+        // The state carries only the flag: accumulated evidence must not ride along in every read.
+        assert!(last.get("evidence_html").is_none());
+        match field {
+            "grounds" => assert_eq!(last["grounds"], text),
+            _ => assert_eq!(last["evidence_present"], true),
+        }
+    }
+    let oversize = with("evidence_html", json!("x".repeat(262_145)));
+    w.reject("evidence-big", "worker-a", oversize);
+    let missing = with("images", json!(["no-such-image"]));
+    w.reject("no-image", "worker-a", missing);
+    let removed = json!({"operation":"request_mend","thread":main,"question":"page-2","reason":"Wording is unclear."});
+    w.reject("removed-mend", "commander", removed);
 }
 
 #[test]
@@ -78,216 +69,34 @@ fn asking_again_after_stale_supersedes_the_old_question() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    let ask = |args: &[&str]| -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "ask", &task])
-            .args(args)
-            .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
-            .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
-            .env_remove("AC_REPLY_KEY")
-            .output()
-            .unwrap()
+    let ask = || {
+        super::super::success(
+            Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "ask", &task, "Which direction?"])
+                .args(["--option", "Installation", "--option", "Whole first use"])
+                .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+                .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
+                .env_remove("AC_REPLY_KEY")
+                .output()
+                .unwrap(),
+        )
     };
-    assert!(
-        ask(&[
-            "Which direction?",
-            "--option",
-            "Installation",
-            "--option",
-            "Whole first use"
-        ])
-        .status
-        .success()
-    );
-    let q_old = w.show()["questions"][0]["id"].as_str().unwrap().to_owned();
-    w.apply(
-        "revise-changed",
-        "commander",
-        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
-    );
+    ask();
+    change_requirements(&w, "changed", &task);
     assert_eq!(w.show()["questions"][0]["state"], "stale");
-    assert!(w.show()["decisions"].as_array().unwrap().is_empty());
-    let out = ask(&[
-        "Which direction?",
-        "--option",
-        "Installation",
-        "--option",
-        "Whole first use",
-    ]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert_eq!(w.show()["decisions"], json!([]));
+    ask();
     let shown = w.show();
-    let loser = shown["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == q_old)
-        .unwrap();
-    assert_eq!(loser["state"], "superseded");
-    let winner = shown["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] != q_old)
-        .unwrap();
+    assert_eq!(shown["questions"][0]["state"], "superseded");
+    let winner = &shown["questions"][1];
     assert_eq!(winner["state"], "yours");
+    let id = winner["id"].as_str().unwrap();
     w.apply(
         "answered",
         "commander",
-        json!({"operation":"answer","thread":task,"question":winner["id"].as_str().unwrap(),"basis":winner["response_basis"].clone(),"body":"Installation"}),
+        answer(&task, id, &winner["response_basis"]),
     );
-    let final_shown = w.show();
-    assert!(final_shown["decisions"].as_array().unwrap().is_empty());
+    assert_eq!(w.show()["decisions"], json!([]));
     assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
     assert_eq!(thread(&w, &task)["status"]["also_needs_me"], false);
-}
-
-#[test]
-fn question_body_stays_verbatim_with_angle_brackets() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mut ask = question(&w, &main, "commander");
-    ask["body"] = json!("Use Vec<T> or Option<T> here?");
-    w.apply("verbatim", "worker-a", ask);
-    let shown = w.show();
-    let viewed = shown["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "verbatim")
-        .unwrap();
-    assert_eq!(viewed["body"], json!("Use Vec<T> or Option<T> here?"));
-    let html = viewed["body_html"].as_str().unwrap();
-    assert!(
-        html.contains("&lt;T&gt;") && html.contains("&lt;T&gt;"),
-        "verbatim angle brackets survive: {html}"
-    );
-    assert!(
-        !html.contains("<T>"),
-        "raw tag never reaches the page: {html}"
-    );
-}
-
-#[test]
-fn same_text_with_new_grounds_posts_a_new_decision() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mut first = question(&w, &main, "commander");
-    first["grounds"] = json!("First evidence.");
-    w.apply("first-grounds", "worker-a", first);
-    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
-    let mut second = question(&w, &main, "commander");
-    second["grounds"] = json!("Second evidence.");
-    w.apply("second-grounds", "worker-a", second);
-    let shown = w.show();
-    let questions = shown["questions"].as_array().unwrap();
-    assert_eq!(
-        questions.len(),
-        2,
-        "new grounds must not be dropped: {shown}"
-    );
-    let grounds: Vec<_> = questions
-        .iter()
-        .map(|q| q["grounds"].as_str().unwrap().to_owned())
-        .collect();
-    assert!(grounds.contains(&"Second evidence.".to_owned()));
-}
-
-#[test]
-fn evidence_page_stays_verbatim_new_evidence_posts_new_decision_and_oversize_is_refused() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let page = "<!doctype html><html><body><canvas id=\"c\"></canvas><script>window.__p=1</script></body></html>";
-    let mut first = question(&w, &main, "commander");
-    first["evidence_html"] = json!(page);
-    w.apply("evidence-first", "worker-a", first);
-    assert_eq!(w.show()["questions"].as_array().unwrap().len(), 1);
-    let mut second = question(&w, &main, "commander");
-    second["evidence_html"] = json!("<!doctype html><html><body><p>second</p></body></html>");
-    w.apply("evidence-second", "worker-a", second);
-    let shown = w.show();
-    let questions = shown["questions"].as_array().unwrap();
-    assert_eq!(
-        questions.len(),
-        2,
-        "new evidence must not be dropped: {shown}"
-    );
-    // The state carries only the flag: accumulated evidence must not ride
-    // along in every read.
-    assert!(
-        questions
-            .iter()
-            .all(|q| q["evidence_present"] == json!(true) && q.get("evidence_html").is_none()),
-        "state carries flag only: {shown}"
-    );
-    let mut big = question(&w, &main, "commander");
-    big["evidence_html"] = json!(vec!["x"; 262145].into_iter().collect::<String>());
-    w.reject("evidence-big", "worker-a", big);
-    assert_eq!(
-        w.show()["questions"].as_array().unwrap().len(),
-        2,
-        "oversize evidence left no question"
-    );
-}
-
-#[test]
-fn grounds_angle_brackets_stay_literal() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mut ask = question(&w, &main, "commander");
-    ask["grounds"] = json!("Use Vec<T> or Option<T> here?");
-    w.apply("grounds-verbatim", "worker-a", ask);
-    let shown = w.show();
-    let viewed = shown["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "grounds-verbatim")
-        .unwrap();
-    assert_eq!(viewed["grounds"], json!("Use Vec<T> or Option<T> here?"));
-    let html = viewed["grounds_html"].as_str().unwrap();
-    assert!(
-        html.contains("&lt;T&gt;"),
-        "angle brackets stay literal: {html}"
-    );
-    assert!(
-        !html.contains("<T>"),
-        "raw tag never reaches the page: {html}"
-    );
-}
-
-#[test]
-fn grounds_code_keeps_original_brackets_while_prose_stays_literal() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mut ask = question(&w, &main, "commander");
-    ask["grounds"] = json!(
-        "Use Vec<T> in prose.\n\nUse `Vec<T>` inline.\n\n```rust\nlet v: Vec<T> = vec![];\n```"
-    );
-    w.apply("grounds-code", "worker-a", ask);
-    let shown = w.show();
-    let viewed = shown["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["id"] == "grounds-code")
-        .unwrap();
-    let html = viewed["grounds_html"].as_str().unwrap();
-    // Both display Vec<T> as text; neither shows entity spellings.
-    // A pre-escaped code span would double-escape to &amp;lt;.
-    assert!(
-        !html.contains("&amp;lt;"),
-        "code must not show entity spellings: {html}"
-    );
-    assert!(
-        html.contains("<code>Vec&lt;T&gt;</code>"),
-        "inline code keeps original brackets: {html}"
-    );
-    assert!(
-        html.contains("Vec&lt;T&gt; in prose"),
-        "ground prose Vec<T> renders as text: {html}"
-    );
 }

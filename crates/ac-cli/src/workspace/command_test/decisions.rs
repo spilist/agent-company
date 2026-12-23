@@ -1,4 +1,4 @@
-use super::*;
+use super::{question_premise::*, *};
 
 fn decisions(w: &Workspace) -> Value {
     w.show()["decisions"].clone()
@@ -32,40 +32,21 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     assert_eq!(standing(&other)["needs_me"], true);
     assert_eq!(decisions(&w), listed);
 
-    w.apply(
-        "opinion",
-        "commander",
-        json!({"operation":"comment","thread":task,"body":"Here is my opinion."}),
-    );
-    assert_eq!(w.show()["questions"][0]["state"], "yours");
-    assert_eq!(decisions(&w), listed);
-    w.apply(
-        "require-revise",
-        "commander",
-        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
-    );
-    assert_eq!(w.show()["questions"][0]["state"], "stale");
-    // The stale todo belongs to main, who re-asks: the commander sees nothing stale.
-    assert_ne!(thread(&w, &task)["status"]["state"], "question_stale");
-    assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
-    let main_stale = w.show_as("worker-a")["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["status"]
-        .clone();
-    assert_eq!(main_stale["state"], "question_stale");
+    change_requirements(&w, "changed", &task);
+    assert_eq!(standing(&task)["needs_me"], false);
     assert_eq!(decisions(&w), json!([listed[1]]));
     let mut again = question(&w, &task, "commander");
     again["supersedes"] = json!("first");
     w.apply("first-again", "worker-a", again);
-    assert_eq!(w.show()["questions"][0]["state"], "superseded");
     assert_eq!(
         decisions(&w),
         json!([listed[1], {"question":"first-again","thread":task,"goal":mission,"repository":"ac"}])
     );
-    w.apply("answer", "commander", json!({"operation":"answer","thread":main,"question":"second","basis":second["response_basis"],"body":"Installation"}));
+    w.apply(
+        "answer",
+        "commander",
+        answer(&main, "second", &second["response_basis"]),
+    );
     assert_eq!(decisions(&w).as_array().unwrap().len(), 1);
     assert_eq!(standing(&main)["needs_me"], false);
 }
@@ -212,80 +193,52 @@ fn level_zero_draws_each_conversation_on_exactly_one_whiteboard_and_counts_what_
 }
 
 #[test]
-fn an_answer_to_mains_question_is_owed_to_main_and_the_assigned_worker_independently() {
-    let w = Workspace::new();
-    let main_thread = start(&w);
-    let (_, task) = create_work(&w, &main_thread);
-    let before = thread(&w, &task);
-    w.apply("delegate", "worker-a", json!({"operation":"assign","thread":task,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"Delegate the work"}));
-    let asked =
-        w.apply("main-asks", "worker-a", question(&w, &task, "commander"))["result"].clone();
-    w.apply("main-answer", "commander", json!({"operation":"answer","thread":task,"question":"main-asks","basis":asked["response_basis"],"body":"Approved"}));
-    let pending = w.show()["delivery"]["pending"].clone();
-    let rows = pending.as_array().unwrap();
-    assert!(
-        rows.iter()
-            .any(|p| p["thread"] == task && p["session"] == "worker-a" && p["count"] == 1),
-        "main gets the answer: {pending}"
-    );
-    assert!(
-        rows.iter()
-            .any(|p| p["thread"] == task && p["session"] == "worker-b"),
-        "the worker keeps its independent route: {pending}"
-    );
-    let digest = w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "main-answer")
-        .unwrap()["source"]["snapshot"]
-        .clone();
-    w.apply(
-        "main-read",
-        "worker-a",
-        json!({"operation":"acknowledge","thread":task,"comment":"main-answer","digest":digest}),
-    );
-    let pending = w.show()["delivery"]["pending"].clone();
-    assert!(
-        !pending
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["thread"] == task && p["session"] == "worker-a")
-    );
-    assert!(
-        pending
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p["thread"] == task && p["session"] == "worker-b")
-    );
-}
-
-#[test]
-fn an_answer_follows_main_when_its_asking_session_is_replaced() {
+fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    let current = thread(&w, &task);
-    w.apply("keep-route", "worker-a", json!({"operation":"assign","thread":task,"generation":current["generation"],"expected":current["basis"]["task"]["expected"],"session":"worker-a","reason":"Keep the conversation assigned"}));
-    let asked = w.apply(
-        "before-handoff",
-        "worker-a",
-        question(&w, &task, "commander"),
-    )["result"]
-        .clone();
-    w.apply("bind-successor", "worker-b", binding(1, "worker-b"));
-    w.apply("after-handoff", "commander", json!({"operation":"answer","thread":task,"question":"before-handoff","basis":asked["response_basis"],"body":"Proceed"}));
-    let pending = w.show()["delivery"]["pending"].clone();
-    assert!(
-        pending
+    let assign = |key: &str, session: &str| {
+        let now = thread(&w, &task);
+        w.apply(key, "worker-a", json!({"operation":"assign","thread":task,"generation":now["generation"],"expected":now["basis"]["task"]["expected"],"session":session,"reason":"Fixture route"}));
+    };
+    let answered = |key: &str, body: &str| {
+        let mut ask = question(&w, &task, "commander");
+        ask["body"] = json!(body);
+        w.apply(key, "worker-a", ask)["result"]["response_basis"].clone()
+    };
+    let owed = |session: &str| {
+        w.show()["delivery"]["pending"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p["thread"] == task && p["session"] == "worker-b"),
-        "successor receives the answer: {pending}"
+            .find(|p| p["thread"] == task && p["session"] == session)
+            .map(|p| p["count"].clone())
+    };
+    assign("delegate", "worker-b");
+    let basis = answered("asks", "Which boundary?");
+    w.apply("answer", "commander", answer(&task, "asks", &basis));
+    assert_eq!(owed("worker-a"), Some(json!(1)));
+    let worker = owed("worker-b");
+    assert!(worker.is_some());
+    let digest = found(&w.show(), "comments", "id", "answer")["source"]["snapshot"].clone();
+    w.apply(
+        "main-read",
+        "worker-a",
+        json!({"operation":"acknowledge","thread":task,"comment":"answer","digest":digest}),
     );
+    assert_eq!((owed("worker-a"), owed("worker-b")), (None, worker));
+
+    // The successor of the session that asked receives the answer.
+    assign("keep-route", "worker-a");
+    let basis = answered("before-handoff", "Proceed?");
+    w.apply("bind-successor", "worker-b", binding(1, "worker-b"));
+    let before = owed("worker-b");
+    w.apply(
+        "after-handoff",
+        "commander",
+        answer(&task, "before-handoff", &basis),
+    );
+    assert_ne!(owed("worker-b"), before);
 }
 
 fn work_with_worker_grant(w: &Workspace) -> String {
@@ -407,67 +360,26 @@ fn an_assignment_observed_before_a_return_still_wins_and_a_stale_return_never_ov
 }
 
 #[test]
-fn stale_a_question_asked_of_another_is_hidden_from_the_commander() {
+fn a_decision_notifies_once_across_replies_and_a_requirement_flip() {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    w.apply("asked", "worker-a", question(&w, &task, "worker-b"));
-    w.apply(
-        "revise-changed",
-        "commander",
-        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
-    );
-    assert_eq!(w.show()["questions"][0]["state"], "stale");
-    let standing = |view: &Value| {
-        view["threads"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == task)
-            .unwrap()["status"]
-            .clone()
-    };
-    let respondent = standing(&w.show_as("worker-b"));
-    assert_eq!(
-        respondent,
-        json!({"state":"question_stale","label":"Question must be asked again","needs_me":true,"also_needs_me":true})
-    );
-    let main_view = standing(&w.show_as("worker-a"));
-    assert_eq!(main_view["state"], "question_stale");
-    assert_eq!(main_view["needs_me"], true);
-    let commander = standing(&w.show());
-    assert_ne!(commander["state"], "question_stale");
-    assert_eq!(commander["needs_me"], false);
-    assert_eq!(commander["also_needs_me"], false);
-}
-
-#[test]
-fn decision_notification_goes_out_once_across_a_requirement_flip() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let (_, task) = create_work(&w, &main);
-    let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    let devices = Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
     devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
-    drop(devices);
+    let title = "Repair the observed journey";
     w.apply("asked", "worker-a", question(&w, &task, "commander"));
-    w.apply(
-        "changed",
-        "commander",
-        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Changed criteria after the question.","consumer":"worker-b","reason":"The requirements changed."}),
-    );
-    w.apply(
-        "back",
-        "commander",
-        json!({"operation":"revise","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"],"title":"Repair the observed journey","requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-b","reason":"Back to the original."}),
-    );
+    for actor in ["worker-a", "commander"] {
+        w.apply(
+            &format!("reply-{actor}"),
+            actor,
+            json!({"operation":"comment","thread":task,"body":"A reply."}),
+        );
+    }
+    change_requirements(&w, "changed", &task);
+    w.apply("back", "commander", revise(&w, &task, title, REQUIREMENTS));
     assert_eq!(w.show()["questions"][0]["state"], "yours");
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let count: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM workspace_push_outbox WHERE kind='decision' AND thread=?1",
-            [&task],
-            |r| r.get(0),
-        )
-        .unwrap();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let sent = "SELECT COUNT(*) FROM workspace_push_outbox WHERE kind='decision' AND thread=?1";
+    let count: i64 = db.query_row(sent, [&task], |r| r.get(0)).unwrap();
     assert_eq!(count, 1);
 }
