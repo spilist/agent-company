@@ -1,7 +1,6 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, blocking_value, first, json, reading, response_perf::BuildTime, share, store,
-    terminal, views,
+    blocking, blocking_value, first, json, reading, response_perf::BuildTime, share, store, views,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -231,14 +230,7 @@ pub(super) fn build(
             }
             value["panes"] = Value::Object(panes);
         }
-        let ids: Vec<String> = value["threads"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|thread| thread["id"].as_str().map(str::to_owned))
-            .collect();
         value["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
-        value["terminal_openings"] = terminal::all_for(&app.root, &ids)?;
         return Ok((tag, Some(value)));
     }
     let first = kind == "first";
@@ -285,7 +277,6 @@ pub(super) fn build(
                 }
             }
         }
-        view["terminal_openings"] = json!(terminal::all(&app.root, &shown.threads)?);
         if let Some(id) = selection.status.clone() {
             let thread = shown.threads.iter().find(|row| row.thread.id == id);
             let frames: Vec<_> = shown.frames.iter().filter(|row| row.thread == id).collect();
@@ -359,7 +350,6 @@ pub(super) fn build(
         return Ok((tag, Some(first::project(&view, &tasks, &comments)?)));
     }
     view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
-    view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
     if let Some(omit) = &omit {
         let object = view.as_object_mut().ok_or("Missing snapshot")?;
         for name in omit.split(',') {

@@ -27,7 +27,6 @@ A limit names what the evidence does not cover, so do not promise it.
 | Connected chat clients | [Remote conversation entry](<../web/Workspace.md#remote-conversation-entry>) | A relayed quote does not prove who wrote it. |
 | Formal issues | [Issue contract](<../crates/ac-cli/src/issues/Issue Contract.md>) | Edits made on GitHub bypass admission. |
 | Review, CI, merge and installation of ac | [Landing](Landing.md) | The serial queue serves the ac repository only. |
-| Releases of other products | [Repository releases](<../crates/ac-cli/src/workspace/Workspace Contract.md#repository-releases>) | ac records the request, one attempt and the readback; the product's executor releases. |
 | Development checks and language | [Development](Development.md) | Whether stopping a background run ends all of it was observed for shell job control and Claude Code only, not for Codex, OpenCode, muse or agy. |
 | Working copies and disk | [Slot contract](<../crates/ac-cli/src/slots/Slot Contract.md>), [disk rules](<Development.md#disk>) | |
 | Installing, upgrading and restoring | [Install](Install.md), [upgrade](<../crates/ac-cli/src/workspace/Workspace Contract.md#upgrade>) | Removal is a manual procedure. |
@@ -69,7 +68,7 @@ The order is a judgment of harm first, then lost time.
 | Missing | What it did, for whom | Why it matters | It is done when |
 |---|---|---|---|
 | Command guards for every member | Stopped a member from discarding uncommitted work, acting on an empty path, rewriting the primary checkout's history or printing process arguments | Members run without permission prompts; only Claude Code on a machine still linked to the old checkout is guarded | Each member CLI refuses the four cases in a disposable slot, from hooks ac installs |
-| Product health after release | Told main when a live product failed, slowed down or failed its smoke test | ac knows which revision was released, not whether it works | A failing product check becomes a condition with an owner and clears after recovery |
+| Product health after release | Told main when a live product failed, slowed down or failed its smoke test | ac records neither which revision of the product was released nor whether it works | A failing product check becomes a condition with an owner and clears after recovery |
 | Feedback triage | Read new user feedback for the commander, classified it and gave each item one owner | Each product needs somebody to remember to look | One item reaches one tracked outcome, and an interrupted run resumes without a loss or a duplicate |
 | Regular independent look at the whole operation | A reviewer with fresh context named what main had stopped noticing | Reviews examine one change, never the operation | An overdue review stays visible until a new independent result and its answers are recorded |
 | Landing for other products | Reviewed, checked and merged product pull requests without main | Every other product still needs a person at each step | A second repository's report reaches a verified release with no step typed by main. Each approval holds only for the exact revision reviewed, and a missing receipt counts as unknown, not as a pass |

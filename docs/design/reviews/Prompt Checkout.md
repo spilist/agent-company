@@ -23,7 +23,7 @@ The missing check was equality of the root and nested checkout results while kee
 Both callers now reuse the launcher's search.
 The same tests see all four wrapper submissions in both places and none at the parent, and the direct hook's excerpt at both paths.
 Startup recovery and gap recording share the capture path.
-Goal lookup intentionally spans checkouts with the same label, and session lookup uses the provider ID.
+Session lookup uses the provider ID.
 Existing records keep their stored paths because a former directory may now be a different checkout.
 Use `ac conversations inputs SESSION` to inspect older direct submissions with a subdirectory path.
 These checks cover the CLI and wrapper, with no live provider activation.

@@ -559,7 +559,7 @@ A scoped or refreshed answer holds all of one conversation at most, so the page 
 
 `labels` names what a scoped answer leaves out: `threads` with ID, title, board and task, and `tasks` with ID, mission and title, where `open` marks a task whose conversation has the same ID. A label is only a name: opening one reads its board. Views that reach past one board (documents, search, Recent, Links, decision history and usage) read the full board when they open on a scoped one.
 The rows are the questions of each decision with what it replaced and what replaced it, the conversations of the decisions, those needing the viewer and those of the machines' last work, task and mission titles, goal titles and states, and the sessions, frame titles, first messages and published page titles that name them.
-The first view also carries `home`, a bounded projection of open promises (`id`, `thread`, `actor`, `body`, `deadline`, `overdue`), the newest accepted result (`recent`, including one that closed its goal), per-goal summaries and `blocked`/`waiting` rows, stalled facts (missing live main, WIP full, attention/unknown standing checks and their area board) and `installed`; a running task is `stopped` for a terminal question or a missing pane only while a message waits for its worker, because only then does a tick read that pane, and only from a reading this controller run made, and for an idle or limit notice only while that notice is the latest episode; an Overlord that did not answer makes it `unknown`, not stopped; `seat.failing` is present when the last pickup pass ended in an error; no closed promises, evidence, outcomes or comment history are copied. The same `home` rows are in the full view; the look projection removes every promise `body`, and those rows are the only source of `ac workspace look`'s promise, recent, goal, blocked and stalled lines. The page keeps this view apart from the board and draws the request field, decisions, their grounds read in place, open promises, recent change, blocked/stalled facts, goal progress and the menu from it. `requests` lists open conversations without a task whose latest commander message has no later message from main, no recorded outcome and no later interpretation. A new request is written and sent from this view; conversations, goals and any other address read the board, and so does recovering a saved submission, written drafts or kept text, with the reason shown. A decision opened in place there stays with the reader when the board replaces the view, whatever started the board read: its conversation opens at the last such question once the board arrives on the boards view, unless the reader used a control outside the decisions meanwhile (a notice such as Reconnect does not count), went back, wrote or sent, or changed identity, and never over an open menu on a phone, a panel, a terminal or settings; using a control in another open decision makes that one the last, reading a decision in place supersedes an action queued earlier, and a control outside a decision drops the answer it queued; a first view read again ends any recovery notice; [Compose.lean](../journal/spec/Compose.lean) decides when the first view is read and that a late one never replaces the board, and that a board answer read across this page's own draft change takes neither its drafts nor its tag and is read again.
+The first view also carries `home`, a bounded projection of open promises (`id`, `thread`, `actor`, `body`, `deadline`, `overdue`), per-goal summaries and `blocked`/`waiting` rows, stalled facts (missing live main, WIP full, attention/unknown standing checks and their area board) and `installed`; a running task is `stopped` for a terminal question or a missing pane only while a message waits for its worker, because only then does a tick read that pane, and only from a reading this controller run made, and for an idle or limit notice only while that notice is the latest episode; an Overlord that did not answer makes it `unknown`, not stopped; `seat.failing` is present when the last pickup pass ended in an error; no closed promises, evidence, outcomes or comment history are copied. The same `home` rows are in the full view; the look projection removes every promise `body`, and those rows are the only source of `ac workspace look`'s promise, goal, blocked and stalled lines. The page keeps this view apart from the board and draws the request field, decisions, their grounds read in place, open promises, blocked/stalled facts, goal progress and the menu from it. `requests` lists open conversations without a task whose latest commander message has no later message from main, no recorded outcome and no later interpretation. A new request is written and sent from this view; conversations, goals and any other address read the board, and so does recovering a saved submission, written drafts or kept text, with the reason shown. A decision opened in place there stays with the reader when the board replaces the view, whatever started the board read: its conversation opens at the last such question once the board arrives on the boards view, unless the reader used a control outside the decisions meanwhile (a notice such as Reconnect does not count), went back, wrote or sent, or changed identity, and never over an open menu on a phone, a panel, a terminal or settings; using a control in another open decision makes that one the last, reading a decision in place supersedes an action queued earlier, and a control outside a decision drops the answer it queued; a first view read again ends any recovery notice; [Compose.lean](../journal/spec/Compose.lean) decides when the first view is read and that a late one never replaces the board, and that a board answer read across this page's own draft change takes neither its drafts nor its tag and is read again.
 On a commander view without a session, each `home.goals[].check` reads the last goal-premortem sample against the work now, and the goal-premortem `schedules[].premortem` sample uses the same commander-without-session gate; other viewers omit both. The sample stores one observation of each open task, built for no viewer by [observed.rs](schedule/observed.rs): phase, revision, generation, route, owner, sortie, judge, report, the row's standing and next step, the report's saved queue evidence and the reviewer who may assess it now. The check rebuilds that observation from the same read and counts a task as covered only while the two are equal. Each sampled item that is not covered carries `changed`, and the page shows its sampled `next` as past advice until the next sample. A key that an older sample lacks is compared with that sample's report-row evidence. A missing reviewer is read as present unless the report now has none. Any other missing key reads changed. A failed scheduled sample records a finished run with a failure result; until a later sample completes, every goal check reads `uncertain` with no previous sample time or items, the goal-premortem schedule view reads `uncertain` with its failure result, and the page says the last check failed or was unfinished.
 A snapshot is compressed once as gzip for every reader that accepts it, at the level its size gets on the board; the compression layer still serves a reader that accepts only zstd.
 The size budget judges the compressed body actually delivered, gzip or zstd; measuring never changes the negotiated encoding, and an uncompressed response is not judged for size.
@@ -668,47 +668,13 @@ Reading it does not claim work, wake a model or establish that a provider is onl
 [Delivery](<delivery/Delivery Contract.md>) types unread input into the pane that runs the assigned session, through overlord, and records it before it is sent.
 The browser retains immutable unconfirmed submissions for retry and shows disconnection separately from its last observation.
 
-## Repository releases
+## Vault settings
 
-Open a repository’s **Release targets and settings** or use `ac workspace describe release_target release release_claim release_observation` with authenticated `apply`.
-The commander names a destination, host and registered executor session for that repository.
-The host label describes the execution environment.
-The session credential proves the executor identity, so provision a dedicated session on the intended host and keep its credential there.
-The workspace cannot attest which physical machine used that credential.
-Only environment variable names and readiness flags belong in `settings`.
-The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
+The [vault CLI](vault/mod.rs) keeps encrypted settings for each repository destination.
 At `ac vault set`, wait for the prompt before typing the next value.
 If the receipt of an `ac vault set` is lost, run `ac vault list` for that scope before trying again.
 An error from `import`, `rotate` or `set` does not prove that nothing changed; run `ac vault list` first.
 `import` and `rotate` also fail when only their receipt could not be written, and all three when a storage step after the replacement fails.
-On the vault host, `ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR` prints a new target request for `ac workspace apply`.
-To refresh a target, feed the latest authenticated `ac workspace show` JSON to `ac vault project SLUG DESTINATION REQUEST_KEY --from-show` on stdin.
-The CLI streams one complete JSON document up to 128 MiB including formatting and rejects trailing data other than whitespace.
-The refresh preserves the existing host and executor, marks previously required names absent from the vault as missing and refuses pending releases.
-Review and save the emitted JSON before sending it with the commander credential, and use the saved request for identical retries.
-A ready flag from the vault means a nonempty value at projection time.
-The executor must verify the required settings again on its host.
-Each repository holds up to 16 destinations with up to 128 settings each.
-
-1. On creation use `expected: null`.
-   For changes and release requests copy `expected` from the latest `repositories[].release_targets[DESTINATION].key` in `show`.
-   Request a full lowercase Git revision after checking the build.
-   Saving the target again with the pending request key withdraws an unclaimed request, including one that failed local verification.
-   A claim that committed first blocks withdrawal.
-2. The designated executor verifies the exact revision and target locally before supplying the request key as `release` and the verified commit as `verified_revision` in `release_claim`.
-   The [release guards](<../journal/spec/Repository.lean>) and the workspace writer transaction reserve that request before any provider call, using the [single reservation model](<../journal/spec/TerminalOpen.tla>).
-   Only a fresh claim response carrying top-level `dispatch: true` permits one attempt.
-   Keep the release key as the provider idempotency key where supported.
-3. The reservation remains `uncertain` through timeouts and restarts.
-   Replaying the claim recovers its receipt without permission to dispatch again.
-   Wait until any attempt has settled, then read the destination and supply the current claim key and observed revision or confirmed `absent` in `release_observation`.
-   Leave unknown observations unresolved.
-   The snapshot shows `confirmed` for a match and `different` otherwise.
-   A new release requires a fresh commander request.
-
-The workspace supplies the request and readback protocol.
-Provider execution and readback remain the executor’s responsibility.
-The [process tests](<command_test/releases.rs>) exercise readiness projection, concurrent claims, lost replies before and after a write, confirmed absence and stale readback against a disposable target.
 
 ## Migration
 
@@ -727,10 +693,7 @@ Schema 12 reduces a delivery attempt to when it was sent and seen, as the [deliv
 Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.
-Schema 21 adds the `workspace_terminal_openings` table, which records each terminal window opened through `/api/terminal-open`.
-Only the commander can open such a window, for a conversation with exactly one linked task, a registered repository with a local checkout and a loopback Overlord.
-An opening without a valid pane answer stays uncertain and is never sent again under its key.
-At 10,000 records it refuses and deletes nothing.
+Schema 21 added the `workspace_terminal_openings` table; nothing reads or writes it any more.
 Schema 22 adds promise outcome columns to `workspace_promises`: `outcome_kind`, `outcome_reference`, and `outcome_phase` bind a promise to one existing record (`task`, `comment`, or `commit`), and `notified_at` records the single overdue notification; a rebind keeps the original notification. When a bound outcome is observed exactly matching, the next write closes that promise with the matching record id as evidence and a resolution comment; the write that binds or rebinds a promise does not close it. Schema 22 also adds the `workspace_retros` table and the default retro schedule of 09:00(KST) every 24 hours, and changes no stored row.
 Schema 28 added the `workspace_issue_watches` table; nothing reads or writes it any more.
 Schema 29 adds the `mission_outcomes` table, records `legacy` for each goal the earlier rule had closed, and keeps the last retro's journal position as `retro_effect_sequence`.

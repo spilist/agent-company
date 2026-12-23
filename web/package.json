@@ -8,7 +8,6 @@
   "scripts": {
     "lint": "oxlint --deny-warnings src tests *.ts && rev-dep config run --lint-config",
     "build": "node render.ts company",
-    "journal": "node render.ts journal",
     "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "playwright test",
     "workspace": "vite build"

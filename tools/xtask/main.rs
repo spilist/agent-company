@@ -352,7 +352,6 @@ fn dispatch(args: &[&str]) -> Result {
         ["rust-test", args @ ..] => reuse::judged(&clean_tree(), || rust_tests(args)),
         ["isolation-test"] => isolation(false),
         ["isolated"] => helper("isolated"),
-        ["hook-test"] => hook::test(false),
         ["self-test"] => hook::cases(),
         ["main-receiver-test"] => main_receiver::cases(),
         ["main-receiver", args @ ..] => main_receiver::operator(args),
@@ -406,7 +405,6 @@ fn dispatch(args: &[&str]) -> Result {
         }),
         ["web-verify"] => web::verify(false),
         ["company-view"] => web::company(),
-        ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => phase("Non-Linux xtask build", platform::non_linux_build),
@@ -415,10 +413,6 @@ fn dispatch(args: &[&str]) -> Result {
         ["generate"] => {
             formal::build()?;
             formal::each("generate")
-        }
-        ["rules"] => {
-            formal::build()?;
-            formal::rules()
         }
         ["freshness"] => phase("Generated freshness", || formal::each("check-generated")),
         ["model-check"] => phase("TLC models and broken variants", || formal::models(false)),
@@ -430,7 +424,6 @@ fn dispatch(args: &[&str]) -> Result {
         ["docs-verify"] => docs().map(drop),
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
         ["verify-lanes-test"] => verify::cases(),
-        ["verify-reservation-probe", millis] => verify::reservation_probe(millis),
         ["verify-lock-probe", args @ ..] => verify::fixture(&[&["lock"][..], args].concat()),
         ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
         ["verify-affinity-mask"] => verify::fixture(&["mask"]),

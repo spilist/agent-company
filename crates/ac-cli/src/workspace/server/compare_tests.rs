@@ -401,7 +401,6 @@ fn a_narrow_answer_says_what_every_row_says_after_each_change() {
     let own = answer(&app(root), "worker", Read::First(Some("worker")), false);
     let last = &own["seat"]["machines"][0]["agents"];
     assert!(last.to_string().contains("ws-quiet-task"), "{last}");
-    assert_eq!(own["home"]["recent"]["task"], REPORTED);
     let beside = apply(
         "beside",
         "commander",

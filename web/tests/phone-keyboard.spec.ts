@@ -26,7 +26,7 @@ test('a touch composer keeps Korean composition and English insertion at the act
   const input = message(page);
   try {
     await expect(input).toHaveAttribute('inputmode', 'none');
-    await tap('ㅎ');
+    await kbd.getByRole('button', { name: 'ㅎ', exact: true }).click({ delay: 250 }); // A stalled page holds a quick tap as long.
     await tap('ㅏ');
     await expect(input).toHaveValue('하');
     expect(await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBe(1);
@@ -50,6 +50,11 @@ test('a touch composer keeps Korean composition and English insertion at the act
     });
     // One key from each row exercises different hitboxes without sweeping the alphabet.
     for (const key of ['q', 'a', 'z']) await tap(key);
+    // An arrow picked from a letter beside the arrow pad moves the caret and types no letter.
+    const g = (await kbd.getByRole('button', { name: 'g', exact: true }).boundingBox())!, x = g.x + g.width / 2, y = g.y + g.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(250);
+    await page.mouse.move(x - 40, y, { steps: 4 }); await page.mouse.up();
+    expect(await input.evaluate(el => (el as HTMLTextAreaElement).selectionStart)).toBeLessThan(4);
     await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
     await expect(input).toHaveValue('AqazB');
   } finally { await context.close(); await f.close(); }

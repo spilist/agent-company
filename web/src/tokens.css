@@ -14,7 +14,6 @@
   --row: oklch(0.205 0.011 250);
   --surface: oklch(0.24 0.013 250);
   --surface-hi: oklch(0.285 0.015 250);
-  --surface-press: oklch(0.365 0.018 250);
   --line: oklch(0.265 0.013 250);
   --line-strong: oklch(0.355 0.017 250);
   --fg: oklch(0.925 0.008 250);
@@ -24,7 +23,6 @@
   --need-bg: oklch(0.22 0.028 25);
   --err: oklch(0.7 0.17 25);
   --accent-bg: oklch(0.32 0.075 250);
-  --accent-bg-press: oklch(0.39 0.09 250);
   --accent-fg: oklch(0.95 0.025 250);
   --prose: oklch(0.85 0.006 250);
   --sel: oklch(0.24 0.025 250);
@@ -40,7 +38,6 @@
     --row: oklch(0.965 0.005 250);
     --surface: oklch(0.935 0.007 250);
     --surface-hi: oklch(0.905 0.009 250);
-    --surface-press: oklch(0.85 0.012 250);
     --line: oklch(0.9 0.008 250);
     --line-strong: oklch(0.8 0.012 250);
     --fg: oklch(0.22 0.01 250);
@@ -50,7 +47,6 @@
     --need-bg: oklch(0.95 0.025 25);
     --err: oklch(0.5 0.18 25);
     --accent-bg: oklch(0.48 0.14 250);
-    --accent-bg-press: oklch(0.41 0.13 250);
     --accent-fg: oklch(0.98 0.01 250);
     --prose: oklch(0.3 0.008 250);
     --sel: oklch(0.93 0.02 250);
@@ -66,7 +62,6 @@
   --row: oklch(0.205 0.011 250);
   --surface: oklch(0.24 0.013 250);
   --surface-hi: oklch(0.285 0.015 250);
-  --surface-press: oklch(0.365 0.018 250);
   --line: oklch(0.265 0.013 250);
   --line-strong: oklch(0.355 0.017 250);
   --fg: oklch(0.925 0.008 250);
@@ -76,7 +71,6 @@
   --need-bg: oklch(0.22 0.028 25);
   --err: oklch(0.7 0.17 25);
   --accent-bg: oklch(0.32 0.075 250);
-  --accent-bg-press: oklch(0.39 0.09 250);
   --accent-fg: oklch(0.95 0.025 250);
   --prose: oklch(0.85 0.006 250);
   --sel: oklch(0.24 0.025 250);
@@ -91,7 +85,6 @@
   --row: oklch(0.965 0.005 250);
   --surface: oklch(0.935 0.007 250);
   --surface-hi: oklch(0.905 0.009 250);
-  --surface-press: oklch(0.85 0.012 250);
   --line: oklch(0.9 0.008 250);
   --line-strong: oklch(0.8 0.012 250);
   --fg: oklch(0.22 0.01 250);
@@ -101,7 +94,6 @@
   --need-bg: oklch(0.95 0.025 25);
   --err: oklch(0.5 0.18 25);
   --accent-bg: oklch(0.48 0.14 250);
-  --accent-bg-press: oklch(0.41 0.13 250);
   --accent-fg: oklch(0.98 0.01 250);
   --prose: oklch(0.3 0.008 250);
   --sel: oklch(0.93 0.02 250);
@@ -114,7 +106,6 @@
   --sb: env(safe-area-inset-bottom, 0px);
   --sl: env(safe-area-inset-left, 0px);
   --sr: env(safe-area-inset-right, 0px);
-  --sbp: max(8px, calc(var(--sb) - 16px));
   /* The stack overlord gives a page that has not loaded its font: overlord's Inconsolata is loaded by its URL (web/src/fonts.ts),
      and a device without it, or when overlord cannot be reached, shows the device's own monospace face. */
   --mono: 'Inconsolata Nerd Font Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -150,7 +141,6 @@
   --space-hairline: 1px;
   --space-number: .3em;
   --space-thumb: calc(var(--tap) / 4);
-  --space-hit: 27px;
   --space-inset-top: var(--st);
   --space-inset: var(--sb);
   --space-top: max(var(--g1), var(--st));

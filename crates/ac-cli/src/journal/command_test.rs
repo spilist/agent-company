@@ -31,6 +31,8 @@ impl Fixture {
         let lines = [
             json!({"type":"session_meta","payload":{"id":"test-session"}}),
             json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{
+                "type":"message","id":"proposal","role":"assistant","content":[{"type":"output_text","text":"Proposed work"}]}}),
+            json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{
                 "type":"message","id":"original","role":"user","content":[{"type":"input_text","text":original}],
                 "internal_chat_message_metadata_passthrough":{"content_item_metadata":[{"provenance":{"type":"user"}}]}}}),
         ];
@@ -283,6 +285,15 @@ fn cli_enforces_real_identity_revision_and_report_boundaries_while_retaining_his
     waiting["resume_when"] = "Exact remote identity is reconciled.".into();
     waiting["uncertain"] = true.into();
     f.ok("uncertain", "worker", waiting);
+    let held = f.show();
+    let task = &held["tasks"][0];
+    assert_eq!(task["state"]["phase"], "waiting");
+    let report = task["reports"].as_array().unwrap().last().unwrap();
+    assert_eq!(report["outcome"], "uncertain");
+    assert_eq!(
+        report["resume_when"],
+        "Exact remote identity is reconciled."
+    );
     f.reject("uncertain-accept", "reviewer", f.assess("uncertain"));
     let cancelled_report = f.report("sortie-2");
     let mut cancel = f.change("cancel");
@@ -304,12 +315,24 @@ fn cli_enforces_real_identity_revision_and_report_boundaries_while_retaining_his
         json!({"phase":"ready","revision":4,"generation":3})
     );
     assert_eq!(task["assessments"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        task["assessments"][0]["summary"],
+        "Recovered the request as the consuming reader."
+    );
     assert_eq!(task["reports"].as_array().unwrap().len(), 3);
     assert_eq!(task["sorties"].as_array().unwrap().len(), 3);
     assert!(task["current_sortie"].is_null());
     assert_eq!(
         final_view["missions"][0]["revisions"][0]["original"]["content"][0]["text"],
         "  Preserve this request.\nAnd its context.  "
+    );
+    assert_eq!(
+        final_view["missions"][0]["revisions"][0]["before"][0]["id"],
+        "proposal"
+    );
+    assert_eq!(
+        final_view["missions"][0]["revisions"][0]["before"][0]["content"][0]["text"],
+        "Proposed work"
     );
     f.reject(
         "unpreserved",

@@ -6,15 +6,13 @@ fn command(root: &Path) -> Command {
     cmd.arg("conversations")
         .current_dir(root)
         .env("XDG_STATE_HOME", root)
-        .env("HOME", root)
-        .env_remove("AC_CONTEXT_GOAL");
+        .env("HOME", root);
     cmd
 }
 
-fn hook(root: &Path, cwd: &Path, label: Option<&str>, event: &Value) -> Output {
+fn hook(root: &Path, cwd: &Path, event: &Value) -> Output {
     let mut child = command(root)
         .current_dir(cwd)
-        .envs(label.map(|label| ("AC_CONTEXT_GOAL", label)))
         .args(["context-hook", "codex"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -46,25 +44,21 @@ fn successor_discovers_corrections_without_a_forward_and_a_late_repeat_cannot_di
     let other = worktree(root);
     let nested = other.join("nested");
     fs::create_dir(&nested).unwrap();
-    let submit = |cwd: &Path, label: Option<&str>, session: &str, turn: &str, text: &str| {
+    let submit = |cwd: &Path, session: &str, turn: &str, text: &str| {
         let event = json!({"hook_event_name":"UserPromptSubmit","session_id":session,"turn_id":turn,"prompt":text});
-        assert_eq!(
-            hook(root, cwd, label, &event).status.success(),
-            !text.is_empty()
-        );
+        assert_eq!(hook(root, cwd, &event).status.success(), !text.is_empty());
     };
-    let label = Some("improve");
-    submit(root, label, "main", "1", "Check progress");
-    submit(root, None, "side", "2", "Retire a role?");
-    submit(&nested, label, "other", "3", "Propose changes only");
+    submit(root, "main", "1", "Check progress");
+    submit(root, "side", "2", "Retire a role?");
+    submit(&nested, "other", "3", "Propose changes only");
     let linked = read_in(root, &other, &["recent"]);
     assert_eq!(linked["entries"][0]["excerpt"], "Propose changes only");
     assert_eq!(linked["entries"].as_array().unwrap().len(), 1);
     assert_eq!(read_in(root, &nested, &["recent"]), linked);
     let correction = format!("Keep it. {}", "é".repeat(300));
-    submit(root, None, "side", "2", &correction);
-    submit(root, None, "side", "2", "Retire a role?");
-    submit(root, None, "side", "3", "");
+    submit(root, "side", "2", &correction);
+    submit(root, "side", "2", "Retire a role?");
+    submit(root, "side", "3", "");
     let recent = read(root, &["recent"]);
     assert_eq!(recent["entries"].as_array().unwrap().len(), 3);
     assert_eq!(recent["entries"][0]["session"], "side");
@@ -75,29 +69,20 @@ fn successor_discovers_corrections_without_a_forward_and_a_late_repeat_cannot_di
     let every = read(root, &["inputs", "side"]);
     assert_eq!(every["entries"].as_array().unwrap().len(), 3);
     assert_eq!(recent["recent_gaps"][0]["session"], "side");
+    assert_eq!(read_in(root, &other, &["recent"])["recent_gaps"], json!([]));
     assert_eq!(recent["authority"], "none");
     assert_eq!(recent["action"], "unknown");
-    let started = json!({"hook_event_name":"SessionStart","session_id":"new","source":"startup"});
-    let hint = hook(root, &other, label, &started);
-    let hint = String::from_utf8(hint.stdout).unwrap();
-    assert!(hint.contains("2 distinct local prompt records"));
-    assert!(hint.contains("ac conversations goal"));
-    assert!(!hint.contains("Propose changes only"));
-    let goal = read(root, &["goal", "improve"]);
-    assert_eq!(goal["entries"].as_array().unwrap().len(), 2);
-    assert_eq!(goal["entries"][0]["excerpt"], "Propose changes only");
-    assert_eq!(goal["recent_gaps"], json!([]));
     for _ in 0..10 {
-        submit(root, label, "side", "", "Same words, unknown turn");
+        submit(root, "side", "", "Same words, unknown turn");
     }
-    let page = read(root, &["goal", "improve"]);
+    let page = read(root, &["recent"]);
     let cursor = page["next_before"].to_string();
-    submit(root, label, "side", "5", "A later correction");
-    let older = read(root, &["goal", "improve", &cursor]);
-    assert_eq!(older["entries"], goal["entries"]);
+    submit(root, "side", "5", "A later correction");
+    let older = read(root, &["recent", &cursor]);
+    assert_eq!(older["entries"], recent["entries"]);
     assert!(older["next_before"].is_null());
     assert_eq!(
-        read(root, &["goal", "improve"])["entries"][0]["excerpt"],
+        read(root, &["recent"])["entries"][0]["excerpt"],
         "A later correction"
     );
 }
@@ -132,7 +117,7 @@ pub(super) fn worktree(root: &Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn recent_reads_pre_label_history_without_upgrading_or_claiming_gap_coverage() {
+fn recent_reads_earlier_history_without_upgrading_or_claiming_gap_coverage() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     fs::create_dir(root.join(".git")).unwrap();

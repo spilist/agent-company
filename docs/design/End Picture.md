@@ -118,7 +118,6 @@ Left to step 11, since the main board holds such conversations today.
 |---|---|---|---|
 | Which board a thread's address names, and that a stale board segment resolves by the thread id to the current board | Lean | | |
 | Which questions level 0 lists first: current, waiting, with the connected identity as respondent | Lean | | |
-| Who may open a terminal from a post-it: the commander | Lean | | |
 | Who may make a phone call, step 13: a session holding main's commission, through its own credential; the page's token reaches no route that sends keys, so the commander orders main | Lean | | |
 | Reading the address, calling overlord and building the link and its way back | Handwritten | The browser and HTTP are outside the model. | The browser suite opens each address and the process test's stand-in overlord answers the create. |
 

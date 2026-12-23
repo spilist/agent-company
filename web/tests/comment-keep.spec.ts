@@ -72,8 +72,7 @@ test('a slow write shows its text as being written at once, keeps what is typed 
 test('a write whose answer comes after the page has read it from the workspace shows once', async ({ page }) => {
   const f = await started(page);
   try {
-    let answer = () => {};
-    const answered = new Promise<void>(done => { answer = done; });
+    const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
     await page.route('**/api/drafts/**', async route => { const response = await route.fetch(); await answered; return route.fulfill({ response }); });
     await open(page, 'Alpha plan');
     await message(page).fill('Kept before its answer');
@@ -144,11 +143,6 @@ test('sending stops and says so when an open edit cannot be saved', async ({ pag
 test('on a phone the link to the terminal is a 44px touch target that moves nothing around it', async ({ page }, info) => {
   const f = new Fixture();
   try {
-    const opened: string[] = [];
-    await page.route('**/api/terminal-open', route => {
-      opened.push(route.request().url());
-      return route.fulfill({ status: 500 });
-    });
     await f.start(); await f.connect(page);
     const thread = await f.say(page);
     const owner = pane(page).locator('.owner');
@@ -175,7 +169,6 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     linked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(link).toHaveAttribute('href', /\/t\/fixture\/1/);
-    expect(opened).toEqual([]);
     const target = (await link.boundingBox())!;
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
     expect(target.y + target.height, 'it does not reach into the view buttons').toBeLessThanOrEqual(views.y);
