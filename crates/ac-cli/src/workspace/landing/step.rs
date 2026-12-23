@@ -1,7 +1,6 @@
 //! One landing pass for one report: reserve, observe, publish, record and finalize.
 use super::repair::{
-    bump, comment, freeze, install_notices, limit_body, limit_comment, retry_body, review_comment,
-    rounds,
+    bump, comment, install_notices, limit_body, limit_comment, retry_body, review_comment, rounds,
 };
 use super::{
     Result, Work, checks, serial,
@@ -179,7 +178,6 @@ pub(super) fn step(
         checks::record(&tx, work, &observed)?;
         tx
     } else {
-        freeze(&tx, root, actor, &observed)?;
         tx
     };
     review_comment(&tx, root, actor, work, &observed)?;

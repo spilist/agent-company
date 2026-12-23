@@ -310,13 +310,11 @@ theorem started_requires_confirmation (reported taken reserved confirmed : Bool)
     peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
   cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
 
-/-- Explain a closed gate before task-specific waits. A retry deadline is actionable whatever
-else holds. Each input describes the whole snapshot. -/
-def peerIdle (enabled landing free backoff held exhausted : Bool) : String :=
+/-- Explain a closed gate before task-specific holds. Each input describes the whole snapshot. -/
+def peerIdle (enabled landing free held exhausted : Bool) : String :=
   if !enabled then "disabled"
   else if landing then "landing"
   else if !free then "full"
-  else if backoff then "backoff"
   else if held then "held"
   else if exhausted then "exhausted"
   else "empty"

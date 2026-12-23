@@ -103,8 +103,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Propose { .. }
         | Command::Review { .. }
         | Command::Dispose { .. }
-        | Command::Publish { .. }
-        | Command::Dismiss { .. } => wiki::execute(db, request, at),
+        | Command::Publish { .. } => wiki::execute(db, request, at),
         Command::Register {
             session,
             engine,
@@ -210,7 +209,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::EndReporter { .. } => super::readings::end_reporter(db, request, at),
         Command::Amend { .. } => super::amendments::execute(db, request, at),
         Command::Comment { .. } => super::promises::comment(db, request, at),
-        Command::Partition { .. } => super::partition::execute(db, request, at),
         Command::Promise { .. }
         | Command::ResolvePromise { .. }
         | Command::RebindPromise { .. }

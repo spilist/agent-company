@@ -7,8 +7,8 @@ import Workspace.Seat
 namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
-  | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish | dismiss
-  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | withdrawQuestion | interpret | work | reconcile | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
+  | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
+  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | withdrawQuestion | interpret | work | reconcile | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | retro | seatLoop
   | releaseTarget | release | releaseClaim | releaseObservation | concludeGoal
   deriving Repr, DecidableEq
 inductive Guard where
@@ -22,8 +22,8 @@ inductive Capability where
   deriving Repr, DecidableEq
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
-  .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish, .dismiss,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop,
+  .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .retro, .seatLoop,
   .releaseTarget, .release, .releaseClaim, .releaseObservation, .concludeGoal]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
@@ -40,9 +40,9 @@ def required : Action → List Guard
   | .interpret | .work => [.create, .basis, .covered, .previous]
   | .reconcile | .withdrawQuestion => [.manage, .proposal]
   | .open | .discuss => [.create]
-  | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository | .placeGoal | .dismiss | .concludeGoal => [.manage]
+  | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository | .placeGoal | .concludeGoal => [.manage]
   | .comment | .acknowledge => [.participant]
-  | .promise | .messageOutcome | .resolveReply | .partition => [.participant, .session]
+  | .promise | .messageOutcome | .resolveReply => [.participant, .session]
   | .resolvePromise | .rebindPromise => [.participant, .session, .author]
   | .observe | .retract => [.session] | .endReporter => [.session, .manage]
   | .amend => [.participant, .author]
@@ -184,11 +184,11 @@ def Action.name : Action → String
   | .discuss => "Discuss" | .context => "Context" | .comment => "Comment" | .assign => "Assign"
   | .returnThread => "ReturnThread" | .take => "Take" | .report => "Report" | .wait => "Wait" | .assess => "Assess"
   | .revise => "Revise" | .cancel => "Cancel" | .acknowledge => "Acknowledge"
-  | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish" | .dismiss => "Dismiss"
+  | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .recognizeAnswer => "RecognizeAnswer" | .withdrawQuestion => "WithdrawQuestion" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .hold => "Hold" | .repository => "Repository" | .placeGoal => "PlaceGoal" | .observe => "Observe" | .retract => "Retract" | .endReporter => "EndReporter"
-  | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
+  | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
 
 def Guard.name : Guard → String
   | .authenticated => "authenticated" | .commander => "commander" | .administrator => "administrator" | .session => "session"
@@ -257,7 +257,6 @@ def Action.fields : Action → List (String × String)
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .rebindPromise => [("thread", "String"), ("promise", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
-  | .partition => [("thread", "String"), ("source", "String"), ("digest", "String"), ("previous", "Option<String>"), ("spans", "Vec<super::partition::Span>")]
   | .resolveReply => [("thread", "String"), ("source", "String"), ("digest", "String"), ("reason", "String")]
   | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String"), ("resume_report", "Option<String>"), ("resume_trigger", "Option<String>"), ("seat_ready", "Option<bool>")]
   | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String"), ("peer_recall", "Option<bool>")]
@@ -272,7 +271,6 @@ def Action.fields : Action → List (String × String)
   | .review => [("thread", "String"), ("proposal", "String"), ("review", "super::wiki::Review")]
   | .dispose => [("thread", "String"), ("review", "String"), ("dispositions", "Vec<super::wiki::Disposition>")]
   | .publish => [("thread", "String"), ("proposal", "String"), ("digest", "String")]
-  | .dismiss => [("thread", "String"), ("reason", "String")]
   | .commission => [("role", "String"), ("sessions", "Vec<String>"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
   | .revokeCommission => [("commission", "String"), ("reason", "String")]
   | .bind => [("commission", "String"), ("generation", "u64"), ("session", "String"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
@@ -383,28 +381,6 @@ theorem an_unproved_connection_stays_untold_whatever_login_it_sends_and_a_proved
       origin = true ∧ site = true ∧ ((proxied = true ∧ sent = [name] ∧ source = .untold) ∨
         (proxied = false ∧ looked = false ∧ (source = .untold ∨ source = .elsewhere))) := by simp [identity] <;> split <;> grind
 
-/-- A partition is fenced by the exact source, the preceding proposal and attachment scope. -/
-def partitionBasis (sameSource samePrevious textOnly : Bool) : Bool :=
-  sameSource && samePrevious && textOnly
-
-def partitionSpan (cursor start finish total : Nat) : Bool :=
-  cursor == start && start < finish && finish ≤ total
-
-def partitionComplete (finish total : Nat) : Bool := finish == total
-
-theorem stale_partition_is_denied (previous textOnly : Bool) :
-    partitionBasis false previous textOnly = false := by simp [partitionBasis]
-
-theorem a_partition_span_cannot_have_a_gap (cursor start finish total : Nat)
-    (h : partitionSpan cursor start finish total = true) : cursor = start := by
-  simp [partitionSpan] at h
-  exact h.1.1
-
-/-- Destinations are an explicit unknown or an extant target; refusals need a reason. -/
-def partitionDestination (kind : String) (found emptyUnknown hasReason : Bool) : Bool :=
-  if kind == "unknown" then emptyUnknown
-  else (kind == "work" || kind == "answered" || kind == "promise" || kind == "declined") && found && (!(kind == "declined") || hasReason)
-
 inductive HistoricalSource where
   | unknown | dated | reusable
   deriving Repr, DecidableEq
@@ -479,10 +455,6 @@ rust_module rules where
   emit_fn fresh
   emit_fn peerRequest
   emit_fn replyOwed
-  emit_fn partitionBasis
-  emit_fn partitionSpan
-  emit_fn partitionComplete
-  emit_fn partitionDestination
   emit_type HistoricalSource
   emit_fn historicalSource
   emit_fn replays

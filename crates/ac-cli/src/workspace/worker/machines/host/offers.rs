@@ -85,6 +85,7 @@ impl Controller<'_> {
         }
         on_roster(&self.view, self.host)?;
         let db = ledger(self.root)?;
+        let starts = resume::attempts_db(self.root)?;
         let peers = open(self.root)?;
         let mine: Vec<_> = peers.iter().filter(|r| r.host == self.host).collect();
         let reserved = mine.iter().find(|r| r.state == "reserved");
@@ -123,7 +124,7 @@ impl Controller<'_> {
         let (candidates, landing) = seat::available(&self.view, &self.main, journal)?;
         let held = resume::held_all(self.root)?;
         let mut offers = Vec::new();
-        let (mut backoff, mut exhausted) = (false, false);
+        let mut exhausted = false;
         for task in candidates {
             if nomination.is_some_and(|(c, _)| c["task"] != task) {
                 continue;
@@ -135,15 +136,8 @@ impl Controller<'_> {
                 named(&self.view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
             let entry =
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
-            if !survey.platform_fits(entry) {
-                continue;
-            }
             let basis = crate::workspace::worker::seat_policy::attempt_basis(entry);
-            if resume::pending_deadline(self.root, &task, basis, TRIGGER)?.is_some() {
-                backoff = true;
-                continue;
-            }
-            let Some((last, _)) = resume::next_attempt(&db, &task, basis, TRIGGER)? else {
+            let Some((last, _)) = resume::next_attempt(&starts, &task, basis, TRIGGER)? else {
                 exhausted = true;
                 continue;
             };
@@ -217,7 +211,6 @@ impl Controller<'_> {
                 self.settings.enabled,
                 landing,
                 free > 0,
-                backoff,
                 !holdings.is_empty(),
                 exhausted,
             );

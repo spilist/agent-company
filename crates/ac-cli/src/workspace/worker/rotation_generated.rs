@@ -229,19 +229,16 @@ pub fn peer_phase(reported: bool, taken: bool, reserved: bool, confirmed: bool) 
     }
 }
 
-/// Explain a closed gate before task-specific waits. A retry deadline is actionable whatever
-/// else holds. Each input describes the whole snapshot.
+/// Explain a closed gate before task-specific holds. Each input describes the whole snapshot.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_idle(enabled: bool, landing: bool, free: bool, backoff: bool, held: bool, exhausted: bool) -> String {
+pub fn peer_idle(enabled: bool, landing: bool, free: bool, held: bool, exhausted: bool) -> String {
     if !enabled {
         "disabled".to_owned()
     } else if landing {
         "landing".to_owned()
     } else if !free {
         "full".to_owned()
-    } else if backoff {
-        "backoff".to_owned()
     } else if held {
         "held".to_owned()
     } else if exhausted {
@@ -777,7 +774,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "peer_idle" => peer_idle(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "peer_idle" => peer_idle(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_hold" => peer_hold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

@@ -1,5 +1,4 @@
 //! The ac queue checks reports independently and finalizes one at a time. Other providers share only the install lane.
-use super::repair::freeze;
 use super::step::step;
 use super::{Result, Work, checks, repair, serial};
 use crate::{
@@ -451,20 +450,6 @@ fn tick(
         } else {
             Duration::from_secs(5)
         }));
-    }
-    // The red-main reading is board state, not report state: refresh it every
-    // controller cycle even when no report is waiting (comment-landing-legacy-freeze).
-    if provider == Path::new("builtin:github") {
-        let mut db = storage::database(&root.join("journal.sqlite3"))?;
-        let tx = journal::store::begin(&mut db)?;
-        if lifecycle::main_session(&tx)?.as_deref() == Some(&actor)
-            && credentials::authenticate(root, fs::read_to_string(key)?.trim())?.as_deref()
-                == Some(&actor)
-            && let Ok(observed) = super::observe_main(root, provider)
-        {
-            freeze(&tx, root, &actor, &observed)?;
-        }
-        tx.commit()?;
     }
     Ok(Some(Duration::from_secs(2)))
 }

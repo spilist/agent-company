@@ -125,6 +125,9 @@ fn local_holds_survive_unmapped_offers_in_either_order_and_keep_shared_evidence(
         assert_eq!(reserved["task"],SECOND);
         w.apply("repo","commander",json!({"operation":"repository","slug":"other-repo","reason":"No checkout here"}));
         w.apply(key,"commander",json!({"operation":"open","title":"Missing checkout","body":"Other work","requirements":"Done","consumer":"commander","repository":"other-repo"}));
+        if key=="before" {
+            w.apply("asked","commander",json!({"operation":"comment","thread":"ws-before-task","body":"Do this one first."}));
+        }
         let list = answer(&w,"fixture",discover("fixture"));
         let index = usize::from(key=="third");
         assert_eq!(list["offers"][index]["repository"],"other-repo");
@@ -219,26 +222,4 @@ fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
     cool["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","load_per_mille":555,"cpus":36});
     assert_eq!(answer(&w, "fixture", cool)["act"], "offers");
     assert!(ledger(&w).is_empty());
-}
-
-#[test]
-fn a_linux_gate_task_is_not_offered_to_a_macos_host_but_other_work_is() {
-    let w = controller(&["fixture"], &["second"]);
-    switch(&w, "on", true, &[], 0);
-    w.apply(
-        "linux-task",
-        "commander",
-        json!({"operation":"open","title":"Linux gate","body":"Check Linux","requirements":"Run the Linux gate and Rust process tests","consumer":"commander","session":null}),
-    );
-    let with_os = |os: &str| {
-        let mut query = discover("fixture");
-        let at = query["survey"]["checked_at"].as_u64().unwrap();
-        query["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","os":os});
-        query
-    };
-    let mac = answer(&w, "fixture", with_os("macos"));
-    let offers = mac["offers"].as_array().unwrap();
-    assert!(!offers.iter().any(|row| row["task"] == "ws-linux-task-task"), "{mac}");
-    let linux = answer(&w, "fixture", with_os("linux"));
-    assert!(linux["offers"].as_array().unwrap().iter().any(|row| row["task"] == "ws-linux-task-task"), "{linux}");
 }
