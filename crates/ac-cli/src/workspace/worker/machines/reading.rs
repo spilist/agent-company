@@ -7,23 +7,18 @@ impl Reading {
             .is_some_and(|q| q.positive && q.fresh(time))
     }
 
-    fn free_route(&self, agent: &str) -> bool {
-        routed(agent) && self.free && !self.free_exhausted
-    }
-
-    pub(super) fn routable(&self, agent: &str, time: u64) -> bool {
+    pub(super) fn routable(&self, agent: &str) -> bool {
         rules::route_ready(routed(agent), self.free)
-            && (!routed(agent) || !self.free_exhausted || self.positive(time))
     }
 
     pub(super) fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
             rules::enabled_for_rotation(
-                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
+                self.configured == Some(true) && self.routable(agent),
                 skipped,
             ),
             rules::usage_admits(
-                self.free_route(agent),
+                routed(agent) && self.free,
                 self.lane(agent).is_some_and(|l| !l.readable),
                 self.lane(agent).is_some_and(|l| l.listed),
                 self.positive(time),

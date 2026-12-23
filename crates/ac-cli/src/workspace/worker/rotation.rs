@@ -162,7 +162,6 @@ pub(super) struct Selected {
     model: Option<String>,
     pair: Option<launch::Pair>,
     fallback: bool,
-    free_exhausted: bool,
 }
 
 pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
@@ -185,9 +184,6 @@ pub(super) fn select_with(
     let mut bindings = HashMap::new();
     let mut opencode_reason: Option<String> = None;
     let snapshot = overlord::quotas(base).unwrap_or_default();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64);
     for spec in WORKERS {
         let skipped = skip.iter().any(|s| s == spec.name);
         if !observable(&caps, spec) || skipped {
@@ -217,8 +213,7 @@ pub(super) fn select_with(
         }
         match launch::automatic(spec) {
             Ok(automatic) => {
-                let free_exhausted = spec.name == "opencode" && binding.free_exhausted_today(now);
-                bindings.insert(spec.name, (binding, automatic, free_exhausted));
+                bindings.insert(spec.name, (binding, automatic));
                 if spec.name == "opencode" {
                     opencode_reason = None;
                 }
@@ -231,7 +226,7 @@ pub(super) fn select_with(
         }
     }
     let deliverable = |agent: &str| match bindings.get(agent) {
-        Some((binding, _, _)) => {
+        Some((binding, _)) => {
             let advertised = overlord::delivers(&caps, agent);
             advertised != Some(false)
                 && (advertised.is_none()
@@ -255,34 +250,24 @@ pub(super) fn select_with(
                 |entry| {
                     excluded != Some(entry.agent.as_str())
                         && (!prefer || deliverable(&entry.agent))
-                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _, _)| {
+                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
                             b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
                         })
                 },
                 |agent| {
                     let bound = bindings.get(agent);
                     UsageAdmitsInputs {
-                        free: bound.is_some_and(|(_, (_, pair), exhausted)| {
-                            rotation_generated::free_route_available(pair.is_some(), *exhausted)
-                        }),
-                        unreadable: bound.is_some_and(|(b, _, _)| usage_unreadable(b)),
+                        free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
+                        unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
                         listed: config.as_ref().is_some_and(|entries| {
-                            bound.is_some_and(|(b, _, _)| {
+                            bound.is_some_and(|(b, _)| {
                                 enabled_entry_names(entries, agent, b.account())
                             })
                         }),
                     }
                 },
-                |agent| {
-                    rotation_blockers::free_blocked(
-                        agent,
-                        &opencode_reason,
-                        &bindings,
-                        &snapshot,
-                        now,
-                    )
-                },
-                |agent| bindings.get(agent).map(|(b, _, _)| b.account().to_string()),
+                |agent| rotation_blockers::free_blocked(agent, &opencode_reason, &bindings),
+                |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
             )
         };
         let (choice, positive) = choose(true, excluded)
@@ -292,10 +277,9 @@ pub(super) fn select_with(
                 None => e.to_string(),
             })?;
         let checked = match bindings.get(choice.as_str()) {
-            Some((binding, (_, Some(pair)), exhausted)) if failed.is_none() => {
+            Some((binding, (_, Some(pair)))) if failed.is_none() => {
                 let fallback = rotation_generated::go_fallback(true, positive);
-                let go_first = rotation_generated::go_first(*exhausted, positive);
-                super::free_check::check(binding, pair, fallback, go_first)
+                super::free_check::check(binding, pair, fallback)
             }
             _ => Ok(()),
         };
@@ -304,7 +288,7 @@ pub(super) fn select_with(
             Err(reason) => failed = Some((choice, reason)),
         }
     };
-    let (binding, (model, pair), free_exhausted) = bindings
+    let (binding, (model, pair)) = bindings
         .remove(choice.as_str())
         .ok_or("The selected account could not be bound")?;
     let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
@@ -314,7 +298,6 @@ pub(super) fn select_with(
         model,
         pair,
         fallback,
-        free_exhausted,
     })
 }
 
