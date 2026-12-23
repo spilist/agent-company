@@ -316,6 +316,9 @@ fn an_accepted_change_counts_once_by_commit_head_or_name_and_says_why_not_otherw
         assert_eq!(outcome["evidence"], task != "unproven", "{task}");
         let installed = !["missing", "unlinked"].contains(&task);
         assert_eq!(outcome["installed"], installed, "{task}");
+        let reviewed = !["missing", "unreviewed"].contains(&task);
+        assert_eq!(outcome["reviewed"], reviewed, "{task}");
+        assert_eq!(outcome["passed"], task != "ungated", "{task}");
         assert_eq!(outcome["rejections"], 1, "{task}");
     }
     // A successor's acceptance counts only from the seat of a consumer that held main.

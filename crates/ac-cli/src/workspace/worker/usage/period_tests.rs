@@ -39,9 +39,15 @@ fn token_totals_keep_unknown_and_zero_apart() {
         let said =
             |(value, complete): (Option<u64>, bool)| json!({"value":value,"complete":complete});
         assert_eq!(total, said(main), "{groups:?} {coverage} {blocked}");
-        for (role, expected) in roles.iter().zip([main, unused, unused, unused]) {
-            assert_eq!(role["value"], said(expected)["value"], "{role}");
-            assert_eq!(role["complete"], expected.1, "{role}");
+        let named = ["main", "worker", "subagent", "unknown"];
+        for (role, (name, (value, complete))) in roles
+            .iter()
+            .zip(named.into_iter().zip([main, unused, unused, unused]))
+        {
+            assert_eq!(
+                *role,
+                json!({"role":name,"value":value,"complete":complete})
+            );
         }
     }
 }
@@ -140,6 +146,8 @@ fn a_report_joins_the_tokens_devices_and_outcomes_of_its_period() -> Result<()> 
     for (hours, in_period) in [(24, true), (1, false)] {
         let report = summarize(root, root, hours)?;
         assert_eq!(report["tokens"], json!({"value":7,"complete":true}));
+        let unknown = json!({"role":"unknown","value":7,"complete":true});
+        assert_eq!(report["role_totals"][3], unknown);
         assert_eq!(report["outcomes"].as_array().unwrap().len(), 1);
         assert_eq!(report["outcomes"][0]["counted"], true);
         let devices = report["devices"].as_array().unwrap();

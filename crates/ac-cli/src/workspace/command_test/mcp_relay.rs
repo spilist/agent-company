@@ -51,7 +51,16 @@ fn a_held_relay_gets_one_correction_in_a_named_order_and_the_old_reply_cannot_cl
     };
     let list = rpc("tools/list", json!({}));
     let (_, list) = send("POST", &server.url, Some(&token), &list);
-    assert!(list.contains("previous_revision"), "{list}");
+    let list: Value = serde_json::from_str(&list).unwrap();
+    let mut tools = list["result"]["tools"].as_array().unwrap().iter();
+    let schema = &tools.find(|t| t["name"] == "record_statement").unwrap()["inputSchema"];
+    assert_eq!(schema["properties"]["previous_revision"]["type"], "string");
+    let required = schema["required"].as_array().unwrap();
+    assert!(!required.contains(&json!("previous_revision")));
+    let (_, status) = call(&server.url, &token, "status", json!({}));
+    assert!(status.contains("previous_revision"), "{status}");
+    assert!(post(say("11", Some("10"), "Not yet")).0);
+    assert!(peer_debts(&w).is_empty());
     let original = say("10", None, "Before");
     let first = post(original.clone());
     assert!(!first.0);

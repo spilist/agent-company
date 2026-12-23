@@ -100,7 +100,10 @@ fn a_request_left_while_no_main_is_bound_waits_for_the_next_one() {
     let (server, token) = relay(&w, &thread, "worker-b");
     vacate(&w);
     let post = |args| call(&server.url, &token, "record_statement", args);
-    assert!(!post(say("first", None, "Nobody is seated")).0);
+    let statement = say("first", None, "Nobody is seated");
+    let receipt = post(statement.clone());
+    assert!(!receipt.0, "{}", receipt.1);
+    assert_eq!(receipt, post(statement));
     assert!(!post(say("second", Some("first"), "Corrected meanwhile")).0);
     let goal = json!({"key":"g1","title":"Vacant goal","intent":"Keep it"});
     assert!(!call(&server.url, &token, "propose_goal", goal).0);
@@ -135,4 +138,12 @@ fn a_request_left_while_no_main_is_bound_waits_for_the_next_one() {
         w.apply(key, "worker-a", json!({"operation":"comment","thread":thread,"body":"Taken up","in_reply_to":debt["comment"],"reply_digest":debt["digest"]}));
     }
     assert_eq!(left(), ["commander"]);
+    // Only a main route takes requests.
+    let elsewhere = json!({"operation":"discuss","target":{"kind":"session","id":"worker-a"},"body":"For one worker","session":"worker-a"});
+    let route = w.apply("elsewhere", "commander", elsewhere)["result"]["thread"].clone();
+    w.reject(
+        "not-main",
+        "worker-b",
+        json!({"operation":"comment","thread":route,"body":"Please answer","request_reply":true}),
+    );
 }

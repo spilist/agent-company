@@ -60,6 +60,8 @@ fn watch_tells_the_owner_a_lasting_missing_listener_and_then_each_new_fault_once
     crate::duty::age_first_report(&w, 70, [300, 60, 60]);
     assert!(watch()["occurrence"].is_object());
     told(1, &["startup log"]);
+    assert_eq!(watch()["level"], "unknown");
+    told(1, &["startup log"]);
 
     let copy = w.directory.path().join("previous-ac");
     crate::fixture::executable::install(env!("CARGO_BIN_EXE_ac"), &copy);

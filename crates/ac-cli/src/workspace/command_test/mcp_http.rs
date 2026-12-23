@@ -143,7 +143,7 @@ fn comments(w: &Workspace) -> usize {
 
 #[test]
 fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
-    let w = Workspace::new();
+    let mut w = Workspace::new();
     let main = start(&w);
     let other = w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Separate conversation","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     create_work(&w, &other);
@@ -425,6 +425,10 @@ fn only_the_token_reaches_the_company_board_and_one_conversation_over_http() {
         refused(entry(&w, address, token, actor, thread, mode), says);
         assert!(!unused.exists(), "{says}");
     }
+    w.stop();
+    let unanswered = entry(&w, open, &unused, "worker-b", &main, "read");
+    refused(unanswered, "Workspace service unavailable");
+    assert!(!unused.exists());
 }
 
 #[path = "mcp_check.rs"]

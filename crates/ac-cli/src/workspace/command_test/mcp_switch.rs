@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 
 fn local(url: &str) -> &str {
     url.trim_start_matches("http://").trim_end_matches("/mcp")
@@ -9,6 +10,14 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
     let w = Workspace::new();
     let main = start(&w);
     let other = w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Separate conversation","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    for (thread, key, words) in [
+        (&main, "ours", "Whole first use"),
+        (&other, "theirs", "Separate answer"),
+    ] {
+        let ask = crate::conversation::question(&w, thread, "worker-b");
+        let asked = w.apply(key, "worker-a", ask)["result"].clone();
+        w.apply(&format!("{key}-answer"),"worker-b",json!({"operation":"answer","thread":thread,"question":key,"basis":asked["response_basis"],"body":words}));
+    }
     let [first, second, own, missing] =
         ["first", "second", "own", "missing"].map(|name| w.directory.path().join(name));
     let mut old = serve(&w, &first, &main, "write");
@@ -79,23 +88,36 @@ fn a_second_host_replays_a_lost_reply_and_each_wrong_connection_is_named() {
     old.said();
     check(&old.url, &first, &[&main], "fixed address did not answer");
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let identity = json!([main, "record_statement", ["provider/example", "u1", "1"]]);
+    let digest = Sha256::digest(serde_json::to_vec(&identity).unwrap());
+    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     let stored: String = db
         .query_row(
-            "SELECT receipt FROM workspace_requests WHERE key GLOB 'mcp-*'",
-            [],
+            "SELECT receipt FROM workspace_requests WHERE key=?1",
+            [format!("mcp-{digest}")],
             |row| row.get(0),
         )
         .unwrap();
+    let stored: Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(stored["actor"], "worker-b");
     for _ in 0..2 {
         let (failed, receipt) = call(&next.url, &token, "record_statement", quote.clone());
         assert!(!failed, "{receipt}");
-        assert_eq!(
-            serde_json::from_str::<Value>(&receipt).unwrap(),
-            serde_json::from_str::<Value>(&stored).unwrap()
-        );
+        assert_eq!(serde_json::from_str::<Value>(&receipt).unwrap(), stored);
     }
     quote["text"] = json!("Different");
     let (failed, refused) = call(&next.url, &token, "record_statement", quote);
     assert!(failed && refused.contains("different input"), "{refused}");
     assert_eq!(comments(&w), before + 1);
+
+    // Only the connected conversation's question is read, with the answer it links and who gave it.
+    let (failed, decisions) = call(&next.url, &token, "decisions", json!({}));
+    assert!(!failed && !decisions.contains("theirs"), "{decisions}");
+    let decisions: Value = serde_json::from_str(&decisions).unwrap();
+    assert_eq!(decisions.as_array().unwrap().len(), 1, "{decisions}");
+    assert_eq!(decisions[0]["question"]["id"], "ours");
+    let answer = &decisions[0]["answer"];
+    assert_eq!(answer["id"], "ours-answer");
+    assert_eq!(answer["body"], "Whole first use");
+    assert_eq!(answer["actor"], "worker-b");
 }

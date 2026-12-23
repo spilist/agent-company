@@ -16,6 +16,6 @@ The profile test even expected the commented key to be unavailable.
 | Report worker readability | Handwritten inventory uses the worker parser result | The [receiver test](../../../crates/ac-cli/src/workspace/vault/command_test.rs#worker_delivery_checks_the_receiver_without_replaying_a_replacement) distinguishes a multiline value from a readable setting after delivery. |
 
 [Admission](../../../crates/ac-cli/src/journal/spec/Rotation/Admission.lean) governs selection after discovery and cannot establish what bytes a process read.
-The [profile test](../../../crates/ac-cli/src/workspace/command_test/codex_profile.rs#a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key) checks account identity after delivery and refusal before listing.
+The [profile test](../../../crates/ac-cli/src/workspace/command_test/codex_profile.rs#an_unreadable_profile_starts_only_when_this_machine_lists_its_account) checks that a comment after the key leaves the account unchanged, and refusal before listing.
 The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#cli-profile>) covers independent copies and verification after a lost acknowledgement.
 These tests exercise separate homes and a local receiver without qualifying any live transport.

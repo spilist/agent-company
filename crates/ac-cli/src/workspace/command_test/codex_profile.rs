@@ -125,6 +125,8 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     let account = found["account"].as_str().unwrap();
     let own = "codex:1a40d318853e04e906f7";
     assert_ne!(account, own);
+    vault(&root, &format!("export GATE_KEY='{KEY}' # note\n"));
+    assert_eq!(told(&root, profile).0["account"], account);
     assert_eq!(told(&root, Some("-")).0["account"], own);
     assert_eq!(unlisted["profile"], "recognized");
     assert_eq!(unlisted["configured"], false);
@@ -141,6 +143,24 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     start_refused(&w, &stand, profile, unread, |start| {
         start.env_remove("AC_WORKER_AGENTS");
     });
+    let mut discovering = ac(&root, profile, &["worker", "start"]);
+    discovering
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "%1"])
+        .env_remove("AC_WORKER_AGENTS");
+    let said = String::from_utf8(discovering.output().unwrap().stderr).unwrap();
+    assert!(said.contains("No enabled worker CLI"), "{said}");
+    start_refused(
+        &w,
+        &stand,
+        profile,
+        "Worker CLI is not installed",
+        |start| {
+            start.env_remove("SHELL");
+        },
+    );
     fs::write(root.join("agents.json"), "[").unwrap();
     start_refused(&w, &stand, profile, "EOF", |_| {});
     // The CLI's own sign-in needs no list, so only the checkout is missing.
@@ -148,7 +168,7 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     assert!(said.contains("no checkout"), "{said}");
 
     allow(&root, own, true);
-    let board = |listed: bool| {
+    let board = |w: &Workspace, listed: bool| {
         until("the board's reading", || {
             let view = w.show();
             let agents = view["seat"]["machines"][0]["agents"].as_array()?;
@@ -156,10 +176,15 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
             (codex["route"] == route(listed)).then(|| codex["availability"].clone())
         })
     };
-    assert_eq!(board(false), "Profile not allowed");
+    assert_eq!(board(&w, false), "Profile not allowed");
     starts_nothing_by_itself(&w, &stand);
+    w.stop();
     allow(&root, account, true);
-    assert_eq!(told(&root, profile).1["route"], route(true));
+    let listed = told(&root, profile).1;
+    assert_eq!(listed["route"], route(true));
+    assert_eq!(listed["configured"], true);
+    w.start();
+    assert_eq!(board(&w, true), "Fit");
     let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["agent"], "codex");
     assert_eq!(record["account_binding"]["account"], account);
@@ -182,6 +207,16 @@ fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
     let codex_home = root.join("codex-home");
     // Neither a shell file nor the environment may supply the key that only the vault holds.
     fs::write(root.join(".zshenv"), format!("export GATE_KEY={KEY}\n")).unwrap();
+    fs::write(codex_home.join("og.config.toml"), GATE).unwrap();
+    let keyless = || assert_eq!(told(&root, Some("og")).1["profile"], "keyless");
+    keyless();
+    vault(&root, &format!("GATE_KEY={KEY}\n"));
+    let keys = root.join(".config/agent-company/vault");
+    let mode = |mode| fs::set_permissions(&keys, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o755);
+    keyless();
+    mode(0o700);
+    fs::remove_file(codex_home.join("og.config.toml")).unwrap();
     vault(&root, "OTHER=value\n");
     let secret = "experimental_bearer_token = \"secret-token\"\n[model_providers.gate.auth]\ncommand = \"secret-command\"\nargs = [\"secret-argument\"]\n";
     let direct = format!("{GATE}{secret}");
@@ -222,9 +257,9 @@ fn a_login_ac_cannot_bind_is_named_without_its_values_and_never_started() {
         fs::remove_file(codex_home.join(file)).unwrap();
     }
     let login = fs::read(codex_home.join("auth.json")).unwrap();
-    fs::write(codex_home.join("auth.json"), "{}").unwrap();
-    let unnamed = "no verifiable native identifier";
-    start_refused(&w, &stand, None, unnamed, |start| {
+    fs::remove_file(codex_home.join("auth.json")).unwrap();
+    let missing = "Cannot read the CLI account configuration";
+    start_refused(&w, &stand, None, missing, |start| {
         start.env("PATH", root.join("bin"));
     });
     fs::write(codex_home.join("auth.json"), login).unwrap();
