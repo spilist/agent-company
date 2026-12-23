@@ -275,10 +275,10 @@ fn propose_service(
 ) -> Result<()> {
     let url = policy::url(service, port, tailnet)?;
     let body = format!("원격 MCP 팜 이름 `{service}`를 설정해 주세요.");
-    let takeover = include_str!("../../../../../docs/Install.md")
+    let takeover = include_str!("../../../../../docs/Remote MCP.md")
         .split_once("<!-- service-takeover -->")
         .and_then(|(_, steps)| steps.split_once("<!-- /service-takeover -->"))
-        .ok_or("Missing service takeover steps in Install.md")?
+        .ok_or("Missing service takeover steps in Remote MCP.md")?
         .0
         .trim()
         .replace('\n', "\n   ")

@@ -20,7 +20,7 @@ Main adds a line whenever it answers the same question for a second worker.
 
 ## Publishing and outside effects
 
-- Send general Overlord improvements and security fixes upstream to corca-ai/overlord as issues or pull requests.
+- The commander allows general Overlord improvements and security fixes to go upstream to corca-ai/overlord as issues or pull requests.
 - A security fix's description says what changed and never how to exploit it.
 - Put no names, emails, machine names, tailnet addresses or internal paths into anything public.
 - What cannot be undone goes to the commander first: rewriting pushed history, deleting the installed store, or publishing outside beyond the lines above.

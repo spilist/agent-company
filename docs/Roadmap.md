@@ -76,7 +76,7 @@ Response delay and idle cost still count as costs to reduce.
 
 | Part of the picture | Standing |
 |---|---|
-| Members wake by themselves | Adopted: [timed wakes](<Install.md#wake-members-on-a-timer>), the [seat loop](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) and [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>). |
+| Members wake by themselves | Adopted: [timed wakes](<Install.md#start-workers-automatically>), the [seat loop](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) and [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>). |
 | A comment or a scheduled notice wakes main | Wanted. Delivery reaches an open, idle main; nothing starts or resumes a closed one. |
 | Goal checks and the daily retro wake main | Wanted. Their results are records and messages, and wait while main is closed. |
 | Goal check results appear on the board | Wanted for all results, not only the latest sample. |
@@ -141,6 +141,7 @@ Record a baseline first, then compare wakes that ended without work, notices for
 ## Directions from the commander
 
 These directions shaped the picture above and still bind it.
+These are interpretations of the commander's corrections; the original conversations hold the exact words and permission limits.
 
 - Show the command structure, visual order and details on demand, and organize the board by outcomes across products.
 - Keep a small, adjustable limit on [open goals](<../web/Workspace.md#open-goal-limit>).
@@ -154,6 +155,7 @@ These directions shaped the picture above and still bind it.
 
 When a correction changes the destination or the order, update this page and align the board.
 A changed requirement needs its own revision and fresh evidence.
+Keep the source and the replaced choice findable, and preserve accepted work and active task contracts.
 
 ## Formal verification outcomes
 
