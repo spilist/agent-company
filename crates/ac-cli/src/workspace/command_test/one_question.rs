@@ -353,7 +353,6 @@ fn only_the_latest_unedited_commander_text_is_recognized() {
     w.apply("literal", "worker-a", literal);
     assert_eq!(w.show()["questions"][0]["answer"], "third");
 
-    // Without options the whole text is the answer.
     let mut open = question(&w, &main, "commander");
     open["options"] = json!([]);
     w.apply("open", "worker-a", open);
@@ -366,7 +365,6 @@ fn only_the_latest_unedited_commander_text_is_recognized() {
     assert_eq!(q["recognition"]["choice"], words);
     assert!(q["recognition"].get("rationale").is_none());
 
-    // An installation needs a report. Other wording that starts with Install does not.
     let head = "Install 1111111111111111111111111111111111111111";
     let mut install = question(&w, &main, "commander");
     install["options"] = json!([head, "Install locally", "Use hosted"]);

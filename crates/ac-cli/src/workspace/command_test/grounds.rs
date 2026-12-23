@@ -52,7 +52,6 @@ fn new_grounds_or_evidence_ask_anew_and_unusable_ones_are_refused() {
         let questions = view["questions"].as_array().unwrap();
         let last = questions.last().unwrap();
         assert_eq!(last["id"], key);
-        // The state carries only the flag: accumulated evidence must not ride along in every read.
         assert!(questions.iter().all(|q| q.get("evidence_html").is_none()));
         match field {
             "grounds" => assert_eq!(last["grounds"], text),

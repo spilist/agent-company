@@ -103,7 +103,6 @@ fn an_accepted_task_stays_listed_until_its_effect_is_compared_or_no_longer_trace
         "improved 9/12->1/10 runs",
     );
     assert!(standing_of(&w, &task).contains("비교 기회 없음"));
-    // A stop is told once, in a row that stays short whatever its length.
     let long = "k".repeat(96);
     let quit = link(&w, &thread, &mission(&w), &long, &"가".repeat(48));
     accept(&w, &quit, "quit-done");
@@ -133,7 +132,6 @@ fn an_accepted_task_stays_listed_until_its_effect_is_compared_or_no_longer_trace
         ("recurred", "recurred three this week", "재발"),
     ] {
         claim(&w, key, "commander", &task, words);
-        // The reporter's own word changes nothing.
         claim(
             &w,
             &format!("{key}-self"),
@@ -149,7 +147,6 @@ fn an_accepted_task_stays_listed_until_its_effect_is_compared_or_no_longer_trace
         let body = next_retro(&mut w);
         assert!(row(&body, &task).contains(&shown), "{body}");
     }
-    // The commander may also answer on a retro.
     w.apply(
         "gone",
         "commander",
@@ -162,7 +159,6 @@ fn an_accepted_task_stays_listed_until_its_effect_is_compared_or_no_longer_trace
     next_retro(&mut w);
     assert!(!listed(&w).contains(&task));
 
-    // A correction speaks from the time it was written.
     let corrected = format!("ac:effect:improved {task} 4/28->0/28 days");
     w.apply(
         "correct",
@@ -173,7 +169,6 @@ fn an_accepted_task_stays_listed_until_its_effect_is_compared_or_no_longer_trace
     next_retro(&mut w);
     assert!(!listed(&w).contains(&task));
 
-    // Retros posted at the very time of the acceptance compared nothing.
     w.stop();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let tied = db.execute(

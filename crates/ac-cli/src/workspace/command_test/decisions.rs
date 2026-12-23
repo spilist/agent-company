@@ -228,7 +228,6 @@ fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently()
     );
     assert_eq!((owed("worker-a"), owed("worker-b")), (0, worker));
 
-    // The successor of the session that asked receives the answer.
     assign("keep-route", "worker-a");
     let basis = answered("before-handoff", "Proceed?");
     w.apply("bind-successor", "worker-b", binding(1, "worker-b"));

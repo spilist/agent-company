@@ -11,7 +11,6 @@ fn task_document() -> Result<Value> {
     Ok(serde_json::from_str(document.as_str().unwrap())?)
 }
 
-/// Stores the task's document and the journal entries that recorded its latest changes.
 fn save(db: &Connection, document: &Value, recorded: &[&str]) -> Result<()> {
     let mission = &rows()?["missions"]["rows"][0];
     let id = mission[0].as_str();
@@ -55,7 +54,6 @@ fn same_second_records_across_retro_commit_are_counted_once() -> Result<()> {
         assert!(first.contains(shown), "{shown}: {first}");
     }
 
-    // The same second, and times earlier than the retro, are still later in sequence.
     for (list, id, at) in [
         ("assessments", "ws-accept-after", "2026-01-03T00:00:00.850Z"),
         ("assessments", "ws-accept-early", "2025-12-08T00:00:00Z"),
@@ -115,7 +113,6 @@ fn a_store_without_cursors_reconciles_every_record_once_whatever_its_time() -> R
         for shown in [WHOLE, "recognized later", accepted] {
             assert!(whole.contains(shown), "{shown}: {whole}");
         }
-        // The later recognition of an old answer is news, unlike the rest of the record.
         db.execute(
             "UPDATE workspace_questions SET document=?1",
             [r#"{"recognition":{"key":"recognize","recorded_at":"2026-01-01T23:00:30Z"}}"#],

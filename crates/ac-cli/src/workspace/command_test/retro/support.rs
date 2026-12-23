@@ -1,7 +1,6 @@
 use super::super::duty::until;
 use super::super::{Workspace, json};
 
-/// Makes the first retro due at any wall clock and waits for it; returns its conversation.
 pub(super) fn first_retro(w: &mut Workspace, also: &str) -> String {
     w.apply(
         "retro-early",
@@ -23,7 +22,6 @@ pub(super) fn first_retro(w: &mut Workspace, also: &str) -> String {
     thread.as_str().unwrap().to_owned()
 }
 
-/// A workspace with a goal and its first retro.
 pub(super) fn setup() -> (Workspace, String) {
     let mut w = Workspace::new();
     super::super::conversation::start(&w);

@@ -19,7 +19,6 @@ fn sample() -> Value {
           "reports":{}, "departures":{"r0":{"goal":"quiet","state":"assessed","assessment":{"id":"a1","verdict":"accept"}},"r1":{"goal":"g","state":"assessed","assessment":{"id":"a2","verdict":"reject"}}}})
 }
 
-/// Reads one goal of the fixture sample after `edit`.
 fn check(goal: &str, edit: impl FnOnce(&mut Value)) -> GoalCheck {
     let mut s = sample();
     edit(&mut s);
@@ -82,7 +81,6 @@ fn every_open_task_is_counted_once_and_a_stall_outranks_the_rest() {
     });
     assert_eq!((c.stalled, c.unrouted), (1, 1));
 
-    // Two rows for one task do not cover the task without a row.
     let c = check("g", |s| s["checks"]["s2"]["task"] = json!("a"));
     assert_eq!(
         (c.stalled, c.watching, c.unconfirmed, c.items.len()),

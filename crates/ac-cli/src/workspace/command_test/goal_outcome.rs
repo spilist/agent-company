@@ -63,7 +63,6 @@ fn empty_goal(w: &Workspace, main: &str, key: &str) -> String {
     object(w.apply(key, "worker-a", command))
 }
 
-/// Adds one finished task to a goal.
 fn extend(w: &Workspace, main: &str, mission: &str, key: &str, accepted: bool) {
     let mut next = work(w, main, mission);
     next["title"] = json!(key);
@@ -176,13 +175,11 @@ fn finished_goals_await_an_outcome_and_only_a_checked_one_closes_them() {
 fn changed_work_or_intent_never_reuses_an_earlier_judgement() {
     let w = Workspace::new();
     let main = start(&w);
-    // Work added after the judgement was read refuses it.
     let extended = cancelled_goal(&w, "extended");
     let stale = conclusion(&w, &extended, "stopped");
     extend(&w, &main, &extended, "unjudged", false);
     w.reject("stale-work-key", "commander", stale);
     conclude(&w, "stop-extended", &extended, "stopped");
-    // Work added after the outcome reopens the goal, even once that work is accepted.
     extend(&w, &main, &extended, "follow-up", true);
     open_without_outcome(&w, &extended);
 

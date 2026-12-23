@@ -8,7 +8,6 @@ pub(super) fn fixture() -> Result<(tempfile::TempDir, Connection)> {
     Ok((dir, db))
 }
 
-/// The commander's answer to its own question.
 pub(super) fn decide(db: &Connection, id: &str, body: &str, at: &str) -> Result<()> {
     let question = format!("q-{id}");
     db.execute(
@@ -23,7 +22,6 @@ pub(super) fn decide(db: &Connection, id: &str, body: &str, at: &str) -> Result<
     Ok(())
 }
 
-/// Posts a retro that is due and returns its text.
 pub(super) fn retro(root: &Path, db: &Connection, at: &str) -> Result<String> {
     assert!(tick_at(root, at)?.is_none(), "not due at {at}");
     Ok(db.query_row(

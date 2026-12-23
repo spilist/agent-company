@@ -191,7 +191,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     );
     w.apply("approve-trial","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":"ws-comparison-result","verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}));
     w.apply("premature-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} 9/12->1/10 looked fine right away")}));
-    // A question asked on a retro outlives later retros and reaches the phone once.
     let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
     devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
     drop(devices);
@@ -221,8 +220,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let pushed: i64 = db.query_row(pushed, [], |row| row.get(0)).unwrap();
     assert_eq!(pushed, 1);
 
-    // An answer too long for a retro is named by that retro alone and stays whole in its
-    // conversation, even when an earlier retro names one with the same words.
     let long = format!("Keep{}", "한".repeat(21_844));
     let mut basis = asked["response_basis"].clone();
     for (id, question) in [
