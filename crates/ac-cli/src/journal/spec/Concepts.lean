@@ -185,7 +185,7 @@ def concepts : List Concept := [
       ⟨"task choice", "Eligible stopped work owned by the session takes priority. Ready tasks and released waits follow, in the order the board also uses."⟩,
       ⟨"CLI rotation", "Which installed CLI without a recorded usage limit runs next."⟩]
     actions := [⟨"reconcile", "Check abandoned slots and record why any stay held."⟩,
-      ⟨"select", "Look for eligible work. With none left that a live turn does not cover, and no ready work withheld except an installation incident, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
+      ⟨"select", "Look for eligible work. With none left that a live turn does not cover, and no ready work withheld, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
       ⟨"run", "Run the next CLI non-interactively in one slot."⟩,
       ⟨"release", "Attempt safe slot cleanup and return eligible conversation routes."⟩]
     principle :=

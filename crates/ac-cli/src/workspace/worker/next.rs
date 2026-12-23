@@ -161,7 +161,6 @@ pub fn project<C>(
             return resumer.clone();
         }
         board_generated::turn_who(
-            super::super::perf::automatic(&work.task),
             board_generated::pulse_turn(goal.closed, work.undecided, work.phase),
             &work.judge,
             thread_of(&work.task).map_or(&None, |t| &t.session),
@@ -258,10 +257,7 @@ pub fn project<C>(
                         let actor = actor_of(goal, work);
                         return Ok(Some(route("take", goal, work, actor, ready)));
                     }
-                    let (reserved, codes) = super::selection::withheld(selection, &work.task);
-                    if reserved && who.is_some() {
-                        return Ok(Some(route("take", goal, work, who, ready)));
-                    }
+                    let codes = super::selection::withheld(selection, &work.task);
                     blocked_candidate.get_or_insert(blocked(
                         goal,
                         work,
