@@ -22,7 +22,6 @@ export class Press {
       if (!event.isPrimary) return;
       clearTimeout(this.lifted);
       this.lifted = undefined;
-      if (this.hold) return;
       this.hold = Promise.withResolvers();
       setTimeout(this.hold.resolve, MOST);
     }, options);

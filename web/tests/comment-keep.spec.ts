@@ -118,7 +118,7 @@ test('a refused write is said at the input in words, and the text returns to the
     await write(page).click();
     await expect(message(page)).toHaveValue('');
     await message(page).fill('Next');
-    await write(page).click(); drafts.answer(); // It lets go every write that was asked.
+    await write(page).click(); drafts.answer(); // The write asked first gets it.
     await expect(kept(page).filter({ hasText: 'Next' })).toHaveCount(1);
     expect((await f.state()).drafts!.map(draft => draft.command.body)).toEqual(['Refused text\ntyped since', 'Once', 'Next']);
   } finally { await f.close(); }
