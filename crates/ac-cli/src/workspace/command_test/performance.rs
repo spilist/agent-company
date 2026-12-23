@@ -155,12 +155,12 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
     w.apply("rotate", "worker-b", binding(1, "worker-b"));
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
-    // An early build stored no origin; a committed opening still owns its follow-ups.
     let mut replay = slow.clone();
     for pointer in ["/state/active/origin", "/state/pending/0/baseline/origin"] {
         *replay.pointer_mut(pointer).unwrap() = Value::Null;
     }
-    fs::write(&series, replay.to_string()).unwrap();
+    let stored_without_origin = replay.to_string();
+    fs::write(&series, stored_without_origin).unwrap();
     // The watcher fails its first readiness check, delaying the measured read.
     fs::write(w.directory.path().join("units"), "both").unwrap();
     let followup = |delay, index: usize, recovered| {

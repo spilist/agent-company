@@ -10,7 +10,7 @@ fn median_opening_recovers_only_by_the_median() {
         row("recovered", Some(500.), 520., Some(faster())),
     ];
     for pair in installs.windows(2) {
-        record(&mut state, Some(&pair[0]), &pair[1]);
+        record_then_restart(&mut state, Some(&pair[0]), &pair[1]);
     }
     let events: Vec<_> = state
         .pending
@@ -27,7 +27,7 @@ fn median_opening_recovers_only_by_the_median() {
     );
     assert!(state.active.is_none());
     let single = row("single", None, 5000., Some(slower()));
-    record(&mut state, Some(&installs[3]), &single);
+    record_then_restart(&mut state, Some(&installs[3]), &single);
     assert_eq!(state.pending.len(), 3, "a single read is not a median");
     let opened = &state.pending[0].baseline;
     assert!(!opened.median && opened.opened_by_median);
@@ -43,7 +43,7 @@ fn stored_single_read_incident_still_recovers_by_the_first_read() {
         row("slow-first", Some(900.), 500., Some(same())),
         row("fast-first", Some(500.), 900., Some(faster())),
     ] {
-        record(&mut state, None, &current);
+        record_then_restart(&mut state, None, &current);
     }
     let events: Vec<_> = state
         .pending

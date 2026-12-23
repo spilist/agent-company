@@ -23,12 +23,12 @@ fn reproduced_regression_opens_below_an_inflated_history_and_stays_until_fixed()
     let same = install("same", 3200., 3_200_000);
     let fixed = install("fixed", 1590., 3_200_000);
     let mut state = State::default();
-    record(&mut state, Some(&contended()), &slow);
+    record_then_restart(&mut state, Some(&contended()), &slow);
     assert_eq!(events(&state), [("slow", false)]);
-    record(&mut state, Some(&slow), &same);
+    record_then_restart(&mut state, Some(&slow), &same);
     assert_eq!(events(&state), [("slow", false)]);
     assert!(state.active.is_some());
-    record(&mut state, Some(&same), &fixed);
+    record_then_restart(&mut state, Some(&same), &fixed);
     assert_eq!(events(&state).last(), Some(&("fixed", true)));
     assert!(state.active.is_none());
     let event = state.pending.last().unwrap();
@@ -79,10 +79,10 @@ fn a_fixed_build_closes_even_when_the_pairs_time_more_than_the_snapshot() {
     let unchanged = install("unchanged", 1000., 1_000_000);
     let fixed = install("fixed", 1000., 2_200_000);
     let mut state = State::default();
-    record(&mut state, Some(&healthy), &slow_start);
-    record(&mut state, Some(&slow_start), &unchanged);
+    record_then_restart(&mut state, Some(&healthy), &slow_start);
+    record_then_restart(&mut state, Some(&slow_start), &unchanged);
     assert_eq!(events(&state), [("slow-start", false)]);
-    record(&mut state, Some(&unchanged), &fixed);
+    record_then_restart(&mut state, Some(&unchanged), &fixed);
     assert_eq!(events(&state).last(), Some(&("fixed", true)));
     assert!(state.active.is_none());
 }
@@ -94,10 +94,10 @@ fn a_regression_after_a_delivered_recovery_opens_separate_work() {
     let fixed = install("fixed", 1000., 2_000_000);
     let again = install("again", 2000., 1_000_000);
     let mut state = State::default();
-    record(&mut state, Some(&healthy), &slow);
-    record(&mut state, Some(&slow), &fixed);
+    record_then_restart(&mut state, Some(&healthy), &slow);
+    record_then_restart(&mut state, Some(&slow), &fixed);
     state.pending.clear();
-    record(&mut state, Some(&fixed), &again);
+    record_then_restart(&mut state, Some(&fixed), &again);
     assert_eq!(events(&state), [("again", false)]);
     assert_eq!(state.pending[0].baseline.id, "again");
 }
@@ -111,21 +111,21 @@ fn a_quieter_sample_of_the_same_slow_release_neither_closes_nor_becomes_the_base
     let healthy = install("healthy", 1584., 1_584_000);
     let slow = install("slow", 2534., 1_584_000);
     let mut state = State::default();
-    record(&mut state, Some(&healthy), &slow);
+    record_then_restart(&mut state, Some(&healthy), &slow);
     let mut last = slow;
     for quiet in [
         install("same", 2300., 2_300_000),
         unread("unread", 1500.),
         install("quiet", 2300., 2_300_000),
     ] {
-        record(&mut state, Some(&last), &quiet);
+        record_then_restart(&mut state, Some(&last), &quiet);
         last = quiet;
     }
     assert_eq!(events(&state), [("slow", false), ("same", false)]);
     assert!(state.pending[1].standing().contains("stays open"));
     assert_eq!(state.active.as_ref().unwrap().rev, "healthy");
     let again = install("again", 2534., 2_534_000);
-    record(&mut state, Some(&last), &again);
+    record_then_restart(&mut state, Some(&last), &again);
     let persists = state.pending.last().unwrap();
     assert_eq!(persists.standing(), "Regression persists.");
     assert_eq!(
@@ -133,7 +133,7 @@ fn a_quieter_sample_of_the_same_slow_release_neither_closes_nor_becomes_the_base
         ("again", 1584.)
     );
     let fixed = install("fixed", 1590., 2_534_000);
-    record(&mut state, Some(&again), &fixed);
+    record_then_restart(&mut state, Some(&again), &fixed);
     assert_eq!(events(&state).last(), Some(&("fixed", true)));
     assert!(state.active.is_none());
 }
@@ -145,8 +145,8 @@ fn an_unread_comparison_does_not_withdraw_a_proven_recovery() {
     let slow = install("slow", 2000., 1_000_000);
     let fixed = install("fixed", 1000., 2_000_000);
     let mut state = State::default();
-    record(&mut state, Some(&healthy), &slow);
-    record(&mut state, Some(&slow), &fixed);
+    record_then_restart(&mut state, Some(&healthy), &slow);
+    record_then_restart(&mut state, Some(&slow), &fixed);
     state
         .supersede_recovery(dir.path(), &unread("later", 1000.), None)
         .unwrap();
@@ -177,15 +177,15 @@ fn a_slow_install_the_pairs_did_not_confirm_is_compared_once_more_with_the_healt
     let next = install("next", 2000., 1_000_000);
     for missed in [unread("slow", 2000.), unlucky] {
         let mut state = State::default();
-        record(&mut state, Some(&healthy), &missed);
+        record_then_restart(&mut state, Some(&healthy), &missed);
         assert!(state.pending.is_empty());
         assert_eq!(compared(&state, "next"), release("healthy"));
         let mut confirmed = state.clone();
-        record(&mut confirmed, Some(&missed), &next);
+        record_then_restart(&mut confirmed, Some(&missed), &next);
         assert_eq!(events(&confirmed), [("next", false)]);
         assert_eq!(confirmed.pending[0].baseline.rev, "healthy");
         let still = install("next", 2000., 1_900_000);
-        record(&mut state, Some(&missed), &still);
+        record_then_restart(&mut state, Some(&missed), &still);
         assert!(state.pending.is_empty());
         assert_eq!(compared(&state, "later"), slow_release);
     }
