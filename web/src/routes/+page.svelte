@@ -158,9 +158,9 @@
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false;
     try {
       const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); let active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
-      if (!firstOnly && !scoping && (!data || scope) && !early && (queued ? queued.run === showRecent : view === 'recent')) {
+      if (!firstOnly && !scoping && (!data || scope) && !early && (data ?? first)?.actor === 'commander' && (queued ? queued.run === showRecent : view === 'recent')) {
         const cut = await recentFirst(endpoint, sent, silence, controller.signal); if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
-        if (cut && cut.answer.actor === (data ?? first)?.actor) { base = cut; early = cut.answer; if (queued && queued.run === showRecent) { const { run } = queued; queued = undefined; run(); await tick(); if (epoch !== refreshEpoch) return; } } } if (early && !scoping) active = filling = '';
+        if (cut?.answer.actor === 'commander') { base = cut; early = cut.answer; if (queued && queued.run === showRecent) { const { run } = queued; queued = undefined; run(); await tick(); if (epoch !== refreshEpoch) return; } } } if (early && !scoping) active = filling = '';
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : { 'AC-Base': base.tag, ...screenHeaders(scope === scoping ? data : null, active) }), ...(scoping ? { 'AC-Scope': scoping } : {}) };
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, silence.signal]) });
       // An answer to a key no longer in use belongs to nobody on this page.

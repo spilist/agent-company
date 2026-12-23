@@ -127,6 +127,20 @@ test('the full board a phone asks for is no older than the first view it shows',
   } finally { await phone.close(); await f.close(); }
 });
 
+test('Recent of another reader goes straight to the full board', async ({ browser }) => {
+  const { f, discuss } = await kept(), phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    const thread = await discuss('Asked of the session.');
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Answered by the session.' });
+    const page = await phone.newPage(), scopes: string[] = [];
+    page.on('request', request => { if (request.headers()['ac-view'] === 'board') scopes.push(request.headers()['ac-scope'] ?? ''); });
+    await f.openAuthenticated(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).tap();
+    await expect(page.locator('[data-recent]')).toContainText('Answered by the session.');
+    expect(scopes).not.toContain('recent');
+  } finally { await phone.close(); await f.close(); }
+});
+
 test('a reload may show the kept board and then takes the newer one by itself', async ({ page }) => {
   const { f, discuss } = await kept();
   try {
