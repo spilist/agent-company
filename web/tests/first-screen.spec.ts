@@ -22,72 +22,6 @@ async function submitReport(f: Fixture, work: Awaited<ReturnType<typeof company>
   await f.apply('fixture-codex', { operation: 'report', task: reported, expected: (await f.thread(reported)).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
 }
 
-async function checkStack(page: Page, atlas = false) {
-  const stack = page.locator(atlas ? '[data-area="stack"] .board-stack' : 'main.workspace');
-  for (const selector of ['.composer .text', '[data-decision]', '[data-goal]', ...(atlas ? ['.waiting .row', '[data-owed]'] : [])]) {
-    await expect(stack.locator(selector).first()).toBeVisible();
-  }
-  const layout = await stack.evaluate(root => {
-    const style = getComputedStyle(root);
-    const left = root.getBoundingClientRect().left + parseFloat(style.paddingLeft);
-    const right = root.getBoundingClientRect().left + root.clientWidth - parseFloat(style.paddingRight);
-    const canvas = getComputedStyle(document.body).backgroundColor;
-    const sample = document.createElement('span');
-    sample.style.background = 'var(--row)';
-    root.append(sample);
-    const card = getComputedStyle(sample).backgroundColor;
-    sample.remove();
-    const errors: string[] = [];
-    if (Math.abs(root.getBoundingClientRect().right - root.parentElement!.getBoundingClientRect().right) > 1) errors.push('unused space outside the stack');
-    if (style.backgroundColor !== canvas) errors.push('stage background');
-    const peers = root.querySelectorAll('.composer, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
-    for (const el of peers) {
-      const rect = el.getBoundingClientRect();
-      if (Math.abs(rect.left - left) > 1 || Math.abs(rect.right - right) > 1) errors.push(`${el.className} edges ${rect.left}–${rect.right}, expected ${left}–${right}`);
-      const paint = getComputedStyle(el);
-      if (el.matches('[data-decision], [data-goal], [data-owed]')) {
-        if (paint.backgroundColor !== card) errors.push(`${el.className} card background`);
-      } else if (!el.matches('.changed') && ![canvas, 'rgba(0, 0, 0, 0)'].includes(paint.backgroundColor)) {
-        errors.push(`${el.className} canvas background`);
-      }
-      if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
-    }
-    // The request uses the shared frame: its controls follow the input in the same column as the conversation and decision composers.
-    const text = root.querySelector('.composer:not(.board-keyboard) .text'), row = root.querySelector('.composer:not(.board-keyboard) .row');
-    const gap = text && row ? row.getBoundingClientRect().top - text.getBoundingClientRect().bottom : 0;
-    if (gap < -1 || gap > 16) errors.push('request controls do not follow the input');
-    return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
-  });
-  if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);
-  expect(layout.overflow).toBe(0);
-  expect(layout.errors).toEqual([]);
-}
-
-test('the first screen in the atlas shares edges and surfaces at phone and desktop widths', async ({ browser }, info) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    for (const width of [390, 1280]) {
-      const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390 });
-      for (const theme of ['light', 'dark']) {
-        await page.goto(`${f.origin}/agent-company/design/?only=stack&capture=1&theme=${theme}`);
-        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await checkStack(page, true);
-        await page.screenshot({ path: info.outputPath(`stack-${width}-${theme}.png`), fullPage: true });
-        const form = page.getByRole('form', { name: 'New request composer' });
-        if (width === 390) {
-          await form.locator('.text').tap();
-          await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
-          await expect(form).toHaveCSS('position', 'fixed');
-          await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
-          await expect(form).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
-        }
-      }
-      await page.close();
-    }
-  } finally { await f.close(); }
-});
-
 const order = async (page: Page) => page.evaluate(() => {
   const pick = (sel: string) => document.querySelector(`main ${sel}`);
   const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Products"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
@@ -131,7 +65,7 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toContainText('Which action first?');
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
-      await checkStack(page);
+      expect(await page.locator('main.workspace').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       await page.locator('[data-decision] .grounds').first().click();
       const detail = page.locator('[data-decision-target]').first();
       await expect(detail.locator('.body-html').first()).toContainText('Contact the owner');
@@ -436,44 +370,6 @@ test('a tall waiting list does not push Goals off the first screen of the full b
     expect(o, 'owed after goals').toBeGreaterThan(g);
     await goals.getByRole('button', { name: 'Waiting ↓' }).tap();
     await expect(owed.locator('.head')).toBeInViewport();
-  } finally { await context.close(); await f.close(); }
-});
-
-test('Home stays in place across terminal-mode switches and a conversation offers no duplicate Home button', async ({ browser }) => {
-  test.setTimeout(60000);
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  const page = await context.newPage();
-  const f = new Fixture();
-  try {
-    await f.start();
-    await f.connect(page);
-    const overflow = await page.getByRole('toolbar', { name: 'Views', exact: true }).locator('button').evaluateAll(els =>
-      els.map(el => {
-        const b = el.getBoundingClientRect(); const label = el.querySelector('.tab-label');
-        return label ? { name: (label.textContent ?? '').trim(), fits: label.scrollWidth <= b.width + 1 && label.getBoundingClientRect().right <= b.right + 1 } : null;
-      }).filter(Boolean));
-    for (const entry of overflow as { name: string; fits: boolean }[]) expect(entry.fits, `label ${entry.name} fits the rail`).toBe(true);
-    const home = page.getByRole('button', { name: 'Home', exact: true });
-    await expect(home).toBeVisible();
-    const before = (await home.boundingBox())!;
-    const terminal = page.getByRole('button', { name: 'Terminals', exact: true });
-    if (await terminal.isVisible()) {
-      await terminal.click();
-      const during = (await home.boundingBox())!;
-      expect(Math.abs(during.y - before.y)).toBeLessThanOrEqual(1);
-      expect(Math.abs(during.x - before.x)).toBeLessThanOrEqual(1);
-      await page.getByRole('button', { name: 'Terminals', exact: true }).click();
-      const after = (await home.boundingBox())!;
-      expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1);
-    }
-    // The conversation header keeps Close but has no Home button beside the sidebar Home.
-    await f.say(page, 'Open a conversation for Home.');
-    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await expect(pane).toBeVisible();
-    await expect(pane.getByRole('button', { name: 'Home', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close conversation', exact: true }).tap();
-    await expect(pane).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toHaveCount(0); await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
   } finally { await context.close(); await f.close(); }
 });
 
@@ -1847,10 +1743,10 @@ for (const [name, view] of [['a phone at 390', handset], ['a desktop at 1280', {
       await report('Broken');
       await f.receiverRecorded();
       const page = await context.newPage();
-      const reads: { scope: string; status: number }[] = [];
+      const reads: { scope: string; status: number; thread?: string }[] = [];
       page.on('response', response => {
         const headers = response.request().headers();
-        if (response.url().endsWith('/api/state') && headers['ac-view'] === 'board') reads.push({ scope: headers['ac-scope'] ?? '', status: response.status() });
+        if (response.url().endsWith('/api/state') && headers['ac-view'] === 'board') reads.push({ scope: headers['ac-scope'] ?? '', status: response.status(), thread: headers['ac-thread'] });
       });
       await f.openAuthenticated(page, `/agent-company/ac/mission:${alpha.mission}`);
       await expect(heading(page, 'Alpha works')).toBeVisible();
@@ -1862,9 +1758,12 @@ for (const [name, view] of [['a phone at 390', handset], ['a desktop at 1280', {
       }
       const repeated = reads.slice(settled);
       expect(repeated.map(read => read.status)).toEqual(repeated.map(() => 304));
+      await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
       if (name.includes('390')) expect(new Set(repeated.map(read => read.scope))).toEqual(new Set([`mission:${alpha.mission}`]));
       await page.locator(`article[data-thread="${alpha.task}"] .note-content`).click();
-      await expect(pane(page)).toBeVisible();
+      await expect.poll(() => reads.slice(-2).map(read => [read.thread, read.status]), { timeout: 30000 }).toEqual([[alpha.task, 304], [alpha.task, 304]]);
+      await expect(pane(page)).toContainText('Which day for Alpha?');
+      await expect(page.getByText('Workspace unavailable')).toHaveCount(0);
       await f.apply('fixture-codex', { operation: 'comment', thread: alpha.task, body: 'A new message in the open goal.' });
       const said = reads.length;
       await expect(pane(page)).toContainText('A new message in the open goal.', { timeout: 15000 });

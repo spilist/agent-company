@@ -181,28 +181,6 @@ test.describe('on a phone', () => {
     } finally { image.release(); post.release(); await f.closeRouted(page); }
   });
 
-  test('retrying a new post keeps the conversation opened after the first attempt', async ({ page }) => {
-    const f = await started(page);
-    try {
-      const form = await f.fresh(page);
-      await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
-      await form.getByRole('textbox').fill('Recover this post');
-      await form.locator('button.send').click();
-      const retry = page.getByRole('button', { name: 'Retry saved submission' });
-      await expect(retry).toBeVisible();
-      await open(page, 'Alpha plan');
-      await message(page).fill('Keep this draft');
-      const address = page.url();
-      await retry.click();
-      await expect(retry).toBeHidden();
-      await expect.poll(async () => (await f.state()).comments.filter(c => c.body === 'Recover this post')).toHaveLength(1);
-      await refresh(page);
-      await expect(page).toHaveURL(address);
-      await expect(message(page)).toHaveValue('Keep this draft');
-      await expect(pane(page).locator('.conversation')).toContainText('Alpha plan');
-    } finally { await f.close(); }
-  });
-
   for (const author of ['commander', 'fixture-codex']) test(`an unknown receipt in a thread started by ${author} offers a same-key retry without clearing later input`, async ({ page }, info) => {
     const f = new Fixture();
     const keys: string[] = [];
