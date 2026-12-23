@@ -45,6 +45,8 @@ const screens: [string, string, (page: Page) => Promise<unknown>, (page: Page) =
   ['home', '', async () => {}, page => button(page, /^(Read grounds|Open decision)/)],
   ['recent', '', page => button(page, 'Recent').click(), page => page.locator('.recent-view').getByRole('link').or(page.locator('.recent-view').getByRole('button')).first()],
   ['a conversation', 'other/THREAD', write, page => button(page, 'Close conversation')],
+  ['the row of unsent words', 'other/THREAD', async () => {}, page => button(page, /^2 unsent drafts/)],
+  ['its list', 'other/THREAD', page => button(page, /^2 unsent drafts/).click(), page => pane(page).getByRole('list', { name: 'Unsent words' }).getByRole('button').first()],
   ['a choice', 'other/THREAD', async () => {}, page => pane(page).locator('.options button').last()],
   ['Write as a picture arrives', 'other/THREAD', async page => { await write(page); await pane(page).locator('input[type=file]').first().setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: await page.screenshot() }); }, page => pane(page).getByRole('button', { name: 'Write', exact: true }), 'images'],
   ['settings', 'other', page => button(page, 'Settings').click(), page => button(page, /^Colour mode/), 'push'],
@@ -59,12 +61,19 @@ for (const width of [390, 1280]) test(`${width} px: what the server answers wait
     const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Plan today', session: 'fixture-codex' })).result.thread as string;
     await f.enroll();
     const news = async () => f.apply('fixture-codex', { operation: 'comment', thread, body: 'News. '.repeat(90) }).then(async () => f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'What happened and what remains. '.repeat(40), options: ['Keep it', 'Drop it'], respondent: 'commander', affects: [], supersedes: null }));
+    const unsent: Record<string, string> = {};
+    for (let i = 0; i < 2; i++) {
+      const { key } = await news();
+      await f.apply('commander', { operation: 'answer', thread, question: key, basis: (await f.state()).questions.find(q => q.id === key)!.response_basis, body: 'Drop it' });
+      unsent[`ac.answer.${key}`] = 'Never sent';
+    }
     await news();
     for (const [name, path, prepare, target, how] of screens) await test.step(name, async () => {
       const page = await context.newPage(), finger = await touching(page), gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
       const hold = () => page.route(how === 'images' || how === 'push' ? `**/api/${how}/**` : '**/api/state*', async route => { asked.resolve(); await gate.promise; await (how === 'fails' ? route.fulfill({ status: 500, body: '{}' }) : route.continue()); });
       const look = () => page.evaluate(() => JSON.stringify([document.body.innerText, ...[...document.querySelectorAll('button, a[href], input, textarea, summary, img')].map(e => [(e as HTMLButtonElement).disabled, e.getBoundingClientRect()])]).replace(/\\d+[smh] ago/g, ''));
-      await f.openAuthenticated(page, `/agent-company/${path.replace('THREAD', thread)}`);
+      await f.openAuthenticated(page, `/agent-company/${path.replace('THREAD', thread)}`, unsent);
+      page.setDefaultTimeout(8000);
       if (how === 'images' || how === 'push') await hold();
       await prepare(page);
       await target(page).evaluate(e => e.scrollIntoView({ block: 'center' }));
