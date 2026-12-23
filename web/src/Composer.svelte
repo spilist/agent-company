@@ -20,6 +20,19 @@
   }
   const dock = keyboardDock();
   const keyboardOpen = $derived(dock.current?.flush === finishInput);
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
+  function press(e: PointerEvent) {
+    release();
+    held = false;
+    if (e.pointerType === 'touch') holdTimer = setTimeout(() => held = true, 500);
+  }
+  function release() { clearTimeout(holdTimer); }
+  function activate(e: MouseEvent, action?: () => void) {
+    if (held) e.preventDefault();
+    else action?.();
+    held = false;
+  }
   let composing = $state('');
   let control = $state(false);
   let keyboard: VirtualKeyboard | undefined = $state();
@@ -156,7 +169,7 @@
     void navigator.clipboard.readText().then(text => { if (!loaded || visit !== from) return; if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError);
   }
 
-  onDestroy(() => { loaded = false; dock.release(finishInput); flushDraft(); detach(); });
+  onDestroy(() => { loaded = false; dock.release(finishInput); release(); flushDraft(); detach(); });
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let draftProblem = $state('');
@@ -447,10 +460,11 @@
     <button type="submit" class="send labeled" aria-label="Send answer ↗" aria-describedby={hint + '-target'} disabled={!sendable}>Answer ↗</button>
     {:else}
     <button class="write action" type="button" aria-label="Write" aria-describedby={hint + "-write"} disabled={!ready}
-      onclick={() => { take(); void write(); }}>
+      onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => { take(); void write(); })}>
       <span aria-hidden="true">{#if !grouped}✎{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z"/></svg>{/if}</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
     </button>
-    <button class="send action" type="submit" aria-label={replying ? 'Send reply' : 'Send'} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}>
+    <button class="send action" type="submit" aria-label={replying ? 'Send reply' : 'Send'} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || settling || untouched || uploading || !loaded || !total}
+      onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e)}>
       <span aria-hidden="true">{#if !grouped}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
     {/if}

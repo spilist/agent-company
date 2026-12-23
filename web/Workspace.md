@@ -312,7 +312,7 @@ When the browser resizes the whole page the frame already fits the shorter page.
 At normal scale the fit also corrects browser focus panning in standalone mode or while editing a system field.
 
 Mouse hover styles and shortcut hints require a fine hover pointer and no coarse pointer.
-A touch that stays on Write or Send for long acts when it lifts and shows no hint; sliding off the button before lifting cancels it.
+Touch releases after a hold cancel the action without showing a hint.
 Write and Send expose their shortcuts through accessible descriptions.
 The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records the observations and emulation limits.
 

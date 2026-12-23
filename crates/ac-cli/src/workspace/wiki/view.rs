@@ -268,6 +268,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 observation: observation.into(),
                 html,
                 decisions,
+                raised: [],
                 publication,
             });
         }

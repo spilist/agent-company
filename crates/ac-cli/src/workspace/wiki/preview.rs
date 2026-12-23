@@ -164,6 +164,7 @@ pub(in crate::workspace) fn preview(
             observation: observation.into(),
             html,
             decisions,
+            raised: [],
             publication,
         });
     }

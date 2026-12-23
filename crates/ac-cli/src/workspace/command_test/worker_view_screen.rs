@@ -283,6 +283,9 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     ] {
         assert_eq!(selected.pointer(path), full.pointer(path), "{path}");
     }
+    for view in [&full, &selected] {
+        assert_eq!(view["wiki"]["publications"][0]["raised"], json!([]));
+    }
     assert!(screen["journal"].get("entries").is_none());
     assert!(
         screen["journal"]["missions"][0]["revisions"][0]
