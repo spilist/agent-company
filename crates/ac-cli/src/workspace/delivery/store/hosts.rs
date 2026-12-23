@@ -55,7 +55,7 @@ pub(super) fn read_host(base: String, name: String) -> HostRead {
             name,
             base,
             panes: None,
-            problem: error.to_string(),
+            problem: overlord::problem(error.as_ref()),
         },
     }
 }

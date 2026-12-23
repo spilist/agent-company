@@ -114,22 +114,6 @@ fn empty_discovery_excludes_closed_work() {
 }
 
 #[test]
-fn a_retry_deadline_is_visible_on_either_side_of_a_manual_task() {
-    let w = controller(&["fixture"], &["second"]);
-    switch(&w, "on", true, &[], 0);
-    let list = || answer(&w,"fixture",discover("fixture"));
-    assert_eq!(list()["offers"].as_array().unwrap().len(),2);
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    for (manual, retry) in [(TASK, SECOND), (SECOND, TASK)] {
-        let policy = json!({"sessions":{},"tasks":{(manual):{"expected":w.basis_for(manual),"capabilities":[]}}});
-        fs::write(w.store.join("worker-pull.json"),policy.to_string()).unwrap();
-        db.execute("DELETE FROM retry_after",[]).unwrap();
-        db.execute("INSERT INTO retry_after(task,report,trigger,deadline,failures) VALUES(?1,'','peer',unixepoch('now')+120,1)",[retry]).unwrap();
-        assert_eq!(list()["reason"],"backoff");
-    }
-}
-
-#[test]
 fn local_holds_survive_unmapped_offers_in_either_order_and_keep_shared_evidence() {
     for key in ["before","third"] {
         let w = controller(&["fixture","other"], &["second"]);
@@ -141,6 +125,9 @@ fn local_holds_survive_unmapped_offers_in_either_order_and_keep_shared_evidence(
         assert_eq!(reserved["task"],SECOND);
         w.apply("repo","commander",json!({"operation":"repository","slug":"other-repo","reason":"No checkout here"}));
         w.apply(key,"commander",json!({"operation":"open","title":"Missing checkout","body":"Other work","requirements":"Done","consumer":"commander","repository":"other-repo"}));
+        if key=="before" {
+            w.apply("asked","commander",json!({"operation":"comment","thread":"ws-before-task","body":"Do this one first."}));
+        }
         let list = answer(&w,"fixture",discover("fixture"));
         let index = usize::from(key=="third");
         assert_eq!(list["offers"][index]["repository"],"other-repo");
@@ -235,26 +222,4 @@ fn fresh_overload_defers_a_peer_and_stale_or_low_load_stays_available() {
     cool["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","load_per_mille":555,"cpus":36});
     assert_eq!(answer(&w, "fixture", cool)["act"], "offers");
     assert!(ledger(&w).is_empty());
-}
-
-#[test]
-fn a_linux_gate_task_is_not_offered_to_a_macos_host_but_other_work_is() {
-    let w = controller(&["fixture"], &["second"]);
-    switch(&w, "on", true, &[], 0);
-    w.apply(
-        "linux-task",
-        "commander",
-        json!({"operation":"open","title":"Linux gate","body":"Check Linux","requirements":"Run the Linux gate and Rust process tests","consumer":"commander","session":null}),
-    );
-    let with_os = |os: &str| {
-        let mut query = discover("fixture");
-        let at = query["survey"]["checked_at"].as_u64().unwrap();
-        query["survey"]["machine"] = json!({"observed_at":at,"mobility":"fixed","intent":"absent","os":os});
-        query
-    };
-    let mac = answer(&w, "fixture", with_os("macos"));
-    let offers = mac["offers"].as_array().unwrap();
-    assert!(!offers.iter().any(|row| row["task"] == "ws-linux-task-task"), "{mac}");
-    let linux = answer(&w, "fixture", with_os("linux"));
-    assert!(linux["offers"].as_array().unwrap().iter().any(|row| row["task"] == "ws-linux-task-task"), "{linux}");
 }

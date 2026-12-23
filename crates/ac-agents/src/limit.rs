@@ -1,21 +1,16 @@
 use serde_json::Value;
 
-const UNDATED: u64 = 3600;
-
-pub fn refused_until(line: &str, now: u64) -> Option<u64> {
-    let event: Value = serde_json::from_str(line).ok()?;
-    let message = match event["type"].as_str()? {
-        "rate_limit_event" => {
-            let info = &event["rate_limit_info"];
-            return info["resetsAt"]
-                .as_u64()
-                .filter(|_| info["status"] == "rejected");
-        }
-        "turn.failed" => event["error"]["message"].as_str()?,
-        "error" => event["message"].as_str()?,
-        _ => return None,
-    }
-    .to_ascii_lowercase();
+pub fn refused(line: &str) -> bool {
+    let Ok(event) = serde_json::from_str::<Value>(line) else {
+        return false;
+    };
+    let message = match event["type"].as_str() {
+        Some("rate_limit_event") => return event["rate_limit_info"]["status"] == "rejected",
+        Some("turn.failed") => &event["error"]["message"],
+        Some("error") => &event["message"],
+        _ => return false,
+    };
+    let message = message.as_str().unwrap_or_default().to_ascii_lowercase();
     [
         "usage limit reached",
         "usage limit exceeded",
@@ -24,7 +19,6 @@ pub fn refused_until(line: &str, now: u64) -> Option<u64> {
     ]
     .iter()
     .any(|sign| message.contains(sign))
-    .then_some(now + UNDATED)
 }
 
 #[cfg(test)]
@@ -33,25 +27,24 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_a_turns_own_refusal_names_a_reset() {
+    fn only_a_turns_own_event_is_a_refusal() {
         let rejected = |status: &str| {
             json!({"type":"rate_limit_event","rate_limit_info":{"status":status,"resetsAt":99}})
                 .to_string()
         };
-        assert_eq!(refused_until(&rejected("rejected"), 7), Some(99));
-        assert_eq!(refused_until(&rejected("allowed_warning"), 7), None);
+        assert!(refused(&rejected("rejected")));
+        assert!(!refused(&rejected("allowed_warning")));
         for line in [
             json!({"type":"turn.failed","error":{"message":"You've hit your usage limit."}}),
             json!({"type":"error","message":"429 usage_limit_reached"}),
         ] {
-            let until = refused_until(&line.to_string(), 7);
-            assert_eq!(until, Some(7 + UNDATED), "{line}");
+            assert!(refused(&line.to_string()), "{line}");
         }
         for line in [
             json!({"type":"user","message":"You've hit your usage limit."}),
             json!({"type":"error","message":"Selected model is at capacity."}),
         ] {
-            assert_eq!(refused_until(&line.to_string(), 7), None, "{line}");
+            assert!(!refused(&line.to_string()), "{line}");
         }
     }
 }

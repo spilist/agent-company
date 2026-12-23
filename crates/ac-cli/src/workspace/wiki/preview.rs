@@ -174,9 +174,8 @@ pub(in crate::workspace) fn preview(
         let completed = task.is_some_and(|t| t.state.phase == Phase::Accepted)
             || super::resolved(db, &thread.id)?;
         let published = thread.context.basis.previous.is_some();
-        let dismiss = super::dismissed(db, &thread.id)?;
         let outstanding =
-            crate::workspace::board::generated::wiki_outstanding(completed, published, dismiss);
+            crate::workspace::board::generated::wiki_outstanding(completed, published);
         if outstanding {
             let proposed = proposals
                 .iter()

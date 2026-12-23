@@ -1,5 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { workspaceAccessKey } from '../src/workspace.ts';
 import { Fixture } from './workspace-fixture.ts';
 import { kept, longBoard, message, onScreen, open, pane, send, shot, sizes, started, toAnswer, toMessage, turned, stood } from './comment-fixture.ts';
 
@@ -1047,8 +1049,6 @@ test.describe('at a desk', () => {
       await open(page, 'Alpha plan');
       await toAnswer(page);
       await answerInput(page).fill('Because of cost');
-      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
-      await expect(pane(page).locator('.thread-composer .thumb img')).toHaveCount(1);
       // A second tab that was open all along, with the same words in its input.
       const other = await context.newPage();
       await f.openAuthenticated(other, '/agent-company/other');
@@ -1060,19 +1060,16 @@ test.describe('at a desk', () => {
       await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
       const retry = pane(page).getByRole('button', { name: 'Retry saved submission', exact: true });
       await expect(answerInput(page)).toHaveValue('Because of cost');
-      // The words and the image may already be recorded: Write takes neither, also after a reload.
+      // The words may already be recorded: nothing takes them out of this input again, in any tab or after a reload.
       const unwritten = async () => {
         await answerInput(page).press('Control+Enter');
-        await answerInput(page).fill('Other words with the same image');
-        await answerInput(page).press('Control+Enter');
-        await answerInput(page).fill('Because of cost');
         await page.waitForTimeout(500);
         expect((await f.state()).drafts).toEqual([]);
         await expect(answerInput(page)).toHaveValue('Because of cost');
       };
       await unwritten();
       await answerInput(other).press('Control+Enter');
-      await other.waitForTimeout(500);
+      await expect(pane(other).getByRole('button', { name: 'Retry saved submission', exact: true })).toBeVisible();
       expect((await f.state()).drafts).toEqual([]);
       await other.close();
       await page.route('**/api/commands', route => route.abort('connectionreset'));
@@ -1080,12 +1077,50 @@ test.describe('at a desk', () => {
       await expect(retry).toBeVisible();
       await expect(answerInput(page)).toHaveValue('Because of cost');
       await unwritten();
+      await ask('Ship it next week?', ['Yes'], (await f.state()).questions[0]!.id);
+      const move = pane(page).getByRole('button', { name: 'Answer the new question', exact: true });
+      await turned(page);
+      await move.click();
+      await expect(pane(page).getByText('Retry the saved submission first.')).toBeVisible();
+      // Another identity in this tab neither sees those words nor can send them.
+      const sign = (key: string) => page.evaluate(([name, value]) => sessionStorage.setItem(name!, value!), [workspaceAccessKey, key]);
+      await sign(readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim());
+      await page.reload();
+      await expect(message(page)).toHaveValue('');
+      await expect(pane(page).getByRole('button', { name: /Words for a closed decision/ })).toHaveCount(0);
+      await sign(f.token);
+      await page.reload();
+      await expect(retry).toBeVisible();
       await page.unroute('**/api/commands');
       await retry.click();
       await expect(retry).toHaveCount(0);
+      await toAnswer(page);
+      await expect(answerInput(page)).toHaveValue('');
+      // While earlier words are still being written, later ones leave by no other way; when that write fails, both are written once.
+      let fail!: () => void;
+      const failing = new Promise<void>(done => { fail = done; });
+      await page.route('**/api/drafts/*', async route => { await failing; await route.abort('connectionreset'); }, { times: 1 });
+      for (const words of ['First words', 'Second words']) { await answerInput(page).fill(words); await answerInput(page).press('Control+Enter'); }
+      await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(pane(page).getByText('What you wrote here is still being saved.')).toBeVisible();
+      fail();
+      await expect.poll(async () => (await f.state()).drafts?.map(draft => draft.command.body)).toEqual(['First words\nSecond words']);
       await expect(answerInput(page)).toHaveValue('');
       expect(await said()).toEqual(['Alpha plan', 'Because of cost']);
       expect(await decision()).toBe('yours');
+      // The reason a tab gave for holding its words goes once it has settled that submission.
+      await answerInput(page).fill('Once more');
+      const late = await context.newPage();
+      await f.openAuthenticated(late, '/agent-company/other');
+      await open(late, 'Alpha plan');
+      await toAnswer(late);
+      await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('connectionreset'); }, { times: 1 });
+      await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(retry).toBeVisible();
+      await pane(late).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(pane(late).getByText('Retry the saved submission first.')).toBeVisible();
+      await pane(late).getByRole('button', { name: 'Retry saved submission', exact: true }).click();
+      await expect(pane(late).getByText('Retry the saved submission first.')).toHaveCount(0);
     } finally { await f.closeRouted(page); }
   });
 

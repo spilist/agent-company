@@ -279,42 +279,6 @@ fn the_screen_refresh_keeps_frame_currency_after_a_linked_cancellation() {
 }
 
 #[test]
-fn the_screen_refresh_invalidates_a_partition_when_its_source_is_amended() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let view = w.show();
-    let message = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["id"] == "intent")
-        .unwrap();
-    let length = message["body"].as_str().unwrap().len();
-    w.apply(
-        "claim",
-        "worker-a",
-        json!({"operation":"partition","thread":main,"source":"intent","digest":message["source"]["snapshot"],"previous":null,"spans":[{"start":0,"end":length,"kind":"unknown","reference":null,"reason":null}]}),
-    );
-    let read = || {
-        let (status, wire) = read_headers(
-            &w,
-            "commander",
-            "state",
-            &[("ac-view", "board"), ("ac-refresh", "1")],
-        );
-        assert_eq!(status, 200);
-        serde_json::from_slice::<Value>(&wire).unwrap()
-    };
-    assert_eq!(read()["message_partitions"][0]["current"], true);
-    w.apply(
-        "amend-intent",
-        "commander",
-        json!({"operation":"amend","thread":main,"comment":"intent","body":"A corrected input"}),
-    );
-    assert_eq!(read()["message_partitions"][0]["current"], false);
-}
-
-#[test]
 fn many_corrections_stay_bounded_and_advance_only_contiguously() {
     let w = Workspace::new();
     let thread = start(&w);

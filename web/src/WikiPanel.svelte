@@ -6,10 +6,9 @@
   import { covers } from './boardScope.ts';
   import ProposalRow from './ProposalRow.svelte';
   import { wikiAddress } from './wikiLinks.ts';
-  import type { Submit, Thread, Workspace } from './workspace.ts';
-  let { root, token, data, thread, download, disabled, send }: { root: string; token: string; data: Workspace; thread: Thread; download: (id: string, title: string) => Promise<void>; disabled: boolean; send: Submit } = $props();
+  import type { Thread, Workspace } from './workspace.ts';
+  let { root, token, data, thread, download, disabled }: { root: string; token: string; data: Workspace; thread: Thread; download: (id: string, title: string) => Promise<void>; disabled: boolean } = $props();
   let oldDraft = $state('');
-  let reason = $state('');
   const proposals = $derived(data.wiki.proposals.filter(p => p.thread === thread.id));
   const publications = $derived(data.wiki.publications.filter(p => p.thread === thread.id));
   const head = $derived(publications.find(p => p.head));
@@ -21,7 +20,6 @@
     <article class="owed" aria-label="Wiki owed">
       <p class="status">{owed.label}</p>
       {#if owed.needs_new_proposal}<p>Propose the conclusion, then publish it. Publishing clears this.</p>{:else}<p>A current proposal waits for review and publication.</p>{/if}
-      {#if !disabled}<form onsubmit={e => { e.preventDefault(); if (reason.trim()) void send({ operation: 'dismiss', thread: thread.id, reason: reason.trim() }); }}><label>No wiki needed<input type="text" bind:value={reason} placeholder="Reason" required maxlength="200" /></label><button type="submit">Dismiss</button></form>{/if}
     </article>
   {/if}
   {#if head}
@@ -36,6 +34,6 @@
   {#if oldDraft}<details><summary>Unsent draft from the earlier workspace</summary><p class="muted">Your text is retained. Continue the conversation to revise or adopt it.</p><pre>{oldDraft}</pre></details>{/if}
 </section>
 <style>
-  h3 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g4) 0 var(--g8); color: var(--fg); }.status { color: var(--fg-muted); font-size: var(--fs-meta); } :global(.wiki-panel-warning) { color: var(--need); font-size: var(--fs-ui); line-height: 1.6; }details { margin: var(--g9) 0; font-size: var(--fs-meta); }summary { cursor: pointer; line-height: 1.6; }code { display: block; font-size: var(--fs-tag); overflow-wrap: anywhere; margin: var(--g4) 0; }pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }.empty p { font-size: var(--fs-body); line-height: 1.8; color: var(--dim); }button { margin-top: var(--g8); font-size: var(--fs-meta); }
-  .owed { border: 1px solid var(--line-strong); padding: var(--g3) var(--g5); margin: var(--g5) 0; }form { display: flex; gap: var(--g3); flex-wrap: wrap; align-items: end; }label { display: grid; gap: var(--g1); flex: 1; min-width: var(--width-wiki); font-size: var(--fs-ui); }input { min-height: var(--tap); }
+  h3 { font-size: var(--fs-read); font-weight: 700; line-height: 1.4; margin: var(--g4) 0 var(--g8); color: var(--fg); }.status { color: var(--fg-muted); font-size: var(--fs-meta); } :global(.wiki-panel-warning) { color: var(--need); font-size: var(--fs-ui); line-height: 1.6; }details { margin: var(--g9) 0; font-size: var(--fs-meta); }summary { cursor: pointer; line-height: 1.6; }code { display: block; font-size: var(--fs-tag); overflow-wrap: anywhere; margin: var(--g4) 0; }pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }.empty p { font-size: var(--fs-body); line-height: 1.8; color: var(--dim); }
+  .owed { border: 1px solid var(--line-strong); padding: var(--g3) var(--g5); margin: var(--g5) 0; }
 </style>

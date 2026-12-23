@@ -99,7 +99,7 @@
     get actor() { return shown!.actor; }, get connection() { return connection; },
     writes: new Map(), posted: id => !!data?.comments.some(c => c.id === id),
     get outgoing() { return outgoing; }, get failures() { return failures; },
-    get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get unconfirmed() { const at = pending ?? loadPending(shown!.actor); return at && !at.committed ? at.draft ?? null : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
+    get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, held: key => unconfirmed()?.draft?.key === key, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
     write: (command, id = crypto.randomUUID(), posting) => settle(async () => { carried = [];
       if (posting) departing = [{ key: id, command, saving: true }];
       const kept = await draft(id, 0, command);
@@ -229,11 +229,10 @@
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; takeFirst(null); queued = undefined; asked = false;
     clearAccess();
   }
-  function sendFailure(key: string, detail: string) {
-    if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail;
-  }
+  function sendFailure(key: string, detail: string) { if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail; }
+  function unconfirmed() { const other = !pending || pending.committed ? loadPending(shown!.actor) : null; if (other && !other.committed) pending = other; return pending && !pending.committed ? pending : null; }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), draft?: Sent, openFrom?: string) {
-    if (blocked || !shown) return false;
+    if (blocked || !shown || unconfirmed()) return false;
     const submission = { input: { key, command }, draft, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
     try { localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission)); }
     catch { sendFailure(key, 'Not sent. This browser could not save the request for retry.'); return false; }

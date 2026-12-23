@@ -31,10 +31,8 @@
   function closeEdit() { editing = ''; editingDigest = ''; editNotice = ''; }
   const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  const partitionFor = (message: Comment) => message.actor === 'commander' && (data.message_partitions ?? []).find(p => p.source === message.id && p.current);
   const answers = (id: string) => data.questions.some(q => q.answer === id || q.recognition?.reviewed?.includes(id) || (q.id === id && q.recognition));
   const outcomeTextFor = (kind: string, reference: string) => outcomeText(data, kind, reference);
-  const spanText = (body: string, start: number, end: number) => new TextDecoder().decode(new TextEncoder().encode(body).slice(start, end));
   // An amendment is sent at once: the message is already with the workspace, and only its author may change it. An unchanged text closes the editor and a blank one keeps it open; neither is sent.
   async function amend(body: string) {
     editInput?.flush();
@@ -63,7 +61,7 @@
   <div class="meta">
     {#if !isLandingRecord(message)}<strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === 'commander'}<span class="outcome-badge" data-outcome={messageOutcomes(data, message.id).map(o => o.kind).join(' ') || 'none'}>{outcomeSummary(data, message.id)}</span>{/if}{/if}
     {#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" disabled={message.preview === true} onclick={() => { editInput?.flush(); editing = message.id; editingDigest = digestOf(message); editNotice = ''; revision = message.body; }}>Edit</button>{/if}
-    <details class="message-menu" class:record={isLandingRecord(message)}><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : `Agent-authored message by ${message.actor}`} · {message.acknowledged_by.length ? `Recorded for ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No recipient recorded yet'}</p>{#if message.actor === 'commander' && !partitionFor(message)}<p class="muted">No record shows how each part of this message was handled.</p>{/if}<code>{message.source.snapshot}</code></div></details>
+    <details class="message-menu" class:record={isLandingRecord(message)}><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : `Agent-authored message by ${message.actor}`} · {message.acknowledged_by.length ? `Recorded for ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No recipient recorded yet'}</p><code>{message.source.snapshot}</code></div></details>
   </div>
   {#if editing === message.id}
     <form class="amend" aria-label="Edit sent message" onsubmit={e => { e.preventDefault(); void amend(editingMessage?.body ?? message.body); }}>
@@ -84,7 +82,6 @@
       aria-label={entry.kind === 'opening' ? 'Terminal opening' : entry.kind === 'outgoing' ? 'Outgoing message' : `Message from ${actorName(data, entry.value.actor)}`}>
     {#if entry.kind === 'message'}
     {@const message = entry.value}
-    {@const partition = partitionFor(message)}
       {@render controls(message)}
       {#if editing !== message.id}
       {#if !message.amended && question?.body_html}<div class="prose body-html" data-sveltekit-reload>{@html links ? links.render(question.body_html, repo ? { repo, path: '' } : undefined, true).html : question.body_html}</div>
@@ -94,9 +91,6 @@
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
       {#each message.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}
-        {#if partition}
-          <div class="outcome"><strong>Proposed interpretation · {actorName(data, partition.actor)}</strong>{#each partition.spans as span}<p>“{spanText(message.body, span.start, span.end)}” · {span.kind}{#if span.reference} · {outcomeTextFor(span.kind, span.reference)}{/if}{#if span.reason} · {span.reason}{/if}</p>{/each}</div>
-        {/if}
         {@const outcomes = messageOutcomes(data, message.id)}
         {#if outcomes.length}{#if message.amended}<p class="outcome">These links reference the message; their applicability to the edited text is unverified.</p>{/if}{#each outcomes as outcome}<p class="outcome" data-outcome-detail={outcome.kind}>→ {outcomeTextFor(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}

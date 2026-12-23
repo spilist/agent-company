@@ -8,6 +8,7 @@ type Source = { data: Workspace; thread: string; send: Submit; outbox: Outbox; p
 
 const report = 'report:', reports = '.report.';
 const unsaved = 'What you wrote here is still being saved. Choose again when that is done.';
+const unsettled = 'Retry the saved submission first.';
 const memory = (thread: string) => `ac.target.${thread}`;
 export const chosen = (thread: string) => sessionStorage.getItem(memory(thread));
 
@@ -52,7 +53,7 @@ export class AnswerTarget {
   get report() { return this.id.startsWith(report) ? this.id.slice(report.length) : ''; }
   key(id = this.id) {
     const { outbox, thread } = this.source(), message = composeKey(outbox.actor, `thread.${thread}`);
-    return id.startsWith(report) ? message + reports + id.slice(report.length) : id ? answerKey(id) : message;
+    return id.startsWith(report) ? message + reports + id.slice(report.length) : id ? answerKey(id, outbox.actor) : message;
   }
   about(id = this.id) { return this.reported(id)?.summary ?? this.asked.find(q => q.id === id)?.body ?? id.replace(report, ''); }
   get question() { return this.asked.find(q => q.id === this.id); }
@@ -84,13 +85,22 @@ export class AnswerTarget {
     return upload || this.left(id) ? ' · not sent yet' : '';
   }
 
+  private held(id: string) {
+    const { outbox } = this.source(), key = this.key(id), writing = readable(key, outbox.actor)?.keeping;
+    if (outbox.held(key)) this.problem = unsettled;
+    else if (writing && outbox.writes.has(writing.id)) this.problem = unsaved;
+    else return false;
+    return true;
+  }
+
   async aim(id = '', carry = false) {
-    if (id === this.id || (carry && uploads.get(this.key())?.total)) return;
+    if (id === this.id || (carry && (uploads.get(this.key())?.total || this.held(this.id)))) return;
     const words = carry ? this.input?.words() : undefined;
     try {
       if (words?.body || words?.images.length) {
         const { actor } = this.source().outbox, there = read(this.key(id), actor);
-        keep(this.key(id), actor, { ...there, body: [there.body, words.body].filter(Boolean).join('\n'), images: [...there.images, ...words.images] });
+        try { keep(this.key(id), actor, { ...there, body: [there.body, words.body].filter(Boolean).join('\n'), images: [...there.images, ...words.images] }); }
+        catch (error) { keep(this.key(id), actor, there); throw error; }
       }
       if (words) this.input?.spend(words);
       await this.input?.stow();
@@ -114,14 +124,16 @@ export class AnswerTarget {
     }
     const words = aimed ? this.input?.words() : undefined;
     const sent = await this.post(question.id, { operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body: option ? [option, words?.body.trim()].filter(Boolean).join('\n\n') : words?.body }, words);
-    if (!sent && !outbox.locked && data.questions.find(q => q.id === question.id)?.state === 'yours') this.problem = 'The workspace refused it; read the current conversation before trying again.';
+    if (!sent && !this.problem && !outbox.locked && data.questions.find(q => q.id === question.id)?.state === 'yours') this.problem = 'The workspace refused it; read the current conversation before trying again.';
   }
   async comment(note = false) {
     const words = this.input?.words();
     if (words && !this.sending) await this.post(this.id, { operation: 'comment', ...(note ? { opinion_only: true } : {}), thread: this.source().thread, body: words.body.trim() }, words);
   }
   private async post(question: string, command: Record<string, unknown>, words?: Words) {
-    this.problem = ''; this.sending = question;
+    this.problem = '';
+    if (this.held(question)) return false;
+    this.sending = question;
     let sent = false;
     try {
       sent = await this.source().send({ ...command, ...attachments(words?.images ?? []) }, undefined, words && { key: this.key(question), ...words });
@@ -140,6 +152,7 @@ export class AnswerTarget {
     }
   }
   saved() { if (this.problem === unsaved) this.problem = ''; }
+  settled() { if (this.problem === unsettled) this.problem = ''; }
   leave() {
     this.calm();
     if (this.id && !this.left(this.id)) sessionStorage.removeItem(memory(this.source().thread));

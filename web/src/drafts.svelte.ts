@@ -9,8 +9,9 @@ type Upload = { index: number; total: number; problem: string; kept?: boolean };
 
 export const composeKey = (actor: string, context: string) => actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${actor}.${context}`;
 const answers = 'ac.answer.';
-export const answerKey = (question: string) => answers + question;
-const beside = (key: string, actor: string) => key.startsWith(answers) ? ['images', 'held'].map(part => `${answers}${part}.${actor}.${key.slice(answers.length)}`) : [];
+const answersOf = (actor: string) => actor === 'commander' ? answers : `${answers}actor.${actor}.`;
+export const answerKey = (question: string, actor: string) => answersOf(actor) + question;
+const beside = (key: string, actor: string) => key.startsWith(answers) ? ['images', 'held'].map(part => `${answers}${part}.${actor}.${key.slice(answersOf(actor).length)}`) : [];
 const put = (key: string, value: string | null) => { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); };
 
 export function record(key: string, actor: string) {

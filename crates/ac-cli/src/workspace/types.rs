@@ -404,7 +404,6 @@ pub struct History {
     pub owed_replies: Vec<super::owed::OwedReply>,
     pub promises: Vec<super::promises::Promise>,
     pub message_outcomes: Vec<super::promises::MessageOutcome>,
-    pub message_partitions: Vec<super::partition::Partition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal: Option<super::store::terminal::Terminal>,
 }

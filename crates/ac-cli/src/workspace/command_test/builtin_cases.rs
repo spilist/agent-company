@@ -77,7 +77,7 @@ fn head_moved_after_the_merge_choice_sends_no_merge() {
     builtin_provider_flow(2);
 }
 #[test]
-fn builtin_red_main_freezes_merge_and_shows_on_board() {
+fn builtin_red_main_freezes_merge() {
     builtin_provider_flow(4);
 }
 #[test]

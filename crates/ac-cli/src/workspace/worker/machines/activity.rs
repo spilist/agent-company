@@ -5,7 +5,7 @@ impl Machine {
             .iter()
             .any(|a| a.running.iter().chain(&a.unmatched).any(|id| id == task))
     }
-    pub(in crate::workspace) fn activity(&self, linux: usize) -> String {
+    pub(in crate::workspace) fn activity(&self) -> String {
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for a in &self.agents {
             let idle = if a.unmatched.is_empty() {
@@ -32,14 +32,6 @@ impl Machine {
             if f.facts.overloaded(now()) {
                 parts.push("overloaded".into());
             }
-        }
-        let os = self
-            .facts
-            .as_ref()
-            .filter(|f| f.fresh)
-            .and_then(|f| f.facts.os.as_deref());
-        if linux > 0 && os.is_some_and(|os| os != "linux") {
-            parts.push(format!("{linux} ready need Linux"));
         }
         parts.extend(
             groups
