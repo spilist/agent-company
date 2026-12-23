@@ -605,10 +605,10 @@ Keep wiki manuscripts, collections of the commander's words, private observation
 2. Check that the consumer can retrieve the content from the workspace. A worker's local request files disappear when the slot is released.
 3. Skip the branch, commit, push, PR, repository checks and landing. Keep the independent content review.
 4. Report the workspace reference and observation, omit the commit, and record the gate as `not_run` with the reason. A delivered draft counts as work.
-5. Check in `workspace show` that the resulting publication is current and the obligation has cleared.
 
 For mixed work, deliver private material here and publish only the public changes.
 After acceptance, [publish the settled conclusion](../web/Workspace.md#publish-a-conclusion).
+Check in `workspace show` that the resulting publication is current and the obligation has cleared.
 
 ## PR friction
 
@@ -628,20 +628,23 @@ For `open`, `work` and `revise`, derive a numbered completion condition from the
 
 1. Start it with `1. Counterexample: <wrong outcome>`, naming a result that could meet the other conditions.
 2. On the next line state what must be preserved and how to distinguish it, including any existing implementation to reuse.
-3. Send it through the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli); `"$AC" workspace describe work` gives the shape. The receipt's `result.object` is the new task ID.
+3. Send it through the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli); `"$AC" workspace describe work` gives the shape.
+   Keep the request file, and after an uncertain result replay it exactly.
 
-For work in an existing mission, set `THREAD` to the originating conversation, `MISSION` to the goal ID, `TITLE` to the task title and `REQUIREMENTS` to the file with original words, problem, evidence and desired result.
-Use a fresh stable `REQUEST` and a new file `FILE` outside the checkout.
-Review the resulting request before sending, keeping it for exact replay on uncertainty.
+   For work in an existing mission, set `THREAD` to the originating conversation, `MISSION` to the goal ID, `TITLE` to the task title and `REQUIREMENTS` to the file with original words, problem, evidence and desired result.
+   Use a fresh stable `REQUEST` and a new file `FILE` outside the checkout.
+   Review the resulting request before sending, keeping it for exact replay on uncertainty.
 
-```sh
-"$AC" workspace show "$ENDPOINT" "$KEY" |
-  jq -e --arg id "$REQUEST" --arg t "$THREAD" --arg m "$MISSION" --arg title "$TITLE" \
-    --rawfile requirements "$REQUIREMENTS" '
-    (.journal.missions[] | select(.id==$m) | .revisions[-1].revision) as $revision |
-    .actor as $main | .threads[] | select(.id==$t) |
-    {key:$id,command:{operation:"work",thread:$t,basis:.basis,mission:$m,
-      mission_revision:$revision,title:$title,requirements:$requirements,
-      consumer:$main,session:null,repository:"ac"}}' > "$FILE"
-"$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
-```
+   ```sh
+   "$AC" workspace show "$ENDPOINT" "$KEY" |
+     jq -e --arg id "$REQUEST" --arg t "$THREAD" --arg m "$MISSION" --arg title "$TITLE" \
+       --rawfile requirements "$REQUIREMENTS" '
+       (.journal.missions[] | select(.id==$m) | .revisions[-1].revision) as $revision |
+       .actor as $main | .threads[] | select(.id==$t) |
+       {key:$id,command:{operation:"work",thread:$t,basis:.basis,mission:$m,
+         mission_revision:$revision,title:$title,requirements:$requirements,
+         consumer:$main,session:null,repository:"ac"}}' > "$FILE"
+   "$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
+   ```
+
+   The receipt's `result.object` is the new task ID.

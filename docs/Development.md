@@ -81,6 +81,7 @@ After a repair, run the affected checks again.
 
 - `TARGET` is a test name in `crates/ac-cli/Cargo.toml`, such as `workspace-command`. A name found in no test still exits 0.
 - Run `cargo xtask suites NAME...` for the checks whose name holds one of the given texts, such as `cargo xtask suites theme.spec seat_loop`.
+  It requires Linux; elsewhere run `cargo xtask verify`.
 - `test DOMAIN` checks proofs, generated files, models and Rust tests of that domain, but not models in nested folders.
 - Use `cargo xtask verify` for all nested models and shared helpers in `testing/`.
 - `verify` returns at once when the same clean tree already passed in the same checkout and environment. `AC_VERIFY_NO_REUSE=1` forces every check.
@@ -123,8 +124,8 @@ Write a test for a failure that would harm a lasting user outcome, such as a los
 - Remove temporary probes before handoff. Record one-off reproductions and measurements in the review evidence.
 
 The [launcher](../tools/isolated.rs) gives each suite on Linux private processes, network, home and temporary files, and a read-only checkout.
-
 It fails a test that reaches for recognized operator files, clients or service ports, and can miss indirect names.
+
 Elsewhere it is not a sandbox: a syscall or raw network attempt through an absolute path is not detected.
 Native macOS availability remains an observation for the worker host, not a claim made by the Linux tests.
 Keep the store and settings outside the checkout and shared dependency directories, because an overlap stops the run.

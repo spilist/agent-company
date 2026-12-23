@@ -340,7 +340,7 @@ systemctl --user enable --now agent-company-member@{1..16}.timer
 ```
 
 Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
-The service reads it from `~/.config/agent-company/member.env`.
+A value in `~/.config/agent-company/member.env` overrides the unit's.
 The unit expects the checkout at `~/codes/agent-company`.
 The service reads the key of a registered `cron-HOST` session with a company-wide `work` grant; [cron wake](<design/Cron Wake.md>) describes it.
 
