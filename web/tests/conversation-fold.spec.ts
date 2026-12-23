@@ -388,7 +388,7 @@ test('finished work is marked seen by itself after the write was lost and then r
     await page.goto(`${f.origin}/agent-company/ac/mission:${goal}/${task}`);
     await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
     await expect.poll(() => folds).toBe(1);
-    await expect.poll(async () => { await page.clock.fastForward(30000); return (await f.thread(task)).done; }).toBe(true);
+    await expect.poll(async () => { if (folds < 3) await page.clock.fastForward(30000); return (await f.thread(task)).done; }).toBe(true);
     expect(folds).toBe(3);
   } finally { await f.close(); }
 });
