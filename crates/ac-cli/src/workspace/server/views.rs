@@ -11,6 +11,7 @@ mod change;
 mod content;
 mod keep;
 mod pack;
+pub(super) mod recent;
 mod respond;
 pub(super) use content::Ready;
 use keep::{FOLLOWED, start};

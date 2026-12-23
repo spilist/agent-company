@@ -117,3 +117,34 @@ fn a_change_is_sent_only_to_the_reader_of_the_answer_it_starts_from() {
     assert!(changed["change"]["o"]["comments"].is_object(), "{changed}");
     assert_ne!(next, base);
 }
+
+#[test]
+fn the_rest_of_the_board_follows_recent_as_a_change() {
+    let w = Workspace::new();
+    w.open();
+    let other = json!({"operation":"discuss","target":{"kind":"main"},"body":"A worker's own matter","session":null});
+    w.apply("other", "commander", other);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET actor='worker-a' WHERE body='A worker''s own matter'",
+        [],
+    )
+    .unwrap();
+    let read = |scope: &str, base: &str| -> (String, Value) {
+        let mut headers = vec![("ac-view", "board"), ("ac-refresh", "1"), ("ac-base", base)];
+        headers.extend((!scope.is_empty()).then_some(("ac-scope", scope)));
+        let mut response = with_headers(&w, "commander", "state", &headers);
+        let name = response.headers()["ac-base"].to_str().unwrap().to_owned();
+        (name, response.body_mut().read_json().unwrap())
+    };
+    let whole = read("", "none").1;
+    let (base, recent) = read("recent", "none");
+    let count = |view: &Value| view["threads"].as_array().unwrap().len();
+    assert_eq!((count(&whole), count(&recent)), (2, 1));
+    assert_eq!(recent["own_messages"], true);
+    assert_eq!(recent["terminal"], whole["terminal"]);
+    assert!(recent.get("scope").is_none() && recent.get("wiki").is_none());
+    let rest = &read("", &base).1["change"]["o"];
+    assert_eq!(rest["wiki"]["v"], whole["wiki"]);
+    assert!(rest["threads"].is_object() && rest.get("terminal").is_none());
+}
