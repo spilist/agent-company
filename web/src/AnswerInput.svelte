@@ -60,7 +60,6 @@
       editor.setSelectionRange(start, end, shifted && next < anchor ? 'backward' : 'forward');
     }
   }
-  // A closed editor still writes to the binding, which may hold another record's edit by then.
   let gone = false;
   function pasteClipboard() { void navigator.clipboard.readText().then(text => { if (gone) return; if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError); }
   async function show() {

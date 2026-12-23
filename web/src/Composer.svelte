@@ -164,7 +164,6 @@
     }
   }
 
-  // One editor serves several inputs in turn: a read that ends after it turned or closed belongs to none of them.
   function pasteClipboard() {
     const from = visit;
     void navigator.clipboard.readText().then(text => { if (!loaded || visit !== from) return; if (text) insert(text); else clipboardEmpty(); }).catch(clipboardError);
@@ -210,7 +209,6 @@
   let resumed: Held | null = null;
   let detach = () => {}, visit = 0;
   function open(key: string) {
-    // A syllable still composing stays with the draft that shows it.
     finishInput(); detach(); loaded = false; visit += 1;
     body = ''; images = []; keeping = previousKeep = null; unkept = failed = draftProblem = '';
     let original: string | null = null;
@@ -285,7 +283,6 @@
   });
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
-  // The file chooser answers later, so its files go to the input that opened it.
   let picking = '';
   const attach = (files: File[], at = key) => { take(); return arrive(at, actor, files, put); };
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
@@ -306,8 +303,7 @@
     return next;
   }
   async function prepareSend() {
-    const writing = write(true), from = visit;
-    const kept = await writing;
+    const from = visit, kept = await write(true);
     if (kept && from === visit && !ready && (!thread || matchMedia('(max-height: 500px)').matches)) dock.release(finishInput);
     return kept;
   }
@@ -355,8 +351,7 @@
     if (!revision.trim() && !item.command.images?.length) return false;
     unkept = '';
     if (!await outbox.revise(item.id, revision)) { if (outbox.reason) unkept = `The edit was not kept; it is still open. ${outbox.reason}`; return false; }
-    if (editing === item.id) editing = '';
-    return true;
+    if (editing === item.id) editing = ''; return true;
   }
   async function remove(item: Draft) { unkept = ''; if (await outbox.remove(item.id)) { removed = item; removedRevision += 1; } else if (outbox.reason) unkept = `The written message was not deleted. ${outbox.reason}`; }
   async function restore() { const one = removed; if (!one) return; unkept = ''; if (await outbox.write($state.snapshot(one.command))) { if (removed === one) removed = null; } else unkept = `The deleted message was not restored. ${outbox.reason}`; }
