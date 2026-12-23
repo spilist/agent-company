@@ -30,7 +30,7 @@ The intent reviewer identified the same missing temporal condition and additiona
 
 The repaired model retains the original 30-state normal result and adds a third deliberate failure: removing quiescence permits a delayed old claimant and a new claimant to submit the same input.
 All three mutants violate the intended duplicate or stale-receipt invariant.
-The busy probe also shows two ordered responses and an unsent draft retained outside the provider transcript.
+The busy probe also showed two ordered responses and an unsent draft retained outside the provider transcript.
 These observations do not replace the required HTTP/process, real receiver and installation checks.
 
 ## Repair follow-up
