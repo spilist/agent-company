@@ -8,11 +8,11 @@ A pull request whose merge commit has unexpected parents fails the plan instead.
 
 A change runs only the documentation and structural checks when [every changed path](docscope.rs#document_path) meets all of these:
 
-- It lies directly in `docs/design/reviews/` and ends in `.md`, `.yaml` or `.yml`, but not in `.spec.md`, `.fixture.md` or `.test.md`.
+- It is not hidden, lies directly in `docs/design/reviews/` and ends in `.md`, `.yaml` or `.yml`, but not in `.spec.md`, `.fixture.md` or `.test.md`.
 - No tracked file names that path literally. A local run searches both the branch head and `origin/main`.
 - For a local run, the tree is clean.
 
-Decision records, agent prompts, reviewer settings and workflow files always run in full.
+Decision records, agent prompts, reviewer settings and workflow files always run in full, and so does an empty change.
 A program that reads review records must first take its inputs out of this scope.
 
 ## Browser tests

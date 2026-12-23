@@ -1,6 +1,7 @@
 The [supervisor](supervisor.rs) lands delivered reports through a configured provider.
 For `spilist/agent-company` it runs the [ac queue](serial.rs) in process; operators follow the [landing guide](../../../../../docs/Landing.md).
 Other repositories use the [provider protocol](#other-repositories-and-external-providers).
+On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
 
 On every path the supervisor lands only the explicit commit of a current, delivered report.
 A checkout's HEAD or prose is never evidence of that commit.
@@ -132,8 +133,6 @@ It never names the session-wide `worker/<session>` ref, which members sharing a 
 A provider is an executable that reads one JSON request on standard input and writes one JSON object on standard output.
 Set it in `AC_LANDING_PROVIDER`. `AC_LANDING_PROVIDER_SECONDS` limits each call to 1 to 60 seconds, 30 by default.
 
-On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
-
 Reports progress independently, and only one installation runs at a time.
 A provider that installs inside the call delays the reports after it.
 
@@ -157,7 +156,7 @@ A provider that installs inside the call delays the reports after it.
 
 A provider without `mode`, or with `queue`, must enforce review itself.
 Stale CI, a changed head or an unknown status never authorizes a merge.
-A review that is `unknown` or missing waits and never counts as a pass.
+In `sha` mode, or in a provider that enforces review, a review that is `unknown` or missing waits and never counts as a pass.
 
 ### What each effect must guarantee
 

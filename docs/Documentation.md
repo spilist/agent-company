@@ -3,13 +3,11 @@ Each fact has one owner; other pages link to it.
 
 ## Writing
 
-- **Current state only.** Say how it is and why, in the present. Leave out dates, "previously" and "no longer", quotations, commit, pull request and message IDs, machine names, one-off measurements and the story of a repair. Git and the workspace keep history.
-- **English only**, including examples, diagnostics and generated output. Replace a quoted instruction with the decision it made, with its scope and exceptions.
-- **Short.** One idea per paragraph, at most 80 words. Start with a summary, then lists for rules, numbers for steps, tables for choices and code blocks for commands.
-- **Useful.** Keep what a reader needs to act. When you add, replace what it supersedes instead of appending.
+- **Current state only.** Say how it is and why, in the present. Leave out dates, "previously" and "no longer", and the story of a change. Git and the workspace keep history.
+- **English only**, including historical records, examples, diagnostics and generated output. Replace a quoted instruction with the decision it made, with its scope and exceptions.
+- **Short paragraphs.** Start with a paragraph that summarizes the subject. Use bullets for independent rules, numbered lists for ordered steps, tables for comparisons, and short paragraphs for connected reasoning.
 
-A decision may link one public source.
-Review and qualification records under `docs/design/` and ADRs may name the revision and date they judged.
+Review and qualification records under `docs/design/` and ADRs may name the revision and date they judged, and every source.
 
 ## Files
 

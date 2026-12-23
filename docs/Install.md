@@ -23,7 +23,8 @@ The [operations guide](../web/Workspace.md) owns running the workspace as a serv
 ## What only a person can do
 
 When an agent reaches one of these points, it writes the exact command on the task's conversation, sends `wait`, and resumes when the commander says it is done.
-Never copy a token, key or login from one machine to another.
+For workspace registration, ask main to act under its authority and continue independent work before waiting.
+Never copy a token, key or login from `MAIN` to `NEW`.
 The only exception is a started worker's own new key, which [peer starts](#let-the-machine-start-workers) or the [manual start](#start-the-session-and-register-it) sends.
 
 | Point | What the commander does |
@@ -61,7 +62,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 ac --help
 ```
 
-Keep `~/.cargo/bin` first on `PATH` in every shell that starts a worker, because macOS ships another `ac` in `/usr/sbin`.
+`~/.cargo/bin` must be on `PATH` in the tmux window that starts the CLI.
+For a new Mac worker, run that `export` line before building and in the worker shell, because macOS ships a different `/usr/sbin/ac`.
 Keep the clone as well.
 `cargo xtask install` is for ac developers and refuses without their approved tools.
 
@@ -72,7 +74,7 @@ It runs once per machine and listens on `127.0.0.1:7378`.
 
 Before installing, look for an existing `~/.local/bin/overlord`, service, drop-in or `7377` mapping in `tailscale serve status`.
 Use the installer only for a new service. For an existing service preserve its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
-Ask its owner before replacing one.
+Do not overwrite an existing resource or serve mapping; ask its owner how to proceed if it conflicts.
 
 Without Tailscale, build it and leave it running in its own terminal:
 
@@ -236,12 +238,13 @@ Main enrolls `NEW` once for [peer starts](<../crates/ac-cli/src/workspace/worker
 The commander's seat switch then covers every machine.
 For OpenCode, put its [model pair](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-opencode-model-pair>) in the timer's environment.
 
-Enrollment is complete when a real task on `NEW` is taken, reported and its slot released.
+Enrollment is complete when a real task on `NEW`, started by its peer timer and not by hand, is taken, reported and its slot released.
+Check for `seat_start: true` on that task; a manual start or a test report alone cannot establish it.
 Read [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) when a CLI is missing.
 
 ### Start the session and register it
 
-Use this by hand only to try a machine before enrolling it; `ac worker start` opens windows only on its own machine.
+This is the manual fallback and the way to try a machine before enrolling it; `ac worker start` opens windows only on its own machine.
 
 1. On `NEW`, claim a slot and start the CLI idle. Codex gets an ID only after a first turn.
 
@@ -266,6 +269,7 @@ Use this by hand only to try a machine before enrolling it; `ac worker start` op
 
 5. On `NEW`, check that `ac workspace show ENDPOINT KEY` answers with it. Write `$TREE/.worker/prompt.txt` with the session name, the task, the paths of `ac` and the key, `ENDPOINT`, and the instruction to follow `.agents/skills/member/SKILL.md`.
 6. Type one line that tells the session to read that file. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box.
+   If the pane shows a trust question, do not press Enter; see [Folder trust](#folder-trust).
 
 After it has reported, wait for the CLI's turn to finish and exit the session; confirm the tmux target is the one created for this task before closing it.
 Release the slot with its token on `NEW`; main revokes the grant.
@@ -319,9 +323,10 @@ First list what this installation created, and remove nothing else.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
 4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
 5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`.
-6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. Leave shared toolchains and caches.
+6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
 
 To restore a changed Mac service:
 For an upgrade, restore the previous binary and any changed plist from the saved installation.
 Reload a restored plist with `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.overlord.daemon.plist"` after unloading its changed version.
 For a binary-only rollback, use `launchctl kickstart -k "gui/$(id -u)/dev.overlord.daemon"`.
+Repeat the service and peer checks above and confirm the other machine still sees the intended peers.

@@ -58,11 +58,12 @@ A failed gate with a commit and a single queue row gets one automatic verificati
 For main, after [Start or resume](#start-or-resume) up to the board check.
 
 1. Wait for the queue's notice on the task. It names the integration's PR, head and base, and the exact review evidence.
-2. Check that the PR head has current main and the report commit as parents. Check the Verify tree stamp against the integration tree.
+2. Check that the PR head has current main and the report commit as parents.
 3. [Record the review decision](#review-decision) for that evidence. You can do this while Verify still runs.
-4. Record an [installation choice](#who-decides) if the report says `decision`, the comparison found changed pixels or the capture was unavailable. For a `decision` report that changes no [screen input](#which-changes-need-a-screen-comparison) and whose evidence is complete, record it together with the review: waiting for the installation notice can cost a new integration.
-5. Let the queue merge, verify main and install. A clear routine report with identical stills or no screen inputs needs no choice.
-6. On the assessment notice, [check the installed result and assess](#check-and-assess-the-installed-result).
+4. Check the Verify tree stamp against the integration tree.
+5. Record an [installation choice](#who-decides) if the report says `decision`, the comparison found changed pixels or the capture was unavailable. For a `decision` report that changes no [screen input](#which-changes-need-a-screen-comparison) and whose evidence is complete, record it together with the review: waiting for the installation notice can cost a new integration.
+6. Let the queue merge, verify main and install. A clear routine report with identical stills or no screen inputs needs no choice.
+7. On the assessment notice, [check the installed result and assess](#check-and-assess-the-installed-result).
 
 A new base makes a new integration, and no earlier approval carries over to it.
 
@@ -99,7 +100,7 @@ for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$ho
 ```
 
 - Resolve a pending merge under [Installation and recovery](#installation-and-recovery) before starting another landing.
-- While workers link to the primary checkout, do not run `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there: both replace its installed packages. For captures that need new dependencies, point `AC_LOOK_WEB_DIR` at the web directory of a separately prepared slot.
+- While workers link to the primary checkout, avoid running `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there: both replace its installed packages. For captures that need new dependencies, point `AC_LOOK_WEB_DIR` at the web directory of a separately prepared slot.
 - To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report.
 
 ## Review decision
@@ -331,7 +332,7 @@ The [queue contract](../crates/ac-cli/src/workspace/landing/Provider.md#turn-the
 ## Worker publication
 
 For a worker when `seat.automatic_queue` is false. The branch and privacy rules also apply to a queue handoff.
-For public ac changes with `seat.automatic_queue` false, the worker has permission for its own branch, PR and review replies unless the task restricts publication.
+For public ac changes, that worker has permission for its own branch, PR and review replies unless the task restricts publication.
 Main alone merges and installs.
 
 ### Before every push
@@ -382,7 +383,7 @@ while true; do
 done
 ```
 
-1. Ready means only that the reviewer finished writing. Read the full body and subsequent comments.
+1. Ready means the reviewer finished writing. Read the full body and subsequent comments.
 2. For each blocking finding, regardless of wording or formatting, fix and push a new commit, or give evidence in a PR author comment created after the latest review edit, one numbered answer per line. Only use an answer that the evidence supports.
 3. Repeat the check and append its successful JSON object unchanged to the report evidence. Report the blocker count and answers separately.
 
@@ -481,8 +482,6 @@ The replacement worker continues from the checkpoint:
 2. For a conflict or changed base, [merge main](#workers-already-running).
 3. Open a fresh PR and report. Main closes the superseded PR after confirming the replacement contains the work. When only the review was missing and the commit is unchanged, recover the review on the original PR and report its evidence.
 
-The separate [Lean cache build](<design/reviews/Lean Cache Handoff.md>) has no release authority.
-
 For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`. Return test failures to the worker.
 
 ## Installation and recovery
@@ -538,6 +537,7 @@ When land, `worker merged` or the queue sees that the latest Verify push to main
 
 A successful rerun cannot replace a failed or unknown first attempt, even after clearance.
 If the original push proof is failed or unavailable, main keeps the reservation and opens a broken-main task for the commander to decide recovery.
+The separate [Lean cache build](<design/reviews/Lean Cache Handoff.md>) has no release authority.
 
 ### The queue holds a failed installation
 

@@ -75,7 +75,7 @@ After a repair, run the affected checks again.
 | The runner or CI plan | `cargo xtask-meta ci-test` |
 | Anything, before handing it off | `cargo xtask verify` |
 
-- `TARGET` is a test name in `crates/ac-cli/Cargo.toml`, such as `workspace-command`. A name found in no test still exits 0, so check that at least one test ran.
+- `TARGET` is a test name in `crates/ac-cli/Cargo.toml`, such as `workspace-command`. A name found in no test still exits 0.
 - `test DOMAIN` checks proofs, generated files, models and Rust tests of that domain, but not models in nested folders.
 - `verify` returns at once when the same clean tree already passed in the same checkout and environment. `AC_VERIFY_NO_REUSE=1` forces every check.
 - On Linux, full runs of one account take turns on CPU lanes. A run without a free lane waits and says so.
@@ -174,7 +174,7 @@ A design states:
 4. For any such rule written by hand, why a model cannot hold it and which test remains; handwritten tests cover only the boundaries proofs cannot reach.
 
 Use the critique skill in `.agents/skills/critique` before a consequential design, specification or shipment.
-Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR.
+Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR; a worker keeps them as review records on its task, which the report card reads for the reported commit.
 Approval of an earlier revision does not cover changed content, so recheck the candidate just before merging.
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 

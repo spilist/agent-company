@@ -56,7 +56,8 @@ A Tailscale Service gives the client `https://ac.TAILNET:10000/mcp`, whichever m
    sudo tailscale serve --bg --service=svc:ac --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
    ```
 
-4. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:CLIENT svc:ac 10000`. Without stored Tailscale credentials it first opens a decision that explains how to create and store them. Over ssh use `ssh -t` so the prompt can hide input.
+4. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:CLIENT svc:ac 10000`. Without stored Tailscale credentials it first opens a decision that explains how to create and store them.
+   Over ssh, run its `ac vault set ac tailscale TAILSCALE_OAUTH_CLIENT_ID TAILSCALE_OAUTH_CLIENT_SECRET` command with `ssh -t`, so the prompt can hide what you type.
 5. The commander reads the policy lines on the decision and applies or postpones them. Existing rules stay, and a policy that changed meanwhile is never overwritten: ac asks again with a new difference.
 6. Give the client the address and the header `Authorization: Bearer TOKEN`. From the client, confirm that a missing or wrong token gets `401` and the right one gets a result.
 
@@ -70,7 +71,7 @@ The new host needs all of these, or it cannot stand in for the old one:
 - An `AC_WORKSPACE_ENDPOINT` that reaches the one workspace controller: its HTTPS address, or loopback only on the controller's own host.
 
 The commander or an operator provides the token and credential through an approved secret channel; an agent never copies them.
-Never serve a copied store: writes would split, and the check cannot tell which controller answered.
+Do not point two providers at copied stores: writes would split, and the check cannot tell which controller answered.
 
 Start the entry on the new host and check it before advertising it, using the client's expected values:
 
@@ -78,7 +79,7 @@ Start the entry on the new host and check it before advertising it, using the cl
 ac workspace mcp-check 127.0.0.1:4819 EXPECTED_TOKEN_FILE THREAD read|write EXPECTED_SESSION
 ```
 
-Always name the expected session; without it the check does not say which session answers.
+Pass the expected session for takeover; without it the check does not say which session answers.
 After it passes, advertise the host with the `tailscale serve` command above and have it approved if it is pending.
 Then take over in this order:
 
