@@ -36,7 +36,7 @@ A limit names what the evidence does not cover, so do not promise it.
 
 | Responsibility | Where it is, and why |
 |---|---|
-| Terminals, files and session detection | [Overlord](<design/Overlord Adoption.md>) already does this on every machine. |
+| Terminals, files and session detection | [Overlord](Install.md#overlord) already does this on every machine. |
 | Building, deploying and smoke-testing a product | The product's own repository. ac covers the company's machinery, not product implementation. |
 | Blocking a change for duplicated code | [Review](<Development.md#structural-review>) judges it; the finding is advisory. |
 | Ceilings on total code size | A [limit on each file](<design/Growth Gate.md>); totals are only reported. |
@@ -81,6 +81,8 @@ The order is a judgment of harm first, then lost time.
 | Product records for members elsewhere | Published a read-only copy of logs and product data to other machines | A member there cannot diagnose a product | An authorized member reads the needed record from another machine and sees its age |
 
 Three more need the commander's answer before they count as work: members on Windows machines, a weekday progress report posted outside the workspace, and a page of each product demo's latest run and result.
+
+The commander may also choose a release that carries the binary and the built page, so that a new machine needs neither Rust nor Node; today only `./install.sh` on the host itself produces one.
 
 ## Before retiring something old
 

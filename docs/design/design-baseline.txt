@@ -13,7 +13,6 @@ Conversation Workspace Contract.md
 Conversation Workspace Qualification.md
 Delegated Workspace Contract.md
 Delivery Class.md
-Development Tool Qualification.md
 Initial Design Discussion.md
 Initial Design Research.md
 Input Delivery Visibility.md
@@ -24,7 +23,6 @@ Muse Peer Delivery.md
 Provider Identity Qualification.md
 Provider Identity Registration.md
 Session Recovery.md
-Workflow Reuse.md
 Workspace Delivery.md
 Workspace Delivery Qualification.md
 Workspace Visual Language.md

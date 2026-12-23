@@ -18,7 +18,7 @@ The operations officer decided the dispositions below and the author revised the
 - Nobody owned starting or resuming an agent in a pane, and six everyday cases were not placed. Bundle Anyway: one row and three case rows are in the boundary table.
 - What is deliberately not an extension point was one sentence. Bundle Anyway: five lines, each with its reason.
 - `locate` was designed around `muse export`, which writes one replaced document. Bundle Anyway: the session file is named instead and its format is marked unknown; `muse sessions` giving no pid, pane or working directory is stated.
-- Six inventory items were missing, and the engine allow-list's dependency on the adoption's step 3 was not stated. Bundle Anyway: added.
+- Six inventory items were missing, and the engine allow-list's dependency on Overlord taking over delivery was not stated. Bundle Anyway: added.
 - `AC_EXTENSIONS` would not be visible to a hook that the CLI starts. Bundle Anyway: the enable list is a file every `ac` process reads.
 - A notifier that wakes ac, and confinement of external `locate` and `decode`. Valid but Defer: until polling is measured to cost and until an external adapter exists.
 

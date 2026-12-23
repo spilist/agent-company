@@ -25,7 +25,7 @@ Main adds a line whenever it answers the same question for a second worker.
 - Put no names, emails, machine names, tailnet addresses or internal paths into anything public.
 - The private original, credentials, account names, machine addresses and other personal or commercial material stay outside the repository.
 - What cannot be undone goes to the commander first: rewriting pushed history, deleting the installed store, or publishing outside beyond the lines above.
-- The installed store, the operating Overlord and real agent panes are read-only for a worker; main installs.
+- The installed store, the operating Overlord and real agent panes are read-only for a worker, any agent it starts and a reviewer; main installs.
 
 ## Product choices
 
