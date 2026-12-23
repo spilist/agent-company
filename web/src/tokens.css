@@ -5,79 +5,33 @@
    with data-theme="light" or "dark" on the root element (web/src/theme.ts). Every page takes its colours, type and control sizes
    from this file and writes none of its own. */
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   --ui-scale: 1;
   --work: oklch(0.7 0.16 250);
   --accent-strong: oklch(0.48 0.14 250);
-  --termbg: oklch(0.155 0.008 250);
-  --bg: oklch(0.175 0.009 250);
-  --row: oklch(0.205 0.011 250);
-  --surface: oklch(0.24 0.013 250);
-  --surface-hi: oklch(0.285 0.015 250);
-  --line: oklch(0.265 0.013 250);
-  --line-strong: oklch(0.355 0.017 250);
-  --fg: oklch(0.925 0.008 250);
-  --fg-muted: oklch(0.79 0.01 250);
-  --dim: oklch(0.62 0.013 250);
-  --need: oklch(0.7 0.17 25);
-  --need-bg: oklch(0.22 0.028 25);
-  --err: oklch(0.7 0.17 25);
-  --accent-bg: oklch(0.32 0.075 250);
-  --accent-fg: oklch(0.95 0.025 250);
-  --prose: oklch(0.85 0.006 250);
-  --sel: oklch(0.24 0.025 250);
-  --on: oklch(0.32 0.06 250);
-  --page: oklch(0.13 0.008 250);
-  --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.6);
+  --termbg: light-dark(oklch(0.955 0.005 250), oklch(0.155 0.008 250));
+  --bg: light-dark(oklch(0.985 0.003 250), oklch(0.175 0.009 250));
+  --row: light-dark(oklch(0.965 0.005 250), oklch(0.205 0.011 250));
+  --surface: light-dark(oklch(0.935 0.007 250), oklch(0.24 0.013 250));
+  --surface-hi: light-dark(oklch(0.905 0.009 250), oklch(0.285 0.015 250));
+  --line: light-dark(oklch(0.9 0.008 250), oklch(0.265 0.013 250));
+  --line-strong: light-dark(oklch(0.8 0.012 250), oklch(0.355 0.017 250));
+  --fg: light-dark(oklch(0.22 0.01 250), oklch(0.925 0.008 250));
+  --fg-muted: light-dark(oklch(0.38 0.012 250), oklch(0.79 0.01 250));
+  --dim: light-dark(oklch(0.47 0.013 250), oklch(0.62 0.013 250));
+  --need: light-dark(oklch(0.5 0.18 25), oklch(0.7 0.17 25));
+  --need-bg: light-dark(oklch(0.95 0.025 25), oklch(0.22 0.028 25));
+  --err: light-dark(oklch(0.5 0.18 25), oklch(0.7 0.17 25));
+  --accent-bg: light-dark(oklch(0.48 0.14 250), oklch(0.32 0.075 250));
+  --accent-fg: light-dark(oklch(0.98 0.01 250), oklch(0.95 0.025 250));
+  --prose: light-dark(oklch(0.3 0.008 250), oklch(0.85 0.006 250));
+  --sel: light-dark(oklch(0.93 0.02 250), oklch(0.24 0.025 250));
+  --on: light-dark(oklch(0.89 0.03 250), oklch(0.32 0.06 250));
+  --page: light-dark(oklch(0.94 0.005 250), oklch(0.13 0.008 250));
+  --popover-shadow: 0 4px 14px light-dark(oklch(0 0 0 / 0.18), oklch(0 0 0 / 0.6));
 }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    color-scheme: light;
-    --termbg: oklch(0.955 0.005 250);
-    --bg: oklch(0.985 0.003 250);
-    --row: oklch(0.965 0.005 250);
-    --surface: oklch(0.935 0.007 250);
-    --surface-hi: oklch(0.905 0.009 250);
-    --line: oklch(0.9 0.008 250);
-    --line-strong: oklch(0.8 0.012 250);
-    --fg: oklch(0.22 0.01 250);
-    --fg-muted: oklch(0.38 0.012 250);
-    --dim: oklch(0.47 0.013 250);
-    --need: oklch(0.5 0.18 25);
-    --need-bg: oklch(0.95 0.025 25);
-    --err: oklch(0.5 0.18 25);
-    --accent-bg: oklch(0.48 0.14 250);
-    --accent-fg: oklch(0.98 0.01 250);
-    --prose: oklch(0.3 0.008 250);
-    --sel: oklch(0.93 0.02 250);
-    --on: oklch(0.89 0.03 250);
-    --page: oklch(0.94 0.005 250);
-    --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.18);
-  }
-}
-:root[data-theme='light'] {
-  color-scheme: light;
-  --termbg: oklch(0.955 0.005 250);
-  --bg: oklch(0.985 0.003 250);
-  --row: oklch(0.965 0.005 250);
-  --surface: oklch(0.935 0.007 250);
-  --surface-hi: oklch(0.905 0.009 250);
-  --line: oklch(0.9 0.008 250);
-  --line-strong: oklch(0.8 0.012 250);
-  --fg: oklch(0.22 0.01 250);
-  --fg-muted: oklch(0.38 0.012 250);
-  --dim: oklch(0.47 0.013 250);
-  --need: oklch(0.5 0.18 25);
-  --need-bg: oklch(0.95 0.025 25);
-  --err: oklch(0.5 0.18 25);
-  --accent-bg: oklch(0.48 0.14 250);
-  --accent-fg: oklch(0.98 0.01 250);
-  --prose: oklch(0.3 0.008 250);
-  --sel: oklch(0.93 0.02 250);
-  --on: oklch(0.89 0.03 250);
-  --page: oklch(0.94 0.005 250);
-  --popover-shadow: 0 4px 14px oklch(0 0 0 / 0.18);
-}
+:root[data-theme='dark'] { color-scheme: dark; }
+:root[data-theme='light'] { color-scheme: light; }
 :root {
   --st: env(safe-area-inset-top, 0px);
   --sb: env(safe-area-inset-bottom, 0px);
