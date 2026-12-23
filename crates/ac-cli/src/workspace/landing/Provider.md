@@ -49,7 +49,9 @@ A sweep reads at most 500 open PRs and closes at most ten. It waits during a mer
 
 ## Turn the ac queue on
 
-Only main does this, once per installation, from the primary checkout.
+Only main enables this after installing a version containing the queue.
+It is done once per installation, from the primary checkout.
+The provider has only been exercised against doubles for GitHub and systemd.
 
 First establish these conditions:
 
@@ -130,6 +132,8 @@ It never names the session-wide `worker/<session>` ref, which members sharing a 
 A provider is an executable that reads one JSON request on standard input and writes one JSON object on standard output.
 Set it in `AC_LANDING_PROVIDER`. `AC_LANDING_PROVIDER_SECONDS` limits each call to 1 to 60 seconds, 30 by default.
 
+On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
+
 Reports progress independently, and only one installation runs at a time.
 A provider that installs inside the call delays the reports after it.
 
@@ -153,14 +157,15 @@ A provider that installs inside the call delays the reports after it.
 
 A provider without `mode`, or with `queue`, must enforce review itself.
 Stale CI, a changed head or an unknown status never authorizes a merge.
+A review that is `unknown` or missing waits and never counts as a pass.
 
 ### What each effect must guarantee
 
 An effect returns `{ "ok": true }` only when confirmed. An unknown outcome is observed again; repeat it only when that is proven safe.
 Never act on a superseded, cancelled or no longer authorized report.
 
-- `open` creates or recovers the report's PR without duplicating it. The report ID identifies the PR and its branch.
-- `merge` atomically compares head and base with `expected_head` and `expected_base`. A client-side comparison or a head-only condition is not enough.
+- `open` creates or recovers the report's PR without duplicating it. The report ID identifies the PR and its branch, and the provider verifies and publishes exactly the supplied commit.
+- `merge` atomically compares head and base with `expected_head` and `expected_base`. It merges only that exact head whose current CI passed. A mere client-side comparison or a head-only conditional merge does not satisfy this protocol.
 - `rerun`, in `sha` mode only, reruns the failed jobs once on the same head.
 - `install` runs `./install.sh` for the exact `merged_commit` and records the installed revision.
 

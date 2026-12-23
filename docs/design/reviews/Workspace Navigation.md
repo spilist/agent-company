@@ -6,15 +6,15 @@ The baseline was the installed build of `912ad931` served on loopback against a 
 The browser ran with a temporary HOME inside the worker slot and PATH limited to the Node installation and system binaries.
 The following are executable fixture observations.
 
-* At 1280 by 800, Home moved from y=752 to y=4 when the panel folded.
+- At 1280 by 800, Home moved from y=752 to y=4 when the panel folded.
   The default toolbar row and the collapsed column used different axes in Sidebar.svelte.
   The decision count sat after Collapse with only an accessibility label, and the usage line belonged to the unmounted panel.
   Checking button existence missed both position and meaning.
-* At 844 by 390 the first choice was at y=419 because the decision stacked its text and its controls vertically.
+- At 844 by 390 the first choice was at y=419 because the decision stacked its text and its controls vertically.
   At 390 by 844 the goal board scrolled 9,910 pixels to reach its input because Zoom rendered all work before Whiteboard.
   A tap in Playwright implicitly scrolled the target into view.
   Sending then left the board keyboard in front of the reply field.
-* On desktop, Home changed the address but left the decisions heading at y=−3741 after a deep scroll.
+- On desktop, Home changed the address but left the decisions heading at y=−3741 after a deep scroll.
   The page reset the document while the desktop stage owned scrolling.
   A visible DOM node and the correct address were insufficient checks.
 

@@ -47,6 +47,8 @@ Main's report notice names the same state. When the receipt or notice carries `n
 | `not_queued` | The gate did not pass or the commit is missing | Main returns the task, unless the retry below applies |
 | `not_applicable` | The queue does not apply; read `reason` | With the queue off, main lands the PR by hand. Without a commit, main returns it only if the task required a repository change |
 
+A report without a commit and without an `ac:queue` row, such as a [workspace delivery](#workspace-delivery), is `not_applicable` or keeps its declared `outside_queue` hold and asks for no verification; main returns it only if the task required a repository change.
+
 A "Report not sent" refusal records nothing and keeps the take open. Correct the rows and resend with the same key.
 
 A failed gate with a commit and a single queue row gets one automatic verification retry for that commit. Check for that request on the task before returning it.
@@ -56,10 +58,11 @@ A failed gate with a commit and a single queue row gets one automatic verificati
 For main, after [Start or resume](#start-or-resume) up to the board check.
 
 1. Wait for the queue's notice on the task. It names the integration's PR, head and base, and the exact review evidence.
-2. [Record the review decision](#review-decision) for that evidence. You can do this while Verify still runs.
-3. Record an [installation choice](#who-decides) if the report says `decision`, the comparison found changed pixels or the capture was unavailable. For a `decision` report that changes no [screen input](#which-changes-need-a-screen-comparison), record it together with the review: waiting for the installation notice can cost a new integration.
-4. Let the queue merge, verify main and install. A clear routine report with identical stills or no screen inputs needs no choice.
-5. On the assessment notice, [check the installed result and assess](#check-and-assess-the-installed-result).
+2. Check that the PR head has current main and the report commit as parents. Check the Verify tree stamp against the integration tree.
+3. [Record the review decision](#review-decision) for that evidence. You can do this while Verify still runs.
+4. Record an [installation choice](#who-decides) if the report says `decision`, the comparison found changed pixels or the capture was unavailable. For a `decision` report that changes no [screen input](#which-changes-need-a-screen-comparison) and whose evidence is complete, record it together with the review: waiting for the installation notice can cost a new integration.
+5. Let the queue merge, verify main and install. A clear routine report with identical stills or no screen inputs needs no choice.
+6. On the assessment notice, [check the installed result and assess](#check-and-assess-the-installed-result).
 
 A new base makes a new integration, and no earlier approval carries over to it.
 
@@ -202,6 +205,7 @@ Main can also [record a commander comment](../web/Workspace.md#reply-from-a-dele
 
 - Judge the original comment in context and record why it directs installation of that version. No phrase automatically approves a version.
 - List every later commander message in that procedure's `REVIEWED`, resolve any further instruction and explain why the decision still holds.
+- Send comments separately because the decision form appends any opinion to the selected option.
 - Leave ambiguous, conditional or retracted instructions open.
 
 The latest unreplaced commander question offering the exact install option on this report decides.
@@ -297,7 +301,8 @@ The branch and the review trail stay.
 
 The hold log names a PR the queue could not close.
 A PR it left open is listed only by the command below; when its task changes phase another sweep starts.
-Main closes the rest by hand. First match the task: an accepted or cancelled task whose commit never reached main was abandoned or landed as another commit.
+An accepted or cancelled task whose commit never reached main was abandoned or landed as another commit. Match the task before closing that PR by hand.
+A PR the queue cannot identify, such as one whose head it cannot rebuild, also stays with main.
 `"$AC" worker integrations "$STORE"` in the primary checkout lists each open integration with its reason. It closes nothing.
 
 As a [standing condition](../web/Workspace.md#show-standing-conditions), `--check` exits 1 when a PR is left for main. Replace `CHECKOUT` and `STORE` with that host's paths:
@@ -325,7 +330,8 @@ The [queue contract](../crates/ac-cli/src/workspace/landing/Provider.md#turn-the
 ## Worker publication
 
 For a worker when `seat.automatic_queue` is false. The branch and privacy rules also apply to a queue handoff.
-The worker has permission for its own branch, PR and review replies unless the task restricts publication. Main alone merges and installs.
+For public ac changes with `seat.automatic_queue` false, the worker has permission for its own branch, PR and review replies unless the task restricts publication.
+Main alone merges and installs.
 
 ### Before every push
 
@@ -378,6 +384,9 @@ done
 1. Ready means only that the reviewer finished writing. Read the full body and subsequent comments.
 2. For each blocking finding, regardless of wording or formatting, fix and push a new commit, or give evidence in a PR author comment created after the latest review edit, one numbered answer per line. Only use an answer that the evidence supports.
 3. Repeat the check and append its successful JSON object unchanged to the report evidence. Report the blocker count and answers separately.
+
+An older report without this evidence needs a new worker report.
+For manual submission the worker report must also contain the exact receipt.
 
 ```sh
 gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
@@ -459,10 +468,10 @@ For any other stale receipt, follow the next section.
 For a failed check, conflict, changed base or stale review on a manual PR.
 Rerunning an old event cannot establish a new base: push a new head that includes current main for fresh CI, review and report.
 
-Main returns the task:
+The consumer returns the task:
 
 1. Send `assess` with verdict `reject` and evidence identifying the fault, the full checkpoint commit and the PR.
-2. If the worker used `wait`, first observe its resume condition. If the task still waits after release, send `revise` with its existing contents and a reason identifying the checkpoint.
+2. If the worker used `wait`, first observe its resume condition. If the task still waits after release, main sends `revise` with its existing contents and a reason identifying the checkpoint.
 3. Check that the task is ready, put the recovery instructions on its thread, and start a worker under a fresh name.
 
 The replacement worker continues from the checkpoint:
@@ -470,6 +479,8 @@ The replacement worker continues from the checkpoint:
 1. Fetch the old PR branch if needed and run `git switch -C "$HANDOFF" "$CHECKPOINT"`. When Git refuses because another worktree has the branch checked out, report a `wait` naming it rather than moving the branch.
 2. For a conflict or changed base, [merge main](#workers-already-running).
 3. Open a fresh PR and report. Main closes the superseded PR after confirming the replacement contains the work. When only the review was missing and the commit is unchanged, recover the review on the original PR and report its evidence.
+
+The separate [Lean cache build](<design/reviews/Lean Cache Handoff.md>) has no release authority.
 
 For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`. Return test failures to the worker.
 
@@ -548,11 +559,11 @@ The **Workspace upgrade** condition follows `runtime/upgrade-pending` until an u
 3. Resolve missing units or dependencies. The installer refuses to switch unless `agent-company-workspace.service` is active or in its saved list `runtime/upgrade-units`.
 4. Repeat the block for the held merge. Leave the primary checkout on that merge.
 
-To go back to the previous release, follow the [rollback steps](../web/Workspace.md#run-behind-tailscale). Keep the landing hold and any red marker, and preserve newer writes in the journal.
+To go back to the previous release, follow the [rollback steps](../web/Workspace.md#run-behind-tailscale). Keep the landing hold, any red marker and the upgrade markers until their normal resolution, and preserve newer writes in the journal.
 
 ### Workers already running
 
-An installation changes nothing in worker checkouts. To bring a clean worker branch up to date, run in its slot:
+The installed service version does not choose the gate in a worker checkout. To bring a clean worker branch up to date, run in its slot:
 
 ```sh
 git fetch origin main

@@ -80,7 +80,7 @@ After a repair, run the affected checks again.
 - `verify` returns at once when the same clean tree already passed in the same checkout and environment. `AC_VERIFY_NO_REUSE=1` forces every check.
 - On Linux, full runs of one account take turns on CPU lanes. A run without a free lane waits and says so.
 - On macOS, `verify` leaves the isolation proof to Linux CI. Put the scope line it prints in the gate observation.
-- Use `cargo xtask` for tests. Raw `cargo test` and `npm test` bypass isolation.
+- Use `cargo xtask` for tests. Raw `cargo test`, `npm test` and arbitrary worker commands bypass the runner and its isolation.
 
 The [verification contract](<../tools/xtask/Verification Contract.md>) owns what each run may skip, reuse or share, and how CI divides the work.
 
@@ -112,9 +112,10 @@ Write a test for a failure that would harm a lasting user outcome, such as a los
 - Use temporary folders, free ports and the checkout's binary.
 - Remove temporary probes before handoff. Record one-off reproductions and measurements in the review evidence.
 
-The [launcher](../tools/isolated.rs) gives each suite private processes, network, home and temporary files, and a read-only checkout.
-It fails a test that reaches for the operator's files, clients or service ports.
-Keep the store and settings outside the checkout, because an overlap stops the run.
+The [launcher](../tools/isolated.rs) gives each suite on Linux private processes, network, home and temporary files, and a read-only checkout.
+Elsewhere it is not a sandbox: a syscall or raw network attempt through an absolute path is not detected.
+It fails a test that reaches for recognized operator files, clients or service ports, and can miss indirect names.
+Keep the store and settings outside the checkout and shared dependency directories, because an overlap stops the run.
 
 `cargo xtask isolation-test` checks the prerequisites.
 For a trial of the built CLI, run `cargo xtask isolated && target/isolated target/debug/ac --help`.
@@ -163,17 +164,19 @@ Remove version 6 when that tooling supports 7.
 Scale detail to the decision, and link a reason instead of repeating it.
 The [issue contract](<../crates/ac-cli/src/issues/Issue Contract.md>) checks drafts written through ac.
 
+The design template is generated with its checks; update the Lean source and run `cargo xtask generate`.
 Start a design with `ac docs template design` and check it with `ac docs check --profile design docs/design`.
 A design states:
 
 1. The existing practice: how the legacy runtime in `~/.cache/ceal-orchestration` or another tool handles the problem, or where you looked without finding one.
 2. The smaller alternative that was tried or considered, and why it was dropped.
 3. Under Rule placement, every decision, transition or selection it adds or changes. Decisions live in Lean and concurrency in TLA+.
-4. For any such rule written by hand, why a model cannot hold it and which test remains.
+4. For any such rule written by hand, why a model cannot hold it and which test remains; handwritten tests cover only the boundaries proofs cannot reach.
 
 Use the critique skill in `.agents/skills/critique` before a consequential design, specification or shipment.
-Keep the reviewed revision, the verdict, what was not read and your answer with the task or PR.
+Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR.
 Approval of an earlier revision does not cover changed content, so recheck the candidate just before merging.
+This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
 ## Implementation language
 

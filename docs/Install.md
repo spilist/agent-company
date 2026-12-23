@@ -71,7 +71,8 @@ Overlord finds and types into the coding CLIs in tmux.
 It runs once per machine and listens on `127.0.0.1:7378`.
 
 Before installing, look for an existing `~/.local/bin/overlord`, service, drop-in or `7377` mapping in `tailscale serve status`.
-Ask its owner before replacing one; otherwise keep its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
+Use the installer only for a new service. For an existing service preserve its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
+Ask its owner before replacing one.
 
 Without Tailscale, build it and leave it running in its own terminal:
 
@@ -137,8 +138,11 @@ ac slot list
 ```
 
 Each CLI to be used shows `recognized: true`.
+Verify the [native observers](<design/reviews/Native Worker Observations.md>) before upgrading ac.
 [Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) also needs its enabled observer and a current positive usage reading.
 Install another CLI only when the commander asks.
+
+Keep account choices local and preserve explicit exclusions.
 
 ## First machine
 
@@ -187,12 +191,13 @@ The receipt's `result.object` is the task ID, `TASK` below.
 ### Register who starts workers
 
 A worker is started by a registered session that may `manage` the task; the commander's own key is refused.
-This makes one for a person at a terminal:
+This makes one for a person at a terminal.
+Replace `COMMENT` with the ID of the commander's message that asks for this starter:
 
 ```sh
 echo '{"key":"register-starter","command":{"operation":"register","session":"starter","engine":"terminal","provider_session":"starter-terminal","label":"Starts workers"}}' > register.json
 ac workspace apply "$ENDPOINT" "$STORE/commander.key" register.json
-ac workspace show "$ENDPOINT" "$STORE/commander.key" | jq '{key:"starter-manage",command:{operation:"grant",session:"starter",scope:{kind:"company"},capabilities:["manage"],source:([.comments[]|select(.actor=="commander")][0].source),reason:"Starts workers"}}' > grant.json
+ac workspace show "$ENDPOINT" "$STORE/commander.key" | jq '{key:"starter-manage",command:{operation:"grant",session:"starter",scope:{kind:"company"},capabilities:["manage"],source:([.comments[]|select(.actor=="commander" and .id=="COMMENT")][0].source),reason:"Starts workers"}}' > grant.json
 ac workspace apply "$ENDPOINT" "$STORE/commander.key" grant.json
 ac workspace key "$STORE" starter >/dev/null
 ```
@@ -248,12 +253,12 @@ Use this by hand only to try a machine before enrolling it; `ac worker start` op
    ```
 
 2. Give main the session name, that ID and the task. `ac workspace reach ENDPOINT KEY NEW` on `MAIN` shows whether the ID is exact enough to receive input.
-3. On `MAIN`, main applies `register` with that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
+3. Landing runs on `MAIN`. On `MAIN`, main applies `register` with that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
 
    Send `register` and `grant` with `ac workspace apply ENDPOINT STORE/administration.key REQUEST.json MAIN_KEY`, naming main's session in the request's `acting` field beside `key`. Send `assign` with `MAIN_KEY` alone.
-   The grant's `source` is a user message kept in the workspace, never an assistant's.
+   The grant's `source` is a preserved user source `{session,event,snapshot}` from the conversation or applicable creation grant or commission; an assistant message is not a source.
    Copy `generation` and `basis.task.expected` for `assign` from a fresh `ac workspace show`.
-4. On `MAIN`, mint the session's key and send it straight to `NEW`:
+4. On `MAIN`, mint the session's key and send it straight to `NEW` without storing it anywhere else:
 
    ```sh
    ac workspace key "$STORE" SESSION | ssh NEW 'umask 077; mkdir -p ~/.local/share/agent-company/credentials; cat > ~/.local/share/agent-company/credentials/SESSION.key'
@@ -262,7 +267,7 @@ Use this by hand only to try a machine before enrolling it; `ac worker start` op
 5. On `NEW`, check that `ac workspace show ENDPOINT KEY` answers with it. Write `$TREE/.worker/prompt.txt` with the session name, the task, the paths of `ac` and the key, `ENDPOINT`, and the instruction to follow `.agents/skills/member/SKILL.md`.
 6. Type one line that tells the session to read that file. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box.
 
-After its report, let the turn finish and close that tmux session.
+After it has reported, wait for the CLI's turn to finish and exit the session; confirm the tmux target is the one created for this task before closing it.
 Release the slot with its token on `NEW`; main revokes the grant.
 
 ## Start workers automatically
@@ -314,6 +319,9 @@ First list what this installation created, and remove nothing else.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
 4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
 5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`.
-6. Remove the clone, `ac` and the slots after checking that they hold no unfinished work. Leave shared toolchains and caches.
+6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. Leave shared toolchains and caches.
 
-To restore a changed Mac service, put back the saved binary and plist, then run `launchctl bootstrap "gui/$(id -u)" PLIST`.
+To restore a changed Mac service:
+For an upgrade, restore the previous binary and any changed plist from the saved installation.
+Reload a restored plist with `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.overlord.daemon.plist"` after unloading its changed version.
+For a binary-only rollback, use `launchctl kickstart -k "gui/$(id -u)/dev.overlord.daemon"`.

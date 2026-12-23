@@ -56,7 +56,7 @@ A Tailscale Service gives the client `https://ac.TAILNET:10000/mcp`, whichever m
    sudo tailscale serve --bg --service=svc:ac --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
    ```
 
-4. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:CLIENT svc:ac 10000`. Without stored Tailscale credentials it first opens a decision that explains how to create and store them.
+4. Run `ac tailscale acl propose ENDPOINT KEY THREAD tag:CLIENT svc:ac 10000`. Without stored Tailscale credentials it first opens a decision that explains how to create and store them. Over ssh use `ssh -t` so the prompt can hide input.
 5. The commander reads the policy lines on the decision and applies or postpones them. Existing rules stay, and a policy that changed meanwhile is never overwritten: ac asks again with a new difference.
 6. Give the client the address and the header `Authorization: Bearer TOKEN`. From the client, confirm that a missing or wrong token gets `401` and the right one gets a result.
 
