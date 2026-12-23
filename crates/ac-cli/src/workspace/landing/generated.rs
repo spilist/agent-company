@@ -1,11 +1,4 @@
 // Generated from journal/spec/Landing.lean.
-/// Identity and CI checks are separated so translated sample products remain bounded.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn head_matches(reported: &str, head: &Option<String>) -> bool {
-    *head == *(&Some(reported.to_owned()))
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn current_test(head: &Option<String>, base: &Option<String>, tested_head: &Option<String>, tested_base: &Option<String>, tested_merge: &Option<String>) -> bool {
@@ -375,12 +368,6 @@ pub fn review_answered(choice: &Option<String>) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn rerun_allowed(attempts: u64) -> bool {
-    attempts < 1
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn conflict_resume_allowed(rounds: u64) -> bool {
     rounds < 3
 }
@@ -410,7 +397,6 @@ pub enum Action {
     Open,
     Wait,
     Retry,
-    Merge,
     Install,
     Done,
     Rerun,
@@ -488,61 +474,6 @@ pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, 
     }
 }
 
-/// The built-in GitHub adapter merges the exact head without an update round.
-/// CI on the pull request already covers the merged result, so a changed head
-/// retires the attempt and a red main freezes merges. Runner, install, cancel
-/// and timeout are infra and rerun once on the same head; a test failure never
-/// reruns and is reported with its run identity.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ShaFacts {
-    pub present: bool,
-    pub merged: bool,
-    pub installed: bool,
-    pub merging: bool,
-    pub conflict: bool,
-    pub current: bool,
-    pub main_red: bool,
-    pub rerun_attempted: bool,
-    pub review_blocked: bool,
-    pub review_passed: bool,
-    pub already_failing: bool,
-    pub ci: Option<String>,
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn sha_action(f: &ShaFacts) -> Action {
-    if !f.present {
-        Action::Open
-    } else if f.merged {
-        if f.installed {
-            Action::Done
-        } else {
-            Action::Install
-        }
-    } else if f.merging {
-        Action::Wait
-    } else if f.conflict || f.review_blocked {
-        Action::Retry
-    } else if !f.review_passed || !f.current {
-        Action::Wait
-    } else if infra_failure(&f.ci) && !f.rerun_attempted {
-        Action::Rerun
-    } else if infra_failure(&f.ci) {
-        Action::Retry
-    } else if test_failure(&f.ci) && f.already_failing {
-        Action::Wait
-    } else if test_failure(&f.ci) {
-        Action::Retry
-    } else if f.main_red {
-        Action::Wait
-    } else if *(&f.ci) == *(&Some("success".to_owned())) {
-        Action::Merge
-    } else {
-        Action::Wait
-    }
-}
-
 /// A reported task whose repair the queue requested, or whose repair bound it reported spent,
 /// returns to ready by main's rejection when nobody resumed it in time: five minutes, or an hour while
 /// a slot is recorded for the task or held by its sortie's owner, since that worker may be repairing;
@@ -584,38 +515,6 @@ pub fn is_restarting(since_start_ms: Option<u64>) -> bool {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn repair_handoff(reported: bool, requested: bool, progressing: bool, restarting: bool, grace_ms: u64, age_ms: u64) -> bool {
     (((reported && requested) && !progressing) && !restarting) && (grace_ms <= age_ms)
-}
-
-/// One run of the internal reviewer. `none` is no structured answer: the run failed, its
-/// output was not JSON or it named no verdict. A verdict outside pass, blocker and unknown is no
-/// answer either. For a recognized verdict, any blocked condition blocks the review.
-/// Only a top-level pass with no blocked condition passes.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn reviewer_verdict(verdict: &Option<String>, condition_blocked: bool) -> Option<String> {
-    if !(review_answered(verdict) || (*verdict == *(&Some("unknown".to_owned())))) {
-        Some("unknown".to_owned())
-    } else if review_blocked(verdict) || condition_blocked {
-        Some("blocker".to_owned())
-    } else if review_passed(verdict) {
-        Some("pass".to_owned())
-    } else {
-        Some("unknown".to_owned())
-    }
-}
-
-/// Internal and external review fill the one review slot shaAction reads: either blocker
-/// blocks and only two passes pass.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn combine_review(internal: &Option<String>, external: &Option<String>) -> Option<String> {
-    if review_blocked(internal) || review_blocked(external) {
-        Some("blocker".to_owned())
-    } else if review_passed(internal) && review_passed(external) {
-        Some("pass".to_owned())
-    } else {
-        Some("unknown".to_owned())
-    }
 }
 
 #[rustfmt::skip]
@@ -676,7 +575,6 @@ impl crate::test_lean::Case for Action {
             "Open" => Self::Open,
             "Wait" => Self::Wait,
             "Retry" => Self::Retry,
-            "Merge" => Self::Merge,
             "Install" => Self::Install,
             "Done" => Self::Done,
             "Rerun" => Self::Rerun,
@@ -688,7 +586,6 @@ impl crate::test_lean::Case for Action {
             Self::Open => serde_json::json!(["Open"]),
             Self::Wait => serde_json::json!(["Wait"]),
             Self::Retry => serde_json::json!(["Retry"]),
-            Self::Merge => serde_json::json!(["Merge"]),
             Self::Install => serde_json::json!(["Install"]),
             Self::Done => serde_json::json!(["Done"]),
             Self::Rerun => serde_json::json!(["Rerun"]),
@@ -720,21 +617,9 @@ impl crate::test_lean::Case for Failure {
 
 #[cfg(test)]
 #[rustfmt::skip]
-impl crate::test_lean::Case for ShaFacts {
-    fn read(value: &serde_json::Value) -> Self {
-        Self { present: crate::test_lean::Case::read(&value[0]), merged: crate::test_lean::Case::read(&value[1]), installed: crate::test_lean::Case::read(&value[2]), merging: crate::test_lean::Case::read(&value[3]), conflict: crate::test_lean::Case::read(&value[4]), current: crate::test_lean::Case::read(&value[5]), main_red: crate::test_lean::Case::read(&value[6]), rerun_attempted: crate::test_lean::Case::read(&value[7]), review_blocked: crate::test_lean::Case::read(&value[8]), review_passed: crate::test_lean::Case::read(&value[9]), already_failing: crate::test_lean::Case::read(&value[10]), ci: crate::test_lean::Case::read(&value[11]) }
-    }
-    fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.present), crate::test_lean::Case::show(&self.merged), crate::test_lean::Case::show(&self.installed), crate::test_lean::Case::show(&self.merging), crate::test_lean::Case::show(&self.conflict), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.main_red), crate::test_lean::Case::show(&self.rerun_attempted), crate::test_lean::Case::show(&self.review_blocked), crate::test_lean::Case::show(&self.review_passed), crate::test_lean::Case::show(&self.already_failing), crate::test_lean::Case::show(&self.ci)])
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
-        "head_matches" => head_matches(&<String>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "current_test" => current_test(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3]), &<Option<String>>::read(&args[4])).show(),
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "original_push" => original_push(Case::read(&args[0]), Case::read(&args[1])).show(),
@@ -778,7 +663,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "review_blocked" => review_blocked(&<Option<String>>::read(&args[0])).show(),
         "review_passed" => review_passed(&<Option<String>>::read(&args[0])).show(),
         "review_answered" => review_answered(&<Option<String>>::read(&args[0])).show(),
-        "rerun_allowed" => rerun_allowed(Case::read(&args[0])).show(),
         "conflict_resume_allowed" => conflict_resume_allowed(Case::read(&args[0])).show(),
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),
         "continue_silence" => continue_silence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
@@ -787,13 +671,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "rerun_waits" => rerun_waits(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "failure" => failure(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
-        "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
         "repair_grace_ms" => repair_grace_ms(Case::read(&args[0]), Case::read(&args[1])).show(),
         "restarting_ms" => restarting_ms().show(),
         "is_restarting" => is_restarting(Case::read(&args[0])).show(),
         "repair_handoff" => repair_handoff(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
-        "reviewer_verdict" => reviewer_verdict(&<Option<String>>::read(&args[0]), Case::read(&args[1])).show(),
-        "combine_review" => combine_review(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "release_fence" => release_fence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         _ => return None,
     })
