@@ -146,7 +146,6 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
     fs::write(current.join("workspace/index.html"), "page").unwrap();
     let web = root.join("builtin-checkout/web");
     fs::create_dir_all(&web).unwrap();
-    fs::create_dir(root.join("photos")).unwrap();
     let source = root.join("photo-source");
     fs::create_dir(&source).unwrap();
     let template = root.join("photo-template");
@@ -200,6 +199,8 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         String::from_utf8_lossy(&done.stderr)
     );
     assert!(String::from_utf8_lossy(&done.stdout).contains("Captured into"));
+    let modes = fs::read_to_string(root.join("look-modes")).unwrap();
+    assert_eq!(modes, "40700 40700");
     assert!(root.join("photos/rules.json").is_file());
     assert_eq!(
         fs::read_dir(root.join("photos"))
