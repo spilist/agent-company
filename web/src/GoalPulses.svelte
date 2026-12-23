@@ -27,8 +27,8 @@
       {/if}
     </section>
   {/if}
-  {#if home.promises.length}
-    <section class="promises-brief board-section" aria-label="Promises">
+  <section class="promises-brief board-section" aria-label="Promises">
+    {#if home.promises.length}
       <p class="head section-title"><strong>Promises</strong><span class="count">{home.promises.length} open{home.promises.some(p => p.overdue) ? ` · ${home.promises.filter(p => p.overdue).length} overdue` : ''}</span></p>
       {#each home.promises as promise (promise.id)}
         {@const target = promiseLink(promise.thread)}
@@ -36,8 +36,8 @@
           <strong>{promise.overdue ? 'Overdue' : 'Due'} <time datetime={promise.deadline}>{new Date(promise.deadline).toLocaleString(undefined, { month: 'short', day: 'numeric' })}</time></strong> · {#if target}<a href={target.href} onclick={e => inside(e, target.run)}>{promise.body} ↗</a>{:else}{promise.body}{/if}
         </p>
       {/each}
-    </section>
-  {/if}
+    {/if}
+  </section>
   <WorkSummary {data} {root} {open} {zoom} />
   {#if home.goals.length}
     <section class="goals board-section" aria-label="Goals" data-destination="goals">

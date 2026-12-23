@@ -230,6 +230,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
         .route("/question-context", get(question_context))
+        .route("/find", get(find).layer(CompressionLayer::new()))
         .route("/commands", post(command))
         .route("/push/vapid", get(push::vapid))
         .route(
@@ -390,6 +391,21 @@ async fn hook_replies(
     let provider = claim["session"].as_str().unwrap_or_default().to_owned();
     let peer_replies = claim["peer_replies"] == true;
     blocking(move || app.replies(actor.0, provider, peer_replies)).await
+}
+
+#[derive(serde::Deserialize)]
+struct Find {
+    text: String,
+    #[serde(default)]
+    links: store::Links,
+}
+
+async fn find(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Query(Find { text, links }): Query<Find>,
+) -> ApiResult {
+    blocking(move || store::find(&app.root, &actor.0, &text, links)).await
 }
 
 #[derive(serde::Deserialize)]

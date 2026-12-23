@@ -23,26 +23,26 @@ theorem retry_waits_exactly_until_the_deadline (now deadline : Nat) :
     retryDue now deadline = false ↔ now < deadline := by
   simp [retryDue]
 
-/-- A ready task must also be released by its goal, have a usable route and be free of a take, hold, open predecessor question or automatic installation incident. -/
-def seatCandidate (ready taken held predecessor routed incident goalAllows : Bool) : Bool :=
-  ready && !taken && !held && !predecessor && routed && !incident && goalAllows
+/-- A ready task must also be released by its goal, have a usable route and be free of a take, hold or open predecessor question. -/
+def seatCandidate (ready taken held predecessor routed goalAllows : Bool) : Bool :=
+  ready && !taken && !held && !predecessor && routed && goalAllows
 
-theorem seat_candidate_exact (ready taken held predecessor routed incident goalAllows : Bool) :
-    seatCandidate ready taken held predecessor routed incident goalAllows = true ↔
+theorem seat_candidate_exact (ready taken held predecessor routed goalAllows : Bool) :
+    seatCandidate ready taken held predecessor routed goalAllows = true ↔
       ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧
-      routed = true ∧ incident = false ∧ goalAllows = true := by
+      routed = true ∧ goalAllows = true := by
   simp [seatCandidate, and_assoc]
 
 /-- Ask only what the journal can decide, granting every remaining condition. -/
 def seatPossible (ready taken held : Bool) : Bool :=
-  seatCandidate ready taken held false true false true
+  seatCandidate ready taken held false true true
 
 /-- Before looking up the thread we may assume no hold. A known hold must be real. -/
 theorem favorable_facts_bound_every_candidate
-    (ready taken knownHeld held predecessor routed incident goalAllows : Bool)
+    (ready taken knownHeld held predecessor routed goalAllows : Bool)
     (sound : knownHeld = true → held = true)
     (h : seatPossible ready taken knownHeld = false) :
-    seatCandidate ready taken held predecessor routed incident goalAllows = false := by
+    seatCandidate ready taken held predecessor routed goalAllows = false := by
   cases ready <;> cases taken <;> cases knownHeld <;> simp_all [seatPossible, seatCandidate]
 
 /-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts

@@ -372,7 +372,7 @@ impl Views {
                     start(inner, key, &source, slot, ticket);
                 }
             }
-            if ahead && drawn && patience == Wait::Held {
+            if ahead && drawn {
                 slot.page = Some((Instant::now(), source.clone()));
             }
             slot.waiters += 1;
@@ -424,7 +424,7 @@ pub(super) async fn read(
 ) -> Result<(Arc<Ready>, bool), Failure> {
     let revision = app.clone();
     let (builder, viewer) = (app.clone(), actor.clone());
-    let refresh = screen.refresh;
+    let (refresh, ahead) = (screen.refresh, screen.scope.is_none());
     let key = match refresh {
         true => format!("{kind} {}{}", actor.0, screen.key()),
         false => format!("{kind} {}", actor.0),
@@ -457,7 +457,7 @@ pub(super) async fn read(
         known,
         after: (kind == "board").then_some(&first),
         patience,
-        ahead: !refresh,
+        ahead,
     };
     app.views.read(&key, reader, source).await
 }

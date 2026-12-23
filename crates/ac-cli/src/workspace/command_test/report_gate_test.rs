@@ -48,74 +48,6 @@ fn report_malformed_gate_shapes_are_refused_with_the_shape() {
 }
 
 #[test]
-fn verdict_comment_posted_once_per_report_and_revision() {
-    let w = Workspace::new();
-    w.open();
-    let first = w.apply(
-        "d-first-take",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
-    let sortie1 = first["result"]["key"].as_str().unwrap().to_owned();
-    w.apply("d-first-report", "worker-a", json!({"operation":"report","gate":{"status":"pass","observation":"cargo xtask verify passed"},"task":"ws-request-task","expected":w.basis(),"sortie":sortie1,"summary":"First try.","evidence":[{"reference":"fixture","observation":"First."}]}));
-    w.apply("d-reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-d-first-report","verdict":"reject","summary":"Needs dedup.","evidence":[{"reference":"consumer","observation":"Rejected."}]}));
-    let verdict_comments = |view: &Value| -> usize {
-        view["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["id"].as_str().is_some_and(|s| s.ends_with("-verdict")))
-            .count()
-    };
-    let unroute = |key: &str, w: &Workspace| {
-        let generation = w.show()["threads"][0]["generation"].as_u64().unwrap();
-        w.apply(key, "commander", json!({"operation":"assign","thread":"ws-request-task","generation":generation,"expected":w.basis(),"session":null,"reason":"Free"}));
-    };
-    unroute("d-unroute1", &w);
-    let second = w.apply(
-        "d-second-take",
-        "worker-b",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
-    assert!(!second["result"]["verdict"].is_null());
-    assert_eq!(second["result"]["verdict"]["verdict_consumer"], "commander");
-    assert_eq!(second["result"]["verdict"]["consumer"], "commander");
-    assert_eq!(verdict_comments(&w.show()), 1);
-    unroute("d-unroute2", &w);
-    let third = w.apply(
-        "d-third-take",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
-    assert!(
-        !third["result"]["verdict"].is_null(),
-        "every take still carries the verdict"
-    );
-    assert_eq!(
-        verdict_comments(&w.show()),
-        1,
-        "same verdict, same requirements: no second comment"
-    );
-    w.apply("d-revise", "commander", json!({"operation":"revise","task":"ws-request-task","expected":w.show()["threads"][0]["basis"]["task"]["expected"],"title":"New title","requirements":"New requirements","consumer":"worker-b","reason":"Need new req"}));
-    unroute("d-unroute3", &w);
-    let fourth = w.apply(
-        "d-fourth-take",
-        "worker-b",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
-    let verdict = &fourth["result"]["verdict"];
-    assert!(!verdict.is_null());
-    assert_eq!(verdict["older_revision"], true);
-    assert_eq!(verdict["verdict_consumer"], "commander");
-    assert_eq!(verdict["consumer"], "worker-b");
-    assert_eq!(
-        verdict_comments(&w.show()),
-        2,
-        "revise between takes posts fresh text (the revision number alone is not the identity)"
-    );
-}
-
-#[test]
 fn forced_verdict_comment_failure_rolls_back_the_take() {
     let w = Workspace::new();
     w.open();
@@ -215,33 +147,6 @@ fn gate_each_status_is_stored_and_fail_still_assesses() {
     let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
     w.apply("wait1", "worker-a", json!({"operation":"wait","task":"ws-request-task","expected":w.basis(),"sortie":sortie,"reason":"Need commander answer","resume_when":"Commander replies","uncertain":false}));
     assert!(w.show()["journal"]["tasks"][0]["reports"][0]["gate"].is_null());
-}
-
-#[test]
-fn blank_gate_observation_is_refused_without_a_double_dot() {
-    let w = Workspace::new();
-    w.open();
-    let pickup = w.apply(
-        "pickup-blank",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
-    let sortie = pickup["result"]["key"].as_str().unwrap().to_owned();
-    let out = w
-        .command(
-            "blank-obs",
-            "worker-a",
-            json!({"operation":"report","gate":{"status":"pass","observation":"   "},"task":"ws-request-task","expected":w.basis(),"sortie":sortie,"summary":"Blank.","evidence":[{"reference":"fixture","observation":"Done."}]}),
-        )
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(2));
-    let err =
-        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-    assert!(
-        !err.trim_end().ends_with(".."),
-        "must not end with a double dot: {err}"
-    );
 }
 
 #[test]

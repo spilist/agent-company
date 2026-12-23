@@ -1,3 +1,5 @@
+import { mock } from 'node:test';
+import { bySilence } from '../src/silence.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, type Page, type Response } from '@playwright/test';
@@ -349,4 +351,26 @@ test('one Back returns from another goal to the conversation it was opened from'
     await expect(pane(page)).toContainText('Which day for Alpha?');
     await expect(page).toHaveURL(`${f.origin}${alpha.at}/${alpha.task}`);
   } finally { await context.close(); await f.close(); }
+});
+
+test('a read is lost by its silence alone, and a page in the background counts none', async () => {
+  const document = Object.assign(new EventTarget(), { hidden: false });
+  Object.defineProperty(globalThis, 'document', { value: document, configurable: true });
+  mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const step = async (seconds: number) => { for (let n = 0; n < seconds; n++) { mock.timers.tick(1000); await new Promise(done => setImmediate(done)); } };
+  const show = (hidden: boolean) => { document.hidden = hidden; document.dispatchEvent(new Event('visibilitychange')); };
+  try {
+    const silence = bySilence(), { readable, writable } = new TransformStream<Uint8Array, Uint8Array>(), writer = writable.getWriter();
+    const read = silence.json(new Response(readable));
+    for (const part of ['{"whole"', ':', '"answer"']) { void writer.write(new TextEncoder().encode(part)); await step(9); }
+    show(true); await step(60); show(false);
+    await step(9);
+    expect(silence.signal.aborted).toBe(false);
+    void writer.write(new TextEncoder().encode('}')); void writer.close();
+    expect(await read).toEqual({ whole: 'answer' });
+    mock.timers.tick(900); document.dispatchEvent(new Event('visibilitychange'));
+    await step(9); expect(silence.signal.aborted).toBe(false);
+    await step(2); expect(silence.signal.aborted).toBe(true);
+    silence.done();
+  } finally { mock.timers.reset(); Reflect.deleteProperty(globalThis, 'document'); }
 });

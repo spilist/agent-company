@@ -1130,7 +1130,7 @@
     },
     {
       "name": "Worker sessions",
-      "note": "Manual start and pass; no timer yet (Worker Sessions step 2); crates/ac-cli/src/workspace/worker"
+      "note": "Manual start and pass; no timer yet; crates/ac-cli/src/workspace/worker"
     }
   ]
 }

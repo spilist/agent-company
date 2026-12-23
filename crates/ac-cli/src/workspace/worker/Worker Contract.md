@@ -1,6 +1,6 @@
 A worker session is one agent CLI started for one journal task in a [work slot](<../../slots/Slot Contract.md>), through the overlord daemon, and followed to its report.
 
-The [design](<../../../../../docs/design/Worker Sessions.md>) owns the choice and its later steps, [Worker.lean](../../journal/spec/Worker.lean) holds where a session stands and what a pass does for it, and `ac worker --help` owns the commands.
+[Worker.lean](../../journal/spec/Worker.lean) holds where a session stands and what a pass does for it, and `ac worker --help` owns the commands.
 
 ## What an operator needs
 
@@ -33,7 +33,10 @@ Before releasing a slot, the pass reads the pane list again and keeps the slot a
 
 The [publisher](reclaim.rs) skips an unchanged [fresh reading](fresh.rs) for the same starter and renews it at half its validity. It sends one subject and the report identity from the pass snapshot. A competing report or removal of that subject makes the edit stale. A later pass can try from its own snapshot. Upgrade the controller before the workers and drain old passes, which can still replace the entire set.
 The theorem `exit_refusal_exact` covers the count after a change of reason and the warning threshold for decoded values, with the count capped at the largest stored integer.
-The [process checks](<../../../../../docs/design/reviews/Worker Exit Warnings.md>) cover sequential passes with working storage and transport.
+Its proof cannot tell whether the next process reads a file left over from an earlier attempt, whether an authenticated observe committed twice, or which listing was used, so the [command tests](../command_test/worker_exit_test.rs) keep those observations.
+They cover sequential passes with working storage and transport.
+A warning can still cross a handover after the lock is released.
+The first writer can still win while a replacement has yet to publish. Slot changes and controller commits have no shared transaction.
 Counter writes and warning updates remain best effort across failures.
 
 ## Coordinating active work
@@ -177,9 +180,11 @@ The [quota reader](rotation.rs) checks that the Go reading is fresh and every wi
 Given those observations, `entry_fallback_iff` in [Rotation.lean](../../journal/spec/Rotation.lean) requires credit at both selection and entry to enable the Go provider.
 The saved `go_fallback` flag means the paid model passed selection and listing.
 Before entry on either host, ac reads the quota cache again from the selecting daemon recorded in `quota_base`, then verifies the bound login.
-If the login has changed, even [during the request](<../../../../../docs/design/reviews/OpenCode Entry.md#login-replacement-during-the-request>), ac refuses the start.
+If the login has changed, even during the request, ac refuses the start.
 A failed request, missing address, different quota account or reading that has expired by configuration time leaves the free model alone.
 On a peer the [network check](machines/network.rs) follows configuration, so the login or credit can still change before the child starts.
+Local and peer starts share this entry check, so its tests launch each entry failure on one host only.
+Revisit that split if the hosts acquire separate checks or the record starts carrying the earlier reading.
 A later positive reading cannot enable a model that skipped the listing check.
 An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
 OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.
@@ -303,7 +308,7 @@ A sign-in bound without a profile is also refused at entry when a profile has ap
 `pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`. Before closing the pane or releasing the slot, it returns conversations still assigned to the worker to the current main, using the starter’s manage authority and a generation check; the return changes no task revision or report. A failed return is followed by a fresh read of the route: only a route that no longer names the worker lets the slot release; a route still the worker's, or one that cannot be read, leaves the slot held for another pass.
 Those requests are stored under the actor `administration` and carry `acting`, the session named by KEY's own prefix, which the grant and each receipt record.
 Each of those requests also carries KEY's credential, and the server refuses a request by the administration key that names no session, names one whose own credential does not accompany it, or names a reserved name; so `acting` is proved as far as holding that session's credential file proves it.
-The [administration identity](<../../../../../docs/design/Workspace Authority.md>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
+The [administration identity](<../Workspace Contract.md#identity-and-writer-ownership>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
 The order is register, grant, assign, then the credential file, so a worker that finds its credential can take its task at once.
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
@@ -316,7 +321,8 @@ A waiting task restarts only on a message in its own conversation from the comma
 No start happens while the task's prior worker or another reserved start for it is active, except for the undeliverable holder described below, and one message never starts two workers at once.
 A reported task restarts only on the repair instruction recorded for that exact report, never on another message.
 For a waiting or reported task whose old holder's engine is reported undeliverable (or whose concrete pane positively advertises `delivery:"none"`; `unknown` and missing evidence stay blocking), resume ignores only that old owner in its held calculation and launch lock, so a replacement can start in a free slot. The replacement's own occupancy still blocks further restarts; the old slot, grant and window stay until a person quits the old CLI because closing it could lose an unsent draft. Manual typing into the old window is outside the automatic guarantee.
-The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.
+The process fixture models lost replies at operation boundaries and makes no claim about a real terminal or atomicity across Git, Overlord and the journal.
+Manual launches have no restart reservation and peer workers use their own reservation protocol.
 A wait that names prerequisite tasks in `after` is never restarted by a message. Resume skips it, and the automatic restart `assign` refuses it. Once the named tasks are accepted, a member takes it with a new generation ([journal rule](<../../journal/Journal Contract.md>)).
 The same holds for a later prose or uncertain wait of that sortie. Resume, the restart `assign` and cron's owner continuation (`prerequisites::message_continues`) allow a message restart only when the latest wait is prose and every earlier hold is accepted with the requirements, consumer and mission revision it recorded. The trigger check `valid_trigger` stays provenance only, so cleanup can still prove a displaced restart after the task leaves the waiting phase.
 Bound: when a hold's prerequisite is revised between restart launch and assignment, the assignment is refused while the task stays waiting. An owner's re-wait in that window has the same effect. Displaced cleanup covers only idle phases, so that keyless attempt keeps its slot until main acts on the supervisor's refusal.
@@ -376,12 +382,6 @@ What remains is the allowlisted environment above, the grant of `work` on the on
 
 ## Decided (seat loop)
 
-The seat loop excludes automatic installation incidents with a `ws-state-build-` task ID followed by 32 hexadecimal digits.
-Main can investigate or delegate them explicitly, so a worker installation cannot trigger another automatic start for its own performance evidence.
-The goal shows the routed holder for these manual pickups.
-Opening an incident records the pickup reminder immediately using the same task, revision and generation as the periodic check.
-Only the main route receives this early reminder while the pickup is still current and unpaused.
-
 A timer is the controller's `every` clock, not an OS timer: the workspace server ticks `resume`, `landing` and `seat` in the same process, so no second service or environment can drift. `seat::tick` starts at most one interactive worker when this machine has a free slot and takeable work (`seatCandidate`), and nothing when the loop is off.
 When three or more current ac reports are ready for final validation or own a merge or installation fence, local and remote pickup and new hand starts defer ac work.
 Other repositories stay eligible. Checks in progress, open decisions before reservation, manual reports and installed results awaiting assessment consume no capacity. Resumes keep their existing rules. In-flight workers keep passing through `resume` while the loop is off; seat off never closes a session main started. The loop needs both `AC_SEAT_KEY` and the resume key: a started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. After a main rotation each tick follows the store's own copy of the current main key instead of erroring every tick. Hand starts and resume restarts do not write the seat ledger; only seat starts do, so a hand start never opens the ledger and a resume sortie is counted through sorties. The commander switch is the `seat_loop` command (`enabled`, full `skip` list, `reason`), shown on the company index with the last tick reason, and `worker-agents.json` mirroring only writes entries whose skip state changed, restoring only entries the loop itself disabled, by temp file plus rename. Wasted sessions are `wasted` in the company stats: a sortie with no report plus a ledger start that never took. A failure that never held a slot is refunded with backoff; a failure that held a slot keeps its reservation, so two failed starts sunset one basis instead of retrying forever.
@@ -389,10 +389,6 @@ Other repositories stay eligible. Checks in progress, open decisions before rese
 Home and look show [start waits](resume.rs#waiting) per ready task because the last tick can stop at a different task or truncate its summary.
 A reached restart limit is named first, because no wait ends it; then a wait for every task takes precedence over the task's own wait.
 The [board validator](holdings.rs#ledger_tag) tracks each ledger table independently since they appear on first use and deadlines expire without a write.
-
-## Open
-
-The offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.
 
 ## Native observation
 
@@ -501,7 +497,6 @@ It cannot establish which usage window ran out.
 Check current progress and quota reset before resuming, especially if main was unavailable at the time.
 A later recovery leaves the historical message intact.
 No provider error text, response or account is included.
-See the [qualification record](<../../../../../docs/design/reviews/Worker Limits.md>) before enabling the observer.
 
 On a free-limit observation, the same check also attempts automatic continuation on the paired Go model before retaining that notice.
 It checks that this process's local Overlord base (`AC_OVERLORD`) advertises `delivery_model:true`, then reads only that daemon's `/api/quotas` (not the worker-written `quota_base`), the workspace state with the worker's own key, and the bound login.
@@ -519,7 +514,6 @@ When the switch is blocked, refused or uncertain, the worker reports its own att
 While the standing is stalled, or for a pre-take `finished` observation, `says` reports the recovery reason and the pre-take case replaces the exit sentence with a no-exit look sentence.
 The fixed continuation and OpenCode's model switch leave any TUI dialog in place, so a person may still need to dismiss a visible free-limit dialog even after the server-side session continues on Go.
 Named OpenCode starts, missing `entry_go_fallback` records, generic `rate_limit` and `go_limit` observations, and workers without a fresh verified positive Go reading never switch.
-The [qualification record](<../../../../../docs/design/qualification/OpenCode Limit Fallback.md>) records the process fixture and the actual OpenCode 2.6.3 synthetic-provider observation.
 
 ## Machine evidence
 
@@ -556,7 +550,7 @@ An empty roster shows the Overlord connection hint instead.
 The roster alone cannot establish which CLIs are installed or whether the machine is online.
 **Stale** means the reading expired or the machine clocks disagree.
 When a delivery keeps a column visible, its heading still shows the problem.
-The [selection follows its visible cell](<../../../../../docs/design/reviews/Machine Evidence.md#selection-follows-the-visible-cell>) as readings change.
+The selection follows its visible cell as readings change.
 The seat switch stays in Settings.
 The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
 
@@ -777,6 +771,8 @@ A tick follows every worker the peer started, then reserves:
   When allowed the peer sends `discover` with its survey and free slot count.
   A free host sees the common seat order with task, goal and repository IDs, task basis, route and seat versions and the last attempt number.
   Current slots and open peer reservations identify the owner and distinguish reserved, started before take, taken, reported while retiring and held without a confirmed start.
+  A finished peer reservation alone cannot distinguish a failed read from a transfer of ownership.
+  [Worker standing](../../journal/spec/Worker.lean) allows a rested worker without a take to exit, so the reason remains unknown without a diagnostic or a recorded ownership change.
   Thread holds and waiting reports carry identifiers and a hold category only. Task bodies, old reports, logs and the controller's workspace snapshot stay on the controller.
   The peer uses `peerPick` to skip missing checkouts and tasks still held locally, then nominates one row with `reserve` and its mapped repository.
   Discovery takes one exchange. A nomination adds one exchange even if a stale survey or a competing start leaves the peer idle. With no local match a held task takes precedence over a missing checkout in either order. Both replies retain shared holdings. For idle replies the controller uses `peerIdle` on the whole snapshot. Disabled seats, landing backlog and full slots precede holds, exhausted attempts and an empty queue, in that order.
@@ -847,7 +843,7 @@ A missing local seat ledger, an unreadable ledger or a peer reservation whose re
 Only a recorded automatic start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.
 When all claimable slots are held, the tick authenticates main against the same store and records the full capacity without fetching the board. [Worker.lean](../../journal/spec/Worker.lean) proves this decision independent of pending reports and available work.
-With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even assuming no open predecessor, a routable conversation and no automatic incident, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
+With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even assuming no open predecessor and a routable conversation, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
 [Worker.lean](../../journal/spec/Worker.lean) proves that such a task is no candidate under any predecessor or route, and that a loop without work starts nothing; goals, landing and machine policy only remove candidates.
 An unreadable or unexpected snapshot fetches the board as before.
 Errors that only the board would raise surface on the next tick that fetches it, or in the server log from the resume loop, which still reads the board every tick.
@@ -864,4 +860,3 @@ The state tag counts immutable registrations and confirmed starts.
 Only requested starts can be removed.
 Changing a retained row or pruning either ledger would require a new invalidation rule.
 Manual annotations remain editable and the tag covers their contents.
-The [verification record](<../../../../../docs/design/reviews/Machine Evidence.md>) describes the checks and remaining operational limits.

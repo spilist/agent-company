@@ -7,6 +7,7 @@ use std::{fs, path::Path};
 mod briefs;
 mod comments;
 pub(super) mod connected;
+mod find;
 mod history;
 mod linked;
 mod reach;
@@ -24,6 +25,7 @@ mod uncertain;
 mod wake_view;
 mod workers_view;
 pub(super) use comments::{comments_for, read_comments, said_about_wait};
+pub(super) use find::{Links, find};
 pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 use replay::replay;
@@ -141,7 +143,6 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     }
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
-    let _recovery_guard = super::perf::recovery_guard(root, request)?;
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     if let Command::Report {
         task,
@@ -173,7 +174,6 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
         }
         return Ok(receipt);
     }
-    super::perf::check_recovery(&tx, root, request)?;
     let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
         row.get(0)
     })?;

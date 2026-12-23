@@ -148,7 +148,7 @@ Rules open from many phases are not drawn:
 | accept-completes | verdict.accept | task.accept | Accepting moves a reported task to accepted; no other path completes it. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | reject-reopens | verdict.reject | task.claim | Rejecting returns the task to ready and clears the sortie, so the next claim starts a new generation. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | revision-voids-report | task.revise | verdict.accept | A command naming an older revision or generation is refused. | Lean `AcJournal.tokensMatch` | Lean name resolves |
-| report-names-head | report.report | landing.merge | The report pins the source commit; the automatic queue, when on, merges a verified integration commit built from that commit and the current base, and checks its head and tested tree. | Lean `AcLanding.headMatches` | Lean name resolves |
+| report-names-head | report.report | landing.merge | The report pins the source commit; the automatic queue, when on, merges a verified integration commit built from that commit and the current base, and checks its head and tested tree. | Lean `AcLanding.currentTest` | Lean name resolves |
 | install-asks | landing.install | conversation.comment | A change that needs a choice is not clear to install until the commander or main has chosen on the conversation. | Lean `AcLanding.installClear` | Lean name resolves |
 | wake-claims | wake.run | task.claim | For new work the woken CLI takes a task through the journal, which allows a claim only from ready and a resume only from a wait whose prerequisites are accepted, so a second take of the same work is refused. | Lean `AcJournal.Action.rule` | Lean name resolves |
 | merge-never-completes | landing.merge | verdict.accept | A merge or green CI is not an input of accept; only the verdict of the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) completes the task. | Lean `AcJournal.Action.rule` | Lean name resolves |
@@ -345,7 +345,6 @@ A report names its head; CI tests the merge of that head and the base; the merge
 
 ### Evidence
 
-- Lean `AcLanding.headMatches`
 - Lean `AcLanding.currentTest`
 - Lean `AcLanding.installClear`
 - Design [docs/Landing.md](<../docs/Landing.md>)
@@ -367,7 +366,7 @@ Status: cites Lean names that resolve.
 ### Actions
 
 - reconcile: Check abandoned slots and record why any stay held.
-- select: Look for eligible work. With none left that a live turn does not cover, and no ready work withheld except an installation incident, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
+- select: Look for eligible work. With none left that a live turn does not cover, and no ready work withheld, a wake with the right to create may open one uncovered condition of a finished goal as a ready task.
 - run: Run the next CLI non-interactively in one slot.
 - release: Attempt safe slot cleanup and return eligible conversation routes.
 

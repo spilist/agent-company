@@ -38,9 +38,9 @@ An imported image by itself cannot establish the release at capture.
 
 ## Writing
 
-On a phone at the workspace root, **New request** works alongside Decisions before the full board loads.
-A confirmed request shows **Request received** and keeps the next text in place; an answer chosen there shows **Answer recorded** with the chosen words. **Open it ↗** beside either opens the conversation that recorded it. **Open goals and conversations** loads the full board.
-The page also loads it to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
+On a phone at the workspace root, **New request** works alongside Decisions before the rest of the company loads.
+A confirmed request shows **Request received** and keeps the next text in place; an answer chosen there shows **Answer recorded** with the chosen words. **Open it ↗** beside either opens the conversation that recorded it. **Open goals and conversations** loads every goal and conversation in short form.
+The page also reads that form, with the conversation of the saved work, to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, a report card in it shows the replies recorded on that report and turns that input to the report, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
 Every place that writes is drawn by one [frame](src/ComposerFrame.svelte), at the bottom of its page or pane with the same controls; the place only says where the words go and what each control sends.
@@ -83,11 +83,12 @@ These labels describe the submission only.
 The delivery indicator reports what the receiver has seen.
 A refused message remains editable above the input with its reason.
 If the draft save fails after you reopen the conversation, the original text and pictures return before anything you have typed since.
-**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input. Only that button sends it again. A 4xx answer other than 401 is a refusal and hands the words back. When another tab settled the same send, the next read, always of the full board, ends it here too, because that tab may have sent refused words again.
+**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input. Only that button sends it again. A 4xx answer other than 401 is a refusal and hands the words back. When another tab settled the same send, the next read of that conversation ends it here too, because that tab may have sent refused words again.
 In an open conversation the retry button appears just above the input, leaving the first message in a short conversation in place.
 A resize that brings the bottom into view while you read older messages does not restart automatic scrolling.
 Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
-The [reading review](<../docs/design/reviews/Conversation Reading.md>) records the browser observations and limits.
+A decision link and an explicit reveal of an editor keep scroll control instead of following the bottom.
+The unknown receipt checks do not cover a server restart, a suspended page, an identity change during a send or a later input kept with Ctrl+Enter during a retry.
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written; while the image is being preserved the composer shows its upload progress on a phone.
@@ -95,11 +96,11 @@ The company and repository views keep closed goals under their owning product. E
 
 The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`: the decisions waiting for the commander from every repository come first, each naming its repository, then each goal with its pulse and what still waits, and below them every repository is drawn as a product. A product with an open goal, running work, a decision or a wait is a rectangle that says who it waits on, unless one of its own open goals is drawn above with its pulse (Lean `productDetail`), when neither that line nor its accepted rows are drawn and its accepted work opens on request (one count per session and conversation, including you once when the same conversation needs you and awaits your judgement), lists the work running in it for another product's goal, naming that goal, and lists its accepted work, newest first by the time of the acceptance of the report the task stands on and then the work whose acceptance time is not recorded, with who accepted it and a button for the whole list; its open-goal count goes to those goals in **Goals**, and its count of conversations counts each by the product its work runs in. Inside a product its Decisions and Waiting list the same rows the company counts on it, so a row about overlord work under an ac goal is under overlord, not under ac. Any other product is one line with its name, its state and one accepted task, the first of its list, with the time of that acceptance only when it is recorded and never called the latest, since a later acceptance may lack its time; a button opens all of its accepted work. A task, its wait and a decision on it belong to the product the work runs in and a goal only to its own product (Lean `placeIn` and `productLine` in `Board/Work.lean`), so work run in overlord for an ac goal shows in overlord without adding a goal there, and each accepted task is listed once. The one whiteboard for everything else, which holds main, sessions and documents, comes last with its conversations folded, except one that needs the commander. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the whiteboards, a **Recent** view of conversations by their last words, and the **Links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
 
-When [a goal spans repositories](<../docs/design/Several Repositories.md#one-goal-across-repositories>), each visible work item names its repository if it differs from the goal's home.
+When a goal spans repositories, each visible work item names its repository if it differs from the goal's home.
 The summary omits completed work and the detail page retains it.
 Open that work from the goal to keep its conversation on the same board.
 
-The [navigation rail](<../docs/design/reviews/Workspace Navigation.md>) stays on the left when the sidebar opens, closes or switches between boards and terminals.
+The navigation rail stays on the left when the sidebar opens, closes or switches between boards and terminals.
 Home returns to the top of the company even when the desktop stage has scrolled independently; a conversation header keeps only Close, and adds Terminal only when its receiver has an attached Overlord screen.
 On a phone, Boards opens the list over the stage.
 On desktop, use the arrow on the bottom edge of the list to collapse or expand it.
@@ -137,8 +138,10 @@ Nested subagents use the role of the session at the root of their spawn chain at
 Their own grants cannot change that role.
 An unresolved chain gives an unknown owner.
 For the same provider session, main takes precedence over work.
-The [observed subtotal](<../docs/design/reviews/Usage Period Boundaries.md>) includes new input, cache writes and output, with cache reads shown separately.
+The observed subtotal includes new input, cache writes and output, with cache reads shown separately.
 Missing fields, unreadable sessions and remote work limit coverage.
+A skipped cumulative record breaks comparison, even when the preceding counters were complete.
+The next higher reading starts a new baseline without a charge; an equal one does not, because it may be a replay.
 Weekly percentages cover whole accounts, including use outside the workspace.
 Each local account number stays fixed across periods.
 The change in percentage points starts at the first sample in the selected period with the current reset time.
@@ -165,7 +168,7 @@ Opening and closing the panel preserves the stage scroll position, including scr
 Escape dismisses the panel before closing the conversation.
 
 The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
-An [unrecognized provider](<../docs/design/reviews/Quota Providers.md>) cannot replace a supported provider’s account with the same identifier.
+An unrecognized provider cannot replace a supported provider’s account with the same identifier.
 An account shows its weekly usage number when the local ledger has a matching record.
 An account without that record stays unnumbered.
 Conflicting local readings for one identity leave its allowance unknown in either input order.
@@ -222,8 +225,8 @@ The **Decisions** heading counts the cards in the current view.
 Open **History** beside **Decisions** to read past answers, withdrawals and replacements in this view, newest first by the time each decision closed.
 For a choice recognized from a comment, the decision closes when the choice is recorded.
 A later question explicitly replacing an answered question leaves the original decision time intact.
-While search, **Recent**, **History** or **Links** stays open, each update also completes one conversation that changed since the full board was read, without reading that board again. Search always covers what is loaded, controller notices included, and search and **Recent** say while newer messages are still being read. The reader completes the conversation it shows first.
-History uses the questions and answer comments on the full board. On a phone’s first visit, tapping **History** loads that board and opens the list even when no decision is waiting.
+The page never reads all messages. Each update brings the conversation that is open, then one conversation whose text a shown view still lacks. Search looks through the names and messages loaded here at once and [asks the controller](src/find.ts) about all others; it says so while it waits, and says that nothing matches only after that answer. **Recent** lists the commander's own messages and says that it is loading, or that the rest could not be loaded, while the open conversation still arrives. For another reader it says that older ones may be missing. It says that there are no messages only when all are here.
+History uses the questions and answers of the whole company. On a phone’s first visit, tapping **History** loads them and opens the list even when no decision is waiting. An opened row reads its conversation when the page does not hold the text yet.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
 **Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
 Answers without that evidence remain under **All** with their respondent. History never adds to the waiting count or grants approval.
@@ -237,7 +240,7 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
-Before a phone loads the full board, either one opens the question in place with its choices under the grounds: a choice answers without loading the board, nothing can be chosen in the first half second so that a double tap sends nothing, no poll reads the board while the answer is on its way, and a question with saved words is answered in its conversation instead. When such an answer gets no receipt, the card stays and Retry sends the kept answer without loading the board; a reload loads it to check. If the full board then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
+Before a phone loads the whole company in short form, either one opens the question in place with its choices under the grounds: a choice answers without loading the board, nothing can be chosen in the first half second so that a double tap sends nothing, no poll reads the board while the answer is on its way, and a question with saved words is answered in its conversation instead. When such an answer gets no receipt, the card stays and Retry sends the kept answer without loading the board; a reload reads that conversation to check. If the short form then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
@@ -313,6 +316,7 @@ Mouse hover styles and shortcut hints require a fine hover pointer and no coarse
 Touch releases after a hold cancel the action without showing a hint.
 Write and Send expose their shortcuts through accessible descriptions.
 In a simulated phone, a tap on Home while Find was focused missed because the rail moves as Find loses focus; no test covers it and it is unconfirmed on a real phone.
+An unexpected focus in Find was once reported on iOS while writing, and its cause remains unproven.
 Browser tests, including WebKit on a Mac, cannot establish what the real system keyboard, changing visual viewport, safe areas or installed home-screen mode do on an iPhone.
 
 ## Reply from a delegated CLI
@@ -488,7 +492,7 @@ The report itself is delivered to no session.
 
 Before installing a release with occurrences on a workspace that already shows conditions, do two things, because every condition already at attention begins an occurrence and posts at the first report.
 Name an `owner` in the checks file for each check that has one, and open that owner's conversation.
-Read `main_conversation` from `ac workspace show` and set a [hold](<../docs/design/Delivery Class.md>) on it with the `hold` operation, so that what remains reaches main as one batch and not as a turn each. It is the operational main conversation the commander did not open; controller notices never enter commander-opened conversations.
+Read `main_conversation` from `ac workspace show` and set a [hold](#hold-automated-input) on it with the `hold` operation, so that what remains reaches main as one batch and not as a turn each. It is the operational main conversation the commander did not open; controller notices never enter commander-opened conversations.
 The legacy loop still wakes main for the same conditions, so these posts are additional until a legacy line is stopped.
 If the reporter stops, its rows turn unknown after `valid_seconds` and say when the last report arrived.
 To supervise it, install [`agent-company-watch@.service`](../deploy/agent-company-watch@.service), write `AC_WORKSPACE_ENDPOINT`, `AC_SESSION_CREDENTIAL` and `AC_CHECKS` to `~/.config/agent-company/watch/NAME.env`, and start `agent-company-watch@NAME`.
@@ -523,6 +527,7 @@ A change that got no confirmed receipt says so on the screen being used, Setting
 Disconnect returns to that form, where a session credential can be entered; reloading the page signs the commander in again.
 The server gives the credential only to a connection owned by the OS user Tailscale runs as, root unless `AC_IDENTITY_PROXY_UID` names another, so a local process cannot claim a login by writing the header itself.
 A browser on that machine is not signed in by login, because Tailscale attaches the machine owner's login to every local account's connection; enter the commander key in the form at the same address.
+The loopback page is served and gets the same form, but its writes carry a loopback Origin that `AC_ORIGIN` refuses.
 Use this only where the Tailscale origin serves nothing but the workspace, because another page on the same origin could ask on the commander's behalf.
 
 To install a later revision, run `./install.sh` from a clean checkout of it.
@@ -613,7 +618,7 @@ To change the token, give every serving host the same new token file and update 
 
 ## Recovery
 
-A disconnected page shows its last observed state. A short network disconnection keeps a quiet stale time and retries; only a failure that persists (three failed observations after the single Safari miss, nine seconds), an uncertain saved input, or a login need shows the alert notice. Opening the page refreshes on reconnect or return from suspension. After the first full board load, its periodic poll asks for the narrow screen refresh and merges only the rows that changed, so a board change on a 1 MB/s link does not wait behind a board-sized response or raise the reconnect notice. The open conversation receives full new messages and corrections in bounded contiguous cursor order; while more remain it says the rest is loading, a closed preview is labelled and never editable as full, and Save stays unavailable when the message is still loading or its digest changed.
+A disconnected page shows its last observed state. A short network disconnection keeps a quiet stale time and retries; only a failure that persists (three failed observations after the single Safari miss, nine seconds), an uncertain saved input, or a login need shows the alert notice. Opening the page refreshes on reconnect or return from suspension. Every board read asks for the narrow screen and merges only the rows that changed, so a board change on a 1 MB/s link does not wait behind a board-sized response or raise the reconnect notice. A read is lost only after [ten seconds without a byte](src/silence.ts), however long the whole answer takes; a page in the background counts none, and its count starts again when it returns. An answer that is still being built is waited for without a notice. The open conversation receives full new messages and corrections in bounded contiguous cursor order; while more remain it says the rest is loading, a closed preview is labelled and never editable as full, and Save stays unavailable when the message is still loading or its digest changed.
 An unconfirmed write remains in the browser's saved submissions until its receipt is known; retry sends the same payload and key, and the draft it sent leaves the written list when the workspace recorded it.
 A rejected stale command requires rereading current state and issuing a new intended operation.
 A successful replay returns its original receipt, so the subsequent shared snapshot determines the current status.
@@ -662,6 +667,7 @@ Selecting a pane opens it inside this page.
 
 A chosen pane is drawn over the stage in a frame of Overlord's own screen for one terminal, `AC_OVERLORD_PAGE/embed/t/HOST/PANE`: its live screen, toolbar and HTML keyboard are Overlord's, and every key goes from that frame to Overlord directly.
 This page holds no Overlord credential, sends it nothing and reads nothing from the frame but what the frame says it shows; the page's policy allows frames from `AC_OVERLORD_PAGE` alone, and Overlord allows only `OVERLORD_BOARD`'s origin to frame that screen, while its dashboard, terminal and file pages still refuse every frame.
+Putting terminal code and the board in one origin removes that browser-origin isolation: a compromised board script could use whatever terminal authority the same page holds.
 A script in the board page could repoint the frame, add further Overlord frames and draw over them, and each steered tap on Overlord's on-screen keyboard is one key, so taps alone reach a shell with no agent in between.
 Markup alone, without script, would be enough to add an Overlord frame or cover one, since `frame-src` and inline styles allow it; the script policy does not cover that.
 The bar above the frame names the host and the window as Overlord's own list names them, then the pane number, so `%1` on two hosts never reads alike; once the frame reports its pane, the bar shows what Overlord says it shows, and a frame showing another pane reads as gone.
@@ -750,7 +756,7 @@ Use **Back** and **Forward** in the reader or your browser to return to the prev
 | Interpret a whole inline code span | [Repository.codeReference](../crates/ac-cli/src/journal/spec/Repository.lean) and the reader index | A published path identifies its revision. Other indexed names use the unique title rule without retrying their parts. Checkout paths start at the repository root unless an explicit `./` or `../` uses the source directory. Unlisted public paths can still reach the file service. |
 | Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A direct visit keeps a static link to the list. |
 | Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
-| Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) and [history review](<../docs/design/reviews/Reader History.md>) cover separate visits, late file responses, repeated titles and diagrams. |
+| Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) covers separate visits, late file responses, repeated titles and diagrams. |
 | Open a conversation's document in place | [Reader navigation](src/Reader.svelte) takes a plain click on a reader link in the capture phase, before SvelteKit's link handling; [conversation text](src/LinkedText.svelte) links explicit references and the wiki titles it always linked | The [conversation link tests](tests/repositories.spec.ts) opens, copies and returns with every board response held and the page never reloaded, at phone and desktop widths. Without the full board, a decision card's wiki link still loads the page. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
 Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
@@ -769,10 +775,11 @@ If input, reviewed evidence, context, authority or previous adoption changed, th
 Agents use `revise` or `assign` when task criteria or ownership change; a new message already invalidates the old conclusion without inventing a task revision.
 Historical files remain readable, while missing or externally changed files are marked unverified and their verified download is disabled.
 
-The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) specifies separate evidence-backed status for a conversation input and its linked work.
-
 The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
+The [renderer](render.ts) embeds the text of tokens.css verbatim into every journal and company export, which must carry their own styles, so that file takes no import.
+Only the [workspace layout](src/routes/+layout.svelte) asks the bundler to include the shared theme.
 Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
 Run `cargo xtask web-lint` to check component styles, notices and web sources, or `cargo xtask web-verify` to also check the rendered page.
 
-The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.
+The on-page keyboard must enter layout after the touch reaches the textarea.
+Opening it earlier moves the field before the click, which then focuses a key.

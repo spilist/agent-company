@@ -1,6 +1,6 @@
 use super::*;
 
-fn deliver(
+pub(super) fn deliver(
     w: &mut Workspace,
     repo: &std::path::Path,
     name: &str,
@@ -22,7 +22,11 @@ fn deliver(
     let task = if name == "manual" {
         "ws-request-task".to_owned()
     } else {
-        w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander"}));
+        let repository = (name == "foreign").then_some(name);
+        if repository.is_some() {
+            w.apply("foreign-repo","commander",json!({"operation":"repository","slug":name,"remote":"https://github.com/other/repo.git","reason":"Fixture"}));
+        }
+        w.apply(name,"commander",json!({"operation":"open","title":name,"body":"Queue fixture","requirements":"Land the change","session":"worker-a","consumer":"commander","repository":repository}));
         format!("ws-{name}-task")
     };
     w.apply(
@@ -139,9 +143,7 @@ pub(super) fn setup_with(names: &[&str], lanes: bool, arrival: &str) -> (Workspa
         root.join("state").to_str().unwrap(),
     )
     .unwrap();
-    for file in ["serial-queue", "builtin-landing"] {
-        fs::write(root.join(file), "").unwrap();
-    }
+    fs::write(root.join("builtin-landing"), "").unwrap();
     if lanes {
         fs::create_dir(root.join("lanes")).unwrap();
     }
@@ -163,11 +165,6 @@ fn a_decision_on_a_newer_reply_wakes_the_parked_review() {
 #[test]
 fn other_reports_are_reviewed_while_one_holds_the_publication_lane() {
     exercise("off-lane");
-}
-
-#[test]
-fn cancelled_confirmed_publication_frees_the_lane_after_restart() {
-    exercise("cancel");
 }
 
 #[test]
@@ -372,20 +369,6 @@ fn exercise(mode: &str) {
         assert!(exists(
             "SELECT 1 FROM landing_checks WHERE report='ws-first-report' AND json_extract(snapshot,'$.publishing')=1"
         ));
-        assert!(!sent.exists() && !hold.exists());
-        return;
-    }
-    if mode == "cancel" {
-        w.apply(
-            "cancel-first",
-            "commander",
-            json!({"operation":"cancel","task":"ws-first-task",
-            "expected":w.basis_for("ws-first-task"),"reason":"Withdraw while Verify is running"}),
-        );
-        w.stop();
-        w.start();
-        published(1, &base, &queued, 8);
-        assert!(root.join("cancelled").exists());
         assert!(!sent.exists() && !hold.exists());
         return;
     }

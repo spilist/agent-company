@@ -15,12 +15,8 @@ use std::{
     process::Command,
 };
 
-pub(super) fn ac_repo() -> bool {
-    env::var("AC_LANDING_GITHUB_REPO").is_ok_and(|s| s.eq_ignore_ascii_case(REPO))
-}
-
 pub(in crate::workspace) fn enabled() -> bool {
-    ac_repo()
+    env::var("AC_LANDING_GITHUB_REPO").is_ok_and(|s| s.eq_ignore_ascii_case(REPO))
         && env::var("AC_LANDING_PROVIDER").as_deref() == Ok("builtin:github")
         && env::var("AC_LANDING_GITHUB_SLUG").as_deref() == Ok("ac")
         && env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
@@ -478,7 +474,6 @@ pub(super) fn advance(
                     "install_notices":facts["install_notices"]}),
                 );
             }
-            _ => return Err("Unexpected ac queue action".into()),
         }
     }
 }

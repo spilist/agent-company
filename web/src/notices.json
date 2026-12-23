@@ -227,6 +227,12 @@
     "where": "CopyMarkdown.svelte: copy failed, manual Markdown shown",
     "disappears": "Cause: a later copy succeeds or the document changes or closes"
   },
+  "recent-rest": {
+    "role": "status",
+    "lifetime": { "kind": "cause" },
+    "where": "Recent.svelte: Recent while the open conversation is still arriving, so messages of the commander may be missing",
+    "disappears": "Cause: the open conversation arrives"
+  },
   "recent-terminal-freshness": {
     "role": "none",
     "lifetime": { "kind": "cause" },

@@ -31,12 +31,21 @@ const acceptance = (data: Workspace, work: Work) => work.accepted ? { at: work.a
 // Dated before undated (Lean `acceptedRank`), then newer first; the times are the store's ISO strings.
 const order = (a: Placed, b: Placed) => acceptedRanks[a.accepted ? 1 : 0] - acceptedRanks[b.accepted ? 1 : 0] || (b.accepted?.at ?? '').localeCompare(a.accepted?.at ?? '');
 
+const bearers = new WeakMap<Workspace['sessions'], Map<string, Set<string>>>();
+function named(sessions: Workspace['sessions'], label: string) {
+  let names = bearers.get(sessions);
+  if (!names) {
+    bearers.set(sessions, names = new Map());
+    for (const { id, name, label } of sessions) names.set(name ?? label, (names.get(name ?? label) ?? new Set()).add(id));
+  }
+  return names.get(label) ?? new Set<string>();
+}
 function productActor(data: Workspace, session: string | null) {
   if (session === data.actor) return 'You';
   if (session === 'commander') return 'Commander';
   if (session === null) return 'Unassigned';
-  const label = actorName(data, session);
-  const ambiguous = ['You', 'Commander', 'Unassigned'].includes(label) || data.sessions.some(other => other.id !== session && actorName(data, other.id) === label);
+  const label = actorName(data, session), others = named(data.sessions, label);
+  const ambiguous = ['You', 'Commander', 'Unassigned'].includes(label) || others.size > (others.has(session) ? 1 : 0);
   return ambiguous ? `${label} (${session})` : label;
 }
 

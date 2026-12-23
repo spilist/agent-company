@@ -17,7 +17,7 @@ A product has enduring [areas of responsibility](Areas.yaml), a mission has a fi
 Count an outcome once even when several repositories deliver it.
 A quiet product needs no invented activity.
 
-To qualify [delivery](<design/Live CLI Delivery Qualification.md>), follow local and remote input through busy sessions, interactive questions, disconnection during submission and a change of main.
+To qualify [delivery](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>), follow local and remote input through busy sessions, interactive questions, disconnection during submission and a change of main.
 Before retiring a hook, timer or service, verify the new owner, delivery and recovery, then confirm that the old trigger stops.
 
 ## One memory across conversations
@@ -83,7 +83,7 @@ Response delay and idle cost still count as costs to reduce.
 | Grok Bot acts as officer while main is closed | Wanted, not adopted. |
 
 Waking a closed main, or handing its duty to Grok Bot, needs a separate decision of the commander and a safe trial.
-The [end picture design](<design/End Picture.md>) and [schedule durability](<design/Schedule Durability.md>) hold the present choice that periodic devices do not wake main.
+The [end picture design](<design/End Picture.md>) holds the present choice that periodic devices do not wake main.
 
 A wake takes at most one task that completes an open goal, removes a bottleneck or continues interrupted work.
 When none is useful, performance or code quality work is allowed only inside an open goal.
@@ -187,7 +187,7 @@ Qualify ac first, then apply the approach to the other products under the same c
 - **Conversation recovery.** Have a person judge a handoff in both directions between providers.
   Cover human origin, rewound branches, another machine and conflicting decisions across relief.
   The [session recovery design](<design/Session Recovery.md>) is a proposal, not a working path.
-- **Board.** Check the [page review](<design/reviews/Page Renders.md>) against current records, and that comments composed on several pages reach main together with their author.
+- **Board.** Check the [known limits of the page](<../crates/ac-cli/src/workspace/Workspace Contract.md#known-limits-of-the-page>) against current records, and that comments composed on several pages reach main together with their author.
 - **Operations.** Connect the [structure view](../web/Structure.md) to observed machines and members, and review a week of ownerless [occurrences](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) before automating them.
 - **Verification.** Check [issue admission](<../crates/ac-cli/src/issues/Issue Contract.md>) across credential boundaries, shared runners under contention, and the journal model under distributed ownership.
 - **Browser tools.** Compare Aside, Playwright and agent-browser on the same task before retiring a harness.

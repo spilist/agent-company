@@ -57,7 +57,8 @@ The attachment's own `uuid` and timestamp identify the event, so rows imported b
 Tool-result rows, sidechain rows, synthetic API-error rows and every user row without a prompt mark are not received and remain only in the archived source.
 Some CLI versions write command, interrupt, teammate and compaction rows with no marker at all, so the adapter requires the mark instead of excluding known CLI-written kinds.
 Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
-That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was [observed](<../../../../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) to record a human-origin queued prompt.
+That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was observed to record a human-origin queued prompt.
+Nothing ties a row that records a human origin to a real person beyond the imported file's own claims, so a crafted file imported under an adapter's name can source a grant or a main commission through local administration.
 `import claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
@@ -67,7 +68,6 @@ Source selection is explicit and preserves each full snapshot, including history
 Source bytes, events, occurrences, source heads, and receipts commit together under the [schema](schema.sql) and the [container tables](containers.sql).
 On Linux a stored file is opened nonblocking and special files are rejected; on other platforms the caller must supply a regular file.
 The backward-compatible [occurrence index](occurrence_lookup.sql) resolves a particular event and snapshot without scanning all snapshots containing that event; it is built by import without changing the schema version.
-The [long-session scaling target](<../../../../docs/design/Conversation Scaling.md>) covers the remaining whole-source read, decoding and replay of each import.
 A failed transaction may leave bytes past a container's recorded length, but cannot publish a partial receipt or advance source coverage.
 A lost reply does not undo a commit; retrying the same source identities recovers the result without rewriting messages.
 
@@ -103,6 +103,8 @@ Each broken variant is a config that the gate requires TLC to reject with the in
 `Containers-Unlocked` loses an extension without the write lock, `Containers-AppendAtEnd` duplicates bytes after a crash, and `Containers-CommitBeforeSync` commits what power loss destroys.
 `Restore-ReusedNumber` numbers a container from the database alone and replaces a file, and `Restore-OverwrittenTail` writes at the recorded length without looking past it.
 The implementation takes the lock as SQLite's immediate transaction, writes each byte at its own offset, syncs the file and then commits the rows; the models take that commit as atomic and durable.
+The models are narrower than the claims: `Restore.cfg` with `Max = 2` lets a comparison of only the first byte past the record pass and rejects it only at `Max = 3`, which did not finish in nine minutes and 560 million states.
+Lean derives `agrees` from file content where the implementation uses the database's digest when the incoming bytes are not shorter.
 
 An import decides whether a source continues its container without reading the container.
 It keeps the container's length and the SHA-256 of that length from the previous import, hashes the same length of the incoming source, and compares the two digests.
@@ -114,7 +116,9 @@ An extension of a container damaged inside its recorded length succeeds and reco
 Conversation reads, `show` and `history`, are served from the database and never touch a container, so container damage surfaces only through `--check` or a source verification. `statements` first catches up from every source log the local prompt hook recorded for the session, using the same import path and receipts; that optional import may write containers, then the read is served from the database.
 A failed read names the container file and the remedy.
 No cheaper check is used, because a file's size, inode and modification time cannot show that earlier bytes are unchanged.
+The existing filesystem does not enforce immutability against an uncooperative process with the same OS identity; metadata checks alone cannot prove its absence.
 The adapter still reads and decodes the whole source and replays every event on each import; only storage is proportional to the new bytes.
+The import does not bound memory for decoded event content, record count or one exceptionally large record.
 A rewrite that changes a received event under the same identity is still rejected as an event conflict, and that import records nothing.
 
 With this the archive's disk use is bounded by one copy of each provider log, plus one more copy for each time a log was rewritten, plus rows.
@@ -128,6 +132,7 @@ Imports into it are safe: a new source takes a number above the files it does no
 `ac conversations migrate-sources STORE`, also with `--check`, writes nothing and reports the original files from before containers, the containers, each snapshot, each digest a container row records and each digest cited anywhere in `STORE/journal.sqlite3` as read through the reader, original files that no snapshot row names, and files it does not know.
 It exits with status 1 when a snapshot or citation fails to verify; restore the named container from a copy of `sources`.
 A store that still has original files stays readable, and an import first stores the earlier snapshots of that one source in its container after checking each file against the digest in its name.
+One bad original blocks the adoption of its whole source.
 A build up to c7a39a69 can still convert a whole older store with `--apply` and `--drop-originals`.
 Containers are in no automatic backup: the upgrade backup covers the databases only, and the provider's own log is the only other copy for as long as the provider keeps it.
 
@@ -209,8 +214,10 @@ The read covers the archive after the prompt-hook-recorded sources are caught up
 When no delivery table was read the command says so in one line on stderr.
 The provider's record of a person is not proof of one: text that another program types into a terminal is recorded as a person's and returned as a person's.
 In Codex sessions from before deliveries existed this includes agent briefs; five such rows were seen in one Codex log, repeated across sibling sessions.
-The Claude Code import filter drops meta, compaction summary, sidechain, unmarked command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification; steps two and three of the [design](<../../../../docs/design/Original Statements.md>) own changing that.
-Until the shared reader of step two, `citable` in the adapter crate and this sender rule are two definitions of a person's message.
+The idle main reminder is typed without a delivery record, so its row reads as a person's; a new send path must create a delivery.
+Statements in sessions on other machines or of the legacy runtime stay unknown until they are imported.
+The Claude Code import filter drops meta, compaction summary, sidechain, unmarked command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification.
+`citable` in the adapter crate and this sender rule are two definitions of a person's message.
 
 ## Views and limits
 
@@ -234,7 +241,7 @@ It returns null for repeat counts and recent gaps because that version did not r
 From anywhere in the checkout, run `ac conversations recent [BEFORE_ID]` to see the latest local submissions in that checkout, including side sessions.
 Capture and lookup share the nearest enclosing directory with a `.git` file or directory, keeping linked worktrees separate even when one sits inside another.
 Outside Git the direct hook and reader keep the working directory as the scope.
-The [worktree test record](<../../../../docs/design/reviews/Prompt Checkout.md>) describes the regression and the limits for older captures.
+Older direct captures keep their subdirectory path, so `recent` at the root can miss them; use `ac conversations inputs SESSION`.
 A rebuilt hook upgrades the input log on first use.
 
 The [local reader](context_hook/recent.rs) returns ten excerpts in reverse capture order, the provider, session, turn, source path when available, and the next older page's exclusive `next_before` cursor.
@@ -275,6 +282,7 @@ That report includes the previous source's last assistant message as an unverifi
 The fullest report stays below Claude Code's 10,000-character hook context limit.
 When no predecessor is found, sessions still without a checkout are counted as unknown, not treated as absent.
 Only a regular file is read as a source, and lines that are not JSON are skipped.
+An observed path is printed without escaping; it comes from the provider's own state.
 A hook failure in either CLI is reported without blocking the prompt; Claude Code would discard a prompt whose hook exits with status 2.
 Captured inputs that cannot be matched to user-provenance source excerpts are counted, not injected as instructions; prompt edits can exclude earlier inputs without changing the session ID.
 The output identifies the source and bounded coverage, or reports that the source could not be read; older messages, retained ancestors and selected membership require separate inspection.
@@ -282,8 +290,14 @@ The output identifies the source and bounded coverage, or reports that the sourc
 `ac conversations input SESSION ID [OFFSET]` retrieves original text in bounded character-offset chunks, preserving even long entries without hiding a page cursor.
 The hook does not determine whether an input was answered or whether a task is complete.
 The stale-build fallback checks its explicit hook protocol version before using an older executable; changes incompatible with its capture or recovery safety require a new accepted protocol version.
-The [independent review record](<../../../../docs/design/reviews/Context Recovery.md>) preserves the original blocked subject and bounded follow-up.
-The [qualification record](<../../../../docs/design/Context Recovery Qualification.md>) distinguishes actual compact, resume, prompt-edit and cross-provider new-session observations from remaining sustained-operation work.
+
+These parts of context recovery are unverified:
+
+- model comprehension, and a person finding the restored context sufficient or accepting it
+- an interactive terminal handoff
+- a rewound Claude conversation in an actual session, and Claude transcripts beyond the 8 MiB tail
+- arbitrary mid-effect failure recovery and provider-wide compatibility
+- a productivity improvement
 
 ### Hook builds
 

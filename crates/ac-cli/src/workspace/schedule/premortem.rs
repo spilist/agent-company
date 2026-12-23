@@ -26,29 +26,6 @@ fn pickup(task: &str, revision: u64, generation: u64) -> String {
     )
 }
 
-// The seat deliberately skips installation incidents. Use the scheduled pickup
-// identity now, so the next sample observes the same notice even after a restart.
-pub(in crate::workspace) fn manual_pickup(db: &Connection, task: &str, at: &str) -> Result<()> {
-    let basis = threads::basis(db, task)?
-        .task
-        .ok_or("Missing pickup basis")?
-        .expected;
-    let key = format!(
-        "premortem-{}",
-        pickup(task, basis.revision, basis.generation)
-    );
-    if db
-        .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
-        .exists([&key])?
-    {
-        return Ok(());
-    }
-    let body = format!(
-        "Main must take or delegate {task}. Automatic pickup is disabled for installation incidents. Check current measurements before judging recovery."
-    );
-    retro::post(db, &key, task, &body, at)
-}
-
 fn pickup_since(task: &crate::journal::types::Task) -> &str {
     task.assessments
         .last()
@@ -382,14 +359,6 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
         }
         let (task, phase, field, report, ready) = if idle {
             (thread, "running", "$.current_sortie", "", false)
-        } else if crate::workspace::perf::automatic(thread) {
-            if !threads
-                .iter()
-                .any(|t| t.id == thread && t.route_role.as_deref() == Some("main"))
-            {
-                continue;
-            }
-            (thread, "ready", "", "", true)
         } else {
             if current.is_none() {
                 current = latest(db)?;

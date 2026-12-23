@@ -13,7 +13,6 @@ The legacy runtime kept one main in one locked file with a fresh generation per 
 Its `start-orch-main` skill required checking the receiver before claiming readiness.
 We retain one holder, replacement of the previous holder's authority and an explicit receiver check.
 
-The [original dry run](<reviews/Relief.md#dry-run>) started with two registered sessions.
 First use adds three independent checks.
 An unregistered session needs a verified identity before revocation.
 A running landing queue can temporarily fence revocation and its configured credential may still name the outgoing holder after binding.
@@ -23,8 +22,8 @@ An approximate receiver match leaves delivery pending even when authority has tr
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| One shared skill composing existing requests | Supports first use and preserves the commander's exact assignment, scope and capabilities. A vacancy lasts from revocation until binding. | The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md#identity-and-writer-ownership>) supports credential bootstrap while serving and replay after a lost reply. The original dry run measured a 224 ms vacancy. |
-| One atomic `relieve` operation | Removes the vacancy. Registration, the provider pane and the service configuration remain separate. | The [size review](<reviews/Relief.md#size-review>) examined the earlier implementation with its own command and models. |
+| One shared skill composing existing requests | Supports first use and preserves the commander's exact assignment, scope and capabilities. A vacancy lasts from revocation until binding. | The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md#identity-and-writer-ownership>) supports credential bootstrap while serving and replay after a lost reply. A dry run measured a 224 ms vacancy. |
+| One atomic `relieve` operation | Removes the vacancy. Registration, the provider pane and the service configuration remain separate. | An earlier implementation had its own command and models. |
 | Enroll all candidates in one commission and use `bind` alone | Avoids a vacancy for an enrolled candidate. A new provider session can fall outside the fixed set and the bind carries no assignment source. | [Lifecycle implementation](../../crates/ac-cli/src/workspace/lifecycle.rs) |
 
 ## Smaller alternative
@@ -40,8 +39,6 @@ The existing registration and authenticated reads cover both gaps.
 | Current main may cite a commander answer subject to question state, option identity, explanation, subsequent choices and release constraints | Lean | | |
 | Read authenticated sources, ordered follow-ups and version digests together and protect citations | Handwritten | The transaction reads durable receipts and earlier serialized evidence. | Try an edit after upgrading and race a new message against review. |
 | Recover a Codex terminal on a held writer: wait up to 90 seconds for its release, recheck binding and panes, then open with `--no-daemon`; never attach main to the shared server | Handwritten | Only the host can inspect the writer lock and the tmux panes. | `cargo xtask main-receiver-test` for the busy, release and launch arguments; after the first turn `main-receiver check` reports one pane with `approximate` false and delivery is verified independently. |
-
-The [comment review](<reviews/Comment Judgment.md>) separates interpretation from evidence and records the recovery trials.
 
 ## Authority and concurrency
 
@@ -103,7 +100,7 @@ The agent independently discovered its local guide before the request arrived.
 The operator pressed Enter and the agent then acknowledged the ID in the same turn.
 Attribute that promotion to the operator. A queued item and a related reply without the ID are insufficient evidence of steering.
 Key meanings depend on the CLI and its current mode. For a supervised terminal handoff use the [worker adapter](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>). Never automate Enter against a busy screen.
-See [busy receivers](<Reaching A Busy Receiver.md>) and [live delivery evidence](<Live CLI Delivery Qualification.md>).
+See [busy receivers](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md#the-hook-channel>).
 
 Record timing, sender, acknowledgement and result in the [owning conversation](../../web/Workspace.md#use-a-delegated-cli).
 Keep private terminal details out of public changes. Verify the actual revision and running service independently.

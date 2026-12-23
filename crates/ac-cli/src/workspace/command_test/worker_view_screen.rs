@@ -1,6 +1,8 @@
 use super::*;
 #[path = "worker_view_screen_cursor.rs"]
 mod cursor;
+#[path = "worker_view_said.rs"]
+mod said;
 #[path = "worker_view_scoped.rs"]
 mod scoped;
 #[path = "worker_view_titles.rs"]
@@ -36,6 +38,15 @@ fn with_headers(
 
 #[test]
 fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot() {
+    small_screen("worker-a", 2_048);
+}
+
+#[test]
+fn the_screen_refresh_grows_by_a_preview_for_a_message_of_the_commander() {
+    small_screen("commander", 4_096);
+}
+
+fn small_screen(author: &str, growth: usize) {
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
@@ -43,7 +54,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         let body = format!("record-{n} {}", "x".repeat(40_000));
         w.apply(
             &format!("record-{n}"),
-            "commander",
+            author,
             json!({"operation":"comment","thread":thread,"body":body}),
         );
     }
@@ -62,6 +73,13 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     assert_eq!(screen_status, 200);
     let screen: Value = serde_json::from_slice(&screen).unwrap();
     assert_eq!(screen["screen"], true);
+    let cut = format!("record-0 {}…", "x".repeat(503));
+    let shown = screen["comments"].as_array().unwrap();
+    assert!(
+        shown
+            .iter()
+            .any(|c| c["body"] == cut.as_str() && c["preview"] == true)
+    );
     assert_eq!(
         screen["threads"],
         serde_json::from_slice::<Value>(&full).unwrap()["threads"]
@@ -128,7 +146,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     );
     w.apply(
         "record-12",
-        "commander",
+        author,
         json!({"operation":"comment","thread":thread,"body":format!("record-12 {}", "x".repeat(40_000))}),
     );
     let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
@@ -145,7 +163,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         full_len
     );
     assert!(
-        screen_after.len() < screen_len + 2_048,
+        screen_after.len() < screen_len + growth,
         "screen grew {} -> {}",
         screen_len,
         screen_after.len()
@@ -195,6 +213,9 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         screen_revisions.len()
     );
 
+    if author == "commander" {
+        return;
+    }
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let id: String = db
         .query_row(
@@ -372,6 +393,8 @@ fn the_screen_only_replays_new_edits_of_the_open_thread() {
     assert_eq!(changes["comment_cursors"][&thread], latest.as_str());
     let closed = read("state", &[("ac-view", "board"), ("ac-refresh", "1")]);
     assert!(closed.get("comment_cursors").is_none() && closed.get("amendment_cursors").is_none());
+    let shown = closed["comments"].as_array().unwrap();
+    assert!(!shown.is_empty() && shown.iter().all(|c| c["preview"] == true));
     assert!(!contains(&read("state", &refresh("3")), "a-1"));
     let cached = |cursor: &'static str, tag: &str| {
         let mut headers = refresh(cursor).to_vec();

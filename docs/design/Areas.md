@@ -22,7 +22,7 @@ The legacy runtime is `~/.cache/ceal-orchestration`, read at its head on 2026-12
 - A pass on every tick gives each open issue without an area exactly one, by a model call that reads the nine sentences, with "when two fit, the goal that says so decides, else the smaller leading number", then writes one label and reads it back (`bin/area_labels.py:36-41`, `e40a087cfd`); today all 74 open issues carry exactly one area label and none carries two.
 - Where it failed was everything that is not an issue: on 2026-11-29 only 4 of 319 promises had an area on record, 214 could not derive one, and 10,461 of about 12,000 events of a week had none; closed issues still carried fourteen names (`design/orch-timeline.md:535-538`).
 - The answer was to add no classifier: work in the orchestration repository is the team-tools area by rule, linked work takes its issue's label, the rest is one folded "no area" lane with its count, nobody fills areas by hand, and old names map by one fixed table with no backfill (`design/orch-timeline.md:190-194,541-542,559-561`).
-- A goal was a different record: `state/focus.json` with an end state and conditions that are met by a typed judgement ([goal conditions](<Goal Conditions.md>)), and a goal named its area in one line (`design/goal-reopen-20261129.md:231`).
+- A goal was a different record: `state/focus.json` with an end state and conditions that are met by a typed judgement ([goal conditions](<../../crates/ac-cli/src/workspace/Workspace Contract.md#conversations-and-work>)), and a goal named its area in one line (`design/goal-reopen-20261129.md:231`).
 
 Taken: an area never closes and is defined by one sentence of what good is; each item has exactly one, given by a rule and an order written in the definition itself; its state is derived and never typed; areas inform and never restrict what is picked; "no area" is a visible count; old placements are not repaired.
 Not taken: GitHub labels or milestones as the store, since this company's work is missions and tasks in the workspace; a model pass per tick, since a goal can name its area once; targets on measures before a baseline exists, which the second draft already withdrew.
@@ -49,7 +49,7 @@ Dropped because he asked for disjoint areas, and the legacy's first lists withou
 | Which area an item belongs to: the first question, in the list's order, that is answered yes | Handwritten | The answer is a judgement about meaning by main or the commander, not a function of records. | None; a wrong placement is corrected by naming its current request key. |
 
 [Goal placement](../../crates/ac-cli/src/workspace/repositories/placement.rs) records the choice and its reason in the existing workspace request history. The goal and task revisions stay intact.
-The [repository rules](../../crates/ac-cli/src/journal/spec/Repository.lean) check a unique area ID and require the commander or current main and the latest placement key. [Whiteboards](Whiteboards.md) passes the repository-qualified keys to Lean's `areaOf`.
+The [repository rules](../../crates/ac-cli/src/journal/spec/Repository.lean) check a unique area ID and require the commander or current main and the latest placement key. The controller passes the repository-qualified keys to Lean's `areaOf`.
 The [process test](../../crates/ac-cli/src/workspace/command_test/idle.rs) exercises two repositories with the same area ID, a stale correction after the original area returns, replay, restart and a missing or ambiguous entry.
 
 ## Recommendation
@@ -63,12 +63,12 @@ The draft overlapped in three places, and each was settled by moving a border, n
 
 | Recent item | First yes | Area |
 |---|---|---|
-| A page comment for main was not typed for 18 minutes because main read as working ([design](<Reaching A Busy Receiver.md>)) | No rule broke, since typing only into an idle receiver was the rule; his words were on their way | Conversation |
+| A page comment for main was not typed for 18 minutes because main read as working | No rule broke, since typing only into an idle receiver was the rule; his words were on their way | Conversation |
 | He could not find where a comment goes on desktop (`4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512`) | Writing a statement | Conversation |
 | Mutants that survive the tests, 13 carried in one review | How we know rules hold | Correctness |
-| Agents wrote under the commander's name ([authority](<Workspace Authority.md>)) | A rule about who may act was broken or missing | Correctness |
-| Hosted CI takes 6m34s to 9m0s ([measurement](<Verification Efficiency.md>)) | One change on its way to merged | Developer experience |
-| A file above 500 lines, or how many tests are enough ([growth gate](<Growth Gate.md>)) | A rule about the shape of source, not behaviour | Developer experience |
+| Agents wrote under the commander's name | A rule about who may act was broken or missing | Correctness |
+| Hosted CI takes 6m34s to 9m0s | One change on its way to merged | Developer experience |
+| A file above 500 lines, or how many tests are enough ([growth gate](<../../crates/ac-cli/src/docs/Document Contract.md>)) | A rule about the shape of source, not behaviour | Developer experience |
 | The first worker session ended after two minutes with "cannot take it", because main had not assigned its conversation | How work is given and started | The company's work |
 | An observation nobody owns wakes main | An automatic device and whom it reaches | The company's work |
 | Overlord opened by a link with a way back and the same look ([end picture](<End Picture.md>)) | What a reader sees and where he can go | The board |

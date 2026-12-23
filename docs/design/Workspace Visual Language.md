@@ -48,7 +48,6 @@ The page was compared with overlord's `/design` at 390 by 664 and 1280 by 800 by
 ## Shared edges and surfaces
 
 On 2026-12-12 the commander asked why the new request sat on a coloured band and Decisions left a gap on the right.
-The [screen walk and regression checks](<reviews/Workspace Edges.md>) cover the same problem on the other screens.
 
 - Use `.board-stack` for the canvas and its outer gutter, `.board-section` and `.section-title` for groups and `.board-card` for records.
   The parent supplies the available width.
@@ -111,5 +110,3 @@ Exercise overview, working and evidence views, dragging and previously saved pos
 Check that prior saved note positions remain within the board and do not newly overlap after any geometry change.
 Do not create a new user message merely to inspect the installed real thread.
 Readability in a browser emulator is not human acceptance or physical-device qualification.
-
-The [independent specification review](<reviews/Workspace Visual Language Specification.md>) and [implementation review](<reviews/Workspace Visual Language Implementation.md>) preserve their original findings and bounded follow-ups.

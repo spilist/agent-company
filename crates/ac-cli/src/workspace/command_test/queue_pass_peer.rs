@@ -5,9 +5,7 @@ fn queue_pass_context_reaches_peer_without_controller_environment() {
         let mut w = controller(&["fixture"], &[]);
         if automatic {
             w.stop();
-            for file in ["builtin-landing", "serial-queue"] {
-                fs::write(w.directory.path().join(file), "").unwrap();
-            }
+            fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
             w.start();
         }
         let peer = Peer::new(&w);

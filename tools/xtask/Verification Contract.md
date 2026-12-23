@@ -29,7 +29,7 @@ Editing existing or adding new top-level `web/tests/*.spec.ts` files with simple
 ## Reusing a result
 
 - A full local pass is reused only for the same clean tree, checkout, scope, tool versions, installed browser and environment. [The fingerprint](reuse.rs#fingerprint_for) lists them.
-- A model result is kept while its [declared inputs](<../../docs/design/reviews/Local Verification.md#kept-model-results>) are unchanged. Rust and browser tests always run.
+- A model result is kept while its [declared inputs](#kept-model-results) are unchanged. Rust and browser tests always run.
 - A pull request reuses its latest earlier CI run only for the same head, base and merged tree, when every suite passed. Documentation is checked again, and a manual rerun never reuses.
 - A result for the documentation-only scope never stands for a wider change.
 - A push to main skips the suites only when the merged pull request verified the same tree and base.
@@ -45,12 +45,58 @@ A lane has at least ten CPUs where they fit, and up to four stay free for intera
 
 The run holds a file lock that its child processes inherit and binds them all to the lane.
 The lane therefore stays taken until the last child exits.
+A child that explicitly closes inherited descriptors is outside this guarantee.
+The non-Linux path serializes full verification with its single machine lock and its children do not inherit the lease descriptor.
 A run whose tree changes while it waits stops instead of certifying another tree.
 
 With ten or more CPUs, checks and suites overlap; an explicit `RUST_TEST_THREADS` keeps them in sequence and limits how many run at once.
-[Local verification](<../../docs/design/reviews/Local Verification.md>) explains the order and shares.
 
 Files under `ac-verify/` in the shared Git directory hold timings and reuse marks and can be deleted.
+
+## Order and shares
+
+On Linux each launcher sends every file and connection call through one strace process, so all tests inside it wait on a single tracer.
+[Local verification](rust_parts.rs#checks) therefore starts each process test in its own launcher, and each [spec file](web.rs#spec_checks) in its own launcher with two browser workers.
+Every check runs even after another failed. A failed one prints its whole output.
+A successful exit is not enough. Each selected spec file must [report a test under its own path](suites.rs#reported), and the names all parts of a Rust binary report must cover its selected tests that are not ignored.
+The run fails and names whatever is missing.
+
+The proven rule counts one busy worker for each CPU.
+A process test waits for half its time, so it takes half a worker's place, and an eleven-CPU lane runs fourteen of them beside four browser workers.
+Browser tests missed their 10 and 30 second limits when ten browser workers ran at once on a busy machine.
+They keep to the proven four while any other test waits, and [take up to eight](suites.rs#Queue::next) once only they are left.
+
+Local test builds also [optimize the few libraries](../test-profile.toml) that take the most time in process tests.
+
+The landing queue tests ask their server for a pass every half second through `AC_LANDING_PASS_MILLIS`.
+The setting can only shorten the interval, and an installed service keeps two seconds.
+A test that proves something did not happen counts passes or polls, so a shorter interval leaves it the same evidence.
+
+Fixtures map `ac` to this checkout, and tests see what the company sees.
+A folder with only this checkout's areas empties the Files screen that the capture rules inspect, so a file row that is too small passes them.
+
+## Kept model results
+
+A model gives the same answer for the same inputs, and all of them can be [declared](formal.rs#Checker::inputs).
+They are every file in its specification folder, any module or configuration at the root of the checkout, the checker command with its bounds and options, the TLC archive, the Java program, version and option variables, and this runner.
+Local verification reuses a pass under a day old while those are [unchanged](passed.rs#Book).
+
+- A rerun, forced or not, drops the kept pass before it starts.
+- A failure replaces the kept pass. The same inputs are never kept again, even after another version passed in between.
+- Inputs that change during the run leave nothing kept.
+- A lock covers each read and write of a record.
+- A tree on which a model failed and then passed gets no whole-tree marker.
+- A run removes its own tree and scope's marker before it starts and writes one only when it passes. A failed or killed run leaves none.
+- A failed verification, documentation run, `cargo xtask suites` or `cargo xtask rust-test` also removes any marker its tree has by then, so a run that overlapped it and passed is not reused. Other commands do not.
+- The marker of a full verification counts only while every model's pass still stands, even if that run reused none. A later failure, a missing or damaged record and a pass over a day old all make verification run again.
+- A damaged record counts as no pass, the output names its model, and the next pass replaces it. The failures it held are forgotten.
+- The marker of a documentation-only pass does not depend on the models.
+- The last line and the marker say how many models ran and how many were reused. A run that reused any records no verification time.
+- `AC_VERIFY_NO_REUSE=1` runs them all. `cargo xtask model-check` always does.
+
+Hosted jobs call `model-check`, and a run with `CI` or `GITHUB_ACTIONS` set neither reads nor keeps a pass. A model that starts in such a run still drops its kept pass.
+
+A prototype traced the files each test read and kept its pass while they were unchanged. It missed a file opened folder by folder, which gave a false pass.
 
 ## Hosted CI
 
@@ -71,8 +117,10 @@ The run summary shows each phase's time; overlapping rows must not be added toge
 
 ## Isolation
 
-On Linux the [launcher](../isolated.rs#supervise) enforces isolation with namespaces and [stops a command](<../../docs/design/reviews/Stopped Test Sandbox.md>) after 20 minutes.
+On Linux the [launcher](../isolated.rs#supervise) enforces isolation with namespaces and stops a command after 20 minutes.
 Its trace also names a forbidden path, port or client, but can miss an indirect one.
+The lane lock alone cannot prove cleanup because the launcher closes the lease descriptor before executing Bubblewrap.
+Tests that deliberately connect to a closed port still depend on nobody reusing it before the refusal. Check the observed endpoint if a refusal assertion fails.
 
 On other systems the [portable mode](../isolated/portable.rs) only redirects paths and settings into a private folder and fails when the checkout changes.
 It is not a sandbox, so its [scope line](../verification_scope.txt) leaves the isolation proof to Linux CI.

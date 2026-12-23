@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { getContext } from 'svelte';
   import Notice from './Notice.svelte';
   import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, inside, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
-  let { data, root, open, loading }: { loading: boolean; data: Workspace; root: string; open: (thread: string) => void } = $props();
+  const connected = getContext<(() => boolean) | undefined>('connected');
+  let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const firstLine = (body: string, limit = 140) => body.trim().replace(/\s+/g, ' ').slice(0, limit) || 'Attached image';
   const contextOf = (thread: Thread, message: Comment) => {
@@ -111,7 +113,9 @@
 {/snippet}
 
 <section aria-label="Recent conversations" class="recent-view">
-  <h2>Recent{#if loading}<span class="loading"> · Loading conversations…</span>{/if}</h2>
+  <h2>Recent</h2>
+  {#if data.own_messages === false && data.screen_pending}<Notice id="recent-rest" class="muted">{connected?.() ?? true ? 'Loading conversations…' : 'Not every message is here. The rest could not be loaded.'}</Notice>
+  {:else if !data.own_messages}<p class="muted">Older messages of yours may be missing here. Open a conversation to read all of it.</p>{/if}
   {#if groups.relays.length}
     <section aria-label="Unverified relays">
       <h3>Unverified relays</h3>
@@ -128,7 +132,7 @@
       {/each}
     </section>
   {/if}
-  {#if !groups.relays.length && !groups.opened.length && !groups.replies.length && !groups.finished.length && !terminalRows.length}<p class="muted">No messages from you yet.</p>{/if}
+  {#if data.own_messages && !groups.relays.length && !groups.opened.length && !groups.replies.length && !groups.finished.length && !terminalRows.length}<p class="muted">No messages from you yet.</p>{/if}
   {#if terminalRows.length}
     <section aria-label="Said in the terminal"><h3>Said in the terminal</h3>{#each terminalRows as t (`${t.session}:${t.event}`)}<div class="last terminal recent" data-recent-terminal={t.event} data-outcomes={t.outcomes.length}><b><i>Terminal</i> {firstLine(t.text)}</b><span>{when.format(new Date(t.recorded_at))} · {treated(t)}</span></div>{/each}</section>
   {/if}
@@ -150,7 +154,6 @@
 </section>
 
 <style>
-  .loading { letter-spacing: 0; text-transform: none; font-weight: 400; }
   .quote { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-ui); }
   .recent-view h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   h3 { margin: 0; padding: var(--g3) var(--g4) var(--g1); font-size: var(--fs-meta); font-weight: 700; letter-spacing: .04em; color: var(--dim); }

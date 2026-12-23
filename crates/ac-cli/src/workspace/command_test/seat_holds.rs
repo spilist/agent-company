@@ -266,21 +266,6 @@ fn home_and_look_explain_a_lost_worker_a_wait_and_frozen_checks() {
     assert!(!lines.contains("Report summary differs"), "{lines}");
 }
 
-#[test]
-fn home_explains_a_held_task_with_the_recorded_reason() {
-    let w = Workspace::new();
-    w.open();
-    let task = "ws-request-task";
-    w.apply(
-        "hold",
-        "commander",
-        json!({"operation":"hold","thread":task,"seconds":600,"reason":"Wait for the gate"}),
-    );
-    let row = blocked(&w, task);
-    assert_eq!(row["state"], "on_hold");
-    assert_eq!(row["reason"], "Wait for the gate · commander");
-}
-
 fn queued_report(evidence: serde_json::Value, snapshot: &serde_json::Value) -> serde_json::Value {
     let mut w = Workspace::new();
     w.open();
@@ -292,9 +277,7 @@ fn queued_report(evidence: serde_json::Value, snapshot: &serde_json::Value) -> s
     );
     w.apply("deliver", "worker-a", json!({"operation":"report","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"summary":"Done","commit":"b".repeat(40),"evidence":evidence,"gate":{"status":"pass","observation":"cargo xtask verify passed"}}));
     w.stop();
-    for marker in ["builtin-landing", "serial-queue"] {
-        std::fs::write(w.directory.path().join(marker), "").unwrap();
-    }
+    std::fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT); CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
         INSERT INTO landing_progress SELECT id,json_extract(document,'$.latest_report'),'active' FROM tasks;").unwrap();

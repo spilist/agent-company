@@ -173,7 +173,7 @@ def concepts : List Concept := [
       ⟨"merge", "The merged commit counts only when it is the tested one and CI succeeded."⟩,
       ⟨"install", "Install waits for the decisions the change needs."⟩]
     principle := "A report names its head; CI tests the merge of that head and the base; the merge counts only when it is the tested merge; installation waits for any required decision."
-    evidence := [.lean ``AcLanding.headMatches, .lean ``AcLanding.currentTest,
+    evidence := [.lean ``AcLanding.currentTest,
       .lean ``AcLanding.installClear,
       .design "docs/Landing.md"] },
   { id := "wake", name := "Cron wake", alias := "wake, cron, seat", vocabulary := none,
@@ -185,7 +185,7 @@ def concepts : List Concept := [
       ⟨"task choice", "Eligible stopped work owned by the session takes priority. Ready tasks and released waits follow, in the order the board also uses."⟩,
       ⟨"CLI rotation", "Which installed CLI without a recorded usage limit runs next."⟩]
     actions := [⟨"reconcile", "Check abandoned slots and record why any stay held."⟩,
-      ⟨"select", "Look for eligible work. With none left that a live turn does not cover, and no ready work withheld except an installation incident, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
+      ⟨"select", "Look for eligible work. With none left that a live turn does not cover, and no ready work withheld, a wake with the right to create may open one uncovered condition of a finished goal as a ready task."⟩,
       ⟨"run", "Run the next CLI non-interactively in one slot."⟩,
       ⟨"release", "Attempt safe slot cleanup and return eligible conversation routes."⟩]
     principle :=
@@ -309,7 +309,7 @@ def syncs : List Sync := [
     .lean ``AcJournal.tokensMatch⟩,
   ⟨"report-names-head", "report.report", "landing.merge",
     "The report pins the source commit; the automatic queue, when on, merges a verified integration commit built from that commit and the current base, and checks its head and tested tree.",
-    .lean ``AcLanding.headMatches⟩,
+    .lean ``AcLanding.currentTest⟩,
   ⟨"install-asks", "landing.install", "conversation.comment",
     "A change that needs a choice is not clear to install until the commander or main has chosen on the conversation.",
     .lean ``AcLanding.installClear⟩,

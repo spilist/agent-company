@@ -80,7 +80,7 @@
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
   const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
-  const retro = $derived(data.threads.find(t => t.id === data.retro.latest?.thread));
+  const retro = $derived(threadOf('ws-work-regroup-daily-retro-20261210'));
   const retroHref = $derived(retro ? addressOf(data, root, placeOf(data, retro), retro.id) : undefined);
   const prompts = $derived((data.links ?? []).filter(link => link.group === 'Prompts'));
   const vocabulary = $derived((data.links ?? []).find(link => link.title === 'Company Vocabulary'));
@@ -181,7 +181,7 @@
         <p class="muted">First view starts at navigation and can end on the compact home before the full board loads. It excludes sign-in and Back or Forward visits. Comment edits start at native input or a virtual keyboard preview or edit. Nearby edits count once. Both estimates end at the second animation frame after the change and skip hidden intervals. Actual paint may differ.</p>
       </section>
     {/if}
-    <p class="muted">State build is flagged above 1.5× the retained baseline when that baseline took at least 100 ms and alternating previous/current executables reproduce the slowdown on the same host. Install timings and that comparison come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
+    <p class="muted">State build is flagged when alternating the previous and current executables on the same host shows the current one above 1.5× and the previous install took at least 100 ms. Install timings and that comparison come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
     {#if stats}
       {#if clocked.missed}<Notice id="links-stats-stale">Statistics could not be read again · showing the last ones</Notice>{/if}
       <h3>Workers per task</h3>
@@ -223,8 +223,8 @@
     {#each SNAPSHOT.growth.totals_lines as line (line)}<p class="item"><span>{line.split(':')[0]}</span><span>{line.split(':')[1]?.trim()}</span></p>{/each}
     <p class="muted">{SNAPSHOT.growth.note}</p>
     <h3>Daily retrospective</h3>
-    {#if retroHref}<p class="item"><a href={retroHref}>Latest retrospective</a></p>
-    {:else}<p class="muted">No retrospective yet.</p>{/if}
+    {#if retroHref}<p class="item"><a href={retroHref}>Daily retrospective task</a><span>Review the last 24 hours.</span></p>
+    {:else}<p class="muted">No retrospective task is available.</p>{/if}
     <h3>Prompts</h3>
     {#if prompts.length}
       {#each prompts as link (link.group + link.title)}

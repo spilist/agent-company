@@ -1,6 +1,5 @@
 Work slots give each machine a fixed number of reusable working copies instead of a new copy for each piece of work.
 [Development](../../../../docs/Development.md) owns when to use one; `ac slot --help` owns the commands.
-The [reduction](<../../../../docs/design/Slots Less.md>) records which earlier rules were removed and why.
 
 ## Rules and proof
 
@@ -24,8 +23,8 @@ A holder that keeps writing after its claim was released can still disturb the n
 ## What is tested
 
 The count, size, step, release and choice rules are translated from their Lean definitions and compared with them over every sample by the domain's single rule comparison.
+The [generator](spec/Main.lean) copies the rule text verbatim, so checking that generated files match cannot detect a wrong description.
 Process tests cover what the model cannot reach: Git worktrees, ignored files surviving reuse, the scratch folder, a record from the earlier version, a change of repository through a linked slot root that retires a sealed context hook without following links out of the slot, a damaged worktree or record, a failed preparation, simultaneous claims from separate processes, and ended-row stamping: two roots on one board keeping each other's live rows with different names and with the same name, and `state.json` staying small after many claims.
-The [review](<../../../../docs/design/reviews/Work Slots.md>) records the findings on the first version and their dispositions.
 
 ## Storage and bounds
 
@@ -33,16 +32,20 @@ Slots live under `AC_SLOTS`, by default `~/.cache/agent-company/slots`, as `N/tr
 `tree` and `scratch` are the holder's: the holder can write there, so nothing in them is trusted. `ac slot release` never sends anything over the network, and the slot record names no workspace and no key, so an edited file can never retarget a clearing; ended workers' board rows are retracted by the next `ac worker pass` on this machine, which reads its own board and uses its own address and key. An untracked `.worker` folder is not counted as uncommitted work. Release attempts to drop the tree's `.worker` folder under the same lock that frees the slot, and the next claim must finish cleanup before reuse, and a tracked `.worker` is never dropped: `prepare` refuses a claim whose target commit tracks `.worker`, and a `release` leaves a tracked `.worker` alone, so a clean checkout is not made dirty. `held_owners` distinguishes a verified empty inventory from an unavailable one: a missing or unreadable `state.json` is an error, never an empty list, so a different or temporarily unavailable slot root never retracts live workers' rows. Each slot root holds one inventory identity in `state.json`, fixed at the first claim or release and never changed after; a worker's board rows carry the identity with the emitting claim's slot and generation, and a sweep retracts a row only when that stamped claim has ended in the same inventory. `state.json` therefore keeps nothing per worker name: the slots themselves are bounded, and a legacy file gains its identity at the next claim or release. Rows emitted before this rule, or without a stamp, are never retracted by a sweep and stay until their reporter's manual empty observe; that is the safe direction.
 `AC_SLOT_COUNT` bounds the slots this process can claim, three by default and at most sixteen.
 After a reduction, `ac slot list` still shows older slots so their owners can release them.
-A claim, the seat and [the idle offer](<../../../../docs/design/Idle Offer.md>) use only the configured prefix, counting uncreated positions as free.
+A claim, the seat and the idle offer use only the configured prefix, counting uncreated positions as free.
 For that initial mask, `no_choice_iff_no_vacancy` ties a zero count to the absence of a choice.
 Preparation can still fail or a competing claim can take the slot after the observation.
+The journal supplies idle-offer candidates conditional on a free slot.
+`ac workspace look` qualifies each candidate with the local slot count under this CLI's configuration, which can differ from the controller's.
+A full inventory withholds local pickup and an unreadable one leaves local availability unknown.
 A worktree shares the repository's objects, so a slot costs its checked-out files and whatever ignored build output its work produces.
 Release counts regular files in whole MiB after emptying scratch, without following symlinks.
 The result gives the initial count in `megabytes` and whether trimming began in `caches_dropped`.
 Trimming starts only when that count exceeds `AC_SLOT_MEGABYTES` (3072 by default).
 An incomplete first scan warns and gives a lower bound.
 At or below the limit, release leaves caches alone even if the slot may be oversized.
-The same count can hide [one byte or 4 MiB](<../../../../docs/design/reviews/Slot Cache.md#incomplete-scans>).
+The same count can hide one byte or 4 MiB.
+Cleaning on the warning alone would discard a fitting build to catch the hidden overage.
 
 Once the count exceeds the limit, an incomplete first scan leads directly to a full clean of ignored files.
 If a complete scan establishes the excess, Git starts by cleaning ignored output under the root `target/`.
@@ -51,3 +54,4 @@ The full clean first empties sealed context hooks in the tree, which Git cannot 
 If the full clean fails, the slot is still released, release warns and the slot may remain over budget.
 Build output is kept per slot, not shared: two checkouts writing the same output path would replace each other's executables.
 The scratch folder is emptied at release and at the next claim.
+Submodule contents are neither saved nor reset.
