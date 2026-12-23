@@ -113,6 +113,9 @@ fn an_unreadable_profile_starts_only_when_this_machine_lists_its_account() {
     fixture(&root);
     vault(&root, &format!("GATE_KEY={KEY}\n"));
     fs::write(root.join("codex-home/og.config.toml"), GATE).unwrap();
+    // Keeping the login in its own file is the default and changes no route.
+    let kept = "model = \"m\"\ncli_auth_credentials_store = \"file\"\n";
+    fs::write(root.join("codex-home/config.toml"), kept).unwrap();
     fs::write(root.join("codex-profile"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     let profile = Some("og");
