@@ -33,7 +33,7 @@ State separately which claims have proofs for arbitrary inputs or system sizes.
 
 ## Connect the proof to observed defects
 
-The [later specification-origin choice](<adr/Specification Origin.md#later-choice-2026-12-18>) makes a one-way readable IL the target source of human-judged claims.
+The [later specification-origin choice](<adr/Specification Origin.md#intermediate-language>) makes a one-way readable IL the target source of human-judged claims.
 Today the [Lean-to-Rust translator](<design/Proofs Replace Tests.md>) and its sample comparison exist; the new IL and its generated Lean, TLA+ and Rust are not yet established.
 Do not confuse a theorem about a Boolean decision with proof that SQL, an adapter or an event sequence supplies truthful inputs.
 A theorem also proves a wrongly defined rule: `receipt_evidence_iff` still holds if `StoredReceipt.evidence` misclassifies a stored kind, and changing both `eligible` and its theorem to the equality threshold below would still prove that wrong rule.
@@ -54,7 +54,7 @@ A row whose detection is delivered names its observed check; for every other row
 | Delivery backlog: SQL omits receipt evidence | Delivered: [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>) records the connected stored-record SQL correspondence and the reproduced mutations, including removal of the receipt check. | The Boolean rule still assumes its input facts, and the connected check is a finite List-sampler correspondence rather than equivalence for arbitrary lists or real execution; [Delivery Receipt Facts](<design/reviews/Delivery Receipt Facts.md>) owns the current proof boundary and remaining measurements. |
 | MCP token recheck omitted | Model revalidation, wait and execution order in TLA+; inject revocation between steps and observe rejection. | Model-to-adapter ordering is not yet established. |
 | Stopped machine fails to refresh the panel | Model progress with explicit fairness and environment assumptions; inject a stopped peer and observe the progress check fail. | Progress and the real adapter connection need qualification. |
-| Judge seat rule expresses the wrong intent | Compare generated sample rows before and after; a person sees the changed Korean row and catches the wrong seat. | The changed-row table is not built yet, and a decision table needs human intent judgment rather than a theorem of itself. |
+| Judge seat rule expresses the wrong intent | Compare generated sample rows before and after; a person sees the changed Korean row and catches the wrong seat. | `ac workspace rule-evidence` builds the changed-row table and fails when the judge-seat rows do not fit one phone screen; a decision table still needs human intent judgment rather than a theorem of itself. |
 | Slash-row decoder encounters a changed external log format | Use representative real log samples including the changed format; reintroduce the decoder defect and observe the corpus check fail. | No real sample corpus exists yet, and such a corpus cannot prove all future formats. |
 | Peer tick uses an external script with wrong path and key | Bring the script into the repository and exercise path and key behavior, including the original failure. | The script remains outside the repository with no in-repo path and key check; moving code alone does not verify behavior. |
 

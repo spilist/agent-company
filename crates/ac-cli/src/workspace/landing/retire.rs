@@ -361,10 +361,6 @@ fn retire(
                 }
             }
             _ => {
-                swept.lines.push(format!(
-                    "Integration PR #{number} stays open. {}",
-                    row["reason"].as_str().unwrap_or_default()
-                ));
                 if let (Some(task), Some(phase)) = (row["task"].as_str(), row["phase"].as_str()) {
                     swept.watch.push((task.into(), phase.into()));
                 }

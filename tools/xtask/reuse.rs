@@ -277,6 +277,40 @@ fn took(millis: u128, ran: usize, reused: usize) -> String {
     format!("{millis} ms; models: {ran} ran, {reused} reused")
 }
 
+pub(super) fn begin(tree: &Option<String>, slot: bool, scope: &str) -> Result<Option<String>> {
+    let Some(tree) = tree else { return Ok(None) };
+    forget(&directory()?, tree, |saved| saved == scope)?;
+    Ok(fingerprint_for(slot, scope))
+}
+
+pub(super) fn judged(tree: &Option<String>, work: impl FnOnce() -> Result) -> Result {
+    judged_in(&directory()?, tree, work)
+}
+
+fn judged_in(dir: &Path, tree: &Option<String>, work: impl FnOnce() -> Result) -> Result {
+    let done = work();
+    if done.is_err()
+        && let Some(tree) = tree
+        && let Err(error) = forget(dir, tree, |_| true)
+    {
+        eprintln!("The reuse marker of failed tree {tree} is still there: {error}");
+    }
+    done
+}
+
+fn forget(dir: &Path, tree: &str, scope: impl Fn(&str) -> bool) -> Result {
+    let Some((saved_tree, _, _, saved_scope)) = read_marker(dir, tree) else {
+        return Ok(());
+    };
+    if saved_tree != tree || !scope(&saved_scope) {
+        return Ok(());
+    }
+    match fs::remove_file(dir.join(&tree[..2])) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn record(
     tree: &str,
     slot: bool,
@@ -306,20 +340,20 @@ fn model_cases() -> Result {
     let temp = tempfile::tempdir()?;
     let (markers, records) = (temp.path().join("markers"), temp.path().join("records"));
     let tree = "a".repeat(40);
-    let book = || -> Result<Book> { Ok(Book::at(&records, false, false)?.expect("A local book")) };
-    let model = |passes: bool| {
+    let book = |hosted| Book::at(&records, false, hosted);
+    let model = |hosted, passes: bool| {
         let work = || {
             passes
                 .then_some(())
                 .ok_or_else(|| "found a violation".into())
         };
-        book()?.check("a/b", false, || Ok("inputs".into()), work)
+        book(hosted).check("a/b", false, || Ok("inputs".into()), work)
     };
     let skips = |scope| {
         let seen = Now {
             fingerprint: || Some("key".into()),
             clean: || true,
-            models: || book()?.stands("a/b", "inputs"),
+            models: || book(false).stands("a/b", "inputs"),
         };
         seen.stands(&markers, &tree, scope)
     };
@@ -328,18 +362,40 @@ fn model_cases() -> Result {
 
     mark(full)?;
     assert!(!skips(full), "no model record");
-    model(true)?;
+    model(false, true)?;
     assert!(skips(full), "a full pass and its own records");
     assert!(!skips(DOCS_SCOPE), "another scope");
-    assert!(model(false).is_err());
+    forget(&markers, &tree, |saved| saved == DOCS_SCOPE)?;
+    forget(&markers, &format!("{}b", &tree[1..]), |_| true)?;
+    assert!(skips(full), "another scope or tree began");
+    forget(&markers, &tree, |saved| saved == full)?;
+    assert!(!skips(full), "a run began and has not passed");
+    forget(&markers, &tree, |saved| saved == full)?;
+    mark(full)?;
+    assert!(skips(full), "it passed");
+    let judge = |passes: bool| {
+        judged_in(&markers, &Some(tree.clone()), || {
+            passes.then_some(()).ok_or_else(|| "a check failed".into())
+        })
+    };
+    judge(true)?;
+    assert!(skips(full), "another run passed");
+    assert!(judge(false).is_err());
+    assert!(!skips(full), "another run of the tree failed after it");
+    mark(full)?;
+    assert!(model(false, false).is_err());
     assert!(!skips(full), "a model failed after the full pass");
-    model(true)?;
+    model(false, true)?;
     assert!(!skips(full), "a model passed only after failing");
     mark(DOCS_SCOPE)?;
     assert!(skips(DOCS_SCOPE), "documentation reads no model");
     mark(full)?;
     fs::write(records.join("a-b.json"), "cut off")?;
-    assert!(!skips(full), "an unreadable model record");
+    assert!(!skips(full), "a damaged model record");
+    model(false, true)?;
+    assert!(skips(full), "the next run repaired it");
+    assert!(model(true, false).is_err());
+    assert!(!skips(full), "a model failed with CI set by hand");
     Ok(())
 }
 

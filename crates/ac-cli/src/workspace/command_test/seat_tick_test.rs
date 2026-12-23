@@ -194,30 +194,36 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     std::thread::sleep(std::time::Duration::from_secs(7));
     assert!(stand.posts(201).is_empty(), "no window during the outage");
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    let (count, backoff, cooldown): (i64, String, String) = db
+    let refused_once: (i64, String, i64) = db
         .query_row(
-            "SELECT count, datetime(deadline,'unixepoch'),
-                    datetime(json_extract(value,'$.deadline'),'unixepoch')
-             FROM attempts JOIN retry_after USING(task)
-             JOIN seat_state ON key='backoff:' || task WHERE task=?1",
+            "SELECT count, last, (SELECT count(*) FROM start_waits WHERE trigger<>'machine')
+             FROM attempts WHERE task=?1",
             [TASK],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .unwrap();
-    assert_eq!(count, 0, "pre-slot failure refunded");
+    assert_eq!(
+        refused_once,
+        (0, "1".to_owned(), 0),
+        "one refused start in seven seconds, refunded and not held against the task"
+    );
     let view = w.show();
     let reason = view["seat"]["reason"].as_str().unwrap();
     assert!(
-        reason.starts_with(&format!("backoff until {backoff} UTC · {TASK} (at "))
-            || reason.starts_with(&format!(
-                "cooldown until {cooldown} UTC · {TASK} after: No "
-            )),
+        reason.starts_with("backoff until ") && reason.contains(" after: No enabled worker CLI"),
         "waiting names its deadline and the failure behind it: {reason}"
     );
     assert!(
         reason.ends_with(" UTC). Slot 1 failed its last preparation"),
         "{reason}"
     );
+    let blocked = view["home"]["blocked"].to_string();
+    assert!(
+        blocked.contains("every task after: No enabled worker CLI"),
+        "ready work shows why it waits: {blocked}"
+    );
+    w.stop();
+    w.start();
     std::fs::write(
         &agents,
         json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
@@ -260,8 +266,7 @@ fn an_unskipped_cli_returns_after_a_failed_file_replacement() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     std::fs::create_dir_all(root.join("bin")).unwrap();
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(root.join("bin/codex"), AGENT);
     let agents = root.join("agents.json");
     std::fs::write(
         &agents,
@@ -406,35 +411,30 @@ fn two_restart_limited_ready_tasks_are_named_in_flow_and_look() {
     };
     check(&a, "Restart limit A", "restart limit reached · ");
     check(&b, "Restart limit B", "restart limit reached · ");
+    db.execute(
+        "INSERT INTO start_waits VALUES('every task','','machine',4102444800,'')",
+        [],
+    )
+    .unwrap();
+    check(&a, "Restart limit A", "restart limit reached · ");
     let tx = db.unchecked_transaction().unwrap();
+    tx.execute_batch("DELETE FROM start_waits;").unwrap();
     tx.execute_batch("DELETE FROM attempts;").unwrap();
     for (id, deadline) in [(&a, 4102444800_i64), (&b, 4102444860)] {
         tx.execute(
-            "INSERT OR REPLACE INTO seat_state VALUES('backoff:' || ?1,?2)",
-            rusqlite::params![
-                id,
-                json!({"basis":"","deadline":deadline,"cause":"x".repeat(180)}).to_string()
-            ],
+            "INSERT INTO start_waits VALUES(?1,'','seat',?2,?3)",
+            rusqlite::params![id, deadline, "x".repeat(180)],
         )
         .unwrap();
     }
     tx.commit().unwrap();
-    check(&a, "Restart limit A", "cooldown until 2100-01-01 00:00:00");
-    check(&b, "Restart limit B", "cooldown until 2100-01-01 00:01:00");
-    until("both cooldowns labeled in tick", || {
+    check(&a, "Restart limit A", "backoff until 2100-01-01 00:00:00");
+    check(&b, "Restart limit B", "backoff until 2100-01-01 00:01:00");
+    until("both waits labeled in tick", || {
         let view = w.show();
         let reason = view["seat"]["reason"].as_str()?;
-        (reason.contains(&a) && reason.contains(&b) && reason.contains("cooldown")).then_some(())
+        (reason.contains(&a) && reason.contains(&b) && reason.contains("backoff")).then_some(())
     });
-    db.execute(
-        "INSERT INTO retry_after VALUES(?1,'','seat',4102444920,1)",
-        [&a],
-    )
-    .unwrap();
-    check(&a, "Restart limit A", "backoff until 2100-01-01 00:02:00");
-    db.execute("UPDATE retry_after SET report='older'", [])
-        .unwrap();
-    check(&a, "Restart limit A", "cooldown until 2100-01-01 00:00:00");
     assert!(!stand.requested_window(), "no window for blocked tasks");
     w.stop();
 }

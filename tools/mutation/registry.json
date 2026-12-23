@@ -1,4 +1,10 @@
 {
+  "invalid": [
+    {
+      "mutant": "landing::retirement:bool",
+      "reason": "Its first boolean literal is the pattern Some(true). Flipping it repeats Some(false) and leaves Some(true) unmatched, so it cannot compile. The function has no other boolean literal."
+    }
+  ],
   "survivors": [],
   "test_review": {
     "basis": "Last registry audit (2026-12-12); test files changed since then were never reviewed.",

@@ -1,3 +1,4 @@
+use crate::workspace::fault_memory;
 use sha2_10::{Digest, Sha256};
 use std::{
     env, fs,
@@ -28,63 +29,83 @@ fn fault_path(
         .join(place)
 }
 
-pub(super) fn first_notice(
-    provider: &str,
+pub(super) fn receipt() -> Option<tempfile::NamedTempFile> {
+    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
+    let dir = PathBuf::from(runtime).join("agent-company/receipts");
+    fs::create_dir_all(&dir).ok()?;
+    for left in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let age = left.metadata().and_then(|file| file.modified());
+        if age.is_ok_and(|at| at.elapsed().is_ok_and(|age| age.as_secs() > 86_400)) {
+            let _ = fs::remove_file(left.path());
+        }
+    }
+    tempfile::NamedTempFile::new_in(dir).ok()
+}
+
+pub(super) type Place<'a> = (&'a str, &'a Path);
+
+fn memory(
+    (provider, checkout): Place,
+    session: Option<&str>,
+    kind: &str,
+    create: bool,
+) -> Option<(fs::File, String)> {
+    let session = session.filter(|s| !s.is_empty())?;
+    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty())?;
+    let path = fault_path(&runtime, provider, session, checkout, kind);
+    if create {
+        fs::create_dir_all(path.parent()?).ok()?;
+    }
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false)
+        .open(&path)
+        .ok()?;
+    file.lock().ok()?;
+    let mut old = String::new();
+    file.read_to_string(&mut old).ok()?;
+    Some((file, old))
+}
+
+fn replace(file: &mut fs::File, old: &str, text: &str) -> std::io::Result<()> {
+    if old == text {
+        return Ok(());
+    }
+    file.rewind()?;
+    file.write_all(text.as_bytes())?;
+    file.set_len(text.len() as u64)
+}
+
+pub(super) fn check(
+    place: Place,
     session: Option<&str>,
     kind: &str,
     message: &str,
-    record: bool,
-) -> bool {
-    let Some(session) = session.filter(|s| !s.is_empty()) else {
-        return record;
+    tell: bool,
+) -> Option<u64> {
+    let details: Vec<String> = (!message.is_empty())
+        .then(|| message.to_owned())
+        .into_iter()
+        .collect();
+    let unsaved = (tell && !details.is_empty()).then_some(0);
+    let Some((mut file, old)) = memory(place, session, kind, unsaved.is_some()) else {
+        return unsaved;
     };
-    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|dir| !dir.is_empty()) else {
-        return record;
-    };
-    let Ok(cwd) = env::current_dir() else {
-        return record;
-    };
-    let path = fault_path(&runtime, provider, session, &cwd, kind);
-    if !record {
-        let _ = fs::remove_file(&path);
-        if let Some(dir) = path.parent() {
-            let _ = fs::remove_dir(dir);
-        }
-        return false;
+    let now = fault_memory::now();
+    let (text, due) = fault_memory::observed(&old, "launch", kind, &details, false, tell, now);
+    if replace(&mut file, &old, &text).is_err() {
+        return unsaved;
     }
-    let Some(dir) = path.parent() else {
-        return true;
-    };
-    if fs::create_dir_all(dir).is_err() {
-        return true;
+    due.first().map(|due| due.since)
+}
+
+pub(super) fn told(place: Place, session: Option<&str>, kind: &str, message: &str, since: u64) {
+    if let Some((mut file, old)) = memory(place, session, kind, false) {
+        let text = fault_memory::acknowledged(&old, "launch", kind, message, since);
+        let _ = replace(&mut file, &old, &text);
     }
-    let Ok(mut file) = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
-    else {
-        return true;
-    };
-    if file.lock().is_err() {
-        return true;
-    }
-    let mut saved = String::new();
-    if file.read_to_string(&mut saved).is_err() {
-        return true;
-    }
-    if saved == message {
-        return false;
-    }
-    if file.set_len(0).is_err()
-        || file.rewind().is_err()
-        || file.write_all(message.as_bytes()).is_err()
-        || file.set_len(message.len() as u64).is_err()
-    {
-        return true;
-    }
-    true
 }
 
 pub(crate) fn retire_session_state(session: &str) {

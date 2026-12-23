@@ -38,6 +38,16 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
         worker::holdings::starts(root, &journal),
         &crate::workspace::lifecycle::Mains::read(&tx)?,
     );
+    let order: Vec<_> = super::selection_view::Reader::open(&tx)?
+        .rows(
+            &journal,
+            (&goals, &sessions),
+            (&threads, &questions),
+            worker::selection::Taker::Member,
+        )
+        .iter()
+        .map(|row| row["task"].clone())
+        .collect();
     let offers = crate::workspace::idle_offer::project(&tx, &journal, threads.iter(), &goals)?;
     let status = worker::seat::status(root, &tx);
     let machines = worker::machines::project(root, &journal, &sessions, &status);
@@ -70,7 +80,7 @@ pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value
         .collect();
     Ok(json!({
         "journal":{"tasks":tasks,"missions":missions}, "sessions":sessions,
-        "threads":threads, "questions":questions, "goals":goals,
+        "threads":threads, "questions":questions, "goals":goals, "order":order,
         "seat":{"machines":machines,"automatic_queue":crate::workspace::landing::serial::enabled()}, "idle_offer":{"held":offers.held}
     }))
 }

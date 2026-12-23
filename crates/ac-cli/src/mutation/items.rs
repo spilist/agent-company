@@ -16,7 +16,7 @@ pub(super) struct Item {
     pub rule: Rule,
     pub kind: &'static str,
     pub name: String,
-    mode: &'static str,
+    pub mode: &'static str,
     pub start: usize,
     pub end: usize,
     pub mutated: String,

@@ -111,7 +111,7 @@ fn one_doubtful_run_leaves_the_other_machines_and_clis_idle() {
     .unwrap();
     let (journal, sessions) = running("s");
     let shown = machines(root, &journal, &sessions);
-    let said: Vec<String> = shown.iter().map(|m| m.activity(1)).collect();
+    let said: Vec<String> = shown.iter().map(|m| m.activity()).collect();
     let line = |host: &str| said.iter().find(|l| l.starts_with(host)).unwrap();
     assert!(
         line("mac").contains("Claude assignment unknown"),
@@ -121,13 +121,11 @@ fn one_doubtful_run_leaves_the_other_machines_and_clis_idle() {
     for host in ["here", "unread"] {
         assert!(!line(host).contains("assignment unknown"), "{said:?}");
     }
-    assert!(line("mac").contains("1 ready need Linux"), "{said:?}");
-    assert!(!line("unread").contains("need Linux"), "{said:?}");
     assert!(shown.iter().any(|m| m.names("one")));
     fs::remove_file(root.join("worker-runs.json")).unwrap();
     let shown = machines(root, &journal, &sessions);
     assert!(!shown.iter().any(|m| m.names("one")));
-    let said: Vec<String> = shown.iter().map(|m| m.activity(0)).collect();
+    let said: Vec<String> = shown.iter().map(|m| m.activity()).collect();
     assert!(!said.concat().contains("assignment unknown"), "{said:?}");
 }
 

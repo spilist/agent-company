@@ -88,7 +88,7 @@ pub(crate) fn install(root: &Path, stand: &Overlord, cli: &str) {
 pub(crate) fn fake(bin: &Path) {
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
     let allowance = json!({"asOfMs":now,"window":{"usedPercent":2,"resetsAtMs":now+600000},"weekly":{"usedPercent":99,"resetsAtMs":now+700000}});
-    fs::write(
+    crate::fixture::executable::script(
         bin,
         format!(
             r#"#!/bin/sh
@@ -114,9 +114,7 @@ else
 fi
 "#
         ),
-    )
-    .unwrap();
-    fs::set_permissions(bin, PermissionsExt::from_mode(0o755)).unwrap();
+    );
 }
 
 fn finish(
