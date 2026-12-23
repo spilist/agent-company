@@ -234,7 +234,6 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
     assert_eq!(stand.posts(201).len(), 1);
 }
 
-/// The queue's repair request for the reported work, as main's comment under its derived key.
 fn request_repair(w: &Workspace) {
     use sha2::{Digest, Sha256};
     let hash = Sha256::digest(format!("{TASK}:ws-old-report").as_bytes());

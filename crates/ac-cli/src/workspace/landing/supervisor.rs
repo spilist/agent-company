@@ -1,4 +1,3 @@
-//! The ac queue checks reports independently and finalizes one at a time.
 use super::step::step;
 use super::{Result, Work, checks, repair, serial};
 use crate::{
@@ -18,8 +17,6 @@ pub(in crate::workspace) fn pending(status: Option<&str>) -> bool {
     matches!(status, None | Some("active"))
 }
 
-/// Bind the queue to its registered local repository. Publication separately checks the
-/// checkout's actual fetch/push origin before GitHub writes.
 pub(super) fn queue_scope(db: &Connection) -> Result<String> {
     let slug = std::env::var("AC_LANDING_GITHUB_SLUG")
         .map_err(|_| "Set AC_LANDING_GITHUB_SLUG to the registered repository")?;

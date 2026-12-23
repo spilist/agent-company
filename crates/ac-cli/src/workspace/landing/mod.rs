@@ -1,4 +1,3 @@
-//! The ac queue is off unless configured and requires a single main writer.
 mod absence;
 mod arrival;
 mod block;

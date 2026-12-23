@@ -1,4 +1,3 @@
-//! Queue landing cases exercised through the workspace server clock.
 use serde_json::json;
 use std::{fs, io::Write, path::Path, thread::sleep, time::Duration};
 

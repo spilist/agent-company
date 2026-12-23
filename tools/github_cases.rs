@@ -1,4 +1,3 @@
-//! Local GitHub issue double.
 use serde_json::{Value, json};
 use std::{
     fs,
