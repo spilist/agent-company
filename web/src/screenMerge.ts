@@ -1,28 +1,14 @@
-const mergePreviewField = (before: Record<string, unknown>, out: Record<string, unknown>, incoming: Record<string, unknown>, field: string, htmlField: string) => {
+const mergePreviewField = (before: Record<string, unknown>, out: Record<string, unknown>, incoming: Record<string, unknown>, field: string) => {
   if (incoming[`${field}_preview`] !== true) { delete out[`${field}_preview`]; return; }
   const old = before[field], next = out[field], wasPreview = before[`${field}_preview`] === true;
   if (typeof old === 'string' && typeof next === 'string' && old.length >= next.length && old.startsWith(next.replace(/…$/, ''))) {
     out[field] = old;
     if (!wasPreview) delete out[`${field}_preview`];
-    if (!wasPreview && typeof before[htmlField] === 'string' && out[htmlField] === undefined) out[htmlField] = before[htmlField];
   }
 };
-export const mergeQuestion = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
+export const mergeQuestion = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>, fields = ['body', 'grounds']) => {
   const out = { ...before, ...row };
-  mergePreviewField(before, out, incoming, 'body', 'body_html');
-  mergePreviewField(before, out, incoming, 'grounds', 'grounds_html');
-  return out;
-};
-const mergeDecisionRow = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {
-  const out = { ...before, ...row };
-  for (const field of ['question_body', 'answer_body']) {
-    if (incoming[`${field}_preview`] !== true) { delete out[`${field}_preview`]; continue; }
-    const old = before[field], next = out[field], wasPreview = before[`${field}_preview`] === true;
-    if (typeof old === 'string' && typeof next === 'string' && old.length >= next.length && old.startsWith(next.replace(/…$/, ''))) {
-      out[field] = old;
-      if (!wasPreview) delete out[`${field}_preview`];
-    }
-  }
+  for (const field of fields) mergePreviewField(before, out, incoming, field);
   return out;
 };
 export const mergeDecisions = (before: unknown, after: unknown) => {
@@ -30,7 +16,7 @@ export const mergeDecisions = (before: unknown, after: unknown) => {
   const old = new Map((Array.isArray(before) ? before as Record<string, unknown>[] : []).map(row => [JSON.stringify(row.question), row]));
   return (after as Record<string, unknown>[]).map(row => {
     const previous = old.get(JSON.stringify(row.question));
-    return previous ? mergeDecisionRow(previous, { ...previous, ...row }, row) : row;
+    return previous ? mergeQuestion(previous, row, row, ['question_body', 'answer_body']) : row;
   });
 };
 export const mergeWikiRow = (before: Record<string, unknown>, row: Record<string, unknown>, incoming: Record<string, unknown>) => {

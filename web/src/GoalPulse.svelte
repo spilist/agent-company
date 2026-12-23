@@ -1,12 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, addressOf, elapsed, holderName, parentTitle, type CheckItem, type GoalCheck, type HomeGoal, type Listing, type Pulse } from './workspace.ts';
+  import { actorName, addressOf, elapsed, holderName, parentTitle, inside, type CheckItem, type GoalCheck, type HomeGoal, type Listing, type Pulse } from './workspace.ts';
   // The goal's visible summary comes from the server's bounded home projection. The full turns stay
   // one open away; raw resume prose never reaches the home.
   let { pulse, summary, mission, repository = '', data, root, open, zoom }: { pulse: Pulse; summary?: HomeGoal; mission: string; repository?: string; data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
-  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const board = $derived(`mission:${mission}`);
   const named = (session: string) => actorName(data, session);
   const holder = (t: Pulse['turns'][number]) => t.pickup ? 'Any member' : t.who === null ? 'Nobody yet' : holderName(data, t);

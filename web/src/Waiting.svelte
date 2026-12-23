@@ -1,12 +1,10 @@
 <script lang="ts">
-  import Notice from './Notice.svelte';
   import { onMount } from 'svelte';
   import { productOfThread, productOfWait } from './products.ts';
-  import { actorName, addressOf, elapsed, isSettled, placeOf, threadTitle, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, elapsed, isSettled, placeOf, threadTitle, inside, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, repo = '' }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; repo?: string } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
-  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const waited = (since: string) => elapsed(since, clock);
   // A wait its goal's pulse already draws stays off this list while that goal's card is on the same
   // screen (the server marks `pulsed`; which cards are drawn follows the repository zoomed into).
@@ -52,9 +50,7 @@
   });
 </script>
 
-{#if !data.waiting}
-  <section class="waiting board-section" aria-label="Waiting"><Notice id="waiting-unavailable">Waiting list unavailable on this server.</Notice></section>
-{:else if rows.length}
+{#if rows.length}
   <section class="waiting board-section" aria-label="Waiting">
     <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}{#if moved}{` · ${moved} more under their goals`}{/if}</span></p>
     {#each rows as row (row.key)}

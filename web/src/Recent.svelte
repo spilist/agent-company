@@ -1,11 +1,10 @@
 <script lang="ts">
   import { getContext } from 'svelte';
   import Notice from './Notice.svelte';
-  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, isControllerNotice, isLandingRecord, messageOutcomes, outcomeSummary, placeOf, threadTitle, inside, type Comment, type TerminalOutcome, type TerminalStatement, type Thread, type Workspace } from './workspace.ts';
   const connected = getContext<(() => boolean) | undefined>('connected');
   let { data, root, open }: { data: Workspace; root: string; open: (thread: string) => void } = $props();
   const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const firstLine = (body: string, limit = 140) => body.trim().replace(/\s+/g, ' ').slice(0, limit) || 'Attached image';
   const contextOf = (thread: Thread, message: Comment) => {
     const question = data.questions.find(q => q.answer === message.id || q.recognition?.reviewed?.includes(message.id) || (q.id === message.id && q.recognition));

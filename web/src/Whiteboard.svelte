@@ -22,17 +22,17 @@
   const layout = $derived.by(() => {
     const placed: Record<string, { x: number; y: number; height: number }> = {};
     const occupied: { x: number; y: number; height: number }[] = [];
+    const place = (id: string, item: { x: number; y: number; height: number }) => {
+      while (true) {
+        const collisions = occupied.filter(other => item.x < other.x + 238 && item.x + 238 > other.x && item.y < other.y + other.height && item.y + item.height > other.y);
+        if (!collisions.length) break;
+        item.y = Math.max(...collisions.map(other => other.y + other.height + 12));
+      }
+      placed[id] = item; occupied.push(item);
+    };
     for (const thread of active) {
       const saved = positions[thread.id];
-      if (saved) {
-        const item = { x: Math.max(0, Math.min(saved.x, canvasWidth - 238)), y: saved.y, height: 216 };
-        while (true) {
-          const collisions = occupied.filter(other => item.x < other.x + 238 && item.x + 238 > other.x && item.y < other.y + other.height && item.y + item.height > other.y);
-          if (!collisions.length) break;
-          item.y = Math.max(...collisions.map(other => other.y + other.height + 12));
-        }
-        placed[thread.id] = item; occupied.push(item);
-      }
+      if (saved) place(thread.id, { x: Math.max(0, Math.min(saved.x, canvasWidth - 238)), y: saved.y, height: 216 });
     }
     for (const [index, thread] of active.entries()) {
       if (placed[thread.id]) continue;
@@ -42,13 +42,7 @@
       const title = threadTitle(data, thread);
       const hasDetail = !!thread.interpretation || (!!recent && (recent.body.trim().replace(/\s+/g, ' ') !== title || Array.from(title).length > 24));
       const height = local || kept(thread.id) || (status?.label.length ?? 0) > 44 || hasDetail ? 216 : 140;
-      const x = (index % columns) * 246; let y = 0;
-      while (true) {
-        const collisions = occupied.filter(other => x < other.x + 238 && x + 238 > other.x && y < other.y + other.height && y + height > other.y);
-        if (!collisions.length) break;
-        y = Math.max(...collisions.map(other => other.y + other.height + 12));
-      }
-      const item = { x, y, height }; placed[thread.id] = item; occupied.push(item);
+      place(thread.id, { x: (index % columns) * 246, y: 0, height });
     }
     return placed;
   });

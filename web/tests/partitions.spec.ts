@@ -60,30 +60,6 @@ test('a failure older than a successful recovery cannot resurrect transport loss
   expect(transport.failure()).toBeUndefined();
 });
 
-test('foreign origins and optional state views cannot recover transport', () => {
-  const { events, page, mainFrame } = transportFixture();
-  const transport = trackTransport(page, 'http://look.test');
-  for (const request of [
-    stateRequest(mainFrame, 'http://foreign.test'),
-    stateRequest(mainFrame, 'http://look.test', 'stats'),
-    stateRequest(mainFrame, 'http://look.test', 'board', 'script'),
-    Object.assign(stateRequest(mainFrame), { url: () => 'http://look.test/optional', headers: () => ({}) }),
-  ]) {
-    events.emit('request', request);
-    events.emit('requestfailed', request);
-  }
-  expect(transport.failure()).toBeUndefined();
-  const failed = stateRequest(mainFrame);
-  const error = stateRequest(mainFrame);
-  events.emit('request', failed);
-  events.emit('requestfailed', failed);
-  events.emit('request', error);
-  events.emit('response', responseTo(error, 503));
-  events.emit('requestfinished', error);
-  expect(transport.failure()?.message).toContain('HTTP 503');
-  expect(transport.product()?.message).toContain('HTTP 503');
-});
-
 test('a later disconnect cannot erase a confirmed state observation', async () => {
   const { events, page, mainFrame } = transportFixture();
   const transport = trackTransport(page, 'http://look.test');
@@ -100,6 +76,78 @@ test('a later disconnect cannot erase a confirmed state observation', async () =
   events.emit('request', disconnected);
   events.emit('requestfailed', disconnected);
   expect(transport.failure()?.message).toContain('Malformed browser state response');
+});
+
+test('a late failure from the previous navigation cannot explain the next screen', () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const previous = stateRequest(mainFrame);
+  events.emit('request', previous);
+  transport.reset();
+  events.emit('requestfailed', previous);
+  expect(transport.failure()).toBeUndefined();
+});
+
+test('only a read or script this page needs is a lost connection, and a later success clears it', () => {
+  const { mainFrame } = transportFixture();
+  const state = () => stateRequest(mainFrame);
+  const foreign = () => stateRequest(mainFrame, 'http://foreign.test');
+  const at = (path: string) => Object.assign(stateRequest(mainFrame, undefined, undefined, 'script'), { url: () => `http://look.test${path}` });
+  const lost = 'connection reset', refused = 'HTTP 503';
+  const cases: [name: string, requests: [Request, status?: number][], failure?: string][] = [
+    ['another origin', [[foreign()]]],
+    ['the statistics', [[stateRequest(mainFrame, undefined, 'stats')]]],
+    ['a script at the state address', [[at('/agent-company/api/state')]]],
+    ['an optional script', [[at('/optional')]]],
+    ['a required script', [[at('/agent-company/_app/application.js')]], lost],
+    ['a success elsewhere', [[state()], [foreign(), 200]], lost],
+    ['a retry that succeeds', [[state()], [state(), 200]]],
+    ['a refusal after a disconnect', [[state()], [state(), 503]], refused],
+    ['a refusal before a disconnect', [[state(), 503], [state()]], refused],
+  ];
+  for (const [name, requests, failure] of cases) {
+    const { events, page } = transportFixture();
+    const transport = trackTransport(Object.assign(page, { mainFrame: () => mainFrame }), 'http://look.test');
+    for (const [request, status] of requests) {
+      events.emit('request', request);
+      if (status) events.emit('response', responseTo(request, status));
+      events.emit(status ? 'requestfinished' : 'requestfailed', request);
+    }
+    if (failure) expect(transport.failure()?.message, name).toContain(failure);
+    else expect(transport.failure(), name).toBeUndefined();
+    expect(!!transport.product(), name).toBe(failure === refused);
+  }
+});
+
+test('a control that cannot be used and a missing region are observations, a closed page is not', async ({ browser }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'capture-control-'));
+  const marker = join(dir, 'observation');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(1000);
+  const key = () => observed(marker, () => page.getByLabel('Access key', { exact: true }).fill('secret'));
+  try {
+    for (const [html, action, message] of [
+      ['<button>Open goals and conversations</button>'.repeat(2), () => whole(page, marker), 'strict mode violation'],
+      ['<span aria-label="Access key">not editable</span>', key, 'not an <input'],
+      ['<input aria-label="Access key" type="checkbox">', key, 'cannot be filled'],
+      ['<input aria-label="Access key" type="number">', key, 'Cannot type text'],
+    ] as const) {
+      await rm(marker, { force: true });
+      await page.setContent(html);
+      await expect(action()).rejects.toThrow(message);
+      expect(await readFile(marker, 'utf8')).toContain(message);
+    }
+    await rm(marker);
+    await context.close();
+    await expect(whole(page, marker)).rejects.toThrow(/closed/);
+    await expect(readFile(marker, 'utf8')).rejects.toThrow();
+    await expect(missingRegion(page, { name: 'level0', goto: '/agent-company/', wait: 'Everything else whiteboard' }, marker)).rejects.toThrow('expected region missing');
+    expect(await readFile(marker, 'utf8')).toContain('expected region missing');
+  } finally {
+    await context.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('capture records the actual browser process group for timeout cleanup', async () => {
@@ -135,52 +183,6 @@ test('capture owns the headless shell where full Chromium is absent', async () =
       env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: dir, OWNER: join(dir, 'browser-owner') },
     });
   } finally { await rm(dir, { recursive: true, force: true }); }
-});
-
-test('a disconnected browser does not become a product observation', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-disconnect-'));
-  const marker = join(dir, 'observation');
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await page.close();
-  try {
-    await expect(whole(page, marker)).rejects.toThrow(/closed/);
-    await expect(readFile(marker, 'utf8')).rejects.toThrow();
-  } finally {
-    await context.close();
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('a diagnostic disconnect cannot erase a confirmed missing region', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-primary-'));
-  const marker = join(dir, 'observation');
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  const screen = { name: 'level0', goto: '/agent-company/', wait: 'Everything else whiteboard' };
-  await context.close();
-  try {
-    await expect(missingRegion(page, screen, marker)).rejects.toThrow('expected region missing');
-    expect(await readFile(marker, 'utf8')).toContain('expected region missing');
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('ambiguous product controls are observations', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-ambiguous-'));
-  const marker = join(dir, 'observation');
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  page.setDefaultTimeout(1000);
-  await page.setContent('<button>Open goals and conversations</button><button>Open goals and conversations</button>');
-  try {
-    await expect(whole(page, marker)).rejects.toThrow(/strict mode violation/);
-    expect(await readFile(marker, 'utf8')).toContain('strict mode violation');
-  } finally {
-    await context.close();
-    await rm(dir, { recursive: true, force: true });
-  }
 });
 
 test('browser-side state transport loss is not a product observation', async ({ browser }) => {
@@ -268,154 +270,6 @@ test('optional scripts, fonts and reads do not hide a missing region', async ({ 
   }
 });
 
-test('a recovered state request still lets a missing region become an observation', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-recovered-region-'));
-  const marker = join(dir, 'observation');
-  let requests = 0;
-  const server = createServer((request, response) => {
-    if (request.url === '/agent-company/api/state') {
-      requests += 1;
-      if (requests === 1) {
-        response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
-        response.write('{"boards":');
-        setTimeout(() => response.destroy(), 20);
-      } else {
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end('{"boards":{"list":[]},"repositories":[]}');
-      }
-    } else {
-      response.writeHead(200, { 'content-type': 'text/html' });
-      response.end(`<script>addEventListener('load', async () => {
-        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } }).catch(() => {});
-        await fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } });
-        document.body.innerHTML = '<div aria-label="Different screen">missing whiteboard</div>';
-      });</script>`);
-    }
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing local server address');
-  const origin = `http://127.0.0.1:${address.port}`;
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  try {
-    const transport = trackTransport(page, origin);
-    transport.reset();
-    await page.goto(origin);
-    await page.waitForFunction(() => document.body.textContent?.includes('missing whiteboard'));
-    page.setDefaultTimeout(500);
-    await expect(whole(page, marker, transport)).rejects.toThrow(/locator.waitFor: Timeout/);
-    expect(await readFile(marker, 'utf8')).toContain('locator.waitFor: Timeout');
-  } finally {
-    await context.close();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('a late failure from the previous navigation cannot explain the next screen', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-previous-'));
-  const marker = join(dir, 'observation');
-  const server = createServer((request, response) => {
-    if (request.url === '/agent-company/api/state') {
-      response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
-      response.write('{"boards":');
-      setTimeout(() => response.destroy(), 20);
-    } else if (request.url === '/first') {
-      response.writeHead(200, { 'content-type': 'text/html' });
-      response.end("<script>fetch('/agent-company/api/state', { headers: { 'AC-View': 'board' } });</script><div>first screen</div>");
-    } else {
-      response.writeHead(200, { 'content-type': 'text/html' });
-      response.end('<div aria-label="Different screen">missing whiteboard</div>');
-    }
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing local server address');
-  const origin = `http://127.0.0.1:${address.port}`;
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  try {
-    const transport = trackTransport(page, origin);
-    transport.reset();
-    await page.goto(`${origin}/first`);
-    transport.reset();
-    await page.goto(`${origin}/second`);
-    await page.waitForTimeout(30);
-    page.setDefaultTimeout(500);
-    await expect(whole(page, marker, transport)).rejects.toThrow(/locator.waitFor: Timeout/);
-    expect(await readFile(marker, 'utf8')).toContain('locator.waitFor: Timeout');
-  } finally {
-    await context.close();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('an unusable access-key control is a product observation', async ({ page }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-control-'));
-  const marker = join(dir, 'observation');
-  try {
-    page.setDefaultTimeout(500);
-    await page.setContent('<label>Access key <span>not editable</span></label>');
-    await expect(observed(marker, () => page.getByText('not editable').fill('key'))).rejects.toThrow(/not an <input/);
-    expect(await readFile(marker, 'utf8')).toContain('not an <input');
-    for (const control of ['<input type="checkbox">', '<input type="number">']) {
-      await rm(marker, { force: true });
-      await page.setContent(`<label>Access key ${control}</label>`);
-      await expect(observed(marker, () => page.getByLabel('Access key', { exact: true }).fill('secret'))).rejects.toThrow();
-      const message = await readFile(marker, 'utf8');
-      expect(message).toContain(control.includes('checkbox') ? 'cannot be filled' : 'Cannot type text');
-    }
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test('an interrupted application script is transport loss', async ({ browser }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'capture-script-'));
-  const marker = join(dir, 'observation');
-  let interrupt = false;
-  const server = createServer((request, response) => {
-    if (request.url === '/agent-company/api/state') {
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end('{"boards":{"list":[]},"repositories":[]}');
-    } else if (request.url === '/agent-company/_app/application.js' && interrupt) {
-      response.writeHead(200, { 'content-type': 'text/javascript', 'content-length': '1000' });
-      response.write('const ready = ');
-      setTimeout(() => response.destroy(), 20);
-    } else if (request.url === '/agent-company/_app/application.js') {
-      response.writeHead(200, { 'content-type': 'text/javascript' });
-      response.end('window.ready = true;');
-    } else {
-      response.writeHead(200, { 'content-type': 'text/html' });
-      response.end('<script src="/agent-company/_app/application.js"></script><button disabled>Connect</button>');
-    }
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing local server address');
-  const origin = `http://127.0.0.1:${address.port}`;
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  page.setDefaultTimeout(50);
-  try {
-    await loadState(origin, 'key', undefined);
-    interrupt = true;
-    const transport = trackTransport(page, origin);
-    transport.reset();
-    const failed = page.waitForEvent('requestfailed', { timeout: 1000 });
-    await page.goto(origin, { timeout: 1000 });
-    await failed;
-    await expect(whole(page, marker, transport)).rejects.toThrow('browser request failed');
-    await expect(readFile(marker, 'utf8')).rejects.toThrow();
-  } finally {
-    await context.close();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
 test('candidate state failures are observations while transport failure is not', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-state-'));
   const status = join(dir, 'status');
@@ -474,12 +328,9 @@ test('capture persists completed measurements before bounded teardown', async ()
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('failed capture cleanup preserves the original cause', async () => {
+test('hanging capture teardown has a bounded deadline', async () => {
   const original = new Error('browser launch failed');
   await expect(finishFailure(original, [{ close: async () => { throw new Error('cleanup failed'); } }])).rejects.toBe(original);
-});
-
-test('hanging capture teardown has a bounded deadline', async () => {
   const started = Date.now();
   expect(await closeWithin({ close: () => new Promise(() => {}) }, 20)).toBe(false);
   expect(Date.now() - started).toBeLessThan(1000);

@@ -94,9 +94,11 @@ test('main relief retains the actual receipt and shows who still owes a reply', 
     await f.apply('fixture-claude', { operation: 'bind', commission: (await f.state()).commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
     await expectUpdate(status, 'Previous main receipt · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
+    await expect(original.getByText('Source & receipt')).toBeHidden();
     await original.getByLabel('Message options').click();
-    await expect(original.getByText('Recorded for former main')).toBeVisible();
+    await expect(original.getByText('Original human message · Recorded for former main')).toBeVisible();
     await original.getByLabel('Message options').click();
+    await expect(original.getByText('Source & receipt')).toBeHidden();
     await f.apply('fixture-claude', { operation: 'comment', thread, body: 'The successor has replied.' });
     await wake(page);
     await expect(status).not.toContainText('reply due');
@@ -223,6 +225,7 @@ test('long card title and waiting reason remain readable at both depths and widt
     snapshot.delivery.receivers = [{ session: thread.session, receiver: 'ambiguous', label: 'Waiting: more than one pane runs the registered session', detail: '', observed_at: new Date().toISOString() }];
     await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
     await expect(page.locator(`[data-thread="${threadId}"]`).getByLabel('Latest input delivery')).toContainText('more than one pane runs');
+    await expect(page.locator(`[data-thread="${threadId}"] .summary`)).toContainText('readable even while delivery');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Pending local input');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { causes, pickup, type Cause } from './blocked.ts';
-  import { addressOf, elapsed, holderName, placeOf, threadTitle, type HomeBlock, type Listing, type Thread } from './workspace.ts';
+  import { addressOf, elapsed, holderName, placeOf, threadTitle, inside, type HomeBlock, type Listing, type Thread } from './workspace.ts';
   let { data, root, open, zoom }: { data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
   const FEW = 3;
   let whole = $state(false), clock = $state(Date.now());
@@ -11,7 +11,6 @@
   const shown = $derived(whole ? found : found.slice(0, FEW));
   const ready = $derived((home?.goals ?? []).reduce((sum, goal) => sum + goal.ready, 0));
   const stuck = $derived(!!data.seat && (!!data.seat.failing || (!data.seat.enabled && ready > 0)));
-  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const threadOf = (id: string | null) => id ? data.threads.find(t => t.id === id) : undefined;
   const threadLink = (thread: Thread) => ({ href: addressOf(data, root, placeOf(data, thread), thread.id), run: () => open(thread.id) });
   const linkOf = (row: HomeBlock) => { const thread = threadOf(row.thread); return thread ? threadLink(thread) : { href: addressOf(data, root, `mission:${row.mission}`), run: () => zoom(`mission:${row.mission}`) }; };

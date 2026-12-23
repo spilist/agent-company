@@ -1,8 +1,7 @@
 <script lang="ts">
   import ConditionList from './ConditionList.svelte';
-  import { addressOf, areaGoals, placeOf, threadTitle, lastWords, type Thread, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, areaGoals, placeOf, threadTitle, lastWords, inside, type Thread, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, repo }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; repo: string } = $props();
-  const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
   const notes = (board: Whiteboard) => board.threads.flatMap(id => data.threads.filter(t => t.id === id));
   const wrong = (board: Whiteboard) => (data.conditions ?? []).filter(c => board.readings.includes(c.subject) && c.level !== 'ok');
