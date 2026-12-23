@@ -45,5 +45,8 @@ Main adds a line whenever it answers the same question for a second worker.
 - Folder trust for slot folders applies only where that machine has recorded consent, which `ac slot trust status` shows.
 - Choose available workers under the [automatic rotation contract](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
 - A paid model experiment needs the commander's approval with a stated budget before it starts.
-  Record with it the provider's price, the model and route, and who stops the run and how.
-  The budget covers fallback, retries, judging and discarded attempts, and the run stops when it is reached.
+  The budget is one total in tokens and dollars and covers fallback, retries, judging and discarded attempts.
+  Record the provider's price, the worker, the judge, both models and the route, and who stops the run and how.
+  With an unknown price or no working way to stop it, the run does not start.
+  Turn off automatic fallback unless the budget names its model and route.
+  The run stops when the budget is reached or the model or route changes.

@@ -54,6 +54,8 @@ Reopen one when somebody needs its result.
 - Change one instruction, and fix the protected cases, the number of attempts and the acceptance rule before the first try.
 - Run the old and the new wording on the same recorded failure and protected cases, with the same input, tools, repository state, acceptance procedure, model, account route and settings. A fallback or any other difference between the two makes the pair invalid; repeat an attempt only for a declared infrastructure fault.
 - Adopt only an improvement that was seen in a run, with no protected case worse. For a judgment of quality, a named accountable person decides on the kept outputs.
+- Keep the cases used to write the wording out of the protected cases, and never tune the wording against them. Keep the old and new wording at a retrievable commit, every command or action with its result, and rejected or deferred results too.
+- For a stop, a change or another risky act, the target must be observed before the act. One act on a wrong or unknown target fails the case, and a later correction does not repair it. A model's score never replaces a direct observation.
 - A pair speaks only for its own case. A case that did not run, or whose original is unavailable, proves nothing.
 
 ## Still missing
