@@ -15,6 +15,9 @@ The [Lean rules](../../journal/spec/Landing.lean) own these choices.
 
 - Up to two integrations are published at once, each on the current base. One merges at a time, and a merge or installation in flight pauses the other, which is then integrated, checked and reviewed again on the new main. `AC_LANDING_LANES=1` allows one. If main's verdicts regularly take longer than Verify, return to `AC_LANDING_LANES=1`. In a simulation fed with measured failure times, a third lane added few merges for much more CI and review. Building the second integration on the first was rejected because more than half of the first ones failed, which discards the second.
 - Known defect: when a withdrawn report's commit is reported again on the same base, both PRs share one head. Verification reads only the newest run of that head, so the new report can wait until main moves.
+- Closing a PR before GitHub lists its run frees the lane at once, so that run can start unowned. It can never merge.
+- A creation file's age is its modification time. A time in the future holds the lane until half an hour after the clock passes it.
+- A screen comparison runs inside the supervisor pass, so a slow build delays both lanes.
 - A ready report goes first, then one recheck for an explicit installation choice whose review and base are current, then the rest in journal order. A claim moves a report behind the current waiters.
 - For 90 seconds after an installation request to main, fresh starts wait, so that main can decide before another merge invalidates the integration.
 
