@@ -71,6 +71,7 @@ fn successor_discovers_corrections_without_a_forward_and_a_late_repeat_cannot_di
         3
     );
     assert_eq!(recent["recent_gaps"][0]["session"], "side");
+    assert_eq!(read_in(root, &other, &["recent"])["recent_gaps"], json!([]));
     assert_eq!(recent["authority"], "none");
     assert_eq!(recent["action"], "unknown");
     for _ in 0..10 {
