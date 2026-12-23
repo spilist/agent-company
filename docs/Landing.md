@@ -301,6 +301,7 @@ The branch and the review trail stay.
 
 The hold log names a PR the queue could not close.
 A PR it left open is listed only by the command below; when its task changes phase another sweep starts.
+
 An accepted or cancelled task whose commit never reached main was abandoned or landed as another commit. Match the task before closing that PR by hand.
 A PR the queue cannot identify, such as one whose head it cannot rebuild, also stays with main.
 `"$AC" worker integrations "$STORE"` in the primary checkout lists each open integration with its reason. It closes nothing.
