@@ -138,7 +138,7 @@ fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exact
         "commander",
         "draft-2",
         0,
-        &json!({"operation":"discuss","target":{"kind":"main"},"body":"A new post-it","session":null}),
+        &json!({"operation":"discuss","target":{"kind":"main"},"body":"A new post-it","follow_up":null,"session":null}),
     );
     assert_eq!(second.0, 200);
     let ids = |view: &Value| -> Vec<Value> {

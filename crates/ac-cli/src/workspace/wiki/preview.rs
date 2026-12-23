@@ -2,7 +2,7 @@ use super::{
     Result, files,
     generated::{self, File},
     types::*,
-    view::{current_and_covered, follow_ups, raised_for, render, task_id},
+    view::{current_and_covered, render, task_id},
 };
 use crate::{
     journal::{self, generated::Phase, types::Task},
@@ -15,11 +15,10 @@ pub(in crate::workspace) fn preview(
     db: &Connection,
     root: &Path,
     journal: &journal::Journal,
-    (every, threads): (&[Thread], &[Thread]),
+    threads: &[Thread],
     selected: Option<&str>,
     published: bool,
 ) -> Result<Wiki> {
-    let follow_ups = follow_ups(db)?;
     let mut decisions_made = Vec::new();
     let mut visible = HashMap::new();
     let mut order = vec![];
@@ -60,7 +59,6 @@ pub(in crate::workspace) fn preview(
             && basis.is_some_and(|b| b.previous == thread.context.basis.previous);
         let (review_ready, reviews) = super::reviews::assessed(db, &proposal, task)?;
         let chosen = selected == Some(thread.id.as_str());
-        let raised = raised_for(&follow_ups, every, &proposal);
         proposals.push(ProposalView {
             current,
             html: if chosen {
@@ -77,7 +75,6 @@ pub(in crate::workspace) fn preview(
             reviews_digest: super::reviews::digest(&reviews)?,
             reviews,
             decisions: decisions_made[decisions.clone()].to_vec(),
-            raised,
             proposal: Proposal {
                 content: if chosen {
                     proposal.content
@@ -152,7 +149,6 @@ pub(in crate::workspace) fn preview(
             };
             html = Some(render(article, true)?);
         }
-        let raised = proposal.raised.clone();
         publications.push(PublicationView {
             current: is_current,
             status: generated::conclusion_label(
@@ -168,7 +164,7 @@ pub(in crate::workspace) fn preview(
             observation: observation.into(),
             html,
             decisions,
-            raised,
+            raised: [],
             publication,
         });
     }
