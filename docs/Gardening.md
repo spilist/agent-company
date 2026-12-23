@@ -11,7 +11,7 @@ The [documentation rules](Documentation.md) own writing, files and links.
    - Use folders for ownership and typed relations for overlapping views; avoid unmanaged tags.
 4. Follow the repaired route as the reader would, then run the [documentation checks](Documentation.md#gardening).
 
-`awiki links`, `path`, `suggest` and `avg-shortest-path`, each with `-root . -recursive`, help you investigate.
+`.tools/bin/awiki links`, `path`, `suggest` and `avg-shortest-path`, each with `-root . -recursive`, help you investigate.
 Never add a link only to improve a measurement.
 Leave original conversations unchanged.
 

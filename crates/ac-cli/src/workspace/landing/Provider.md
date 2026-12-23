@@ -113,7 +113,7 @@ Check that its prompt names the automatic queue handoff.
 
 That version stops on a second lane.
 
-1. Set `AC_LANDING_LANES=1` in the service settings and let the queue drain to one.
+1. Set `AC_LANDING_LANES=1` in the service settings, run `systemctl --user restart agent-company-workspace.service` and let the queue drain to one.
 2. Move aside any `landing-github-pr-create-*` file whose report was withdrawn and whose lane is free. The older version reads it as a merge in progress.
 
 ## When no worker resumes a repair

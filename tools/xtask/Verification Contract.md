@@ -40,7 +40,7 @@ CI still verifies the merge result after a local pass.
 
 ## Local capacity
 
-Runs of one OS account share [CPU lanes](verify.rs#reserved) across every checkout.
+On Linux, runs of one OS account share [CPU lanes](verify.rs#reserved) across every checkout. Elsewhere one run at a time holds the machine.
 A lane has at least ten CPUs where they fit, and up to four stay free for interactive work.
 
 The run holds a file lock that its child processes inherit and binds them all to the lane.

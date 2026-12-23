@@ -29,7 +29,7 @@ Review and qualification records under `docs/design/` and ADRs may name the revi
 ## Metadata and links
 
 - Link with relative Markdown links to existing files, beside the words that explain them. Put destinations with spaces in angle brackets.
-- Move a page with `awiki rename -root . -recursive`, so inbound links follow.
+- Move a page with `.tools/bin/awiki rename -root . -recursive`, so inbound links follow.
 - Ordinary topic pages need no frontmatter; use metadata when a consumer needs it.
   An ADR carries its state, date and sources, as the [Lean rules](../crates/ac-cli/src/docs/spec/Rules.lean) require.
 - Typed relations follow the [relation contract](<../crates/ac-cli/src/docs/Relation Contract.md>); `ac docs graph` checks them.

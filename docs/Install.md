@@ -18,6 +18,7 @@ The [operations guide](../web/Workspace.md) owns running the workspace as a serv
 | `TAILNET` | The `MagicDNSSuffix` that `tailscale status --json` prints. |
 | `STORE` | The workspace's data folder, outside every repository, such as `~/.local/share/agent-company`. |
 | `ENDPOINT` | `http://127.0.0.1:4817/agent-company` on `MAIN`; `https://MAIN.TAILNET/agent-company` from `NEW`. |
+| `MAIN_KEY` | The credential file of main's session, `STORE/credentials/` and its name with `.key`. |
 | `TARGET` | A live tmux pane ID, such as `%0`. |
 | `SESSION` | A new session name for the coding CLI on `NEW`. |
 
@@ -108,15 +109,19 @@ tailscale status --json | jq '{MagicDNSSuffix, Self: .Self.HostName, Peers: [.Pe
 4. Check the service. On Linux it must be active and `Linger` must be `yes`; otherwise run `loginctl enable-linger`.
 
    ```sh
-   systemctl --user is-active dev.overlord.daemon            # Linux
-   loginctl show-user "$USER" -p Linger                      # Linux
-   launchctl print "gui/$(id -u)/dev.overlord.daemon"        # macOS
+   systemctl --user is-active dev.overlord.daemon
+   loginctl show-user "$USER" -p Linger
+   ```
+
+   On macOS, run `launchctl print "gui/$(id -u)/dev.overlord.daemon"` instead. On both, check the peers:
+
+   ```sh
    curl -s -H 'X-Overlord: ac' http://127.0.0.1:7378/api/peers
    ```
 
    Use the actual service label throughout if the installation overrides the default.
 
-5. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>), and repeat this when a CLI or its runtime moves.
+5. [Check its search path and a quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling pickup, and repeat this when a CLI or its runtime moves.
 
 If a shell lacks `XDG_RUNTIME_DIR`, export `/run/user/$(id -u)` before using `systemctl --user`.
 The first HTTPS request can wait a minute for its certificate.
@@ -140,7 +145,7 @@ Anyone may read the answers with `ac slot trust status`.
 - Setup can be retried after an interruption; recorded decisions are not asked again.
 - After an interrupted setup, inspect the CLI's configuration and remove an entry by hand only when you know ac wrote it.
 
-For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once and does the following by hand.
+For Claude Code, the commander also runs `claude --dangerously-skip-permissions` once in the repository and does the following by hand.
 Choose a theme, continue past the security notes, trust the folder and accept Bypass Permissions, then type `/exit`.
 
 ### Check what a worker will find
@@ -179,6 +184,7 @@ Everything here runs on one Linux machine over loopback.
 Export these in every terminal you use below:
 
 ```sh
+export PATH="$HOME/.cargo/bin:$PATH"
 export STORE="$HOME/.local/share/agent-company"
 export ENDPOINT=http://127.0.0.1:4817/agent-company
 export AC_OVERLORD=http://127.0.0.1:7378
@@ -187,6 +193,7 @@ export AC_OVERLORD=http://127.0.0.1:7378
 ### Start the workspace
 
 ```sh
+cd ~/codes/agent-company
 cargo xtask web-bootstrap
 cargo xtask workspace-view
 ac workspace serve "$STORE" "$PWD/web/dist/workspace" 127.0.0.1:4817 http://127.0.0.1:4817
@@ -216,19 +223,20 @@ Save this as `open.json` and apply it the same way.
 The receipt's `result.object` is the task ID, `TASK` below.
 
 ```json
-{"key": "open-first", "command": {"operation": "open", "repository": "mine", "title": "Add a greeting file", "body": "The repository needs a first file.", "requirements": "1. A file hello.txt containing the line `hello` is committed on a branch in the slot.", "session": null, "consumer": "commander"}}
+{"key": "open-first", "command": {"operation": "open", "repository": "mine", "title": "Add a greeting file", "body": "The repository needs a first file. Register `starter` to start its worker.", "requirements": "1. A file hello.txt containing the line `hello` is committed on a branch in the slot.", "session": null, "consumer": "commander"}}
 ```
 
 ### Register who starts workers
 
 A worker is started by a registered session that may `manage` the task; the commander's own key is refused.
 This makes one for a person at a terminal.
-Replace `COMMENT` with the ID of the commander's message that asks for this starter:
+Replace `TASK`, and replace `COMMENT` with the ID of the commander's message that asks for this starter, here `open-first`.
+Each later task needs its own grant:
 
 ```sh
 echo '{"key":"register-starter","command":{"operation":"register","session":"starter","engine":"terminal","provider_session":"starter-terminal","label":"Starts workers"}}' > register.json
 ac workspace apply "$ENDPOINT" "$STORE/commander.key" register.json
-ac workspace show "$ENDPOINT" "$STORE/commander.key" | jq '{key:"starter-manage",command:{operation:"grant",session:"starter",scope:{kind:"company"},capabilities:["manage"],source:([.comments[]|select(.actor=="commander" and .id=="COMMENT")][0].source),reason:"Starts workers"}}' > grant.json
+ac workspace show "$ENDPOINT" "$STORE/commander.key" | jq '{key:"starter-manage-TASK",command:{operation:"grant",session:"starter",scope:{kind:"target",key:"task:TASK"},capabilities:["manage"],source:([.comments[]|select(.actor=="commander" and .id=="COMMENT")][0].source),reason:"Starts the worker for TASK"}}' > grant.json
 ac workspace apply "$ENDPOINT" "$STORE/commander.key" grant.json
 ac workspace key "$STORE" starter >/dev/null
 ```
@@ -298,8 +306,8 @@ This is the manual fallback and the way to try a machine before enrolling it; `a
    curl -s -H 'X-Overlord: ac' 'http://127.0.0.1:7378/api/sessions?watcher=1' | jq '.sessions[] | select(.tmux_session=="factory") | .session_id'
    ```
 
-2. Give main the session name, that ID and the task. `ac workspace reach ENDPOINT KEY NEW` on `MAIN` shows whether the ID is exact enough to receive input.
-3. Landing runs on `MAIN`. On `MAIN`, main applies `register` with that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
+2. Give main the session name, that ID and the task. `ac workspace reach ENDPOINT MAIN_KEY NEW` on `MAIN` shows whether the ID is exact enough to receive input.
+3. Landing runs on `MAIN`. On `MAIN`, main applies `register` with `engine` `codex`, a label and that ID as `provider_session`, `grant` with `work` on `{"kind":"target","key":"task:TASK"}`, then `assign` for the task's conversation. `ac workspace describe register grant assign` lists the fields.
 
    Send `register` and `grant` with `ac workspace apply ENDPOINT STORE/administration.key REQUEST.json MAIN_KEY`, naming main's session in the request's `acting` field beside `key`. Send `assign` with `MAIN_KEY` alone.
    The grant's `source` is a preserved user source `{session,event,snapshot}` from the conversation or applicable creation grant or commission; an assistant message is not a source.
@@ -308,14 +316,25 @@ This is the manual fallback and the way to try a machine before enrolling it; `a
 4. On `MAIN`, mint the session's key and send it straight to `NEW` without storing it anywhere else:
 
    ```sh
-   ac workspace key "$STORE" SESSION | ssh NEW 'umask 077; mkdir -p ~/.local/share/agent-company/credentials; cat > ~/.local/share/agent-company/credentials/SESSION.key'
+   ac workspace key STORE SESSION | ssh NEW 'umask 077; mkdir -p ~/.local/share/agent-company/credentials; cat > ~/.local/share/agent-company/credentials/SESSION.key'
    ```
 
-5. On `NEW`, check that `ac workspace show ENDPOINT KEY` answers with it. Write `$TREE/.worker/prompt.txt` with the session name, the task, the paths of `ac` and the key, `ENDPOINT`, and the instruction to follow `.agents/skills/member/SKILL.md`.
-6. Type one line that tells the session to read that file. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box and the pane shows no trust question.
+5. On `NEW`, check that `ac workspace show ENDPOINT ~/.local/share/agent-company/credentials/SESSION.key` answers. In the shell of step 1, write the prompt and type it:
+
+   ```sh
+   mkdir -p "$TREE/.worker" && echo '*' > "$TREE/.worker/.gitignore"
+   printf '%s\n' \
+     "You are worker session SESSION of the workspace of the repository checked out at $TREE, started for task TASK. AC is $HOME/.cargo/bin/ac, ENDPOINT is ENDPOINT, KEY is $HOME/.local/share/agent-company/credentials/SESSION.key and TASK is TASK." \
+     "Write request files in $TREE/.worker." \
+     "Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout." > "$TREE/.worker/prompt.txt"
+   tmux send-keys -t factory -l "Read the file $TREE/.worker/prompt.txt and do what it says."
+   tmux send-keys -t factory Enter
+   ```
+
+6. Check with `tmux capture-pane -p -t factory` that the turn started; press Enter again if the text is still in the input box and the pane shows no trust question.
 
 After it has reported, wait for the CLI's turn to finish and exit the session; confirm the tmux target is the one created for this task before closing it.
-Release the slot with its token on `NEW`; main revokes the grant.
+Release the slot with its token on `NEW`; main revokes the grant with `revoke`, sent like `grant` in step 3.
 Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
 
 ## Start workers automatically
@@ -333,13 +352,15 @@ Set these in the server's environment:
 The commander turns it on in **Settings → Seat loop**.
 Check for `seat_start: true` on a real task for that machine and CLI, then follow the worker through its report and slot release.
 
-To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`, reload systemd and enable one instance per slot:
+To wake standing members on a timer instead, install the [member service](../deploy/agent-company-member@.service) and [timer](../deploy/agent-company-member@.timer) in `~/.config/systemd/user/`.
+Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, remove the old single `agent-company-member.timer` when switching, and then reload systemd.
+Then enable one instance per work slot, for example with `AC_SLOT_COUNT=16`:
 
 ```sh
 systemctl --user enable --now agent-company-member@{1..16}.timer
 ```
 
-Set `AC_SLOT_COUNT` in the service when the machine's slot count differs, and remove the old single `agent-company-member.timer` when switching.
+Each instance is one wake that starts at most one member, and only while a slot is free and the ready tasks outnumber the members still starting.
 A value in `~/.config/agent-company/member.env` overrides the unit's.
 The unit expects the checkout at `~/codes/agent-company`.
 The service reads the key of a registered `cron-HOST` session with a company-wide `work` grant; [cron wake](<design/Cron Wake.md>) describes it.
@@ -373,7 +394,7 @@ First list what this installation created, and remove nothing else.
 2. Stop the Overlord service you created: `systemctl --user disable --now dev.overlord.daemon` or `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"`. Then remove its unit or plist, your drop-in and its executable. On Linux, reload systemd.
 3. Remove the `7377` serve mapping only if you created it and nothing shares it.
 4. On `MAIN`, remove only the new peer drop-in, reload systemd and restart Overlord. Leave the workspace running.
-5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`.
+5. Ask the commander to withdraw folder trust with `ac slot trust revoke CLI`. It leaves trust given by hand: remove only the corresponding checkout's entry from the CLI's configuration after confirming it is the one this installation added.
 6. Remove the clone, `ac` and the slots after checking that they contain no later work or data in use. The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
 
 To restore a changed Mac service:

@@ -104,8 +104,8 @@ for hold in .git/ac-landing-pending{,.red}; do if test -e "$hold"; then cat "$ho
 - Resolve a pending merge under [Installation and recovery](#installation-and-recovery) before starting another landing.
 - While workers link to the primary checkout, avoid running `cargo xtask bootstrap` or `cargo xtask web-bootstrap` there: both replace its installed packages. For captures that need new dependencies, point `AC_LOOK_WEB_DIR` at the web directory of a separately prepared slot.
 - Use `ac workspace show` to inspect existing reports, questions, assignments and worker names.
-- To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report.
-- For an existing worker run only the loop with its registered name, once per worker.
+- To run one worker by hand, use `"$AC" worker start` and repeat `"$AC" worker pass` every few seconds until its `act` is `release`, as `"$AC" worker --help` describes. A released slot is not a delivered report. Use the controller's slot count and Overlord settings.
+- For an existing worker run only `pass` with its registered name, once per worker.
 - On refusal inspect the [worker standing](<../crates/ac-cli/src/workspace/worker/Worker Contract.md>) and `ac slot list`, fix the reported condition and resume pass.
   A lost reply may already have released the slot.
 
@@ -123,7 +123,7 @@ In that comparison:
 
 Then judge the review:
 
-1. Save the JSON evidence object as `review.json` outside the checkout. The queue's is in main's notice; a manual PR's is in the worker's report.
+1. Save the JSON evidence object in a file outside the checkout and set `REVIEW` to its path. The queue's is in main's notice; a manual PR's is in the worker's report.
 2. Read the linked review and all later issue comments. Check authors, edit times, each finding and whether the evidence answers it. The reviewer's account also publishes PRs, so check who wrote what.
 3. Check the diff yourself against the task requirements, tests and worker evidence on that revision.
 4. For an external review, while the PR is open, set `PR` and `head` from the evidence and compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading. If anything differs, start again from the new evidence.
@@ -136,7 +136,7 @@ Set `REPORT` to the report ID, `VERDICT` to that choice, `REQUEST` to a fresh ke
 ```sh
 jq -e --arg key "$REQUEST" --arg task "$TASK" --arg report "$REPORT" --arg verdict "$VERDICT" '
   {key:$key,command:{operation:"comment",thread:$task,report:$report,landing_review:true,
-    body:({review:.,verdict:$verdict}|tojson)}}' review.json > "$FILE"
+    body:({review:.,verdict:$verdict}|tojson)}}' "$REVIEW" > "$FILE"
 "$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
 ```
 
@@ -155,7 +155,7 @@ Only the queue offers this. It never authorizes a merge, and manual land and wor
 2. Read both, check their scope, resolve every finding and retain each result under a distinct reference. Main attests to their independence and contents.
 3. Save the notice's exact evidence and record the decision as above.
 
-For a pass only, replace the inner jq object with `{review:.,verdict:$verdict,internal_passes:[$first,$second]}` and add `--arg first "$FIRST" --arg second "$SECOND"`.
+For a pass only, set `FIRST` and `SECOND` to the two references, replace the inner jq object with `{review:.,verdict:$verdict,internal_passes:[$first,$second]}` and add `--arg first "$FIRST" --arg second "$SECOND"`.
 A late entry on the PR invalidates this evidence. The installation decision and screen checks still apply.
 
 ## Who decides
@@ -206,7 +206,7 @@ Main's choice counts only when all of these hold:
 - An unanswered commander question on an older report, even if stale, still blocks unless it was withdrawn. So does one in another conversation that affects the task.
 - An earlier commander approval of another head neither carries over nor blocks main.
 
-To clear a hold or an unsettled question, ask the commander `Install <head>` on this report.
+To clear a hold or an unsettled question, ask the commander `Install <head>` on this report. A question in another conversation must be answered or withdrawn there.
 
 ### Read the commander's answer
 
@@ -259,14 +259,14 @@ In `GROUNDS`, identify the affected screens and explain the sheets in order.
 Put this legend before the first image and describe the actual effect on reading or interaction.
 For effects outside the stills, add pictures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")` when captures exist, up to eight images in all.
 
-For a queued report, set `pictures=()` and `trial` to the merge ID the hold names, then run the block under [Compare the screens](#compare-the-screens) from its `dir=` line. The queue already fetched and captured.
+For a queued report, before adding other pictures, set `pictures=()` and `trial` to the merge ID the hold names, then run the block under [Compare the screens](#compare-the-screens) from its `dir=` line. The queue already fetched and captured.
 
 ## Hold or disable
 
 The service logs the current holds when they change:
 
 ```sh
-journalctl --user -u agent-company-workspace.service -f
+journalctl --user -u agent-company-workspace.service -n 200 --no-pager
 ```
 
 Preserve every hold across service restarts. Most clear by themselves; act on the ones below.
@@ -289,22 +289,31 @@ The queue posts one repair comment with the full reported commit.
 A failed Verify run gets one rerun of its failed jobs first. Main investigates other failed checks and missing evidence on the integration PR.
 
 If no worker resumes within five minutes, the supervisor returns the task to ready; it waits longer while a worker still holds or is starting it.
-The next worker continues from that commit: merge current main, resolve, verify and repeat the handoff.
+
+The next worker continues from that commit. In its slot it sets `CHECKPOINT` to that full commit, runs `git fetch origin "$CHECKPOINT"` and then the `git switch` of [Repair after release](#repair-after-release), merges current main, resolves, verifies and repeats the handoff.
+
 After three conflict repairs or two review repairs on a task, the queue posts one last comment on the task instead, and the task still reopens if no worker resumes.
 
 Leave an uncertain merge with main even if a later review blocks it.
 
 ### A comparison is stuck
 
-- The queue never replaces an existing comparison. To capture the same merge again, inspect the set and move it aside first.
+- The queue never replaces an existing comparison. To capture the same merge again, inspect the set and move it out of `.git/ac-screens` first. A renamed copy left there counts as a running comparison.
 - A failure of the candidate stays recorded until a good capture of the same merge clears it.
 - At most four comparisons run at once. The hold names the unfinished directories.
 - An interrupted run can leave its builds in `.git/ac-screen-work`. Confirm that no Cargo, npm or browser process still runs under that directory before you remove it. Do not remove published evidence from `.git/ac-screens`.
+- An interrupted run also leaves an unfinished directory in `.git/ac-screens`: any name but a bare merge ID, or no `screens.json`. Every comparison works under `.git/ac-screen-work`, so move the directory out only once no Cargo, npm or browser process runs there and no `ac worker screens` is running.
 - Pause the queue before running `ac worker screens` by hand on the exact trusted merge.
 
 ### A publication is uncertain
 
-Before any retry, inspect the matching `landing-github-pr-create-*` file in the store and the remote branch.
+Before any retry, inspect the matching `landing-github-pr-create-ID.json` file in the store and the remote branch `ac-report-ID`.
+If the PR exists, leave the file: the queue clears it.
+If half an hour after the request `gh pr list --repo spilist/agent-company --head ac-report-ID --state all` still shows none:
+
+1. Stop the queue with `systemctl --user stop agent-company-workspace.service`.
+2. Confirm again that no PR exists, then move that one file to a private folder. Do not delete it.
+3. Start the service. The queue creates the PR.
 
 After a confirmed rejection of a merge, clear the pending file only once no merge is outstanding.
 If cleanup was interrupted after a confirmed installation and a recorded done result, remove the leftover matching reservation and hold.
@@ -361,10 +370,11 @@ Main alone merges and installs.
 - Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
 - If the hook refuses, preserve workspace content privately, start a clean branch from current main and carry over only public edits. Deleting the draft in a later commit leaves it in history.
 - Leave already published history intact and tell main privately about any incident.
-- Push the [handoff branch](<../crates/ac-cli/src/workspace/Workspace Contract.md>) your take receipt names, normally `worker/NAME@TASK`. The reported commit must be its tip. Never move a branch another member pushed.
+- Push the [handoff branch](<../crates/ac-cli/src/workspace/Workspace Contract.md>) your take receipt names, normally `worker/NAME@TASK`; create it with `git switch -c` before committing. The reported commit must be its tip. Never move a branch another member pushed.
 
 ### Open the PR
 
+If `.worker/.gitignore` is missing, run `mkdir -p .worker && echo '*' > .worker/.gitignore`.
 Write `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
 Set `AC` to the executable from the worker prompt and `HANDOFF` to the receipt's `handoff`, and run in Bash from the worker checkout:
 
@@ -386,7 +396,7 @@ Reuse the open PR for fixes.
 
 ### Answer the review
 
-Run this check with the PR number as `PR` on each new head. It waits up to 15 minutes for a complete review.
+Run this check on each new head, with `AC` as above and the PR number as `PR`. It waits up to 15 minutes for a complete review.
 
 ```sh
 head=$(git rev-parse HEAD)
@@ -406,7 +416,7 @@ done
 2. For each blocking finding, regardless of wording or formatting, fix and push a new commit, or give evidence in a PR author comment created after the latest review edit, one numbered answer per line. Only use an answer that the evidence supports.
 
    ```sh
-   gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
+   gh pr comment "$PR" --repo spilist/agent-company --body-file .worker/answers.md
    ```
 
 3. Repeat the check and append its successful JSON object unchanged to the report evidence. Report the blocker count and answers separately.
@@ -481,7 +491,7 @@ If the same reviewer comment covers the same head, main can supply a fresh recei
 The existing installation decision and screen checks still apply.
 
 ```sh
-"$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE" --review "$REPORT" review.json
+"$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE" --review "$REPORT" "$REVIEW"
 ```
 
 For any other stale receipt, follow the next section.
@@ -493,18 +503,18 @@ Rerunning an old event cannot establish a new base: push a new head that include
 
 The consumer returns the task:
 
-1. Send `assess` with verdict `reject` and evidence identifying the fault, the full checkpoint commit and the PR.
-2. If the worker used `wait`, first observe its resume condition. If the task still waits after release, main sends `revise` with its existing contents and a reason identifying the checkpoint.
+1. While the task is `reported`, send `assess` with verdict `reject` and evidence identifying the fault, the full checkpoint commit and the PR.
+2. If the worker used `wait` instead, first observe its resume condition. If the task still waits after release, main sends `revise` with its existing contents and a reason identifying the checkpoint.
 3. Check that the task is ready, put the recovery instructions on its thread, and start a worker under a fresh name.
 
 The replacement worker reads the prior report and begins with the steps below.
 It continues from the checkpoint:
 
-1. Fetch the old PR branch if needed and run `git switch -C "$HANDOFF" "$CHECKPOINT"`. When Git refuses because another worktree has the branch checked out, report a `wait` naming it rather than moving the branch.
+1. Fetch the old PR branch if needed and run `git switch -C "$HANDOFF" "$CHECKPOINT"` with the receipt's `handoff` and that full commit. When Git refuses because another worktree has the branch checked out, report a `wait` naming it rather than moving the branch.
 2. For a conflict or changed base, [merge main](#workers-already-running).
 3. Open a fresh PR and report. Main closes the superseded PR after confirming the replacement contains the work. When only the review was missing and the commit is unchanged, recover the review on the original PR and report its evidence.
 
-For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`. Return test failures to the worker.
+For a runner failure on PR CI, set `RUN` to its run ID, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`. Return test failures to the worker.
 
 ## Installation and recovery
 
@@ -581,11 +591,14 @@ When a notice says the installation is held:
 The **Workspace upgrade** condition follows `runtime/upgrade-pending` until an upgrade of the intended revision succeeds.
 
 1. Preserve the hold.
-2. If the controller itself is down, inspect `$STORE/runtime/upgrade-pending` locally and restore service with the rollback below, or with the install block, which works while the controller is down if `runtime/upgrade-units` names its service.
+2. If the controller itself is down, inspect `$STORE/runtime/upgrade-pending` locally.
+   - Absent: no upgrade failed, so do not roll back. Read `journalctl --user -u agent-company-workspace.service -n 100 --no-pager`, fix the cause and run `systemctl --user restart agent-company-workspace.service`.
+   - Present: an upgrade failed or is still running. Run `flock -n "$STORE/runtime/upgrade.lock" true || echo "upgrade running"`; without `flock`, look for a running `install.sh` or `ac workspace upgrade` process. While one runs, wait and touch nothing.
+   - Present and none runs: restore service with the rollback below, or with the install block when a merge is held and `runtime/upgrade-units` names the service.
 3. Resolve missing units or dependencies. The installer refuses to switch unless `agent-company-workspace.service` is active or in its saved list `runtime/upgrade-units`.
 4. Repeat the block for the held merge. Leave the primary checkout on that merge.
 
-To go back to the previous release, follow the [rollback steps](../web/Workspace.md#run-behind-tailscale). Keep the landing hold, any red marker and the upgrade markers until their normal resolution, and preserve newer writes in the journal.
+To go back to the previous release, follow the [rollback steps](../web/Workspace.md#run-behind-tailscale), which keep the live journal and everything written since. Keep the landing hold, any red marker and the upgrade markers until their normal resolution.
 
 ### Workers already running
 
@@ -606,7 +619,7 @@ Keep wiki manuscripts, collections of the commander's words, private observation
 1. Deliver Markdown in a task comment or a [wiki proposal](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>). For larger material an authorized operator can retain a file in the store and give its evidence name and digest on the thread.
 2. Check that the consumer can retrieve the content from the workspace. A worker's local request files disappear when the slot is released.
 3. Skip the branch, commit, push, PR, repository checks and landing. Keep the independent content review.
-4. Report the workspace reference and observation, omit the commit, and record the gate as `not_run` with the reason. A delivered draft counts as work.
+4. Report the workspace reference and observation, omit the commit on reports and waits, and record the gate as `not_run` with the reason. A delivered draft counts as work.
 
 For mixed work, deliver private material here and publish only the public changes.
 After acceptance, [publish the settled conclusion](../web/Workspace.md#publish-a-conclusion).

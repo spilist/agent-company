@@ -528,11 +528,12 @@ It builds the release and runs `ac workspace upgrade` from the new executable, w
 The upgrade also atomically replaces the executable found as `ac` on PATH with the release binary; its previous contents and PATH location are kept in the backup. The invoking account needs write access to that directory. When PATH has no `ac`, install it before using the reply hook.
 It then removes every release except the new one and the one it replaced, and every such backup except the three newest, so repeated upgrades do not grow the disk; after a failure it removes nothing.
 A page that was already open reads the previous snapshot shape and must be reloaded after an upgrade that changes it, as the revision that replaced `task_labels` with each goal's `work` did.
-To roll back a published upgrade, stop the units and preserve any newer writes before restoring the copied entries over the store.
+To roll back a published upgrade, stop the units and keep the live store, which holds everything people wrote since.
 Point `runtime/current` at the release named in the backup's `previous-release`.
-Restore the backup's `workspace.env` to the original settings path so both asset settings match the release.
+In the current settings file set only `ASSETS` and `AC_ASSETS` back to their values in the backup's `workspace.env`. Keep every other line, so that a paused queue stays paused and a changed `AC_LANDING_KEY` stays changed.
 If present, atomically restore `path-ac` at the path recorded in `path-ac-location`, preserving its executable mode.
 Restart the previously active units and check the served revision.
+Only if the previous release refuses the live store, stop the units again, keep a complete copy of the live store, move its `journal.sqlite3`, `journal.sqlite3-wal` and `journal.sqlite3-shm` aside without deleting them, and then restore the backup's store entries. Reconcile every later write, including people's messages and decisions, before admitting new work.
 
 Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to proxy only the repository path to the loopback service, retaining `/agent-company` on the upstream request:
 
@@ -621,7 +622,7 @@ Schema 4 preserves original records while exposing general conversations and del
 Schema 8 adds retained source attestations and schema 9 adds conversation holds; both only add a table.
 Schema 6 retains all old conversation identities and routes; it does not infer main routing from a matching session identity.
 Legacy coverage remains unknown and legacy pending publications become superseded; a new evidenced proposal establishes current knowledge.
-Rollback requires restoring a consistent previous store and reconciling later work.
+Rollback to a release that refuses the current schema requires restoring a consistent previous store and reconciling later work.
 To rotate commander access, stop the service, move `commander.key` to a private backup and restart; the controller creates a fresh key.
 Session credentials live in `credentials/SESSION.key`; preserve or rotate the intended session file explicitly and bootstrap its replacement with `ac workspace key STORE SESSION`.
 Use `journalctl --user -u agent-company-workspace.service` for service diagnostics.

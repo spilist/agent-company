@@ -41,7 +41,7 @@ Run `cargo xtask hooks` to install them separately.
 Git's `--no-verify` skips them, so they do not prove what was pushed.
 
 If `core.hooksPath` already names another folder, `bootstrap` stops there.
-Add both hooks to that folder yourself, then run the remaining steps:
+Add both hooks, `.githooks/pre-commit` and `.githooks/pre-push`, to that folder yourself, then run the remaining steps:
 
 ```sh
 cargo xtask bootstrap-tools
@@ -51,7 +51,7 @@ cargo xtask context-hook-build
 ```
 
 A [work slot](#disk) needs no bootstrap: `cargo xtask verify` links tools and packages from the primary checkout.
-To run any other check first in a new slot, run `cargo xtask tools-share`.
+To run any other check first in a new slot, run `cargo xtask tools-share`, and also `cargo xtask web-share` before `web-lint`, `web-checks`, `web-verify` or `suites`.
 
 ### Overlord
 
@@ -135,7 +135,7 @@ Native macOS availability remains an observation for the worker host, not a clai
 Keep the store and settings outside the checkout and shared dependency directories, because an overlap stops the run.
 
 `cargo xtask isolation-test` checks the prerequisites.
-For a trial of the built CLI, run `cargo xtask isolated && target/isolated target/debug/ac --help`.
+For a trial of the built CLI, run `cargo build --locked --bin ac && cargo xtask isolated && target/isolated target/debug/ac --help`.
 
 ## Phone tests on macOS
 
