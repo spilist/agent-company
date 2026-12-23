@@ -12,7 +12,7 @@ use std::{
 
 pub const SCHEMA: &str = include_str!("containers.sql");
 
-const REMEDY: &str = "Run `ac conversations migrate-sources STORE --apply` to rebuild a container from original files that still verify, or restore the file from a copy of `sources`.";
+const REMEDY: &str = "Restore the file from a copy of `sources`; `ac conversations migrate-sources STORE --check` then reads everything back.";
 
 pub fn container_path(archive: &Path, id: i64) -> PathBuf {
     archive.join(format!("{id}.container"))
@@ -484,7 +484,7 @@ pub fn checked_original(
     let hashed = hash_stream(&mut file, length.saturating_add(1), mark, |_| Ok(()))?;
     if hashed.digest != digest || hashed.size != length {
         return Err(format!(
-            "{} does not have the digest in its name; restore it before migrating",
+            "{} does not have the digest in its name; restore it from a copy of `sources`",
             path.display()
         )
         .into());
@@ -506,7 +506,7 @@ pub fn adopt_file(
     let (length, marked) = checked_original(archive, digest, mark)?;
     if expected.is_some_and(|bytes| bytes != length) {
         return Err(format!(
-            "{} does not have the length its snapshot row records; restore it before migrating",
+            "{} does not have the length its snapshot row records; restore it from a copy of `sources`",
             path.display()
         )
         .into());
@@ -528,42 +528,6 @@ fn create(path: &Path, new: bool) -> std::io::Result<File> {
         options.mode(0o600);
     }
     options.open(path)
-}
-
-/// Writes a container's first bytes again from the longest original of its snapshots that still
-/// verifies, and returns how many bytes that is.
-pub fn rebuild(db: &Connection, archive: &Path, id: i64) -> Result<u64> {
-    let snapshots = db
-        .prepare("SELECT digest, length FROM stored_snapshots WHERE container = ?1")?
-        .query_map([id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut originals = Vec::new();
-    for (digest, length) in &snapshots {
-        let length = u64::try_from(*length)?;
-        let verifies =
-            checked_original(archive, digest, None).is_ok_and(|(found, _)| found == length);
-        originals.push((length, verifies));
-    }
-    let chosen = generated::rebuild_from(&originals)
-        .ok_or("no original file of its snapshots still verifies")?;
-    let (digest, _) = snapshots
-        .iter()
-        .zip(&originals)
-        .find(|(_, original)| **original == (chosen, true))
-        .map(|(snapshot, _)| snapshot)
-        .ok_or("the chosen original is not one of the container's snapshots")?;
-    let incoming = Incoming::File {
-        path: &original_path(archive, digest),
-        length: chosen,
-        marked: None,
-    };
-    let mut file = create(&container_path(archive, id), false)?;
-    incoming.write_from(0, &mut file)?;
-    file.sync_all()?;
-    File::open(archive)?.sync_all()?;
-    Ok(chosen)
 }
 
 #[cfg(test)]

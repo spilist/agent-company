@@ -345,7 +345,6 @@ fn tick(
         return Ok(Some(Duration::from_secs(2)));
     }
     super::usage::periodic(store);
-    let policy = super::machines::pull::policy(store)?;
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
     // Even the most favorable board cannot start a worker without a slot.
     if generated::seat_act(true, false, free, true) != generated::SeatAct::Start {
@@ -379,7 +378,6 @@ fn tick(
     *checked = Some(seat_settings.version);
     let (mut list, landing) = available(&view, &main, &db)?;
     super::seat_policy::retain_local(&view, &mut list);
-    list.retain(|id| !policy.tasks.contains_key(id));
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
         let why = seat_idle::board_reason(&view, landing);

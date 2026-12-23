@@ -533,7 +533,8 @@ test "$(cat "$STORE/runtime/current/revision")" = "$merged"
 
 ### Check and assess the installed result
 
-Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
+Check the live board, the installed revision and the task’s installation comment.
+While the queue is installing, `$STORE/landing-install.json` names the unit for `systemctl --user status`.
 
 1. Confirm the consumer outcome on the installed revision where the change takes effect. For visible changes, inspect the affected views at phone and desktop widths and exercise risky interactions or states. Use the [installed photographs](Development.md#looking-at-the-installed-build) when the risk spans views or the scope is unclear.
 2. Check the substance against the originals, even when the wording matches.
