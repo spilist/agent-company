@@ -301,6 +301,11 @@ fn archive_order_and_its_end_follow_the_instant_and_then_the_import() {
     );
     let shown = serde_json::to_value(history(&store, SESSION, None).unwrap()).unwrap();
     assert!(shown["entries"][0]["sources"][0].get("path").is_none());
+
+    let ids: Vec<_> = (0..403).map(|number| format!("more-{number}")).collect();
+    let more: Vec<_> = ids.iter().map(|id| shape("typed", id, 6, id)).collect();
+    import_rows(&store, &directory.path().join("more"), &more);
+    assert_eq!(events(&store, &store, Sender::Person)[order.len()..], ids);
 }
 
 #[test]
