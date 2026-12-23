@@ -1069,8 +1069,7 @@ test.describe('at a desk', () => {
       };
       await unwritten();
       await answerInput(other).press('Control+Enter');
-      await pane(other).getByRole('button', { name: 'Comment', exact: true }).click();
-      await expect(pane(other).getByText('Retry the saved submission first.')).toBeVisible();
+      await expect(pane(other).getByRole('button', { name: 'Retry saved submission', exact: true })).toBeVisible();
       expect((await f.state()).drafts).toEqual([]);
       await other.close();
       await page.route('**/api/commands', route => route.abort('connectionreset'));
