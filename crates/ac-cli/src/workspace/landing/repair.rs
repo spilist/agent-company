@@ -1,4 +1,3 @@
-//! Repair instructions and resume rounds.
 use super::{Result, Work};
 use crate::{
     storage,
