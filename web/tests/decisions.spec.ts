@@ -27,8 +27,7 @@ test('a choice on a phone stays put when the whole conversation replaces its pre
     await f.enroll();
     const question = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep the installer log after a successful run?', options: ['Keep for a week', 'Keep the last three'], respondent: 'commander', affects: [], supersedes: null })).key as string;
     await expect(cards(page)).toHaveCount(1);
-    let release = () => {};
-    const held = new Promise<void>(done => { release = done; });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     await page.route('**/api/state*', async route => { await held; await route.continue(); });
     await cards(page).first().getByRole('link', { name: 'Open decision', exact: true }).tap();
     const full = page.locator(`[data-decision-target="${question}"]`);

@@ -100,14 +100,18 @@ test('a finger that stays lets the page go on, one that slides off Send sends no
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), page = await context.newPage(), f = await started(page, ['Plan today']);
   try {
     await open(page, 'Plan today');
-    await write(page);
+    await write(page); await message(page).blur();
     const finger = await touching(page), said = async () => (await f.state()).comments.filter(c => c.body === 'Words').length;
     await finger('touchStart', await middle(send(page)));
     await f.apply('commander', { operation: 'comment', thread: (await f.state()).threads[0]!.id, body: 'News' });
     await expect(pane(page).getByText('News', { exact: true })).toBeVisible();
+    await page.route('**/_app/version.json', route => route.fulfill({ json: { version: 'a'.repeat(40) } }));
+    await Promise.all([page.waitForResponse('**/_app/version.json'), page.evaluate(() => { Object.assign(window, { stayed: true }); dispatchEvent(new Event('online')); })]);
+    await page.waitForTimeout(400);
+    expect(await page.evaluate(() => 'stayed' in window), 'a new version waits for the finger').toBe(true);
     for (const up of [20, 60, 120]) await finger('touchMove', await middle(send(page), up));
     await finger('touchEnd');
-    await page.waitForTimeout(400);
+    await page.waitForFunction(() => !('stayed' in window)); // It reloads once the finger lifts.
     await expect(message(page)).toHaveValue('Words');
     await page.route('**/api/state*', route => route.fulfill({ status: 500, body: '{}' }));
     await page.route('**/api/commands', route => route.abort());

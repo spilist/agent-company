@@ -772,8 +772,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       await open(page, 'Alpha plan');
       await toAnswer(page);
       await write(page, 'Because');
-      let arrive = () => {};
-      const held = new Promise<void>(done => { arrive = done; });
+      const { promise: held, resolve: arrive } = Promise.withResolvers<void>();
       await page.route('**/api/commands', async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
       await press(page, 'Send answer ↗');
       await answerInput(page).fill('A second thought');
@@ -839,8 +838,7 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
       // The input turns away while the answer is on its way.
       await toAnswer(page);
       await answerInput(page).fill('First reason');
-      let arrive = () => {};
-      const held = new Promise<void>(done => { arrive = done; });
+      const { promise: held, resolve: arrive } = Promise.withResolvers<void>();
       await page.route('**/api/commands', async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
       await press(page, 'Send answer ↗');
       await toMessage(page);

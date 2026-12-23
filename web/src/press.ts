@@ -1,17 +1,15 @@
 const MOST = 1000, CLICK = 100;
 
 export class Press {
-  private hold?: { over: Promise<void>; free: () => void };
-  private limit?: ReturnType<typeof setTimeout>;
+  private hold?: PromiseWithResolvers<void>;
   private lifted?: ReturnType<typeof setTimeout>;
   constructor(private ended: () => void) {}
   get down() { return !!this.hold; }
 
   private end = () => {
-    clearTimeout(this.limit);
     clearTimeout(this.lifted);
     this.lifted = undefined;
-    this.hold?.free();
+    this.hold?.resolve();
     this.hold = undefined;
     this.ended();
   };
@@ -25,13 +23,13 @@ export class Press {
       clearTimeout(this.lifted);
       this.lifted = undefined;
       if (this.hold) return;
-      let free = () => {};
-      this.hold = { over: new Promise(go => { free = go; }), free };
-      this.limit = setTimeout(this.end, MOST);
+      this.hold = Promise.withResolvers();
+      setTimeout(this.hold.resolve, MOST);
     }, options);
-    for (const lift of ['pointerup', 'pointercancel'] as const) addEventListener(lift, event => { if (event.isPrimary && this.hold) this.lifted = setTimeout(this.end, CLICK); }, options);
+    for (const lift of ['pointerup', 'pointercancel', 'pointermove'] as const) addEventListener(lift, event => { if (event.isPrimary && this.hold && !event.buttons) this.lifted ??= setTimeout(this.end, CLICK); }, options);
+    document.addEventListener('visibilitychange', () => { if (this.hold) this.end(); }, options);
     addEventListener('click', () => clicked.port2.postMessage(0), options);
     const native = window.fetch.bind(window);
-    window.fetch = (...call) => native(...call).then(async answer => { await answer.clone().arrayBuffer(); return answer; }).finally(() => this.hold?.over);
+    window.fetch = (...call) => native(...call).then(async answer => { await answer.clone().arrayBuffer(); return answer; }).finally(() => this.hold?.promise);
   }
 }
