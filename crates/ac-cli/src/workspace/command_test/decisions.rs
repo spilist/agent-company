@@ -212,21 +212,21 @@ fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently()
             .unwrap()
             .iter()
             .find(|p| p["thread"] == task && p["session"] == session)
-            .map(|p| p["count"].clone())
+            .map_or(0, |p| p["count"].as_u64().unwrap())
     };
     assign("delegate", "worker-b");
     let basis = answered("asks", "Which boundary?");
     w.apply("answer", "commander", answer(&task, "asks", &basis));
-    assert_eq!(owed("worker-a"), Some(json!(1)));
+    assert_eq!(owed("worker-a"), 1);
     let worker = owed("worker-b");
-    assert!(worker.is_some());
+    assert!(worker > 0);
     let digest = found(&w.show(), "comments", "id", "answer")["source"]["snapshot"].clone();
     w.apply(
         "main-read",
         "worker-a",
         json!({"operation":"acknowledge","thread":task,"comment":"answer","digest":digest}),
     );
-    assert_eq!((owed("worker-a"), owed("worker-b")), (None, worker));
+    assert_eq!((owed("worker-a"), owed("worker-b")), (0, worker));
 
     // The successor of the session that asked receives the answer.
     assign("keep-route", "worker-a");
@@ -238,7 +238,7 @@ fn an_answer_is_owed_to_the_current_main_and_the_assigned_worker_independently()
         "commander",
         answer(&task, "before-handoff", &basis),
     );
-    assert_ne!(owed("worker-b"), before);
+    assert_eq!(owed("worker-b"), before + 1);
 }
 
 fn work_with_worker_grant(w: &Workspace) -> String {

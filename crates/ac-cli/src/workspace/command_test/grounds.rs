@@ -6,10 +6,11 @@ fn question_text_and_grounds_render_safely_and_keep_what_was_written() {
     let w = Workspace::new();
     let main = start(&w);
     let body = "Use Vec<T> or Option<T> here?";
-    let grounds = "**Tailnet** Vec<T> in prose.\n\n| col | row |\n|---|---|\n| a | b |\n\n`Vec<T>` inline.\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))";
+    let grounds = "**Tailnet** Vec<T> in prose.\n\n| col | row |\n|---|---|\n| a | b |\n\n`Vec<T>` inline.\n\n```rust\nlet v: Vec<T> = vec![];\n```\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))";
     let mut ask = question(&w, &main, "commander");
     ask["body"] = json!(body);
     ask["grounds"] = json!(grounds);
+    ask["images"] = json!([]);
     w.apply("grounded", "worker-a", ask);
     let q = w.show()["questions"][0].clone();
     assert_eq!((&q["body"], &q["grounds"]), (&json!(body), &json!(grounds)));
@@ -22,6 +23,7 @@ fn question_text_and_grounds_render_safely_and_keep_what_was_written() {
         "<strong>Tailnet</strong> Vec&lt;T&gt; in prose",
         "<table",
         "<code>Vec&lt;T&gt;</code>",
+        "let v: Vec&lt;T&gt; = vec![];",
     ] {
         assert!(html.contains(kept), "{kept}: {html}");
     }

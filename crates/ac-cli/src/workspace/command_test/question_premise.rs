@@ -190,7 +190,11 @@ fn only_the_named_respondent_answers_and_an_agents_answer_is_not_the_commanders_
     let main = start(&w);
     let basis = w.apply("question", "worker-a", question(&w, &main, "worker-b"))["result"]["response_basis"]
         .clone();
-    let response = answer(&main, "question", &basis);
+    let mut response = answer(&main, "question", &basis);
+    let longest = format!("Keep{}", "한".repeat(21_844));
+    response["body"] = json!(format!("{longest}x"));
+    w.reject("too-long", "worker-b", response.clone());
+    response["body"] = json!(longest);
     for actor in ["commander", "worker-a"] {
         w.reject(&format!("not-{actor}"), actor, response.clone());
     }
@@ -200,6 +204,7 @@ fn only_the_named_respondent_answers_and_an_agents_answer_is_not_the_commanders_
     let view = w.show();
     let recorded = found(&view, "comments", "id", "answer");
     assert_eq!(recorded["actor"], "worker-b");
+    assert_eq!(recorded["body"], longest);
     let mut fabricated = interpret(&w, &main);
     fabricated["source"] = recorded["source"].clone();
     w.reject("agent-as-human", "worker-a", fabricated);

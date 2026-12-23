@@ -398,11 +398,15 @@ fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     w.apply("record", "worker-a", cmd);
     ask("open", &task, "Which boundary?");
     say(&w, "redo", "commander", &task, "Redo this decision.");
+    let aside = w.apply("aside", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    ask("withdrawn", &aside, "Which one?");
+    let reason = withdraw(&aside, "withdrawn", "No longer needed.");
+    w.apply("withdraw", "commander", reason);
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch(
         r#"UPDATE workspace_questions SET supersedes=NULL,document=json_set(json_remove(document,'$.recognition.reviewed'),'$.supersedes',NULL,'$.recognition.status_comment','later') WHERE id='reviewed';
-           UPDATE workspace_questions SET document=json_set(document,'$.mending',json('true'),'$.mend_reason','Wording is unclear.') WHERE id='open';
+           UPDATE workspace_questions SET document=json_set(document,'$.mending',json('true'),'$.mend_reason','Wording is unclear.') WHERE id IN ('open','withdrawn');
            UPDATE workspace_requests SET request=json_set(request,'$.command',json('{"operation":"request_mend","question":"open","reason":"Wording is unclear."}')) WHERE key='redo';"#,
     )
     .unwrap();
@@ -413,7 +417,32 @@ fn questions_stored_by_older_versions_keep_their_state_and_evidence() {
     assert_eq!(q("replaced")["state"], "superseded");
     assert_eq!(q("reviewed")["recognition"]["reviewed"], json!(["later"]));
     assert_eq!(q("open")["state"], "yours");
-    assert!(q("open").get("mending").is_none() && q("open").get("mend_reason").is_none());
+    assert_eq!(q("withdrawn")["state"], "withdrawn");
+    assert_eq!(q("withdrawn")["withdrawal"]["reason"], "No longer needed.");
+    for id in ["open", "withdrawn"] {
+        assert!(q(id).get("mending").is_none() && q(id).get("mend_reason").is_none());
+    }
+    let redo = found(&view, "comments", "id", "redo");
+    assert_eq!(redo["body"], "Redo this decision.");
+    let board = w.show_in_view("commander", "board");
+    assert_eq!(found(&board, "questions", "id", "open")["state"], "yours");
+    let waiting = w.show_as("worker-a");
+    let waiting = found(&waiting, "questions", "id", "open");
+    assert_eq!(waiting["state"], "waiting");
+    for (thread, id, state) in [(&task, "open", "yours"), (&aside, "withdrawn", "withdrawn")] {
+        let mut context = ureq::get(format!(
+            "{}/api/question-context?thread={thread}",
+            w.endpoint
+        ))
+        .header("authorization", w.authorization("commander"))
+        .call()
+        .unwrap();
+        let context: Value = context.body_mut().read_json().unwrap();
+        assert_eq!(
+            (&context["id"], &context["state"]),
+            (&json!(id), &json!(state))
+        );
+    }
     assert_eq!(view["decisions"].as_array().unwrap().len(), 1);
     assert_eq!(view["decisions"][0]["question"], "open");
     assert_eq!(

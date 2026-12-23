@@ -217,6 +217,11 @@ fn migration_preserves_closed_goals_as_legacy_and_never_rewrites_old_documents()
     let cancelled = cancelled_goal(&w, "cancelled");
     let (unfinished, _) = open_goal(&w, "unfinished", "Unfinished goal");
     let empty = empty_goal(&w, &main, "empty");
+    let shown = |w: &Workspace| {
+        let journal = &w.show()["journal"];
+        [journal["missions"].clone(), journal["tasks"].clone()]
+    };
+    let before = shown(&w);
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let stored = || [documents(&db, "missions"), documents(&db, "tasks")];
@@ -225,6 +230,7 @@ fn migration_preserves_closed_goals_as_legacy_and_never_rewrites_old_documents()
         .unwrap();
     w.start();
     assert_eq!(stored(), old);
+    assert_eq!(shown(&w), before);
     for mission in [&accepted, &cancelled] {
         closed_as(&w, mission, "legacy");
     }
@@ -273,4 +279,5 @@ fn each_recorded_outcome_is_sampled_once_whatever_its_recorded_time() {
     check(&sample(&mut w, 2), &between, Some(&achieved));
     let third = sample(&mut w, 3);
     assert!(third["goals"].get(&between).is_none(), "{third}");
+    assert_eq!(third["goals"][&empty]["closed"], false, "{third}");
 }

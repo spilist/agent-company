@@ -11,6 +11,9 @@ fn rows_stay_inside_the_budget_and_rotate_until_every_acceptance_was_compared() 
     let open: Vec<_> = (0..12)
         .map(|i| link(&w, &thread, &mission, &format!("f{i:02}"), &long))
         .collect();
+    // Open work alone fills the whole budget, beyond the share it keeps beside acceptances.
+    next_retro(&mut w);
+    assert!(listed(&w).len() >= 4, "{:?}", listed(&w));
     let accepted: Vec<_> = (0..8)
         .map(|i| {
             let task = link(&w, &thread, &mission, &format!("p{i:02}"), &long);

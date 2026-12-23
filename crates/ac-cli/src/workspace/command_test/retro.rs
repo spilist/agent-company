@@ -46,6 +46,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
 
     let view = w.show();
     let latest = view["retro"]["latest"].clone();
+    assert_eq!(view["retro"]["time_kst"], json!("00:00"));
     let body = retro_body(&view);
     for section in [
         "끝난 일",
@@ -190,6 +191,11 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     );
     w.apply("approve-trial","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":"ws-comparison-result","verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}));
     w.apply("premature-effect","commander",json!({"operation":"comment","thread":task,"body":format!("ac:effect:improved {task} 9/12->1/10 looked fine right away")}));
+    // A question asked on a retro outlives later retros and reaches the phone once.
+    let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
+    drop(devices);
+    let asked = w.apply("follow-up","commander",json!({"operation":"question","thread":thread,"basis":super::delegation::basis(&w,&thread),"body":"Keep this schedule?","options":["Keep","Change"],"respondent":"commander","affects":[],"supersedes":null}))["result"].clone();
     let fourth = next_retro(&mut w);
     assert!(
         follow_up(&fourth).contains("과제 수락")
@@ -206,4 +212,32 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
             && assigned(follow, "worker-b"),
         "{fifth}"
     );
+    let view = w.show();
+    assert_eq!(view["questions"].as_array().unwrap().len(), 1);
+    assert_eq!(view["questions"][0]["current"], true);
+    assert_eq!(view["decisions"][0]["question"], "follow-up");
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let pushed = "SELECT count(*) FROM workspace_push_outbox WHERE kind='decision'";
+    let pushed: i64 = db.query_row(pushed, [], |row| row.get(0)).unwrap();
+    assert_eq!(pushed, 1);
+
+    // An answer too long for a retro is named by that retro alone and stays whole in its
+    // conversation, even when an earlier retro names one with the same words.
+    let long = format!("Keep{}", "한".repeat(5_000));
+    let mut basis = asked["response_basis"].clone();
+    for (id, question) in [("confirmed", "follow-up"), ("later-answer", "later-question")] {
+        if id == "later-answer" {
+            basis = w.apply(question,"commander",json!({"operation":"question","thread":thread,"basis":super::delegation::basis(&w,&thread),"body":"Keep the next one?","options":["Keep","Change"],"respondent":"commander","affects":[],"supersedes":null}))["result"]["response_basis"].clone();
+        }
+        w.apply(id,"commander",json!({"operation":"answer","thread":thread,"question":question,"basis":basis,"body":long}));
+        db.execute("UPDATE workspace_comments SET recorded_at='2001-01-01T00:00:00Z' WHERE id=?1", [id]).unwrap();
+        let body = next_retro(&mut w);
+        assert!(body.len() <= 10 * 1024 && body.contains("사령관 결정 · 총 1건\n- 1건 생략"), "{body}");
+        let view = w.show_as("worker-a");
+        let comments = view["comments"].as_array().unwrap();
+        let post = comments.iter().find(|c| c["body"] == body).unwrap();
+        assert!(body.contains(post["id"].as_str().unwrap()));
+        assert_eq!(post["retro_omitted"]["answers"], json!([id]));
+        assert!(comments.iter().any(|c| c["id"] == id && c["body"] == long));
+    }
 }

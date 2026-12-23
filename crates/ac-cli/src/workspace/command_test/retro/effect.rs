@@ -103,8 +103,21 @@ fn an_accepted_task_stays_listed_until_its_effect_is_compared_or_no_longer_trace
         "improved 9/12->1/10 runs",
     );
     assert!(standing_of(&w, &task).contains("비교 기회 없음"));
+    // A stop is told once, in a row that stays short whatever its length.
+    let long = "k".repeat(96);
+    let quit = link(&w, &thread, &mission(&w), &long, &"가".repeat(48));
+    accept(&w, &quit, "quit-done");
+    let words = format!("stopped {}", "근거".repeat(100));
+    claim(&w, "quit", "commander", &quit, &words);
+    let body = next_retro(&mut w);
+    let line = row(&body, &quit);
+    assert!(
+        line.contains("추적 중단 · 근거 ") && line.contains('…'),
+        "{line}"
+    );
+    assert!(line.len() < 384, "{line}");
     next_retro(&mut w);
-    next_retro(&mut w);
+    assert!(!listed(&w).contains(&quit));
     for (key, words, standing) in [
         (
             "words",

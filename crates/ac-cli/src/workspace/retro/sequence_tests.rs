@@ -58,6 +58,7 @@ fn same_second_records_across_retro_commit_are_counted_once() -> Result<()> {
     // The same second, and times earlier than the retro, are still later in sequence.
     for (list, id, at) in [
         ("assessments", "ws-accept-after", "2026-01-03T00:00:00.850Z"),
+        ("assessments", "ws-accept-early", "2025-12-08T00:00:00Z"),
         ("reports", "ws-report-after", "2026-01-02T12:00:00Z"),
     ] {
         let mut next = document[list][0].clone();
@@ -65,13 +66,18 @@ fn same_second_records_across_retro_commit_are_counted_once() -> Result<()> {
         next["recorded_at"] = json!(at);
         document[list].as_array_mut().unwrap().push(next);
     }
-    save(&db, &document, &["ws-accept-after", "ws-report-after"])?;
+    save(
+        &db,
+        &document,
+        &["ws-accept-after", "ws-accept-early", "ws-report-after"],
+    )?;
     decide(&db, "after-only", "after", "2026-01-03T00:00:00.950Z")?;
     decide(&db, "backdated-only", "earlier", "2026-01-02T13:00:00Z")?;
     let second = retro(root, &db, "2026-01-04T00:00:00Z")?;
-    counts(&second, " · 총 1건", " · 총 1건", " · 총 2건");
+    counts(&second, " · 총 2건", " · 총 1건", " · 총 2건");
     for shown in [
         "00:00:00.850Z",
+        "2025-12-08T00:00:00Z",
         "2026-01-02T12:00:00Z",
         "after-only",
         "backdated-only",
