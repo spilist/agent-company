@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod change;
 mod content;
 mod keep;
 mod pack;
@@ -130,6 +131,7 @@ impl Slot {
 }
 
 struct Inner {
+    sent: change::Sent,
     builds: Arc<tokio::sync::Semaphore>,
     late: Arc<tokio::sync::Semaphore>,
     first: Arc<tokio::sync::Semaphore>,
@@ -274,6 +276,7 @@ struct Reader<'a> {
 impl Views {
     fn with_limits(wait: Duration, expiry: Duration, entries: usize, bytes: usize) -> Self {
         Self(Arc::new(Inner {
+            sent: Default::default(),
             builds: Arc::new(tokio::sync::Semaphore::new(MAX_BUILDS)),
             late: Arc::new(tokio::sync::Semaphore::new(MAX_LATE)),
             first: Arc::new(tokio::sync::Semaphore::new(1)),

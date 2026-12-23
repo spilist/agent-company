@@ -151,7 +151,7 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     // Enabling the quota rail changes the pane width. Observe that change separately from the terminal arriving.
     let linked = false;
     await page.route('**/api/state*', async route => {
-      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
       const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
       await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
     });
@@ -219,7 +219,7 @@ test('a phone conversation uses the full width and flattens nested boxes instead
 > > 1. Hash ${longHash}`;
     await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Which path should we take now?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null, grounds });
     await page.route('**/api/state', async route => {
-      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
       const state = await response.json();
       await route.fulfill({ response, json: { ...state, overlord: f.origin, panes: {} }, headers: { ...response.headers(), etag: '' } });
     });
@@ -429,7 +429,7 @@ for (const width of [390, 1280]) {
       const controls = () => owner.locator('button, a').evaluateAll(els => els.map(el => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
       let linked = false;
       await page.route('**/api/state*', async route => {
-        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
         const state = await response.json();
         const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
         const seat = { enabled: false, skip: [], version: 0, reason: null, machines: [{ host: 'fixture', local: true, fresh: true, checked_at: Date.now(), agents: [] }] };
