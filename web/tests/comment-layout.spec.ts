@@ -1175,6 +1175,20 @@ test.describe('saved words above the one input', () => {
         await closed(question);
         await turned(page);
       };
+      // A notice about what was just done is read whole over the keyboard, also when the words being typed fill the input.
+      await page.setViewportSize({ width: 375, height: 553 });
+      await input.fill('A typed line\n'.repeat(6));
+      await input.tap();
+      await page.route('**/api/images', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'This picture could not be read.' }) }), { times: 1 });
+      await form.getByLabel('Attach images', { exact: true }).setInputFiles(png);
+      const told = form.locator('.stack > .problem');
+      await expect(told).toBeVisible();
+      await page.waitForTimeout(900);
+      expect.soft([await reachable(told), await reachable(input), await reachable(submit)], 'a refused image at 375x553').toEqual([true, true, true]);
+      await told.getByRole('button', { name: 'Dismiss', exact: true }).tap();
+      await input.fill('');
+      await hideKeys();
+      await page.setViewportSize({ width: 390, height: 844 });
       await leave();
       await leave();
       await ask('And the open one?');

@@ -370,7 +370,7 @@
 {/snippet}
 {#snippet choose(id: string, name: string, first: boolean)}
   {@const waits = decision!.waits(id)}
-  <button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${id}`} onclick={() => { if (!settling) { listed = false; void decision!.aim(id); } }}>{#if first}<span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span> <strong>{name}{waits}</strong>{:else}<strong>{name === 'Words for a closed decision' ? 'Closed' : name}{waits}</strong> <span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span>{/if}</button>
+  <button type="button" class="aim" aria-disabled={settling || undefined} aria-label={name + waits} aria-describedby={`${hint}-offered-${id}`} onclick={() => { if (!settling) { listed = false; void decision!.aim(id); } }}>{#if first}<span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span> <strong>{name === 'Words for a closed decision' ? 'Closed' : name}{waits}</strong>{:else}<strong>{name}{waits}</strong> <span id={`${hint}-offered-${id}`}>{decision!.about(id)}</span>{/if}</button>
 {/snippet}
 {#snippet offered(id: string, name: string)}
   <Notice id="decision-offered" tag="div" class="target offered">{@render choose(id, name, false)}</Notice>
