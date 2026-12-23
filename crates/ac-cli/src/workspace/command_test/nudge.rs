@@ -46,8 +46,13 @@ fn main_with_owed_reply_is_nudged_only_when_idle_and_after_the_interval() {
     let refused = stand.post(409, 0);
     assert_eq!(refused["expect_idle"], true);
     assert_eq!(refused["expect_session_id"], OWN);
-    assert!(stand.posts(200).is_empty());
     stand.draft("");
+    stand.rounds();
+    assert!(stand.posts(200).is_empty(), "a refusal waits like a reminder");
+    sql(
+        &w,
+        "UPDATE workspace_nudges SET sent_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds')",
+    );
     let sent = stand.post(200, 0);
     assert!(
         sent["text"]
