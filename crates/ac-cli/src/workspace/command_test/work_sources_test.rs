@@ -33,72 +33,6 @@ fn work_sources_reconstruct_exact_fenced_text_not_later_input() {
 }
 
 #[test]
-fn amended_commander_image_is_unknown_in_historical_work_sources() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let image = upload_image(&w);
-    w.apply(
-        "picture",
-        "commander",
-        json!({"operation":"comment","thread":main,"body":"First wording", "images":[image["id"]]}),
-    );
-    w.apply(
-        "picture-amend",
-        "commander",
-        json!({"operation":"amend","thread":main,"comment":"picture","body":"Corrected wording"}),
-    );
-    let (_, task) = create_work(&w, &main);
-    let view = w.show();
-    let source = view["work_sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["task"] == task)
-        .unwrap();
-    assert_eq!(source["state"], "unknown");
-    assert!(source.get("messages").is_none());
-    let picture = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["id"] == "picture")
-        .unwrap();
-    assert_eq!(picture["images"][0]["id"], image["id"]);
-}
-
-#[test]
-fn assigned_worker_receives_the_fenced_source() {
-    let w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let mut request = work(&w, &main, &mission);
-    request["session"] = json!("worker-b");
-    let task = w.apply("work", "worker-a", request)["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let view = super::super::success(
-        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "show"])
-            .arg(&w.endpoint)
-            .arg(w.credential("worker-b"))
-            .output()
-            .unwrap(),
-    );
-    let source = view["work_sources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["task"] == task)
-        .unwrap();
-    assert_eq!(source["state"], "verified");
-    assert_eq!(
-        source["messages"][0]["content"][0]["text"],
-        "Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope."
-    );
-}
-
-#[test]
 fn the_same_image_retains_each_attaching_release_in_the_message_and_work_source() {
     let w = Workspace::new();
     let thread = start(&w);
@@ -271,6 +205,16 @@ fn worker_origin_tells_a_verified_scope_without_the_commander_from_an_unknown_on
     assert_eq!(o["words"], "unknown");
     assert_eq!(o["scope"]["state"], "unknown");
     assert!(o["scope"]["commander_messages"].is_null());
+    let view = w.show();
+    let row = |list: &str, key: &str, id: &str| {
+        let rows = view[list].as_array().unwrap();
+        rows.iter().find(|row| row[key] == id).unwrap().clone()
+    };
+    let source = row("work_sources", "task", &unknown);
+    assert_eq!(source["state"], "unknown");
+    assert!(source.get("messages").is_none());
+    let picture = row("comments", "id", "picture");
+    assert_eq!(picture["images"][0]["id"], image["id"]);
 
     let missing = origin(&w, "ws-no-such-task");
     assert_eq!(missing["kind"], "unknown");

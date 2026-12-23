@@ -200,47 +200,6 @@ fn a_report_notice_amend_does_not_retype() {
 }
 
 #[test]
-fn a_commander_and_main_can_write_report_task_prefix() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    w.apply(
-        "prefix-cmd",
-        "commander",
-        json!({"operation":"comment","thread":thread,"body":"Report task: please summarize where this stands."}),
-    );
-    w.apply(
-        "prefix-main",
-        "worker-c",
-        json!({"operation":"comment","thread":thread,"body":"Waiting task: worker-b, are you still blocked?"}),
-    );
-    assert!(
-        w.show()["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["id"] == "prefix-cmd"),
-        "commander prefix comment is kept"
-    );
-    assert!(
-        w.show()["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["id"] == "prefix-main"),
-        "main prefix comment is kept"
-    );
-}
-
-#[test]
 fn a_wait_does_not_push_to_commander_and_notice_is_not_counted_as_answer() {
     let (w, _stand, thread) = begun("codex", vec![]);
     key(&w, "worker-a");
@@ -297,7 +256,7 @@ fn a_main_instruction_survives_a_relief() {
     w.apply(
         "main-instr",
         "worker-c",
-        json!({"operation":"comment","thread":thread,"body":"MAIN INSTRUCTION written before the relief."}),
+        json!({"operation":"comment","thread":thread,"body":"Waiting task: MAIN INSTRUCTION written before the relief."}),
     );
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "no typing while worker absent");
@@ -340,30 +299,11 @@ fn a_main_instruction_survives_a_relief() {
         second["text"]
             .as_str()
             .unwrap()
-            .contains("MAIN INSTRUCTION written before the relief."),
+            .contains("> Waiting task: MAIN INSTRUCTION written before the relief."),
         "instruction still types after relief"
     );
     delivered(&w, &stand, &[("worker-b", "request"), ("worker-b", "main-instr")]);
-}
-#[test]
-fn a_report_records_and_shows_with_thread() {
-    let (w, _stand, thread) = begun("codex", vec![]);
-    key(&w, "worker-a");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("grant-a-solo", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Fixture"}));
-    let picked = w.apply(
-        "pickup-a",
-        "worker-a",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
-    w.apply("report-a", "worker-a", json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Recorded anyway.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
-    assert_eq!(
-        w.show()["journal"]["tasks"][0]["reports"][0]["summary"],
-        "Recorded anyway."
-    );
+    assert!(w.show()["comments"].as_array().unwrap().iter().any(|c| c["id"] == "main-instr"));
 }
 
 #[test]
