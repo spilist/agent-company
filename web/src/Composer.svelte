@@ -283,10 +283,10 @@
   let turn: Promise<unknown> = Promise.resolve();
   function write(posting = false) {
     finishInput();
-    if (outbox.held(key)) return Promise.resolve(!body.trim() && !images.length);
     const epoch = outbox.connection, from = visit, at = key, owner = actor;
     const next = turn.then(() => {
       if (epoch !== outbox.connection) return false;
+      if (outbox.held(at)) return !body.trim() && !images.length;
       if (loaded && from === visit) return keep(posting);
       const why = `This was not ${posting ? 'sent' : 'written'}: the input turned or closed while an earlier message was being saved.`;
       if (loaded && at === key) failed = why;

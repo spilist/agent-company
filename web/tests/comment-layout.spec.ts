@@ -1086,6 +1086,16 @@ test.describe('at a desk', () => {
       await expect(retry).toHaveCount(0);
       await toAnswer(page);
       await expect(answerInput(page)).toHaveValue('');
+      // While earlier words are still being written, later ones leave by no other way; when that write fails, both are written once.
+      let fail!: () => void;
+      const failing = new Promise<void>(done => { fail = done; });
+      await page.route('**/api/drafts/*', async route => { await failing; await route.abort('connectionreset'); }, { times: 1 });
+      for (const words of ['First words', 'Second words']) { await answerInput(page).fill(words); await answerInput(page).press('Control+Enter'); }
+      await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(pane(page).getByText('What you wrote here is still being saved.')).toBeVisible();
+      fail();
+      await expect.poll(async () => (await f.state()).drafts?.map(draft => draft.command.body)).toEqual(['First words\nSecond words']);
+      await expect(answerInput(page)).toHaveValue('');
       expect(await said()).toEqual(['Alpha plan', 'Because of cost']);
       expect(await decision()).toBe('yours');
     } finally { await f.closeRouted(page); }

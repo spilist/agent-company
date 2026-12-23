@@ -85,9 +85,11 @@ export class AnswerTarget {
   }
 
   private held(id: string) {
-    const held = this.source().outbox.held(this.key(id));
-    if (held) this.problem = 'Retry the saved submission first.';
-    return held;
+    const { outbox } = this.source(), key = this.key(id), writing = readable(key, outbox.actor)?.keeping;
+    if (outbox.held(key)) this.problem = 'Retry the saved submission first.';
+    else if (writing && outbox.writes.has(writing.id)) this.problem = unsaved;
+    else return false;
+    return true;
   }
 
   async aim(id = '', carry = false) {
