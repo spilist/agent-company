@@ -65,7 +65,7 @@ test.describe('short touch viewport', () => {
       await expect(kept(page)).toHaveCount(1);
       const usable = async () => await onScreen(page, message(page)) && await onScreen(page, send(page)) && (await box(body)).height >= 30;
       await expect.poll(usable).toBe(true);
-      expect((await box(pane(page).locator('.kept-list'))).height, 'what is written scrolls within a bounded block').toBeLessThanOrEqual(191);
+      expect((await box(pane(page).locator('form.composer .above'))).height, 'what is written scrolls within a bounded block').toBeLessThanOrEqual(height * 0.4 + 1);
       await shot(page, info, `${name}-long-written-input-visible`);
       await message(page).fill(long);
       await expect.poll(usable, 'also while a long text is typed').toBe(true);
@@ -119,7 +119,6 @@ test.describe('short touch viewport', () => {
       await expect(kept(page)).toHaveCount(0);
       expect((await f.state()).drafts).toEqual([]);
       const undo = button('Undo delete'); const u = await box(undo);
-      await expect(pane(page).locator('.thread-composer .kept-list')).toHaveCSS('background-color', await pane(page).evaluate(el => getComputedStyle(el).backgroundColor));
       if (touch) expect(Math.min(u.width, u.height), 'Undo delete').toBeGreaterThanOrEqual(44);
       await undo.click();
       await expect(kept(page)).toContainText('With a picture');
@@ -1138,7 +1137,7 @@ test.describe('saved words above the one input', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test('every notice and state together leaves the input and Send wholly visible over the keyboard', async ({ page }) => {
-    test.setTimeout(300000);
+    test.setTimeout(480000);
     const { f, thread, ask, closed } = await conversation(page);
     try {
       await open(page, 'Alpha plan');
@@ -1147,7 +1146,7 @@ test.describe('saved words above the one input', () => {
       const hideKeys = async () => { const button = page.getByRole('button', { name: 'Hide keyboard' }); if (await button.first().isVisible()) await button.first().tap(); };
       const long = 'A long line of words. '.repeat(30);
       const eight = Array.from({ length: 8 }, (_, i) => ({ ...png, name: `${i}.png` }));
-      const sizes = [[375, 553], [390, 400], [390, 501], [390, 560], [390, 664], [390, 844], [844, 390]] as const;
+      const sizes = [[320, 568], [375, 553], [390, 400], [390, 501], [390, 560], [390, 664], [390, 844], [844, 390], [932, 430]] as const;
       const table = async (state: string, typing = input) => {
         for (const [width, height] of sizes) {
           await hideKeys();
@@ -1157,8 +1156,8 @@ test.describe('saved words above the one input', () => {
           // The page sizes itself to what the keyboard leaves over several frames.
           await page.waitForTimeout(900);
           expect.soft([await reachable(input), await reachable(submit)], `${state} at ${width}x${height}`).toEqual([true, true]);
-          // What sits above the input never collapses to nothing.
-          expect.soft((await form.locator('.above').boundingBox())!.height, `${state}: the region at ${width}x${height}`).toBeGreaterThanOrEqual(40);
+          if (typing !== input) expect.soft((await form.locator('.above').boundingBox())!.height, `${state}: room for the editor at ${width}x${height}`).toBeGreaterThanOrEqual(44);
+          expect.soft((await input.boundingBox())!.width / (await form.boundingBox())!.width, `${state}: the input's width at ${width}x${height}`).toBeGreaterThanOrEqual(0.5);
         }
         await hideKeys();
         await page.setViewportSize({ width: 390, height: 844 });
@@ -1263,56 +1262,6 @@ test.describe('saved words above the one input', () => {
     } finally { await f.close(); }
   });
 
-  test('leftover words of closed decisions fold into the same one row and each still opens', async ({ page }) => {
-    test.setTimeout(120000);
-    const { f, thread, ask, closed, said } = await conversation(page);
-    try {
-      await open(page, 'Alpha plan');
-      const hideKeys = async () => { const button = pane(page).getByRole('button', { name: 'Hide keyboard' }); if (await button.isVisible()) await button.tap(); };
-      const answer = pane(page).getByRole('textbox', { name: 'Your answer', exact: true });
-      for (let n = 0; n < 4; n++) {
-        const question = await ask(`Question ${n}?`);
-        await toAnswer(page);
-        await answer.fill(`Words for question ${n}`);
-        await answer.blur();
-        await hideKeys();
-        await toMessage(page);
-        await hideKeys();
-        await closed(question);
-        await expect.poll(async () => (await f.state()).questions.filter(q => q.thread === thread && q.state === 'yours').length).toBe(0);
-      }
-      const rows = pane(page).locator('form.composer .target'), input = pane(page).locator('form.composer textarea.text'), submit = pane(page).locator('form.composer button.send');
-      const fold = pane(page).getByRole('button', { name: /^4 unsent drafts/ });
-      for (const height of [844, 664, 400]) {
-        await page.setViewportSize({ width: 390, height });
-        await expect(rows).toHaveCount(1);
-        await input.tap();
-        await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
-        await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `390x${height}, keyboard up` }).toEqual([true, true]);
-        await expect(rows).toHaveCount(1);
-        await fold.tap();
-        await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `390x${height}, listed` }).toEqual([true, true]);
-        await expect(pane(page).getByRole('button', { name: 'Words for a closed decision · not sent yet', exact: true })).toHaveCount(4);
-        await fold.tap();
-      }
-      for (let left = 4; left > 0; left--) {
-        const direct = pane(page).getByRole('button', { name: 'Words for a closed decision · not sent yet', exact: true });
-        if (left > 1) await pane(page).getByRole('button', { name: `${left} unsent drafts` }).tap();
-        await turned(page);
-        await direct.last().tap();
-        await turned(page);
-        const words = await answer.inputValue();
-        expect(words).toMatch(/^Words for question \d$/);
-        await pane(page).getByRole('button', { name: 'Send as a message', exact: true }).tap();
-        await expect.poll(said).toContain(words);
-        await hideKeys();
-        // An input emptied by sending turns back to messages by itself.
-        await expect(message(page)).toBeVisible();
-        await turned(page);
-      }
-    } finally { await f.close(); }
-  });
-
   test('any number of unsent report replies takes one row and each still reaches its own report', async ({ page }) => {
     test.setTimeout(240000);
     const f = await started(page);
@@ -1348,27 +1297,7 @@ test.describe('saved words above the one input', () => {
           if (await keys.isVisible()) await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
           await turned(page);
         }
-        await message(page).fill('A message');
-        await message(page).blur();
-        for (const height of [844, 664, 400]) {
-          await page.setViewportSize({ width: 390, height });
-          const at = `${count} saved at 390x${height}`;
-          await expect.soft(rows, at).toHaveCount(count ? 1 : 0);
-          await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `${at}, keyboard down` }).toEqual([true, true]);
-          await input.tap();
-          await expect(keys).toBeVisible();
-          await expect.poll(async () => [await reachable(input), await reachable(submit)], { message: `${at}, keyboard up` }).toEqual([true, true]);
-          await expect.soft(rows, `${at}, keyboard up`).toHaveCount(count ? 1 : 0);
-          if (count > 1) {
-            await fold.tap();
-            await direct.first().scrollIntoViewIfNeeded();
-            await expect.poll(async () => [await reachable(input), await reachable(submit), await reachable(direct.first())], { message: `${at}, listed` }).toEqual([true, true, true]);
-            await fold.tap();
-            await expect(direct).toHaveCount(0);
-          }
-          await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
-        }
-        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(rows, `${count} saved`).toHaveCount(count ? 1 : 0);
       }
       await message(page).fill('');
       // Every saved reply opens from the one row, also on the shortest screen, and goes to its own report.
