@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 fn digest(root: &Path) -> Vec<(String, String)> {
     let mut found = Vec::new();
@@ -92,8 +93,8 @@ fn copy(home: &Path, args: &[&str]) -> Command {
         .args(["workspace", "copy"])
         .arg(home.join("store"))
         .arg("--")
-        .arg(home.join("store-user"))
         .args(args)
+        .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
         .env("HOME", home);
     command
 }
@@ -108,11 +109,24 @@ fn copies(home: &Path) -> Vec<std::path::PathBuf> {
 fn copied_store(home: &Path) -> rusqlite::Connection {
     let store = home.join("store");
     super::upgrade_test::fixture_link(&home.join("store-user"));
-    std::fs::create_dir_all(store.join("credentials")).unwrap();
+    for folder in [
+        "credentials",
+        "runtime/releases/x",
+        "backups",
+        "evidence",
+        "sources",
+        "journal-requests",
+    ] {
+        std::fs::create_dir_all(store.join(folder)).unwrap();
+    }
+    std::fs::create_dir(home.join("outside")).unwrap();
+    std::fs::set_permissions(home.join("outside"), PermissionsExt::from_mode(0o500)).unwrap();
     for name in [
         "commander.key",
         "administration.key",
         "credentials/worker-a.key",
+        "credentials/commander.key",
+        "runtime/releases/x/ac",
         "direct-push.json",
         "push-devices.sqlite3",
         "worker-peers.json",
@@ -134,7 +148,9 @@ fn a_copy_holds_only_committed_databases_and_ends_with_its_command() {
     let home = directory.path();
     let _writer = copied_store(home);
     let kept = home.join("kept.sqlite3");
-    let done = copy(home, &["leave", kept.to_str().unwrap()])
+    let neighbour = home.join(".cache/agent-company/store-copies/benchmark");
+    std::fs::create_dir_all(&neighbour).unwrap();
+    let done = copy(home, &["store-user", "leave", kept.to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(
@@ -149,12 +165,21 @@ fn a_copy_holds_only_committed_databases_and_ends_with_its_command() {
             ""
         )
     );
-    assert_eq!(copies(home), Vec::<std::path::PathBuf>::new());
+    assert_eq!(copies(home), std::slice::from_ref(&neighbour));
+    let outside = std::fs::metadata(home.join("outside")).unwrap();
+    assert_eq!(outside.permissions().mode() & 0o777, 0o500);
     let value: i64 = rusqlite::Connection::open(kept)
         .unwrap()
         .query_row("SELECT v FROM sample", [], |row| row.get(0))
         .unwrap();
     assert_eq!(value, 42);
+    std::fs::rename(home.join("store"), &neighbour).unwrap();
+    std::os::unix::fs::symlink(&neighbour, home.join("store")).unwrap();
+    let refused = copy(home, &["true"]).output().unwrap();
+    assert!(!refused.status.success());
+    let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(error.contains("inside the folder for copies"), "{error}");
+    assert!(neighbour.join("journal.sqlite3").is_file());
 }
 
 #[test]
@@ -164,8 +189,10 @@ fn a_stopped_copy_is_removed_and_a_killed_owners_copy_by_the_next_run() {
     let directory = tempfile::tempdir().unwrap();
     let home = directory.path();
     let _writer = copied_store(home);
-    let start = || {
-        let mut owner = copy(home, &["hold"])
+    std::fs::remove_file(home.join("store/conversations.sqlite3")).unwrap();
+    let hold = ["store-user", "hold"];
+    let start = |args: &[&str]| {
+        let mut owner = copy(home, args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -186,14 +213,17 @@ fn a_stopped_copy_is_removed_and_a_killed_owners_copy_by_the_next_run() {
         drop(input);
         status.code()
     };
-    let mut live = start();
+    let mut live = start(&hold);
     let owned = copies(home);
     assert_eq!(owned.len(), 1);
-    assert_eq!(stop(&mut start(), Signal::TERM), Some(143));
+    assert_eq!(stop(&mut start(&hold), Signal::TERM), Some(143));
     assert_eq!(copies(home), owned);
-    assert_eq!(stop(&mut start(), Signal::KILL), None);
+    let mut deaf = start(&["nohup", "store-user", "nap"]);
+    assert_eq!(stop(&mut deaf, Signal::HUP), Some(137));
+    assert_eq!(copies(home), owned);
+    assert_eq!(stop(&mut start(&hold), Signal::KILL), None);
     assert_eq!(copies(home).len(), 2);
-    let next = copy(home, &["hold"]).stdin(Stdio::null()).output().unwrap();
+    let next = copy(home, &hold).stdin(Stdio::null()).output().unwrap();
     assert!(next.status.success());
     assert_eq!(copies(home), owned);
     drop(live.stdin.take());
@@ -264,6 +294,7 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         .env("AC_LOOK_WEB_DIR", web)
         .env("SERIAL_FIXTURE", root)
         .env("PATH", root)
+        .env("HOME", root)
         .env("XDG_RUNTIME_DIR", &run)
         .output()
         .unwrap();
@@ -285,6 +316,7 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         12
     );
     assert_eq!(digest(&run), before);
+    assert_eq!(copies(root), Vec::<std::path::PathBuf>::new());
 }
 
 #[test]
@@ -309,6 +341,7 @@ fn a_checkout_without_the_capture_script_is_named() {
         .env("AC_REPOSITORIES", root.join("repositories.json"))
         .env("AC_LOOK_WEB_DIR", &web)
         .env("PATH", root)
+        .env("HOME", root)
         .env("XDG_RUNTIME_DIR", root.join("run"))
         .output()
         .unwrap();
@@ -322,6 +355,7 @@ fn a_checkout_without_the_capture_script_is_named() {
         "{error}"
     );
     assert!(!root.join("photos/rules.json").exists());
+    assert_eq!(copies(root), Vec::<std::path::PathBuf>::new());
     let made = fs::metadata(root.join("photos")).unwrap();
     assert_eq!(std::os::unix::fs::MetadataExt::mode(&made), 0o40700);
 }

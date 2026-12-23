@@ -183,7 +183,7 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     }
     crate::storage::create_directory(&out)?;
     let out = out.canonicalize()?;
-    let scratch = Scratch::claim()?;
+    let scratch = Scratch::claim(&store)?;
     serve_and_capture(&store, &ac, &assets, &out, scratch.path(), None)?;
     scratch.remove()
 }

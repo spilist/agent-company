@@ -178,11 +178,27 @@ pub(super) fn run(root: &Path, program: &str, args: &[&str]) {
 pub(super) fn store_user(args: &[&str]) {
     use std::os::unix::fs::PermissionsExt;
     let store = std::path::PathBuf::from(env::var_os("AC_STORE_COPY").unwrap());
+    let seal = || {
+        let nested = store.join("nested");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("file"), "").unwrap();
+        let outside = Path::new(&env::var_os("HOME").unwrap()).join("outside");
+        std::os::unix::fs::symlink(outside, nested.join("link")).unwrap();
+        for folder in [&nested, &store] {
+            fs::set_permissions(folder, fs::Permissions::from_mode(0o500)).unwrap();
+        }
+    };
     match args {
         ["hold"] => {
+            seal();
             print!("r");
             std::io::stdout().flush().unwrap();
             std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+        }
+        ["nap"] => {
+            print!("r");
+            std::io::stdout().flush().unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(60));
         }
         ["linger"] => {
             while store.exists() {
@@ -206,6 +222,7 @@ pub(super) fn store_user(args: &[&str]) {
                 .arg("linger")
                 .spawn()
                 .unwrap();
+            seal();
             exit(7);
         }
         _ => panic!("unexpected store command {args:?}"),
