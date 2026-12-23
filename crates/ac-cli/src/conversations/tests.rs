@@ -44,22 +44,18 @@ impl Archive {
         (write_log(&self.log, records), self.import())
     }
 
-    /// Why the journal refuses the event as a person's source and as an exact record, if it does.
-    fn cited(&self, session: &str, event: &str, snapshot: &str) -> [Option<String>; 2] {
+    /// Why the journal refuses the event as a person's source, if it does.
+    fn cited(&self, session: &str, event: &str, snapshot: &str) -> Option<String> {
         let source = crate::journal::Source {
             session: session.into(),
             event: event.into(),
             snapshot: snapshot.into(),
         };
         let journal = Connection::open_in_memory().unwrap();
-        let context = crate::journal::intent::preserved(&journal, &self.store, &source);
-        let exact = crate::journal::intent::streaming_event(&journal, &self.store, &source);
-        [context.map(|found| found.0.id), exact.map(|found| found.id)].map(|found| {
-            found.map_or_else(
-                |error| Some(error.to_string()),
-                |id| (id != event).then_some(id),
-            )
-        })
+        match crate::journal::intent::preserved(&journal, &self.store, &source) {
+            Ok((found, ..)) => (found.id != event).then_some(found.id),
+            Err(error) => Some(error.to_string()),
+        }
     }
 }
 
@@ -239,8 +235,8 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
     fs::write(&container, &damaged).unwrap();
     let error = stored(&archive.store, snapshot).unwrap_err().to_string();
     assert!(error.contains("damaged"));
-    let [context, exact] = archive.cited(SESSION, "message-1", snapshot);
-    assert!(context.unwrap().contains("damaged") && exact.is_some());
+    let refused = archive.cited(SESSION, "message-1", snapshot);
+    assert!(refused.unwrap().contains("damaged"));
     fs::write(&container, &bytes[..bytes.len() - 1]).unwrap();
     assert!(stored(&archive.store, snapshot).is_err());
     let later = format!("{}\n", message(2, "user", "later"));
@@ -254,7 +250,7 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
     fs::remove_file(&container).unwrap();
     std::os::unix::fs::symlink(&moved, &container).unwrap();
     assert_eq!(stored(&archive.store, snapshot).unwrap(), bytes);
-    assert_eq!(archive.cited(SESSION, "message-1", snapshot), [None, None]);
+    assert_eq!(archive.cited(SESSION, "message-1", snapshot), None);
     assert_eq!(archive.import().stored, "extend");
     assert!(container.is_symlink());
     assert_eq!(fs::read(moved).unwrap(), fs::read(&archive.log).unwrap());
@@ -382,8 +378,11 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
     assert_eq!(json!(events[0].content), text("keep  the\ttabs"));
     assert_eq!(json!(events[2].content), text("ok"));
     assert!(markdown(&view).contains("which?"));
-    let cited =
-        |event: &str| archive.cited("claude-session", event, &receipt.snapshot)[0].is_none();
+    let cited = |event: &str| {
+        archive
+            .cited("claude-session", event, &receipt.snapshot)
+            .is_none()
+    };
     assert!(cited("typed") && !cited("print") && !cited("reply"));
 
     rows.push(row("user", "next", json!("next"), human));

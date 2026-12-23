@@ -23,8 +23,6 @@ rust_module rules where
   emit_type Past
   emit_fn pastOf
   emit_fn storeAction
-  emit_fn holds
-  emit_fn rebuildFrom
 
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/conversations/generated.rs", "// Generated from conversations/spec/Contract.lean and Containers.lean.\n" ++ rules.rust),

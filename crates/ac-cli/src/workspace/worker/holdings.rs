@@ -89,8 +89,7 @@ pub(crate) fn beside_store(store: &Path) -> String {
     });
     let mut marks = super::sweep::retained_names(store);
     marks.sort();
-    let policy = fs::read(store.join(super::machines::pull::POLICY)).ok();
-    let seen = (slots::stamp(), records(), ledger, policy, marks);
+    let seen = (slots::stamp(), records(), ledger, marks);
     crate::storage::digest(&serde_json::to_vec(&seen).unwrap_or_default())
 }
 

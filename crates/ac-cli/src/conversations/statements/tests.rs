@@ -82,23 +82,22 @@ fn events(store: &Path, deliveries: &Path, sender: Sender) -> Vec<String> {
     found.statements.into_iter().map(|one| one.event).collect()
 }
 
-/// Whether the journal accepts the event as a person's source, and as an exact record.
-fn cited(store: &Path, session: &str, event: &str, snapshot: &str) -> (bool, bool) {
+/// Whether the journal accepts the event as a person's source.
+fn cited(store: &Path, session: &str, event: &str, snapshot: &str) -> bool {
     let journal = Connection::open_in_memory().unwrap();
     let source = crate::journal::Source {
         session: session.into(),
         event: event.into(),
         snapshot: snapshot.into(),
     };
-    let context = crate::journal::intent::preserved(&journal, store, &source);
-    let exact = crate::journal::intent::streaming_event(&journal, store, &source);
-    for found in [
-        context.as_ref().ok().map(|(event, ..)| event),
-        exact.as_ref().ok(),
-    ] {
-        assert!(found.is_none_or(|found| found.id == event));
-    }
-    (context.is_ok(), exact.is_ok())
+    let found = crate::journal::intent::preserved(&journal, store, &source);
+    assert!(
+        found
+            .as_ref()
+            .ok()
+            .is_none_or(|(found, ..)| found.id == event)
+    );
+    found.is_ok()
 }
 
 #[test]
@@ -250,8 +249,8 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     assert!(found.deliveries_read);
     assert_eq!(found.statements[0].text, exact);
     assert_eq!(found.statements[6].text, SLASH);
-    assert!(cited(&store, SESSION, "slash", &receipt.snapshot).0);
-    assert!(!cited(&store, SESSION, "print", &receipt.snapshot).0);
+    assert!(cited(&store, SESSION, "slash", &receipt.snapshot));
+    assert!(!cited(&store, SESSION, "print", &receipt.snapshot));
     assert!(plain(&found.statements).starts_with(&format!(
         "## 2026-12-08T00:00:02.000Z typed\n\n````text\n{exact}\n````\n\n## "
     )));
@@ -313,21 +312,25 @@ fn a_row_is_read_only_by_the_adapter_that_owns_it_and_that_its_snapshot_records(
     let rows = [shape("typed", "owned", 1, "a session on this row"), unowned];
     let snapshot = import_rows(&store, &log, &rows).snapshot;
     let person = || events(&store, &store, Sender::Person);
-    let exact = || cited(&store, SESSION, "owned", &snapshot).1;
+    let archive = Connection::open(store.join("conversations.sqlite3")).unwrap();
+    let agent = || {
+        let recorded = |row: &rusqlite::Row| row.get::<_, Option<String>>(0);
+        archive.query_row("SELECT agent FROM snapshots", [], recorded)
+    };
+    assert_eq!(agent().unwrap().as_deref(), Some("claude"));
     assert_eq!(person(), ["owned"]);
     assert_eq!(events(&store, &store, Sender::Unknown), ["unowned"]);
-    assert_eq!(cited(&store, SESSION, "owned", &snapshot), (true, true));
-    assert!(!cited(&store, SESSION, "unowned", &snapshot).0);
+    assert!(cited(&store, SESSION, "owned", &snapshot));
+    assert!(!cited(&store, SESSION, "unowned", &snapshot));
 
-    let archive = Connection::open(store.join("conversations.sqlite3")).unwrap();
     let before = "ALTER TABLE snapshots DROP COLUMN agent";
     archive.execute(before, []).unwrap();
-    assert!(person() == ["owned"] && !exact());
+    assert_eq!(person(), ["owned"]);
     assert_eq!(import_rows(&store, &log, &rows).stored, "known");
-    assert!(exact());
+    assert_eq!(agent().unwrap().as_deref(), Some("claude"));
     let other = "UPDATE snapshots SET agent = 'codex'";
     archive.execute(other, []).unwrap();
-    assert!(person().is_empty() && !exact());
+    assert!(person().is_empty());
 }
 
 #[test]
@@ -351,10 +354,14 @@ fn a_crafted_import_under_another_name_cannot_change_the_reading_of_an_earlier_s
         again[0].snapshot.clone()
     });
     assert!(forged[0] < real && real < forged[1]);
+    let archive = Connection::open(store.join("conversations.sqlite3")).unwrap();
+    let agents = "SELECT group_concat(agent) FROM (SELECT agent FROM snapshots ORDER BY rowid)";
+    let agents: String = archive.query_row(agents, [], |row| row.get(0)).unwrap();
+    assert_eq!(agents, "claude,codex,codex", "a recorded agent stays");
     assert_eq!(events(&store, &store, Sender::Person), ["owned"]);
-    assert_eq!(cited(&store, SESSION, "owned", &real), (true, true));
+    assert!(cited(&store, SESSION, "owned", &real));
     for snapshot in forged {
-        assert_eq!(cited(&store, SESSION, "owned", &snapshot), (false, false));
+        assert!(!cited(&store, SESSION, "owned", &snapshot));
     }
 }
 
@@ -368,9 +375,9 @@ fn the_adapter_recorded_on_the_cited_snapshot_decides_whether_its_row_is_a_sourc
             "content": [{"type": "input_text", "text": "owned by either shape"}]}});
     write_rows(&log, &[meta, both]);
     let snapshot = import("codex", &store, &[log]).unwrap().remove(0).snapshot;
-    assert_eq!(cited(&store, "thread", "m", &snapshot), (true, true));
+    assert!(cited(&store, "thread", "m", &snapshot));
     let archive = Connection::open(store.join("conversations.sqlite3")).unwrap();
     let unrecorded = "UPDATE snapshots SET agent = NULL";
     archive.execute(unrecorded, []).unwrap();
-    assert_eq!(cited(&store, "thread", "m", &snapshot), (false, false));
+    assert!(!cited(&store, "thread", "m", &snapshot));
 }
