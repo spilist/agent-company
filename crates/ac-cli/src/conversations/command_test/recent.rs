@@ -11,6 +11,20 @@ fn command(root: &Path) -> Command {
     cmd
 }
 
+fn hook(root: &Path, cwd: &Path, label: Option<&str>, event: &Value) -> Output {
+    let mut child = command(root)
+        .current_dir(cwd)
+        .envs(label.map(|label| ("AC_CONTEXT_GOAL", label)))
+        .args(["context-hook", "codex"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    write!(child.stdin.take().unwrap(), "{event}").unwrap();
+    child.wait_with_output().unwrap()
+}
+
 pub(super) fn read(root: &Path, args: &[&str]) -> Value {
     read_in(root, root, args)
 }
@@ -33,21 +47,11 @@ fn successor_discovers_corrections_without_a_forward_and_a_late_repeat_cannot_di
     let nested = other.join("nested");
     fs::create_dir(&nested).unwrap();
     let submit = |cwd: &Path, label: Option<&str>, session: &str, turn: &str, text: &str| {
-        let mut cmd = command(root);
-        if let Some(label) = label {
-            cmd.env("AC_CONTEXT_GOAL", label);
-        }
-        let mut child = cmd
-            .current_dir(cwd)
-            .args(["context-hook", "codex"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
         let event = json!({"hook_event_name":"UserPromptSubmit","session_id":session,"turn_id":turn,"prompt":text});
-        write!(child.stdin.take().unwrap(), "{event}").unwrap();
-        assert_eq!(child.wait().unwrap().success(), !text.is_empty());
+        assert_eq!(
+            hook(root, cwd, label, &event).status.success(),
+            !text.is_empty()
+        );
     };
     let label = Some("improve");
     submit(root, label, "main", "1", "Check progress");
@@ -68,31 +72,14 @@ fn successor_discovers_corrections_without_a_forward_and_a_late_repeat_cannot_di
     let id = recent["entries"][0]["id"].to_string();
     assert_eq!(read(root, &["input", "side", &id])["text"], correction);
     assert_eq!(recent["entries"][1]["repeats"], 1);
-    assert_eq!(
-        read(root, &["inputs", "side"])["entries"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
+    let every = read(root, &["inputs", "side"]);
+    assert_eq!(every["entries"].as_array().unwrap().len(), 3);
     assert_eq!(recent["recent_gaps"][0]["session"], "side");
     assert_eq!(recent["authority"], "none");
     assert_eq!(recent["action"], "unknown");
-    let mut successor = command(root)
-        .current_dir(&other)
-        .env("AC_CONTEXT_GOAL", "improve")
-        .args(["context-hook", "codex"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    successor
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(br#"{"hook_event_name":"SessionStart","session_id":"new","source":"startup"}"#)
-        .unwrap();
-    let hint = String::from_utf8(successor.wait_with_output().unwrap().stdout).unwrap();
+    let started = json!({"hook_event_name":"SessionStart","session_id":"new","source":"startup"});
+    let hint = hook(root, &other, label, &started);
+    let hint = String::from_utf8(hint.stdout).unwrap();
     assert!(hint.contains("2 distinct local prompt records"));
     assert!(hint.contains("ac conversations goal"));
     assert!(!hint.contains("Propose changes only"));
@@ -148,11 +135,7 @@ pub(super) fn worktree(root: &Path) -> std::path::PathBuf {
 fn recent_reads_pre_label_history_without_upgrading_or_claiming_gap_coverage() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let init = Command::new("git")
-        .current_dir(root)
-        .args(["init", "--quiet"])
-        .status();
-    assert!(init.unwrap().success());
+    fs::create_dir(root.join(".git")).unwrap();
     fs::create_dir(root.join("agent-company")).unwrap();
     let db = rusqlite::Connection::open(root.join("agent-company/codex-inputs.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE input_event(id INTEGER PRIMARY KEY,session TEXT,turn TEXT,text TEXT,provider TEXT,checkout TEXT,source TEXT,at INTEGER);").unwrap();

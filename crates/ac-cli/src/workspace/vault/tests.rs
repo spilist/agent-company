@@ -21,35 +21,26 @@ fn a_worker_key_is_read_only_from_one_plain_line() {
 #[test]
 fn secret_values_include_multiline_quoted_and_escaped_forms() {
     let document = b"TOKEN='first\nsecond'\nDOUBLE=\"a\\\"b\"\nTICK=`c d`\nPLAIN=bare # note\n";
-    assert_eq!(
-        decode(document, "TOKEN").unwrap().as_deref(),
-        Some("first\nsecond")
-    );
-    assert_eq!(decode(document, "DOUBLE").unwrap().as_deref(), Some("a\"b"));
-    assert_eq!(decode(document, "TICK").unwrap().as_deref(), Some("c d"));
-    assert_eq!(decode(document, "PLAIN").unwrap().as_deref(), Some("bare"));
-    assert_eq!(decode(document, "MISSING").unwrap(), None);
+    for (name, value) in [
+        ("TOKEN", Some("first\nsecond")),
+        ("DOUBLE", Some("a\"b")),
+        ("TICK", Some("c d")),
+        ("PLAIN", Some("bare")),
+        ("MISSING", None),
+    ] {
+        assert_eq!(decode(document, name).unwrap().as_deref(), value);
+    }
 }
 
 #[test]
 fn secret_value_rejects_invalid_targets_and_names() {
-    let home = std::env::temp_dir();
-    assert_eq!(
-        secret_value_at(&home, "../ac", "decisions", "OPENAI_API_KEY")
-            .unwrap_err()
-            .to_string(),
-        "Invalid repository slug or deployment destination"
-    );
-    assert_eq!(
-        secret_value_at(&home, "ac", "../decisions", "OPENAI_API_KEY")
-            .unwrap_err()
-            .to_string(),
-        "Invalid repository slug or deployment destination"
-    );
-    assert_eq!(
-        secret_value_at(&home, "ac", "decisions", "bad name")
-            .unwrap_err()
-            .to_string(),
-        "Invalid .env name"
-    );
+    let target = "Invalid repository slug or deployment destination";
+    for (slug, destination, name, reason) in [
+        ("../ac", "decisions", "OPENAI_API_KEY", target),
+        ("ac", "../decisions", "OPENAI_API_KEY", target),
+        ("ac", "decisions", "bad name", "Invalid .env name"),
+    ] {
+        let refused = secret_value_at(&std::env::temp_dir(), slug, destination, name);
+        assert_eq!(refused.unwrap_err().to_string(), reason);
+    }
 }

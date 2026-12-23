@@ -245,41 +245,4 @@ pub(super) fn reconcile(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::hook::HookRow;
-    use super::*;
-
-    #[test]
-    fn an_archived_row_is_never_evidence() {
-        let hooks = HookData {
-            rows: vec![HookRow {
-                id: 7,
-                source: Some(0),
-                text: "notice".into(),
-                at: Some(100),
-            }],
-            source_pairs: vec![("provider".into(), "/no/such/log".into())],
-            null_source_rows: 0,
-            gaps: 0,
-        };
-        let archived = |event: &str| ArchivedUser {
-            event: event.into(),
-            time: "2026-12-08T00:00:00Z".into(),
-            text: "other".into(),
-            sender: Sender::Person,
-            sources: Vec::new(),
-        };
-        let evidence = vec![vec![Record {
-            id: Some("row-1".into()),
-            text: "notice".into(),
-            time: OffsetDateTime::from_unix_timestamp(100).ok(),
-            basis: Basis::Automated("task-notification".into()),
-        }]];
-        let free = reconcile(&hooks, &[archived("row-0")], &evidence);
-        assert_eq!(free.unmatched_ids, Vec::<i64>::new());
-        assert_eq!(free.unarchived.len(), 1);
-        let taken = reconcile(&hooks, &[archived("row-1")], &evidence);
-        assert_eq!(taken.unmatched_ids, vec![7]);
-        assert!(taken.unarchived.is_empty());
-    }
-}
+mod tests;

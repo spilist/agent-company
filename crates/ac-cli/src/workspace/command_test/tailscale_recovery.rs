@@ -1,14 +1,9 @@
-use super::{FakeApi, answer, cli, question, seed_vault, started, wait_for_acl, wait_until};
-use serde_json::{Value, json};
-use std::{io::Write, process::Command, process::Stdio};
+use super::*;
 
 #[test]
 fn post_412_lost_response_and_service_url_cli_recovery() {
     let api = FakeApi::start(json!({"acls": [], "hosts": {"seed": "100.64.0.8"}}));
     let w = started(&api);
-    let cred = w.credential("commander");
-    let cred = cred.to_str().unwrap();
-    let thread = "ws-request-task";
     let url = cli(
         &w,
         &api,
@@ -19,29 +14,10 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
         String::from_utf8_lossy(&url.stdout).trim(),
         "https://ac.example.com:10000/mcp"
     );
-    let service = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "service",
-            "propose",
-            &w.endpoint,
-            cred,
-            thread,
-            "svc:relay",
-            "10001",
-            "example.com",
-        ],
-    );
-    assert!(
-        service.status.success(),
-        "{}",
-        String::from_utf8_lossy(&service.stderr)
-    );
-    let service_json: Value = serde_json::from_slice(&service.stdout).unwrap();
+    let remote = ["svc:relay", "10001", "example.com"];
+    let service_json = printed(propose_on(&w, &api, THREAD, "service", &remote));
     assert_eq!(service_json["url"], "https://relay.example.com:10001/mcp");
-    let service_q = question(&w, service_json["question"].as_str().unwrap());
+    let service_q = question(&w, id_of(&service_json));
     let grounds = service_q["grounds"].as_str().unwrap();
     assert!(grounds.contains("--bg --service=svc:relay --https=10001"));
     assert!(grounds.contains("https://relay.example.com:10001/mcp"));
@@ -77,85 +53,28 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
         assert!(position > previous, "out of order {step}: {grounds}");
         previous = position;
     }
-    answer(&w, service_json["question"].as_str().unwrap(), "나중에");
+    answer(&w, id_of(&service_json), "나중에");
 
     seed_vault(&w);
-    let proposed = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "acl",
-            "propose",
-            &w.endpoint,
-            cred,
-            thread,
-            "tag:grokbot",
-            "svc:ac",
-            "10000",
-        ],
-    );
-    assert!(
-        proposed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&proposed.stderr)
-    );
-    let first: Value = serde_json::from_slice(&proposed.stdout).unwrap();
-    let first_id = first["question"].as_str().unwrap().to_owned();
+    let first = propose(&w, &api, "10000");
     api.conflict_next_post();
-    answer(&w, &first_id, "적용");
-    assert!(wait_until(|| {
-        w.show()["questions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|q| q["thread"] == thread && q["current"] == true && q["id"] != first_id)
-    }));
-    let second_id = w.show()["questions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|q| q["thread"] == thread && q["current"] == true)
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    answer(&w, id_of(&first), "적용");
+    let second = replacement(&w, id_of(&first));
     let after_412 = api.policy();
     assert_eq!(after_412["hosts"]["later"], "100.64.0.10");
     assert_eq!(after_412["hosts"]["seed"], "100.64.0.8");
     assert!(after_412.get("grants").is_none());
-    answer(&w, &second_id, "적용");
-    wait_for_acl(&w, &api, thread, 1, 10000, "적용했습니다");
+    answer(&w, &second, "적용");
+    wait_for_acl(&w, &api, THREAD, 1, 10000, "적용했습니다");
     let after_apply = api.policy();
     assert_eq!(after_apply["hosts"]["later"], "100.64.0.10");
     assert_eq!(after_apply["grants"][0]["ip"], json!(["tcp:10000"]));
     assert_eq!(api.post_successes(), 1);
 
-    let proposed = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "acl",
-            "propose",
-            &w.endpoint,
-            cred,
-            thread,
-            "tag:grokbot",
-            "svc:ac",
-            "10001",
-        ],
-    );
-    assert!(
-        proposed.status.success(),
-        "{}",
-        String::from_utf8_lossy(&proposed.stderr)
-    );
-    let third: Value = serde_json::from_slice(&proposed.stdout).unwrap();
-    let third_id = third["question"].as_str().unwrap().to_owned();
+    let third = propose(&w, &api, "10001");
     api.lose_next_post();
-    answer(&w, &third_id, "적용");
-    wait_for_acl(&w, &api, thread, 2, 10001, "이미 적용되어");
+    answer(&w, id_of(&third), "적용");
+    wait_for_acl(&w, &api, THREAD, 2, 10001, "이미 적용되어");
     assert_eq!(api.post_successes(), 2);
     let after_lost = api.policy();
     assert_eq!(after_lost["hosts"]["seed"], "100.64.0.8");
@@ -164,61 +83,18 @@ fn post_412_lost_response_and_service_url_cli_recovery() {
         after_lost["grants"],
         json!([grant("tcp:10000"), grant("tcp:10001")])
     );
-    assert!(w.show()["comments"].as_array().unwrap().iter().all(|c| {
-        !c["body"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("이전 갱신이 적용됐을 수 있으니")
-    }));
-    let stderr = std::fs::read_to_string(w.directory.path().join("server.stderr")).unwrap();
-    assert!(!stderr.contains("fixture-secret-123"));
-    assert!(!stderr.contains("fixture-token"));
+    assert!(!noticed(&w, "이전 갱신이 적용됐을 수 있으니"));
+    without_secrets(&server_log(&w));
 }
 
 #[test]
 fn rejected_oauth_credentials_open_a_repair_card_with_vault_recipe() {
     let api = FakeApi::start(json!({"acls": []}));
     let w = started(&api);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["vault", "import", "ac", "tailscale"])
-        .env("HOME", w.directory.path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"TAILSCALE_OAUTH_CLIENT_ID=wrong\nTAILSCALE_OAUTH_CLIENT_SECRET=wrong\n")
-        .unwrap();
-    assert!(child.wait_with_output().unwrap().status.success());
-    let cred = w.credential("commander");
-    let cred = cred.to_str().unwrap();
-    let out = cli(
-        &w,
-        &api,
-        &[
-            "tailscale",
-            "acl",
-            "propose",
-            &w.endpoint,
-            cred,
-            "ws-request-task",
-            "tag:grokbot",
-            "svc:ac",
-            "10000",
-        ],
-    );
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let opened: Value = serde_json::from_slice(&out.stdout).unwrap();
+    import_credentials(&w, "wrong", "wrong");
+    let opened = propose(&w, &api, "10000");
     assert_eq!(opened["state"], "needs_oauth");
-    let card = question(&w, opened["question"].as_str().unwrap());
+    let card = question(&w, id_of(&opened));
     let grounds = card["grounds"].as_str().unwrap();
     assert!(grounds.contains("HTTP 401"));
     assert!(grounds.contains("ac vault set ac tailscale"));
