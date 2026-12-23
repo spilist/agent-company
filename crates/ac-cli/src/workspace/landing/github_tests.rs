@@ -84,3 +84,32 @@ fn merge_rejections_are_distinct_from_uncertain_outcomes() {
         Some("2".repeat(40))
     );
 }
+
+#[test]
+fn the_review_comment_listing_is_read_whole_or_refused() {
+    let largest = "\u{1}".repeat(MAX_COMMENT_CHARACTERS);
+    for (count, body, read) in [(3, &*largest, true), (500, "", true), (501, "", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = executable(dir.path());
+        let gh = GitHub {
+            repository: "o/r",
+            executable: &binary,
+        };
+        let comments: Vec<_> = (0..count).map(|id| json!({"id":id,"body":body})).collect();
+        for page in 1..=6 {
+            let items = comments.chunks(100).nth(page - 1).unwrap_or_default();
+            fs::write(
+                dir.path().join(format!("out-{page}")),
+                json!(items).to_string(),
+            )
+            .unwrap();
+        }
+        match gh.issue_comments(7) {
+            Ok(listed) => assert!(read && listed == comments, "{count}"),
+            Err(error) => assert!(!read && error.to_string().contains("incomplete"), "{error}"),
+        }
+        let sent = fs::read_to_string(dir.path().join("args")).unwrap();
+        let kept = "--jq map({id, body, updated_at, html_url, user: {login: .user.login}})";
+        assert!(sent.ends_with(kept), "{sent}");
+    }
+}

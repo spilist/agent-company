@@ -7,7 +7,6 @@ use std::path::Path;
 
 mod questions;
 mod recognition;
-pub(crate) use questions::question_reuse;
 pub(super) use questions::{latest_question, question, questions, views};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
@@ -72,13 +71,7 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
     Ok(())
 }
 
-pub fn execute(
-    db: &Connection,
-    root: &Path,
-    request: &Request,
-    at: &str,
-    issue_baseline: Option<Result<super::issue_watch::Baseline>>,
-) -> Result<Value> {
+pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
     use operations::nonblank;
     let run = |command: JournalCommand| -> Result<journal::Receipt> {
         journal::store::apply_in(
@@ -156,15 +149,6 @@ pub fn execute(
                 nonblank(option, "Alternative")?;
             }
             validate_links(db, affects)?;
-            let about = match about {
-                Some(QuestionSubject::Issue(url)) => {
-                    let reference = super::issue_watch::parse_issue_url(url)?;
-                    Some(QuestionSubject::Issue(
-                        super::issue_watch::canonical_issue_url(&reference),
-                    ))
-                }
-                other => other.clone(),
-            };
             match &about {
                 Some(QuestionSubject::Wiki(id)) => {
                     wiki::published(db, id)?;
@@ -172,7 +156,12 @@ pub fn execute(
                 Some(QuestionSubject::Thread(id)) => {
                     threads::target(db, id)?;
                 }
-                Some(QuestionSubject::Issue(_)) | None => {}
+                Some(QuestionSubject::Issue(_)) => {
+                    return Err(
+                        "A question names a wiki page or a conversation, not a GitHub issue".into(),
+                    );
+                }
+                None => {}
             }
             let grounds_text = grounds.clone().unwrap_or_default();
             let image_ids = images.clone().unwrap_or_default();
@@ -198,7 +187,7 @@ pub fn execute(
                     && stored.respondent == *respondent
                     && stored.options == *options
                     && stored.affects == *affects
-                    && stored.about == about
+                    && stored.about == *about
                     && stored.grounds == grounds_text
                     && stored.rule_changes == rule_changes
                     && stored.images == image_ids
@@ -252,21 +241,6 @@ pub fn execute(
             q.tailscale = tailscale.clone();
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
-            if let Some(QuestionSubject::Issue(url)) = &about {
-                let reference = super::issue_watch::parse_issue_url(url)?;
-                let baseline = issue_baseline
-                    .ok_or("The linked GitHub issue comment baseline was not read")?
-                    .map_err(|error| format!("Cannot read linked GitHub issue to record its comment baseline: {error}"))?;
-                if baseline.reference != reference {
-                    return Err("Linked GitHub issue baseline does not match the question".into());
-                }
-                let stopped = baseline.stop_reason.as_ref().map(|_| at);
-                let reason = baseline.stop_reason.as_deref();
-                db.execute(
-                    "INSERT INTO workspace_issue_watches(question,repository,number,baseline,stopped_at,stop_reason) VALUES (?1,?2,?3,?4,?5,?6)",
-                    params![request.key, reference.repository, i64::try_from(reference.number)?, super::issue_watch::baseline_from_document(&baseline), stopped, reason],
-                )?;
-            }
             super::tailscale::record_plan(db, &request.key, tailscale.as_ref())?;
             Ok(doc)
         }

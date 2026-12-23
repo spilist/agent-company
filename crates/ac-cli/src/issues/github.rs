@@ -63,7 +63,7 @@ pub fn invoke(method: &str, path: &str, input: Option<&Value>) -> Result<Value> 
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-pub(crate) fn ordinary_issue(issue: &Value) -> Result<()> {
+fn ordinary_issue(issue: &Value) -> Result<()> {
     if issue.get("pull_request").is_some() {
         return Err("target must be an issue, not a pull request".into());
     }

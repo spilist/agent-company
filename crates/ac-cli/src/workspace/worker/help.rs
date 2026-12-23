@@ -8,8 +8,6 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker screens MERGE
        ac worker land ENDPOINT KEY TASK PR routine|decision [--review REPORT FILE]
        ac worker survey
-       ac worker offer PROVIDER_SESSION [CAPABILITY...]
-       ac worker pull STORE ENDPOINT KEY SESSION
        ac worker cron STATE ENDPOINT KEY REPOSITORY [CLI[,CLI...]]
        ac worker pull STORE ENDPOINT KEY --host HOST
        ac worker peer STORE ENDPOINT TARGET -- COMMAND...
@@ -31,10 +29,6 @@ the queue does with it and why. It closes and fetches nothing; rebuilding an int
 only unreferenced Git objects. --check prints one line and exits 1 when a pull request is left
 for main to close, cannot be identified or lies beyond the 500 read, for a standing-condition check.
 
-offer checks an idle peer session and emits its private capabilities and survey for pull.
-pull runs on the controller with its current main KEY. It reads one fresh offer from stdin
-and assigns at most one ready task to an authorized SESSION, restricted by STORE/worker-pull.json when present.
-After any interruption inspect the session inbox. Only a successful take permits work.
 pull --host serves one JSON request from the peer HOST on stdin, for an SSH key restricted to
 that command: reserve one ready task, register the CLI the peer started (returning its key),
 raise its trust dialog, or finish after its pane is gone. A reservation is released only by
