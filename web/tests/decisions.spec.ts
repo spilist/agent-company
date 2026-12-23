@@ -171,6 +171,11 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}$`));
     await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
 
+    const stage = page.locator('.stage');
+    await stage.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(() => stage.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
+    await expect.poll(() => stage.evaluate(el => el.scrollTop)).toBe(0);
     const secondTask = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: (await f.thread(first)).basis, mission: goal.result.object, mission_revision: 1, title: 'Second observation', requirements: 'Another caller to retain.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
     const body = 'Should the release note include the refactor?\n' + 'A long explanation of the proposed change.\n'.repeat(20) + 'End of question.';
     const four = await ask(secondTask, body, ['Installation only', 'Whole first use'], 'commander', 'Read the release notes.');
@@ -217,7 +222,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await touch.setViewportSize({ width: 390, height: 664 });
     await pane.getByLabel('Your answer', { exact: true }).tap();
     const keyboard = touch.getByRole('group', { name: 'Virtual keyboard' });
-    expect(await keyboard.evaluate(el => el.dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true })))).toBe(false);
+    for (const type of ['contextmenu', 'touchstart']) expect(await keyboard.evaluate((el, type) => el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true })), type)).toBe(false);
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
     await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('하');

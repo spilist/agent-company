@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
-test('a populated board compacts ordinary notes around saved positions without overlap', async ({ page }, info) => {
+test('a populated board compacts ordinary notes around saved positions without overlap', async ({ page }) => {
   test.setTimeout(45000); const f = new Fixture();
   try {
     await f.start(); await f.connect(page); const first = await f.say(page, 'Saved first conversation');
@@ -15,6 +15,7 @@ test('a populated board compacts ordinary notes around saved positions without o
     const geometry = await cards.evaluateAll(items => items.map(el => { const r=el.getBoundingClientRect(); return { x:r.x, y:r.y, right:r.right, bottom:r.bottom, height:r.height }; }));
     expect(geometry.some((a, i) => geometry.slice(i + 1).some(b => a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y))).toBe(false);
     expect(geometry.filter(item => item.height < 216).length).toBeGreaterThan(0);
-    await page.screenshot({ path: info.outputPath('populated-desktop.png') });
+    await f.apply('commander', { operation: 'comment', thread: first, body: 'Saved first conversation, now changed' });
+    await expect(page.locator(`[data-thread="${first}"] .summary`)).toContainText('Saved first conversation, now changed');
   } finally { await f.close(); }
 });

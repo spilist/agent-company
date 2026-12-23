@@ -117,6 +117,11 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await page.goto(`${f.origin}/agent-company/`);
     await expect(turn(waiting)).toHaveAttribute('data-who', 'fixture-claude');
     expect(f.look()).toContain(`waiting ${waiting} session fixture-claude`);
+    await f.apply('fixture-codex', { operation: 'comment', thread: (await f.state()).comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
+    await expect(page.locator('main [data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('former main → main');
+    await page.setViewportSize({ width: 390, height: 500 });
+    await goals.getByRole('button', { name: 'Waiting ↓' }).click();
+    await expect(page.locator('main .waiting .head').first()).toBeInViewport();
   } finally { await f.close(); }
 });
 

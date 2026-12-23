@@ -16,11 +16,12 @@ test('a keyboard that overlays the page ends the conversation pane where the vis
     await open(page, 'Alpha plan');
     const edges = async () => { const p = await box(pane(page)); const s = await box(send(page)); const m = await box(message(page)); return { top: p.y, bottom: p.y + p.height, send: s.y + s.height, input: m.y }; };
     expect((await edges()).bottom).toBe(664);
-    const move = (height: number, offsetTop: number) => page.evaluate(([h, o]) => { Object.assign(window.visualViewport!, { height: h, offsetTop: o }); window.visualViewport!.dispatchEvent(new Event('resize')); }, [height, offsetTop]);
+    const move = (height: number, offsetTop: number, type = 'resize') => page.evaluate(([h, o, t]) => { Object.assign(window.visualViewport!, { height: h, offsetTop: o }); window.visualViewport!.dispatchEvent(new Event(t)); }, [height, offsetTop, type] as const);
     await move(364, 0);
     await expect.poll(async () => (await edges()).bottom).toBe(364);
     expect((await edges()).send).toBeLessThanOrEqual(364);
-    await move(364, 120);
+    await page.waitForTimeout(600); // Past the page's own checks after a focus change.
+    await move(364, 120, 'scroll');
     await expect.poll(edges).toMatchObject({ top: 120, bottom: 484 });
     const now = await edges();
     expect(now.input).toBeGreaterThan(120); expect(now.send).toBeLessThanOrEqual(484);
