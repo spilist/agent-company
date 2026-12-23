@@ -35,6 +35,7 @@
   };
   const go = (thread: string | null) => thread ? { href: addressOf(data, root, board, thread), run: () => open(thread) } : { href: addressOf(data, root, board), run: () => zoom(board) };
   const visible = $derived(summary ?? null);
+  const shown = $derived(summary ?? pulse);
   const check = $derived(summary && !summary.closed ? summary.check ?? null : null);
   const otherChecks = $derived(check?.items?.filter(item => !pulse.turns.some(turn => turn.task === item.task)) ?? []);
   let showChecks = $state(false);
@@ -68,15 +69,13 @@
 {/snippet}
 
 <div class="pulse" data-pulse={mission}>
+  <p class="last" data-last>{#if shown.last}{@const link = go(shown.last.thread)}<a href={link.href} onclick={e => inside(e, link.run)}>{shown.latest_known ? 'last accepted' : 'accepted'} {#if shown.last.at}<time datetime={shown.last.at} title={new Date(shown.last.at).toLocaleString()}>{elapsed(shown.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if shown.last.by}{` by ${named(shown.last.by)}`}{/if} — {shown.last.title} ↗</a>{:else}No accepted result yet{/if}</p>
   {#if visible}
-    <p class="last" data-last><span class="state">{visible.met} of {visible.total} accepted</span>{#if visible.last}{@const link = go(visible.last.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>{visible.latest_known ? 'last accepted' : 'accepted'} {#if visible.last.at}<time datetime={visible.last.at} title={new Date(visible.last.at).toLocaleString()}>{elapsed(visible.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if visible.last.by}{` by ${named(visible.last.by)}`}{/if} — {visible.last.title} ↗</a>{:else}{' · No accepted result yet'}{/if}</p>
     <p class="status" data-status>{status(visible)}</p>
     {#if check}
       {@const text = checkText(check)}
       <p class="check" data-check={check.state}><b>{text.lead}</b>{text.update} · {#if check.at}<time datetime={check.at} title={new Date(check.at).toLocaleString()}>{text.sample}</time>{:else}{text.sample}{/if}{text.parts ? ` · ${text.parts}` : ''}{#if check.stalled}{#if check.moved}{@const link = go(check.moved.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>{check.commented} of {check.stalled} with comment activity, last {elapsed(check.moved.at, clock)} ago by {named(check.moved.by)} ↗</a>{:else}{` · ${check.silent} of ${check.stalled} with no comment`}{/if}{/if}</p>
     {/if}
-  {:else}
-    <p class="last" data-last><span class="state">{pulse.met} of {pulse.total} accepted</span>{#if pulse.last}{@const link = go(pulse.last.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>{pulse.latest_known ? 'last accepted' : 'accepted'} {#if pulse.last.at}<time datetime={pulse.last.at} title={new Date(pulse.last.at).toLocaleString()}>{elapsed(pulse.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if pulse.last.by}{` by ${named(pulse.last.by)}`}{/if} — {pulse.last.title} ↗</a>{:else}{' · No accepted result yet'}{/if}</p>
   {/if}
   <details class="work-details" data-work-details>
     <summary>Work details{visible ? ` (${visible.open} unfinished` + (visible.more ? `, +${visible.more} more` : '') + ')' : ''}</summary>
@@ -108,7 +107,6 @@
 <style>
   .pulse { margin: var(--g1) 0 var(--g2); font-size: var(--fs-ui); }
   p { margin: var(--g1) 0 0; overflow-wrap: anywhere; }
-  .state { font-weight: 600; }
   .last { color: var(--fg); }
   .status { color: var(--dim); }
   .check { color: var(--dim); }

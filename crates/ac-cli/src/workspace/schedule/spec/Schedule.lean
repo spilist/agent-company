@@ -55,26 +55,6 @@ theorem next_due_advances_when_the_interval_is_positive (finished interval : Nat
   · omega
   · omega
 
-/-- Valid stored intervals, in seconds: at least one second, at most one day. -/
-def maximumIntervalSeconds : Nat := 86400
-
-def validIntervalSeconds (seconds : Nat) : Bool :=
-  1 ≤ seconds && seconds ≤ maximumIntervalSeconds
-
-theorem an_interval_of_one_second_is_valid :
-    validIntervalSeconds 1 = true := by rfl
-
-theorem an_interval_of_one_day_is_valid :
-    validIntervalSeconds 86400 = true := by rfl
-
-theorem zero_interval_is_not_valid : validIntervalSeconds 0 = false := by rfl
-
-theorem an_interval_past_a_day_is_not_valid : validIntervalSeconds 86401 = false := by rfl
-
-/-- The key of one run: its device, then its due time. A duplicate record of the same
-due names the same key and creates no second run. -/
-def runKey (device dueAt : String) : String := device ++ "@" ++ dueAt
-
 /-- The run a tick performs for a due device: start it and leave it dangling, or start
 nothing when its due time is future or a run is already dangling. -/
 inductive Action where
@@ -89,11 +69,6 @@ theorem a_due_run_starts (dangling : Bool) : act true dangling = if dangling the
 
 theorem an_undue_run_waits (dangling : Bool) : act false dangling = .wait := by
   cases dangling <;> rfl
-
-/-- Whether a dangling run is shown as uncertain. -/
-def shownAsUncertain (dangling : Bool) : Bool := uncertain dangling
-
-theorem uncertain_is_shown_first : shownAsUncertain true = true := by rfl
 
 /-- The record of one device: whether a run is dangling, how many runs started and
 finished, and the current next due. -/

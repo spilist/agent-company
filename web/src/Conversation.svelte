@@ -9,15 +9,12 @@
   import { covers } from './boardScope.ts';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  import { actorName, isControllerNotice, isLandingRecord, messageOutcomes, outcomeText, outcomeSummary, pressed, type Comment, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  let { root, links, repo, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, loadImage, loadEvidence, visit }: { links?: ReturnType<typeof readerLinks>; repo?: string | null; receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report && !(data.actor === 'commander' && thread.opened_by_commander && isControllerNotice(c))));
-  const recorded = $derived([
-    ...comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, at: value.recorded_at, value })),
-    ...(data.terminal_openings ?? []).filter(o => o.thread === thread.id).map(value => ({ kind: 'opening' as const, key: `opening:${value.key}`, at: value.recorded_at, value })),
-  ].sort((a, b) => a.at.localeCompare(b.at)));
+  const recorded = $derived(comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, value })).sort((a, b) => a.value.recorded_at.localeCompare(b.value.recorded_at)));
   const entries = $derived([...recorded, ...outgoing.map(value => ({ kind: 'outgoing' as const, key: `message:${value.id}`, value }))]);
   let editing = $state('');
   let editingDigest = $state('');
@@ -52,7 +49,7 @@
   }
   let known: Set<string> | undefined;
   $effect(() => {
-    const keys = new Set(recorded.filter(e => e.kind !== 'message' || !isLandingRecord(e.value)).map(e => e.key));
+    const keys = new Set(recorded.filter(e => !isLandingRecord(e.value)).map(e => e.key));
     if (known && [...keys].some(key => !known!.has(key))) arrived();
     known = keys;
   });
@@ -73,13 +70,13 @@
   {/if}
 {/snippet}
 <section aria-label="Conversation" class="conversation">
-  {#if covers(data, thread.id) && !outgoing.length && !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
+  {#if covers(data, thread.id) && !outgoing.length && !data.comments.some(c => c.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each entries as entry (entry.key)}
     {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} {controls} editing={editing === entry.value.id} />{:else}
     {@const question = entry.kind === 'message' ? data.questions.find(q => q.id === entry.value.id) : undefined}
     <article class="message" data-entry={entry.key} data-decision-target={question?.id} data-preview={entry.kind === 'message' && entry.value.preview === true ? 'true' : undefined} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
       class:uncovered={entry.kind === 'message' && entry.value.mark === 'uncovered'}
-      aria-label={entry.kind === 'opening' ? 'Terminal opening' : entry.kind === 'outgoing' ? 'Outgoing message' : `Message from ${actorName(data, entry.value.actor)}`}>
+      aria-label={entry.kind === 'outgoing' ? 'Outgoing message' : `Message from ${actorName(data, entry.value.actor)}`}>
     {#if entry.kind === 'message'}
     {@const message = entry.value}
       {@render controls(message)}
@@ -99,10 +96,6 @@
       {/if}
       {#if question}<QuestionCard {root} {reading} {data} {question} {disabled} {visit} {loadImage} {loadEvidence} />{/if}
       {#if message.mark === 'uncovered'}<p class="unread">Not covered by the adopted knowledge</p>{:else if message.mark === 'recent'}<p class="unread">New since the last interpretation</p>{/if}
-    {:else if entry.kind === 'opening'}
-      {@const opening = entry.value}
-        <div class="meta"><strong>{actorName(data, opening.actor)}</strong><time datetime={opening.recorded_at}>{clock(opening.recorded_at)}</time></div>
-        <p class="prose">{opening.status === 'opened' ? 'Opened a terminal on this machine.' : 'A terminal may have opened on this machine; check Overlord.'}</p>
     {:else}
       {@const item = entry.value}
       <div class="meta"><strong>{actorName(data, data.actor)}</strong><Notice id="message-state" tag="span">{item.label}</Notice></div>

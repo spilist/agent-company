@@ -79,7 +79,7 @@ fn commands(path: &str, text: &str) -> Result<u64> {
     if path.ends_with("package.json") {
         let json: Value = serde_json::from_str(text)?;
         return Ok(json["scripts"].as_object().into_iter().flatten().filter(|(_,v)| {
-            path!="web/package.json" || !matches!(v.as_str(),Some("node render.ts company"|"node render.ts journal"|"vite build"|"svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings"))
+            path!="web/package.json" || !matches!(v.as_str(),Some("node render.ts company"|"vite build"|"svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings"))
         }).count() as u64);
     }
     if path.ends_with("hooks.json")

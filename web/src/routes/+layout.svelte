@@ -14,7 +14,6 @@
 {#if themeInit}<script src={themeInit}></script>{/if}
 {@render children()}
 <style>
-  /* The offline journal inlines tokens.css and has no asset directory. */
   @import '../../../vendor/overlord/web/src/theme.css' layer(overlord);
   :global(*) { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   :global(body) { margin: 0; font: var(--fs-body)/1.4 var(--sans); color: var(--fg); background: var(--bg); -webkit-text-size-adjust: 100%; }

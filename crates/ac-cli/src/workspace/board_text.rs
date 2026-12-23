@@ -393,9 +393,6 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     });
 
     let panes = view["panes"].as_object();
-    let openings = view["terminal_openings"]
-        .as_array()
-        .map_or("기록 없음".to_owned(), |s| s.len().to_string());
     // The main pane can outlive every task on it. Without its identity no other role is certain.
     if panes.is_none() {
         lines.push(format!(
@@ -457,10 +454,7 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
             map.values().filter_map(|v| v["pane"].as_str()).collect();
         format!("{} live ({} thread keys)", shown.len(), map.len())
     });
-    lines.push(format!(
-        "panes {observed} terminal_openings {openings} {}",
-        drill("{panes, terminal_openings}")
-    ));
+    lines.push(format!("panes {observed} {}", drill(".panes")));
     let machines = view["seat"]["machines"]
         .as_array()
         .map_or("기록 없음".to_owned(), |list| list.len().to_string());

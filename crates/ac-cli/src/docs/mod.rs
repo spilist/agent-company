@@ -277,7 +277,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
             "--comments" => comments = true,
             "--base" => {
                 let Some(rev) = args.next() else {
-                    return Err("--base requires a revision\n{USAGE}".into());
+                    return Err(format!("--base requires a revision\n{USAGE}"));
                 };
                 base = Some(rev.to_owned());
             }
