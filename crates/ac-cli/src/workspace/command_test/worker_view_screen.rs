@@ -233,6 +233,7 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     w.apply("answered", "worker-a", json!({"operation":"answer","thread":"ws-request-task","question":"asked","basis":basis(),"body":"All of it"}));
     w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
     w.apply("publication", "commander", w.publish("proposal"));
+    w.apply("beside", "commander", json!({"operation":"discuss","target":{"kind":"task","id":"ws-request-task"},"body":"What changed?","session":null}));
     let _held = w.hold_revision();
     let read = |headers: &[(&str, &str)]| -> Value {
         serde_json::from_slice(&read_headers(&w, "commander", "state", headers).1).unwrap()

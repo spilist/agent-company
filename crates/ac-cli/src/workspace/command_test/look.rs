@@ -225,6 +225,7 @@ fn a_checkout_without_the_capture_script_is_named() {
     fs::write(current.join("workspace/index.html"), "page").unwrap();
     let web = root.join("old/web");
     fs::create_dir_all(&web).unwrap();
+    fs::create_dir(root.join("photos")).unwrap();
     // An earlier configuration only exports settings, so node exits 0 and measures nothing.
     fs::write(web.join("playwright.config.ts"), "").unwrap();
     std::os::unix::fs::symlink("/usr/bin/true", root.join("node")).unwrap();
