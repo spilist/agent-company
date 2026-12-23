@@ -1,5 +1,6 @@
 import { version } from '$app/env';
 import { shiftConversation, syncConversationLayout } from './reading.ts';
+import { Press } from './press.ts';
 import type { ImageRef } from './workspace.ts';
 
 const attemptKey = 'ac.release.attempt';
@@ -100,7 +101,7 @@ export class PageRelease {
   private uploads = 0;
   private editor: Element | null = null;
   private touched = new Set<HTMLInputElement>();
-  private pressing = false;
+  private press = new Press(() => this.settled());
   private choosing = false;
   private checking?: AbortController;
   private navigating = false;
@@ -156,7 +157,7 @@ export class PageRelease {
       const pair = this.version + ':' + next;
       if (sessionStorage.getItem(attemptKey) === pair) return;
       sessionStorage.removeItem(attemptKey);
-      if (!this.ready || this.pressing || this.choosing || this.uploads || this.writing()) return;
+      if (!this.ready || this.press.down || this.choosing || this.uploads || this.writing()) return;
       const active = document.activeElement;
       if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
       if ([...this.touched].some(field => field.isConnected && field.value && !field.matches('.composer .text'))) return;
@@ -171,13 +172,14 @@ export class PageRelease {
 
   settled(sent = false) {
     if (sent && this.editor instanceof HTMLTextAreaElement && !this.editor.value) this.editor = null;
-    if (this.ready && !this.pressing && !this.writing() && this.editor !== document.activeElement) void this.check();
+    if (this.ready && !this.press.down && !this.writing() && this.editor !== document.activeElement) void this.check();
   }
 
   watch() {
     const events = new AbortController();
     const options = { signal: events.signal, capture: true };
-    const wake = () => { if (document.hidden) this.pressing = false; void this.check(); };
+    this.press.watch(events.signal);
+    const wake = () => { void this.check(); };
     const edit = (event: Event) => {
       const field = event.target;
       if (!(field instanceof Element) || !field.matches('textarea, input:not([type=file])')) return;
@@ -194,11 +196,8 @@ export class PageRelease {
     document.addEventListener('cancel', picked, options);
     document.addEventListener('keydown', edit, options);
     document.addEventListener('compositionstart', edit, options);
-    document.addEventListener('pointerdown', event => { this.pressing = true; edit(event); }, options);
-    const release = () => { this.pressing = false; this.settled(); };
-    document.addEventListener('pointerup', () => setTimeout(release, 0), options);
-    document.addEventListener('pointercancel', release, options);
-    document.addEventListener('focusout', () => { if (!this.pressing) this.settled(); }, options);
+    document.addEventListener('pointerdown', edit, options);
+    document.addEventListener('focusout', () => { if (!this.press.down) this.settled(); }, options);
     document.addEventListener('visibilitychange', wake, options);
     window.addEventListener('pageshow', wake, options);
     window.addEventListener('online', wake, options);
