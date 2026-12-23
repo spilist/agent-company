@@ -4,6 +4,12 @@ use super::*;
 fn a_paired_recovery_leaves_a_taken_task_to_main() {
     let (mut w, _, origin, series) = prepare("narrow");
     let history = std::fs::read_to_string(&series).unwrap();
+    install_confirmation(&w, &[Duration::from_millis(850); 5], 850, 850, &origin);
+    let row = latest(&series);
+    assert_eq!(row["build"]["confirmation"]["reproduced"], false, "{row}");
+    assert!(row["state"]["active"].is_null(), "{row}");
+    assert_eq!(row["state"]["pending"], json!([]), "{row}");
+    std::fs::write(&series, &history).unwrap();
     std::fs::remove_file(w.store.join("runtime/current")).unwrap();
     install(&w, 5, &origin);
     let row = latest(&series);
