@@ -584,7 +584,7 @@ test('merging a preview keeps the full message and report text already held', ()
 
 
 test('a refresh without the page file keeps the decisions already read with it', () => {
-  const board = (page: Record<string, unknown>) => ({ comments: [], wiki: { proposals: [], publications: [{ id: 'p', digest: 'd', raised: [], ...page }] } } as unknown as Workspace & { screen: true });
+  const board = (page: Record<string, unknown>) => ({ comments: [], wiki: { proposals: [], publications: [{ id: 'p', digest: 'd', ...page }] } } as unknown as Workspace & { screen: true });
   const read = board({ html: '<p>Kept.</p>', decisions: [{ question: 'q', question_body: 'Which?', answer_body: 'This.' }] });
   expect(mergeScreen(read, board({ decisions: [] })).wiki.publications[0]!.decisions).toHaveLength(1);
   expect(mergeScreen(read, board({ html: '<p>Kept.</p>', decisions: [] })).wiki.publications[0]!.decisions).toEqual([]);
@@ -662,7 +662,7 @@ test('screen previews keep held full question, proposal content and decisions', 
     questions: [{ id: 'q', state: 'answered', body: longBody, grounds: longBody, body_html: '<p>full</p>', grounds_html: '<p>grounds</p>' }],
     wiki: {
       proposals: [{ id: 'p', digest: 'd', content: longBody, html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }] }],
-      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }], raised: [], decisions_old: 1 }],
+      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }], decisions_old: 1 }],
       owed: [], decisions_made: [],
     },
   } as unknown as Workspace;
@@ -672,7 +672,7 @@ test('screen previews keep held full question, proposal content and decisions', 
     questions: [{ id: 'q', state: 'answered', body: 'q'.repeat(512) + '…', body_preview: true, grounds: 'q'.repeat(512) + '…', grounds_preview: true }],
     wiki: {
       proposals: [{ id: 'p', digest: 'd', content: '', html: '', content_omitted: true, html_omitted: true, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }] }],
-      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }], raised: [] }],
+      publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: 'q'.repeat(512) + '…', question_body_preview: true, answer: 'a', answer_body: 'a'.repeat(512) + '…', answer_body_preview: true }] }],
       owed: [], decisions_made: [],
     },
   } as unknown as Workspace & { screen: true };

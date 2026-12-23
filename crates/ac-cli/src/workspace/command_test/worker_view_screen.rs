@@ -230,11 +230,6 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     w.accepted();
     w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
     w.apply("publication", "commander", w.publish("proposal"));
-    w.apply(
-        "follow-up",
-        "commander",
-        json!({"operation":"discuss","target":{"kind":"task","id":"ws-request-task"},"body":"What changed?","follow_up":"proposal"}),
-    );
     let _held = w.hold_revision();
     let (_, full) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
     let (_, screen) = read_headers(
@@ -275,12 +270,6 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
         screen["wiki"]["publications"][0]["status"],
         full["wiki"]["publications"][0]["status"]
     );
-    assert!(
-        !full["wiki"]["proposals"][0]["raised"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
     let (_, selected) = read_headers(
         &w,
         "commander",
@@ -293,12 +282,12 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     );
     let selected: Value = serde_json::from_slice(&selected).unwrap();
     assert_eq!(
-        selected["wiki"]["proposals"][0]["raised"],
-        full["wiki"]["proposals"][0]["raised"]
+        selected["wiki"]["proposals"][0]["decisions"],
+        full["wiki"]["proposals"][0]["decisions"]
     );
     assert_eq!(
-        selected["wiki"]["publications"][0]["raised"],
-        full["wiki"]["publications"][0]["raised"]
+        selected["wiki"]["publications"][0]["decisions"],
+        full["wiki"]["publications"][0]["decisions"]
     );
     assert!(screen["journal"].get("entries").is_none());
     assert!(

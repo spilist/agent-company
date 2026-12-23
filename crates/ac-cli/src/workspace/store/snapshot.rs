@@ -253,7 +253,7 @@ fn project(
     let wiki = match screen {
         _ if first || screen.is_some() => {
             let open = screen.and_then(|screen| screen.selected);
-            wiki::preview(tx, root, &journal, (&every, &threads), open, first)?
+            wiki::preview(tx, root, &journal, &threads, open, first)?
         }
         _ => wiki::project(tx, root, &threads)?,
     };
