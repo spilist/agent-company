@@ -500,7 +500,7 @@ test('whole inline code references respect collisions, checkout access and readi
 		const thread = await f.say(page, 'Review the reading list.');
 		await f.enroll();
 		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: (await f.thread(thread)).basis,
-			title: 'Reading list', markdown: '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md`',
+			title: 'Reading list', markdown: '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md` and `.private/Secret.md` and `./.private/Secret.md`',
 			critique: { required: 0, reason: 'Routine fixture', exception: null } });
 		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
 		const state = await f.state();
@@ -524,7 +524,7 @@ test('whole inline code references respect collisions, checkout access and readi
 		}
 		state.actor = 'fixture-codex';
 		await page.reload();
-		await expect(code).toHaveCount(4);
+		await expect(code).toHaveCount(6);
 		await expect(code.locator('a')).toHaveCount(0);
 	} finally { await f.close(); }
 });
