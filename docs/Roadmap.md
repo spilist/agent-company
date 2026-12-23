@@ -169,6 +169,7 @@ Keep the existing [Lean translator and sample comparison](<design/Proofs Replace
 
 Beside these, collect real provider logs that include a changed format, and bring the peer timer's script into the repository with a test of its path and behavior.
 Keep tests where proofs do not reach: real formats, files, processes, HTTP and browsers.
+Keep the full CI run before merge until selective execution is shown safe.
 Qualify ac first, then apply the approach to the other products under the same checks.
 
 ## Checks inside the missions
