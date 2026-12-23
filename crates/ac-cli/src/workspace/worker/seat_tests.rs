@@ -16,7 +16,6 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
         ("wb-routed", Some("someone")),
         ("wb-main", Some("main-1")),
         ("wb-ended", Some("ghost-1")),
-        ("ws-state-build-0123456789abcdef0123456789abcdef", None),
     ] {
         tasks.push(
             json!({"id":id,"state":{"phase":"ready","generation":1},"mission":"m1",

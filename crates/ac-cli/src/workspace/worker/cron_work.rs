@@ -230,15 +230,7 @@ pub(super) fn withheld(board: &Value) -> bool {
         .as_array()
         .into_iter()
         .flatten()
-        .any(|row| {
-            row["candidate"] != true
-                && crate::workspace::next_work::unstarted(row)
-                && !row["blocked"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|b| b["code"] == "automatic_incident")
-        })
+        .any(|row| row["candidate"] != true && crate::workspace::next_work::unstarted(row))
 }
 
 pub(super) fn ready(board: &Value) -> (Vec<String>, Vec<String>) {
@@ -371,8 +363,8 @@ mod tests {
             {"task": "b", "candidate": true, "phase": "ready", "ground": "recovery", "repository": "ac"},
             {"task": "d", "candidate": true, "phase": "ready", "ground": "goal", "repository": "ac"},
             {"task": "w", "candidate": true, "phase": "waiting", "ground": "recovery", "repository": "ac"},
-            {"task": "ws-state-build-1", "candidate": false, "phase": "ready",
-                "blocked": [{"code": "automatic_incident"}]},
+            {"task": "h", "candidate": false, "phase": "ready",
+                "blocked": [{"code": "thread_held"}]},
             {"task": "c", "candidate": false, "phase": "running", "blocked": [{"code": "phase"}]},
         ]});
         let (takeable, not_now) = ready(&board);
@@ -384,7 +376,7 @@ mod tests {
                 "w (recovery, ac, released wait)"
             ]
         );
-        assert_eq!(not_now, ["ws-state-build-1 (automatic_incident)"]);
+        assert_eq!(not_now, ["h (thread_held)"]);
         let phase_only = json!({"journal": {"tasks": [{"id": "x", "state": {"phase": "ready"}}]}});
         assert!(ready(&phase_only).0.is_empty());
     }

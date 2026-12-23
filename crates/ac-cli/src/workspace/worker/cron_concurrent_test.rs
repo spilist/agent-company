@@ -293,29 +293,24 @@ fn rejected(view: Value) {
 }
 
 #[test]
-fn withheld_ready_work_opens_no_new_goal_work_but_an_incident_does_not_count() {
-    for (code, reads) in [("routed_elsewhere", 1), ("automatic_incident", 3)] {
-        let mut view: Value = serde_json::from_slice(&board(0)).unwrap();
-        view["selection"] = json!([{"task":"held","phase":"ready","candidate":false,
-            "route":"assigned","blocked":[{"code":code}]}]);
-        view["uncovered"] = json!({"mission":"m","condition":"c","key":"next-1","thread":"t",
-            "basis":{},"revision":1,"consumer":"main"});
-        let dir = tempfile::tempdir().unwrap();
-        bare(dir.path());
-        let calls = Arc::new(AtomicUsize::new(0));
-        let count = calls.clone();
-        let port = serve_with(move |n| {
-            count.fetch_add(1, Ordering::SeqCst);
-            match n {
-                1 => json!({"result":{"object":"new"}}).to_string().into_bytes(),
-                _ => view.to_string().into_bytes(),
-            }
-        });
-        let result = answer(wake(dir.path(), port));
-        assert_eq!(result["act"], "idle", "{result}");
-        assert_eq!(result["opened"].is_null(), reads == 1, "{code}: {result}");
-        assert_eq!(calls.load(Ordering::SeqCst), reads, "{code}");
-    }
+fn withheld_ready_work_opens_no_new_goal_work() {
+    let mut view: Value = serde_json::from_slice(&board(0)).unwrap();
+    view["selection"] = json!([{"task":"held","phase":"ready","candidate":false,
+        "route":"assigned","blocked":[{"code":"routed_elsewhere"}]}]);
+    view["uncovered"] = json!({"mission":"m","condition":"c","key":"next-1","thread":"t",
+        "basis":{},"revision":1,"consumer":"main"});
+    let dir = tempfile::tempdir().unwrap();
+    bare(dir.path());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let port = serve_with(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+        view.to_string().into_bytes()
+    });
+    let result = answer(wake(dir.path(), port));
+    assert_eq!(result["act"], "idle", "{result}");
+    assert!(result["opened"].is_null(), "{result}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 #[test]

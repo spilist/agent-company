@@ -296,18 +296,6 @@ fn routes_follow_take_explicit_main_and_dead_sessions_are_named() {
 }
 
 #[test]
-fn a_sole_installation_incident_leaves_nothing_takeable_and_rest_names_it() {
-    let id = format!("ws-state-build-{}", "0".repeat(32));
-    let board = Board::new(vec![task(&id, "Investigate", OLD)], vec![goal(&[&id])]);
-    let rows = board.rows(Taker::Member);
-    assert!(candidates(&rows).is_empty());
-    assert_eq!(codes(&rows, &id), ["automatic_incident"]);
-    assert_eq!(rest(&rows)["main_only"], json!([id]));
-    let plain = Board::new(vec![task("t", "x", OLD)], vec![goal(&["t"])]);
-    assert!(rest(&plain.rows(Taker::Member)).is_null());
-}
-
-#[test]
 fn taken_held_and_unfinished_phases_carry_their_reason() {
     let mut board = Board::new(
         vec![
