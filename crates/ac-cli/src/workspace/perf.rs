@@ -230,7 +230,7 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-use tests::{append, append_with_validation};
+use tests::append_with_validation;
 
 /// Append one measured line, pruning to the bound while holding the lock.
 fn append_sample(
