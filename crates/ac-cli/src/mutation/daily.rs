@@ -142,6 +142,21 @@ fn suite(tree: &Path, out: &Path, publish: bool, ac: &Path) -> Result<(bool, boo
     Ok((status.success(), fresh, applied))
 }
 
+pub(super) fn ending(runner_ok: bool, fresh: bool, applied: bool, released: bool) -> String {
+    let failures = [
+        (!runner_ok, "the check failed: see its summary above"),
+        (!fresh, "the check made no report"),
+        (!applied, "the board did not take the readings"),
+        (!released, "the work slot was not released"),
+    ];
+    let failures = failures.iter().filter(|(failed, _)| *failed);
+    let failures: Vec<_> = failures.map(|(_, cause)| *cause).collect();
+    if failures.is_empty() {
+        return "daily mutation check passed".into();
+    }
+    format!("daily mutation check failed: {}", failures.join("; "))
+}
+
 pub(super) fn run(args: &[String]) -> Result<bool> {
     let (out, flags) = args.split_first().ok_or(super::USAGE)?;
     let out = std::path::absolute(out)?;
@@ -187,5 +202,6 @@ pub(super) fn run(args: &[String]) -> Result<bool> {
         eprintln!("daily-mutation slot release failed")
     }
     let (runner_ok, fresh, applied) = result?;
+    println!("{}", ending(runner_ok, fresh, applied, released));
     Ok(mutation_succeeded(runner_ok, fresh, applied, released))
 }

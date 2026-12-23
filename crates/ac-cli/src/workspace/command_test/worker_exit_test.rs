@@ -2,7 +2,6 @@ use super::*;
 use rusqlite::Connection;
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     process::{Child, Stdio},
 };
 
@@ -32,8 +31,7 @@ impl Worker {
             &project,
             &["commit", "--quiet", "--allow-empty", "--message", "First"],
         );
-        fs::write(bin.join("codex"), AGENT).unwrap();
-        fs::set_permissions(bin.join("codex"), fs::Permissions::from_mode(0o755)).unwrap();
+        crate::fixture::executable::script(bin.join("codex"), AGENT);
         w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
         register_starter(&w);
         let source = w.show()["comments"][0]["source"].clone();

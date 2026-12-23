@@ -4,7 +4,6 @@ use std::{
     fmt::Write as _,
     fs,
     io::Write as _,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -169,12 +168,10 @@ fn tool(root: &Path, row: &Row) -> String {
 pub(super) fn fixture(root: &Path, row: &Row) {
     seat_loop::project(root);
     let bin = root.join("bin/codex");
-    fs::write(&bin, tool(root, row)).unwrap();
-    fs::set_permissions(&bin, PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(&bin, tool(root, row));
     let decoy = root.join("pane-bin/codex");
     fs::create_dir_all(decoy.parent().unwrap()).unwrap();
-    fs::write(&decoy, format!("{SHEBANG}\necho decoy > seen\n")).unwrap();
-    fs::set_permissions(&decoy, PermissionsExt::from_mode(0o755)).unwrap();
+    crate::fixture::executable::script(&decoy, format!("{SHEBANG}\necho decoy > seen\n"));
     match row.path {
         PathKind::NamedProfile => {
             fs::write(
