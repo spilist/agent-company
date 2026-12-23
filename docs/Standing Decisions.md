@@ -11,7 +11,7 @@ Main adds a line whenever it answers the same question for a second worker.
 - Report only when the conditions are met or a real block stands.
   A large task is not a block, and neither is an unclear detail that a line here or the commander's words settle.
 - Do the task alone; do not wait for a free ac slot to start helpers, since slots belong to other tasks.
-- A real phone is never required; show emulated phone widths, and the commander judges on his phone after installation.
+- A real phone is never required; show emulated phone widths, and the commander judges on their phone after installation.
 - Before building a mechanism, look up how the earlier system (`~/.cache/ceal-orchestration`, read only, nothing run) and ceal (`~/codes/ceal`, including its CI) solved the same problem.
   Cite the file and line, and adopt it or say why not.
 - A worker that changes CI pushes its branch, opens a pull request without merging, and reports only after that run is green.

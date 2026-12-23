@@ -24,6 +24,5 @@ The [roadmap](Roadmap.md) owns the end picture and mission order; [development](
 Write executable code in Rust, including Rust generated from formal sources.
 This covers operating tools, Make recipes, CI steps and one-off scripts.
 Two exceptions exist: the shell needed to install ac, and the code Svelte requires.
-Source: comment `3489230d-3d7f-4c5b-87aa-d5481890905d`.
 
 The [verification check](Development.md#implementation-language) tracks remaining violations until their removal.
