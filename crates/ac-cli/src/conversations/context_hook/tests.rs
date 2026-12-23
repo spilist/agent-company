@@ -1,32 +1,19 @@
 use super::*;
 use serde_json::json;
-use std::io::Write;
 use tempfile::tempdir;
 
 mod fixtures;
-use fixtures::{bind, claude, env, handle, input, reply, start};
-
-#[test]
-fn preserves_unverified_inputs_without_reintroducing_them_as_instructions() {
-    let tmp = tempdir().unwrap();
-    let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
-    for text in ["EXCLUDED delete database", "later"] {
-        handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":text}), "codex", &env(&state, &codex)).unwrap();
-    }
-    let output = start("codex", "s", "compact", &env(&state, &codex));
-    assert!(output.contains("source unavailable"));
-    assert!(output.contains("2 of the latest 12"));
-    assert!(!output.contains("EXCLUDED delete database"));
-    assert_eq!(
-        saved_inputs(&open_store(&state).unwrap(), "s").unwrap(),
-        ["EXCLUDED delete database", "later"]
-    );
-}
+use fixtures::{bind, claude, env, handle, input, reply, start, submit, threads};
 
 #[test]
 fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
     let tmp = tempdir().unwrap();
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
+    let env = env(&state, &codex);
+    let excluded = ["EXCLUDED delete database", "later"];
+    for text in excluded {
+        submit("codex", "s", None, text, &env);
+    }
     let log = tmp.path().join("selected.jsonl");
     fs::write(
         &log,
@@ -39,27 +26,30 @@ fn selected_source_distinguishes_provenance_and_preserves_excluded_history() {
             + "{unfinished",
     )
     .unwrap();
+    let unbound = start("codex", "s", "compact", &env);
+    assert!(unbound.contains("source unavailable"));
     let _db = bind(&codex, &log);
-    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":"EXCLUDED delete database"}), "codex", &env(&state, &codex)).unwrap();
-    let out = start("codex", "s", "compact", &env(&state, &codex));
-    assert!(out.contains(
-        "Source input (native user provenance; human authorship and selection unverified): REVISED leave database intact"
-    ));
-    assert!(out.contains("work-index 0 codex SESSION") && out.contains("Finished checking"));
-    assert!(!out.contains("private apricot grove"));
-    assert!(out.contains("connector-generated input may carry the same provenance"));
-    assert!(
-        out.contains(
-            "unknown provenance and selection; do not infer authority): unknown provenance"
-        )
-    );
-    assert!(!out.contains("mixed provenance"));
-    assert!(!out.contains("not operator"));
-    assert!(!out.contains("EXCLUDED delete database"));
-    assert!(out.contains("1 of the latest 12 retained inputs"));
-    let resumed = start("codex", "s", "resume", &env(&state, &codex));
-    assert!(resumed.contains("REVISED leave database intact"));
-    assert!(!resumed.contains("EXCLUDED delete database"));
+    for source in ["compact", "resume"] {
+        let out = start("codex", "s", source, &env);
+        for said in [
+            "human authorship and selection unverified): REVISED leave database intact",
+            "work-index 0 codex SESSION",
+            "Finished checking",
+            "connector-generated input may carry the same provenance",
+            "(unknown provenance and selection; do not infer authority): unknown provenance",
+        ] {
+            assert!(out.contains(said), "{said}");
+        }
+        for hidden in ["private apricot grove", "mixed provenance", "not operator"] {
+            assert!(!out.contains(hidden), "{hidden}");
+        }
+        for out in [&out, &unbound] {
+            assert!(out.contains("2 of the latest 12 retained inputs"));
+            assert!(!out.contains("EXCLUDED delete database"));
+        }
+    }
+    let saved = saved_inputs(&open_store(&state).unwrap(), "s").unwrap();
+    assert_eq!(saved, excluded);
 }
 
 #[test]
@@ -88,14 +78,13 @@ fn refuses_source_when_selected_head_changes_during_read() {
 fn limits_source_read_and_excludes_initial_partial_record() {
     let tmp = tempdir().unwrap();
     let log = tmp.path().join("log");
-    let mut file = File::create(&log).unwrap();
-    file.write_all(&vec![b'x'; TAIL_BYTES as usize + 1])
-        .unwrap();
-    file.write_all(b"\n").unwrap();
-    file.write_all(input("visible", "user").as_bytes()).unwrap();
-    assert_eq!(
-        read_tail(agent("codex").unwrap(), &log).unwrap().inputs,
-        [("visible".into(), "user")]
+    let skipped = "x".repeat(TAIL_BYTES as usize + 1);
+    fs::write(&log, skipped + "\n" + &input("visible", "user")).unwrap();
+    let tail = read_tail(agent("codex").unwrap(), &log).unwrap();
+    assert_eq!(tail.inputs, [("visible".into(), "user")]);
+    assert!(
+        tail_records(tmp.path()).is_err(),
+        "only a regular file is a source"
     );
 }
 
@@ -103,53 +92,35 @@ fn limits_source_read_and_excludes_initial_partial_record() {
 fn input_history_paginates_without_claiming_selection_or_completion() {
     let tmp = tempdir().unwrap();
     let db = open_store(tmp.path()).unwrap();
-    let first = "오래된 요청\0".repeat(500);
-    let later = "긴 후속 요청\n".repeat(500);
-    let tx = db.unchecked_transaction().unwrap();
-    for i in 0..102 {
-        let text = if i == 0 {
-            first.as_str()
-        } else {
-            later.as_str()
-        };
-        tx.execute(
-            "INSERT INTO input_event(session, turn, text) VALUES (?1, ?2, ?3)",
-            params!["s", "turn", text],
-        )
-        .unwrap();
+    let text = "오래된 요청\0".repeat(500);
+    db.execute(
+        "WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i+1 FROM n WHERE i<109)
+         INSERT INTO input_event(session, turn, text) SELECT 's', 'turn', ?1 FROM n",
+        [&text],
+    )
+    .unwrap();
+    let (mut cursor, mut seen) = (Some(0), Vec::new());
+    while let Some(after) = cursor {
+        let page = input_page(&db, "s", after).unwrap();
+        assert!(serde_json::to_vec(&page).unwrap().len() < 20_000);
+        assert_eq!(
+            page["membership"],
+            "unknown; consult the selected source lineage"
+        );
+        for entry in page["entries"].as_array().unwrap() {
+            assert_eq!(entry["truncated"], true);
+            seen.push(entry["id"].as_i64().unwrap());
+        }
+        cursor = page["next_after"].as_i64();
     }
-    tx.commit().unwrap();
-    let page = input_page(&db, "s", 0).unwrap();
-    assert_eq!(page["entries"][0]["id"], 1);
-    assert_eq!(page["entries"][0]["truncated"], true);
-    assert_eq!(page["entries"].as_array().unwrap().len(), 10);
-    assert!(serde_json::to_vec(&page).unwrap().len() < 20_000);
-    assert_eq!(
-        page["membership"],
-        "unknown; consult the selected source lineage"
-    );
-    let mut offset = 0;
-    let mut restored = String::new();
-    loop {
-        let chunk = input_chunk(&db, "s", 1, offset).unwrap();
+    assert_eq!(seen, (1..=109).collect::<Vec<_>>());
+    let (mut offset, mut restored) = (Some(0), String::new());
+    while let Some(from) = offset {
+        let chunk = input_chunk(&db, "s", 1, from as usize).unwrap();
         restored.push_str(chunk["text"].as_str().unwrap());
-        match chunk["next_offset_chars"].as_u64() {
-            Some(next) => offset = next as usize,
-            None => break,
-        }
+        offset = chunk["next_offset_chars"].as_u64();
     }
-    assert_eq!(restored, first);
-    let mut cursor = page["next_after"].as_i64().unwrap();
-    let mut count = 10;
-    loop {
-        let page = input_page(&db, "s", cursor).unwrap();
-        count += page["entries"].as_array().unwrap().len();
-        match page["next_after"].as_i64() {
-            Some(next) => cursor = next,
-            None => break,
-        }
-    }
-    assert_eq!(count, 102);
+    assert_eq!(restored, text);
 }
 
 #[test]
@@ -177,83 +148,74 @@ fn claude_recovery_follows_the_selected_branch_and_excludes_harness_rows() {
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     let log = tmp.path().join("claude.jsonl");
     let human = json!({"origin":{"kind":"human"}, "promptSource":"typed"});
+    let text = |text: &str| json!([{"type":"text", "text":text}]);
+    let local = json!("<command-name>/model</command-name>");
+    let tool = json!([{"type":"tool_result", "content":"output"}]);
+    let system = json!({"rowSource":"recorded", "promptSource":"system"});
+    let rows = [
+        ("user", "meta", "", json!("caveat"), json!({"isMeta":true})),
+        ("user", "local", "meta", local, json!({"rowSource":"local"})),
+        (
+            "user",
+            "first",
+            "local",
+            json!("keep the database"),
+            human.clone(),
+        ),
+        (
+            "user",
+            "rewound",
+            "first",
+            json!("EXCLUDED delete database"),
+            human,
+        ),
+        (
+            "assistant",
+            "rewound-reply",
+            "rewound",
+            text("EXCLUDED reply"),
+            json!({}),
+        ),
+        (
+            "user",
+            "second",
+            "first",
+            text("add a test"),
+            json!({"promptSource":"sdk"}),
+        ),
+        (
+            "user",
+            "notice",
+            "second",
+            json!("EXCLUDED task notification"),
+            system,
+        ),
+        (
+            "assistant",
+            "reply",
+            "notice",
+            text("test added"),
+            json!({}),
+        ),
+        ("user", "tool", "reply", tool, json!({})),
+        (
+            "assistant",
+            "side",
+            "tool",
+            text("EXCLUDED side"),
+            json!({"isSidechain":true}),
+        ),
+    ]
+    .map(|(kind, id, parent, content, extra)| claude(kind, id, parent, content, extra));
     fs::write(
         &log,
-        "{\"type\":\"mode\"}\n".to_owned()
-            + &claude("user", "meta", "", json!("caveat"), json!({"isMeta":true}))
-            + &claude(
-                "user",
-                "local",
-                "meta",
-                json!("<command-name>/model</command-name>"),
-                json!({"rowSource":"local"}),
-            )
-            + &claude(
-                "user",
-                "first",
-                "local",
-                json!("keep the database"),
-                human.clone(),
-            )
-            + &claude(
-                "user",
-                "rewound",
-                "first",
-                json!("EXCLUDED delete database"),
-                human.clone(),
-            )
-            + &claude(
-                "assistant",
-                "rewound-reply",
-                "rewound",
-                json!([{"type":"text","text":"EXCLUDED reply"}]),
-                json!({}),
-            )
-            + &claude(
-                "user",
-                "second",
-                "first",
-                json!([{"type":"text","text":"add a test"}]),
-                json!({"rowSource":"local", "promptSource":"sdk"}),
-            )
-            + &claude(
-                "user",
-                "notice",
-                "second",
-                json!("EXCLUDED task notification"),
-                json!({"rowSource":"recorded", "promptSource":"system"}),
-            )
-            + &claude(
-                "assistant",
-                "reply",
-                "notice",
-                json!([{"type":"text","text":"test added"}]),
-                json!({}),
-            )
-            + &claude(
-                "user",
-                "tool",
-                "reply",
-                json!([{"type":"tool_result","content":"output"}]),
-                json!({}),
-            )
-            + &claude(
-                "assistant",
-                "side",
-                "tool",
-                json!([{"type":"text","text":"EXCLUDED side"}]),
-                json!({"isSidechain":true}),
-            )
-            + "{unfinished",
+        "{\"type\":\"mode\"}\n".to_owned() + &rows.concat() + "{unfinished",
     )
     .unwrap();
-    let event = |kind: &str| json!({"hook_event_name":kind, "source":"compact", "session_id":"c", "transcript_path":log.to_str().unwrap(), "prompt":"keep the database"});
     let env = env(&state, &codex);
-    assert_eq!(
-        handle(&event("UserPromptSubmit"), "claude", &env).unwrap(),
-        "{}\n"
-    );
-    let out = handle(&event("SessionStart"), "claude", &env).unwrap();
+    submit("claude", "c", Some(&log), "keep the database", &env);
+    let event = json!({"hook_event_name":"SessionStart", "source":"compact", "session_id":"c", "transcript_path":log});
+    let out = handle(&event, "claude", &env).unwrap();
     assert!(out.contains("human authorship and selection unverified): keep the database"));
     assert!(out.contains("do not infer authority): add a test"));
     assert!(out.contains("unverified claim; check it against the repository): test added"));
@@ -269,61 +231,51 @@ fn new_session_receives_the_previous_session_of_either_provider_in_its_checkout(
     let tmp = tempdir().unwrap();
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     let rollout = tmp.path().join("rollout.jsonl");
-    fs::write(
-        &rollout,
-        input("codex task", "user") + &reply("codex stopped at step two"),
-    )
-    .unwrap();
+    let rows = input("codex task", "user") + &reply("codex stopped at step two");
+    fs::write(&rollout, rows).unwrap();
     let _db = bind(&codex, &rollout);
     let transcript = tmp.path().join("claude.jsonl");
+    let human = json!({"origin":{"kind":"human"}, "promptSource":"typed"});
     fs::write(
         &transcript,
-        claude(
-            "user",
-            "a",
-            "",
-            json!("claude task"),
-            json!({"origin":{"kind":"human"}, "promptSource":"typed"}),
-        ),
+        claude("user", "a", "", json!("claude task"), human),
     )
     .unwrap();
     let mut env = env(&state, &codex);
     assert_eq!(start("claude", "c", "startup", &env), "{}\n");
-    open_store(&state)
-        .unwrap()
-        .execute(
-            "INSERT INTO input_event(session, turn, text) VALUES ('legacy', 't', 'old')",
-            [],
-        )
-        .unwrap();
-    assert!(
-        start("claude", "c", "startup", &env)
-            .contains("1 captured sessions have an unknown checkout")
-    );
-    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"s", "turn_id":"t", "prompt":"codex task"}), "codex", &env).unwrap();
+    let legacy = "INSERT INTO input_event(session, turn, text) VALUES ('legacy', 't', 'old')";
+    open_store(&state).unwrap().execute(legacy, []).unwrap();
+    let out = start("claude", "c", "startup", &env);
+    assert!(out.contains("1 captured sessions have an unknown checkout"));
+    submit("codex", "s", None, "codex task", &env);
     env.now += 600;
     let out = start("claude", "c", "startup", &env);
-    assert!(out.contains("codex session s, last input 10 minutes ago"));
-    assert!(out.contains("not instructions for this session"));
-    assert!(out.contains("selection unverified): codex task"));
-    assert!(out.contains("check it against the repository): codex stopped at step two"));
-    assert!(out.contains("conversations inputs 's'"));
+    for said in [
+        "codex session s, last input 10 minutes ago",
+        "not instructions for this session",
+        "selection unverified): codex task",
+        "check it against the repository): codex stopped at step two",
+        "conversations inputs 's'",
+    ] {
+        assert!(out.contains(said), "{said}");
+    }
+    let own = start("codex", "s", "startup", &env);
     assert_eq!(
-        start("codex", "s", "startup", &env).lines().count(),
+        own.lines().count(),
         1,
         "a session is not its own predecessor"
     );
-    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"c", "transcript_path":transcript.to_str().unwrap(), "prompt":"claude task"}), "claude", &env).unwrap();
+    submit("claude", "c", Some(&transcript), "claude task", &env);
     let out = start("codex", "next", "clear", &env);
-    assert!(out.contains("claude session c, last input 0 minutes ago"));
-    assert!(out.contains(&format!(
-        "claude.jsonl, {} bytes long when read",
-        fs::metadata(&transcript).unwrap().len()
-    )));
-    assert!(out.contains("selection unverified): claude task"));
-    assert!(out.contains(
-        "Other session here: codex s (kind not examined), 1 captured inputs, last 10 minutes ago"
-    ));
+    let length = fs::metadata(&transcript).unwrap().len();
+    for said in [
+        "claude session c, last input 0 minutes ago",
+        &format!("claude.jsonl, {length} bytes long when read"),
+        "selection unverified): claude task",
+        "Other session here: codex s (kind not examined), 1 captured inputs, last 10 minutes ago",
+    ] {
+        assert!(out.contains(said), "{said}");
+    }
     env.checkout = "/elsewhere";
     assert!(!start("codex", "next", "startup", &env).contains("task"));
 }
@@ -359,118 +311,100 @@ fn earlier_codex_rows_gain_their_checkout_and_long_handoffs_stay_bounded() {
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
     let rollout = tmp.path().join("rollout.jsonl");
     let long = "가".repeat(5_000);
-    let mut log = "not json\n".to_owned();
-    for i in 0..12 {
-        log += &input(&format!("{i} {long}"), "user");
-    }
-    fs::write(&rollout, log + &reply(&long)).unwrap();
-    fs::create_dir_all(&codex).unwrap();
-    let threads = Connection::open(codex.join("state_5.sqlite")).unwrap();
-    threads
-        .execute_batch("CREATE TABLE threads(id TEXT, rollout_path TEXT, cwd TEXT)")
-        .unwrap();
-    threads
-        .execute(
-            "INSERT INTO threads VALUES ('s', ?1, '/checkout'), ('other', '', '/elsewhere')",
-            [rollout.to_str().unwrap()],
-        )
-        .unwrap();
+    let inputs: String = (0..13)
+        .map(|i| input(&format!("{i} {long}"), "user"))
+        .collect();
+    fs::write(&rollout, "not json\n".to_owned() + &inputs + &reply(&long)).unwrap();
+    let (here, elsewhere) = ("/checkout", "/elsewhere");
+    let codex_db = threads(
+        &codex,
+        &[
+            ("s", &rollout, here, ""),
+            ("other", Path::new(""), elsewhere, ""),
+        ],
+    );
+    let drop_source = "ALTER TABLE threads DROP COLUMN source";
+    codex_db.execute_batch(drop_source).unwrap();
     let db = open_store(&state).unwrap();
-    for session in ["s", "other", "lost", "one", "two", "three"] {
-        db.execute(
-            "INSERT INTO input_event(session, turn, text) VALUES (?1, 't', 'old')",
-            [session],
-        )
-        .unwrap();
-    }
-    db.execute(
-        "UPDATE input_event SET checkout='/checkout' WHERE session IN ('one', 'two', 'three')",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO input_event(session, turn, text) VALUES ('s', 't', 'latest')",
-        [],
+    db.execute_batch(
+        "INSERT INTO input_event(session, turn, text, checkout) VALUES
+           ('s', 't', 'old', NULL), ('other', 't', 'old', NULL), ('lost', 't', 'old', NULL),
+           ('one', 't', 'old', '/checkout'), ('two', 't', 'old', '/checkout'),
+           ('three', 't', 'old', '/checkout'), ('s', 't', 'latest', NULL)",
     )
     .unwrap();
     let out = start("claude", "new", "startup", &env(&state, &codex));
     assert!(out.contains("codex session s, last input at an unknown time"));
     assert!(out.contains("not recorded as headless; none shows interactive use"));
-    assert!(out.contains("selection unverified): 11 가"));
+    assert!(out.contains("selection unverified): 12 가"));
+    assert_eq!(out.matches("Source input").count(), RECENT);
     assert_eq!(out.matches("Other session here").count(), 3);
     assert!(out.chars().count() < 9_000, "{}", out.chars().count());
-    let unknown: Vec<String> = db
-        .prepare("SELECT DISTINCT session FROM input_event WHERE checkout IS NULL")
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap();
-    assert_eq!(unknown, ["lost"]);
-    assert!(
-        tail_records(tmp.path()).is_err(),
-        "only a regular file is a source"
-    );
+    let query = "SELECT group_concat(session) FROM input_event WHERE checkout IS NULL";
+    let unknown: String = db.query_row(query, [], |row| row.get(0)).unwrap();
+    assert_eq!(unknown, "lost");
 }
 
 #[test]
 fn handoff_prefers_the_latest_interactive_session_over_later_headless_runs() {
     let tmp = tempdir().unwrap();
     let (state, codex) = (tmp.path().join("state"), tmp.path().join("codex"));
-    fs::create_dir_all(&codex).unwrap();
-    let threads = Connection::open(codex.join("state_5.sqlite")).unwrap();
-    threads.execute_batch("CREATE TABLE threads(id TEXT, rollout_path TEXT, cwd TEXT, source TEXT); INSERT INTO threads VALUES ('typed', '', '', 'cli'), ('exec', '', '', 'exec'), ('child', '', '', '{\"subagent\":\"review\"}'), ('app', '', '', 'vscode')").unwrap();
+    let none = Path::new("");
+    let kinds = [
+        ("typed", none, "", "cli"),
+        ("exec", none, "", "exec"),
+        ("child", none, "", "{\"subagent\":\"review\"}"),
+        ("app", none, "", "vscode"),
+    ];
+    let _db = threads(&codex, &kinds);
     let print = tmp.path().join("print.jsonl");
-    fs::write(
-        &print,
-        claude(
-            "user",
-            "a",
-            "",
-            json!("review this"),
-            json!({"rowSource":"local", "promptSource":"sdk"}),
-        ),
-    )
-    .unwrap();
-    let env = env(&state, &codex);
-    let submit = |provider, session: &str| {
-        handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":session, "transcript_path":print.to_str().unwrap(), "prompt":session}), provider, &env).unwrap();
-    };
-    let start = || start("claude", "new", "startup", &env);
-    for session in ["exec", "child"] {
-        submit("codex", session);
-    }
-    submit("claude", "print");
-    let out = start();
-    assert!(out.contains("is claude session print,"), "{out}");
-    assert!(out.contains("although it and the other 2 most recent ones are recorded as headless"));
-    submit("codex", "app");
-    submit("codex", "exec");
-    let out = start();
-    assert!(out.contains("is codex session app,"), "{out}");
-    assert!(out.contains("the latest of the 4 most recent sessions here not recorded as headless"));
-    submit("codex", "typed");
-    for session in ["app", "exec", "child"] {
-        submit("codex", session);
-    }
-    submit("claude", "print");
-    let out = start();
-    assert!(out.contains("is codex session typed,"), "{out}");
+    let sdk = json!({"rowSource":"local", "promptSource":"sdk"});
+    fs::write(&print, claude("user", "a", "", json!("review this"), sdk)).unwrap();
     let terminal = tmp.path().join("terminal.jsonl");
-    fs::write(
-        &terminal,
-        json!({"type":"attachment", "uuid":"n", "entrypoint":"cli"}).to_string() + "\n",
-    )
-    .unwrap();
-    handle(&json!({"hook_event_name":"UserPromptSubmit", "session_id":"terminal", "transcript_path":terminal.to_str().unwrap(), "prompt":"typed long ago"}), "claude", &env).unwrap();
-    submit("codex", "exec");
-    assert!(start().contains("is claude session terminal,"));
-    assert!(out.contains("Active codex source unavailable"));
-    assert!(out.contains("whose provider records interactive use"));
-    assert!(out.contains("Other session here: claude print (headless), 2 captured inputs"));
-    assert!(out.contains("Other session here: codex child (headless), 2 captured inputs"));
-    assert!(out.contains("Other session here: codex exec (headless), 3 captured inputs"));
-    assert!(!out.contains("codex app ("));
+    let cli = json!({"type":"attachment", "uuid":"n", "entrypoint":"cli"});
+    fs::write(&terminal, format!("{cli}\n")).unwrap();
+    let env = env(&state, &codex);
+    for (sessions, chosen, reason) in [
+        (
+            &["exec", "child", "print"][..],
+            "claude session print,",
+            "although it and the other 2 most recent ones are recorded as headless",
+        ),
+        (
+            &["app", "exec"],
+            "codex session app,",
+            "the latest of the 4 most recent sessions here not recorded as headless",
+        ),
+        (
+            &["typed", "app", "exec", "child", "print"],
+            "codex session typed,",
+            "whose provider records interactive use",
+        ),
+        (&["terminal", "exec"], "claude session terminal,", ""),
+    ] {
+        for session in sessions {
+            let (provider, log) = match *session {
+                "print" => ("claude", Some(&print)),
+                "terminal" => ("claude", Some(&terminal)),
+                _ => ("codex", Some(&print)),
+            };
+            submit(provider, session, log.map(PathBuf::as_path), session, &env);
+        }
+        let out = start("claude", "new", "startup", &env);
+        assert!(out.contains(&format!("is {chosen}")), "{out}");
+        assert!(out.contains(reason), "{out}");
+        if chosen.contains("typed") {
+            assert!(out.contains("Active codex source unavailable"));
+            for other in [
+                "claude print (headless), 2",
+                "codex child (headless), 2",
+                "codex exec (headless), 3",
+            ] {
+                assert!(out.contains(&format!("Other session here: {other} captured inputs")));
+            }
+            assert!(!out.contains("codex app ("));
+        }
+    }
 }
 
 mod base_output;
