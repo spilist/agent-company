@@ -405,7 +405,6 @@ fn dispatch(args: &[&str]) -> Result {
         }),
         ["web-verify"] => web::verify(false),
         ["company-view"] => web::company(),
-        ["journal-view", store, task @ ..] if task.len() <= 1 => web::journal(store, task),
         ["workspace-view"] => web::workspace(),
         ["doctor"] => pins::doctor(),
         ["non-linux-build"] => phase("Non-Linux xtask build", platform::non_linux_build),

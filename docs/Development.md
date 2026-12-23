@@ -171,7 +171,7 @@ No shipped control carries the marker today, so the rule is exercised only by it
 A defect no measurement can decide goes in the [review lens](<../crates/ac-cli/src/workspace/landing/Landing Review Lens.md>).
 
 To see your own change, build its page with `cargo xtask workspace-view` and [serve it](../web/Workspace.md#run-locally) with a temporary store.
-`cargo xtask company-view` and `cargo xtask journal-view STORE` render the [structure](../web/Structure.md) and [journal](../web/Journal.md) views.
+`cargo xtask company-view` renders the [structure](../web/Structure.md) view.
 
 ## Versions
 

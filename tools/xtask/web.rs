@@ -86,15 +86,6 @@ fn company_from(binary: &str) -> Result {
     view(binary, "company", "build", &["describe", "--json", &source])
 }
 
-pub fn journal(store: &str, task: &[&str]) -> Result {
-    view(
-        &ac()?,
-        "journal",
-        "journal",
-        &[&["show", store][..], task].concat(),
-    )
-}
-
 pub fn workspace() -> Result {
     npm("web", &["run", "workspace"])
 }
