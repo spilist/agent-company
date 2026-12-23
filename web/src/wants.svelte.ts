@@ -1,4 +1,6 @@
 import { getContext, setContext, untrack } from 'svelte';
+import type { Attachment } from 'svelte/attachments';
+import { SvelteSet } from 'svelte/reactivity';
 import { unsent } from './publicationReading.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -24,4 +26,12 @@ export function wantThreads(threads: () => string[]) {
     return () => { for (const drop of undo) drop?.(); };
   });
 }
-export const wantPages = (data: () => Workspace | null) => wantThreads(() => data()?.wiki.publications.filter(unsent).map(page => page.thread) ?? []);
+export function wantShownPages(data: () => Workspace) {
+  const shown = new SvelteSet<string>();
+  wantThreads(() => data().wiki.publications.filter(page => shown.has(page.id) && unsent(page)).map(page => page.thread));
+  return (id: string): Attachment => node => {
+    const seen = new IntersectionObserver(rows => { if (rows.at(-1)!.isIntersecting) shown.add(id); else shown.delete(id); });
+    seen.observe(node);
+    return () => { seen.disconnect(); shown.delete(id); };
+  };
+}

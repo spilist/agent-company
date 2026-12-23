@@ -143,8 +143,9 @@ for (const viewport of sizes) {
       await expect(matches).toContainText('Nothing matches.');
 
       // A controller's notice moves no coverage and is not in a refresh, but its sequence marks the conversation, which is then read again.
-      let release = () => {};
+      let release = () => {}, whole = 0;
       const gate = new Promise<void>(done => { release = done; });
+      page.on('request', r => { const h = r.headers(); if (h['ac-view'] === 'board' && !h['ac-refresh']) whole++; });
       await page.route('**/api/find?*', async route => { await gate; await route.continue().catch(() => {}); });
       const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
       try {
@@ -155,9 +156,14 @@ for (const viewport of sizes) {
       await wake(page);
       await refreshed;
       await expect(matches, 'the unchanged search notices it too').toContainText('Searching every message…');
+      for (const next of ['', 'elsewhere', 'saffron']) {
+        await search.fill(next);
+        if (next) await expect(matches).toContainText('Searching every message…');
+      }
       await expect(matches).not.toContainText('Nothing matches.');
       release();
       await expect(matches.getByRole('link')).toContainText('saffron');
+      expect(whole).toBe(0);
 
       // Recent lists every message of the commander, not the ends of what arrived.
       const notes = ['Note alpha.', 'Note bravo.', 'Note charlie.', 'Note delta.', 'Note echo.'];
@@ -242,6 +248,27 @@ test('search says what it searched once a search fails, and searches again', asy
   } finally { await f.closeRouted(page); }
 });
 
+test('Recent says that the rest is loading, then that it could not be loaded, and reads on when the connection returns', async ({ page }) => {
+  test.setTimeout(60000);
+  const { f, threads: [long] } = await talks(1);
+  let release = () => {}; const gate = new Promise<void>(done => { release = done; });
+  try {
+    for (let n = 0; n < 40; n++) await f.apply('commander', { operation: 'comment', thread: long!, body: `Order ${n} ${'word '.repeat(1500)}` });
+    let failing = false; await page.route('**/api/state', route => failing || route.request().headers()['ac-after'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
+    await f.openAuthenticated(page, `/agent-company/other/${long}`);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
+    await expect(recent).toContainText('Loading conversations…');
+    await expect(recent).not.toContainText('No messages from you yet.');
+    failing = true;
+    release();
+    await expect(recent).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
+    await page.unroute('**/api/state');
+    await expect(recent).not.toContainText(/could not be loaded|Loading conversations/, { timeout: 20000 });
+    for (const n of [0, 1, 20, 39]) await expect(recent).toContainText(`Order ${n} word`);
+  } finally { release(); await f.closeRouted(page); }
+});
+
 for (const leave of ['a matching board opens', 'Back leaves a conversation'] as const) {
   test(`a phone search kept while ${leave} still finishes`, async ({ page }) => {
     const f = new Fixture();
@@ -302,6 +329,24 @@ test('search catches up on every changed conversation after one poll', async ({ 
     for (const thread of threads) for (const body of ['Note', 'A needle here', 'Later', 'Last']) await say(thread, body);
     await nextPoll(page);
     await expect(matches).toHaveCount(threads.length, { timeout: 20000 });
+  } finally { await f.close(); }
+});
+
+test('an open conversation never says it is loading while search looks in another', async ({ page }) => {
+  test.setTimeout(90000);
+  const { f, threads: [open, other], say } = await talks(2);
+  try {
+    await f.openAuthenticated(page, `/agent-company/other/${open}`);
+    await expect(pane(page)).toContainText('Matter 0');
+    await page.getByLabel('Find a conversation').fill('needle');
+    await page.evaluate(() => { const observer = new MutationObserver(() => { if (document.querySelector('[data-notice="conversation-rest"], .pane-body[aria-busy="true"]')) { observer.disconnect(); document.body.dataset.said = 'loading'; } }); observer.observe(document.body, { childList: true, subtree: true, attributes: true }); });
+    await page.context().setOffline(true);
+    for (let n = 0; n < 40; n++) await say(other!, `needle ${n} ${'word '.repeat(1500)}`);
+    await page.context().setOffline(false);
+    await expect(page.getByRole('region', { name: 'Matching conversations' }).locator('a')).toHaveCount(1, { timeout: 20000 });
+    await expect(page.getByText('Searching every message…')).toHaveCount(0, { timeout: 20000 });
+    await page.waitForResponse(response => response.request().headers()['ac-thread'] === open);
+    await expect(page.locator('body')).not.toHaveAttribute('data-said');
   } finally { await f.close(); }
 });
 

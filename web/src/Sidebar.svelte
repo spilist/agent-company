@@ -7,7 +7,7 @@
   import OverlordSidebar from './OverlordSidebar.svelte';
   import Notice from './Notice.svelte';
   import Recent from './Recent.svelte';
-  import { findMessages, type FoundMessage } from './find.ts';
+  import { findMessages, heard as heardIn, type FoundMessage } from './find.ts';
   import { addressOf, isFirst, isLandingRecord, threadTitle, placeOf, type First, type Whiteboard, type Workspace } from './workspace.ts';
   // On a first read the messages are not here: Recent and the search of conversations wait for the full board, which `whole` asks for.
   let { whole, disclosure, data, root, wide, zoomed, view, collapsed, menu, setView, toggle, zoomTo, open, token, companyInfo, mode, setMode, home }: { whole?: () => void; disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: First | Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
@@ -21,7 +21,7 @@
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
   const full = $derived(isFirst(data) || data.scope ? undefined : data);
   const connected = getContext<(() => boolean) | undefined>('connected'), online = $derived(connected?.() ?? true), searchable = $derived(!!full);
-  const heard = $derived(q && full ? full.threads.map(t => `${t.coverage.digest}:${t.latest_sequence}`).join() : '');
+  const heard = $derived(q && full ? heardIn(full) : '');
   let answered = $state.raw<{ q: string; heard?: string; rows?: FoundMessage[] }>(), again = $state(0), asked = '';
   const found = $derived(answered?.q === q ? answered : undefined), complete = $derived(!!found?.rows && found.heard === heard), there = $derived(new Map(found?.rows?.map(row => [row.thread, row.text])));
   $effect(() => {

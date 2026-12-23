@@ -396,14 +396,16 @@ async fn hook_replies(
 #[derive(serde::Deserialize)]
 struct Find {
     text: String,
+    #[serde(default)]
+    links: store::Links,
 }
 
 async fn find(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
-    Query(Find { text }): Query<Find>,
+    Query(Find { text, links }): Query<Find>,
 ) -> ApiResult {
-    blocking(move || store::find(&app.root, &actor.0, &text)).await
+    blocking(move || store::find(&app.root, &actor.0, &text, links)).await
 }
 
 #[derive(serde::Deserialize)]

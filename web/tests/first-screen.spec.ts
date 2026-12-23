@@ -665,7 +665,7 @@ test('phone home shows missing company lead, WIP limit and standing checks as vi
   await page.screenshot({ path: info.outputPath('home-stalled-390.png') });
 });
 
-type ScopedRead = { view: string; scope: string; refresh: string; status: number };
+type ScopedRead = { view: string; scope: string; refresh: string; known: boolean; status: number };
 
 async function scopedGoal(f: Fixture, page: Page) {
   const thread = await f.say(page, 'Make first use work without my help.');
@@ -708,7 +708,7 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     expect(small * 3).toBeLessThan(whole);
 
     const reads: ScopedRead[] = [];
-    page.on('request', request => { if (request.url().endsWith('/api/state')) { const h = request.headers(); reads.push({ view: h['ac-view'] ?? 'full', scope: h['ac-scope'] ?? '', refresh: h['ac-refresh'] ?? '', status: 0 }); } });
+    page.on('request', request => { if (request.url().endsWith('/api/state')) { const h = request.headers(); reads.push({ view: h['ac-view'] ?? 'full', scope: h['ac-scope'] ?? '', refresh: h['ac-refresh'] ?? '', known: !!h['if-none-match'], status: 0 }); } });
     let building = 2, firstBuilding = 1;
     await page.route('**/api/state', async route => {
       const headers = route.request().headers();
@@ -759,7 +759,7 @@ test('a phone opens a goal and its conversation by that board alone on a slow li
     const before = reads.length;
     await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('Old matter 7');
     await expect(page.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Old matter 7', { timeout: 60000 });
-    expect(reads.slice(before).some(r => r.view === 'board' && !r.scope)).toBe(true);
+    expect(reads.slice(before).filter(r => r.view === 'board' && !r.scope && !r.known).length, JSON.stringify(reads.slice(before))).toBe(1);
     expect(reads.filter(r => r.view === 'board').every(r => (!r.scope || r.scope === key) && r.refresh === '1')).toBe(true);
   } finally { await phone.close(); await f.close(); }
 });
@@ -1511,9 +1511,9 @@ test('a loaded board shows what changed elsewhere, says what is still loading an
       const proposal = await codex({ operation: 'propose', thread, basis: (await f.thread(thread)).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
       return (await codex({ operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
     };
-    const handbook = await publish(alpha.task, 'Alpha handbook', 'Alpha words.');
     const others: string[] = [];
     for (let n = 0; n < 12; n++) others.push((await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Matter ${n}` })).result.thread);
+    await publish(others[5]!, 'Older guide', 'Folded words.'); const handbook = await publish(alpha.task, 'Alpha handbook', 'Alpha words.');
     const first = (await f.state()).comments.find(c => c.thread === others[0])!;
     await f.openAuthenticated(page);
     await f.whole(page);
@@ -1528,9 +1528,10 @@ test('a loaded board shows what changed elsewhere, says what is still loading an
     await expect(page.getByRole('region', { name: 'Matching conversations' }).locator('a')).toHaveCount(12, { timeout: 15000 });
     await page.getByLabel('Find a conversation').fill('');
 
+    const asked = new Set<string>(); page.on('request', r => { asked.add(r.headers()['ac-thread'] ?? ''); });
     await view('Links');
     const published = page.getByRole('region', { name: 'Recently published' });
-    await expect(published).toContainText('Alpha words.');
+    await expect(published).toContainText('Alpha words.'); expect([...asked].filter(Boolean), 'a folded page is not read').toEqual([alpha.task]);
     await publish(beta.task, 'Beta handbook', 'Beta words. Read Alpha handbook first.');
     await expect(published).toContainText('Beta words.', { timeout: 15000 });
 
@@ -1549,8 +1550,7 @@ test('a loaded board shows what changed elsewhere, says what is still loading an
     await settled.locator('summary').first().click();
     await expect(settled).toContainText(/question ends\.[\s\S]*it is\./, { timeout: 15000 });
     await expect(page.locator('body')).not.toHaveAttribute('data-lost');
-    await page.unroute('**/api/state');
-    await page.goto(`${f.origin}/agent-company/?wiki=${handbook}`);
+    await page.unroute('**/api/state'); await page.goto(`${f.origin}/agent-company/?wiki=${handbook}`);
     const linked = page.getByRole('region', { name: 'Linked from' });
     await expect(linked).toContainText('Beta handbook');
     await publish(others[1]!, 'Gamma handbook', 'Also read Alpha handbook.');

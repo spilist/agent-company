@@ -36,6 +36,71 @@ fn with_headers(
 
 #[test]
 fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot() {
+    small_screen("worker-a", 2_048);
+}
+
+#[test]
+fn the_screen_refresh_grows_by_a_preview_for_a_message_of_the_commander() {
+    small_screen("commander", 4_096);
+}
+
+#[test]
+fn linked_from_reads_each_current_mention_and_the_pages() {
+    let w = Workspace::new();
+    w.accepted();
+    w.apply("page", "worker-a", w.proposal("Recovery result", None));
+    w.apply("publication", "commander", w.publish("page"));
+    let say = |key: &str, body: &str| {
+        w.apply(
+            key,
+            "commander",
+            json!({"operation":"comment","thread":"ws-request-task","body":body}),
+        );
+    };
+    say("lower", "the recovery result is not named here");
+    say("named", "Read Recovery result first.");
+    say("dropped", "Recovery result was named here.");
+    let digest = |id: &str| {
+        let shown = w.show();
+        let rows = shown["comments"].as_array().unwrap();
+        rows.iter().find(|c| c["id"] == id).unwrap()["source"]["snapshot"].clone()
+    };
+    w.apply("amended", "commander", json!({"operation":"amend","thread":"ws-request-task","comment":"dropped","body":"Nothing is named.","expected_digest":digest("dropped")}));
+    let find = |query: &str| -> Vec<String> {
+        let (status, body) = read_headers(&w, "commander", &format!("find?{query}"), &[]);
+        assert_eq!(status, 200);
+        let found: Value = serde_json::from_slice(&body).unwrap();
+        let rows = found["matches"].as_array().unwrap().iter();
+        rows.map(|row| {
+            row["id"]
+                .as_str()
+                .or(row["page"].as_str())
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+    };
+    assert_eq!(find("text=recovery%20result"), ["lower"]);
+    let linked = find("text=Recovery%20result&links=all");
+    assert!(linked.contains(&"named".to_owned()), "{linked:?}");
+    assert!(
+        !linked.iter().any(|id| id == "lower" || id == "dropped"),
+        "{linked:?}"
+    );
+    let content = w.proposal("Recovery result", None)["markdown"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let word = content
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_owned();
+    assert_eq!(find(&format!("text={word}&links=pages")), ["publication"]);
+}
+
+fn small_screen(author: &str, growth: usize) {
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
@@ -43,7 +108,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         let body = format!("record-{n} {}", "x".repeat(40_000));
         w.apply(
             &format!("record-{n}"),
-            "worker-a",
+            author,
             json!({"operation":"comment","thread":thread,"body":body}),
         );
     }
@@ -135,7 +200,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
     );
     w.apply(
         "record-12",
-        "worker-a",
+        author,
         json!({"operation":"comment","thread":thread,"body":format!("record-12 {}", "x".repeat(40_000))}),
     );
     let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
@@ -152,7 +217,7 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         full_len
     );
     assert!(
-        screen_after.len() < screen_len + 2_048,
+        screen_after.len() < screen_len + growth,
         "screen grew {} -> {}",
         screen_len,
         screen_after.len()
@@ -202,6 +267,9 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
         screen_revisions.len()
     );
 
+    if author == "commander" {
+        return;
+    }
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let id: String = db
         .query_row(

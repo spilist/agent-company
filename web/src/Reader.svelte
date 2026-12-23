@@ -67,13 +67,11 @@
   import WikiArticle from './WikiArticle.svelte';
   import { position, restore } from './release.svelte.ts';
   import { readerLinks } from './readerLinks.ts';
-  import { wantPages } from './wants.svelte.ts';
   import type { Workspace } from './workspace.ts';
   let { route, root, data, token, origin, boardFailed, download, disabled, loadImage }: {
     route: ReturnType<typeof readerRoute>; origin?: 'Files' | 'Links' | 'Back'; root: string; data: Workspace | null; token: string; boardFailed: boolean; loadImage: (id: string) => Promise<string>; download: (id: string, title: string) => Promise<void>; disabled: boolean;
   } = $props();
 
-  wantPages(() => data);
   const links = $derived(readerLinks(data, root));
   let url = $state.raw(new URL(location.href));
   const initial: number = history.state?.readingIndex ?? 0;

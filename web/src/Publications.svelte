@@ -3,10 +3,10 @@
   import type { Publication, Workspace } from './workspace.ts';
   import { wikiAddress } from './wikiLinks.ts';
   import { excerpt, publicationLabel } from './publicationReading.ts';
-  import { wantPages } from './wants.svelte.ts';
+  import { wantShownPages } from './wants.svelte.ts';
 
   let { data, root, links }: { data: Workspace; root: string; links: Workspace['links'] } = $props();
-  wantPages(() => data);
+  const drawn = wantShownPages(() => data);
   const pages = $derived.by(() => {
     const addresses = new Set(links.map(link => root + link.page));
     return data.wiki.publications.filter(page => addresses.has(wikiAddress(root, page.id)))
@@ -18,7 +18,7 @@
 </script>
 
 {#snippet row(page: Publication, latest = false)}
-  <a data-sveltekit-reload data-reader href={wikiAddress(root, page.id)} aria-label={page.title} aria-describedby={`info-${page.id} when-${page.id}`}>
+  <a {@attach drawn(page.id)} data-sveltekit-reload data-reader href={wikiAddress(root, page.id)} aria-label={page.title} aria-describedby={`info-${page.id} when-${page.id}`}>
     <strong>{page.title}</strong>
     <span class="description" id={`info-${page.id}`}>{excerpt(page)}</span>
     <span class="meta" id={`when-${page.id}`}>

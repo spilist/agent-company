@@ -235,15 +235,22 @@ export function readerLinks(data: Workspace | null, root: string) {
         incoming.set(href, page.title + (page.head ? '' : ' · Earlier publication'));
       }
     }
+    const names = (text: string) => parts(text).some(part => part.link && target(part.link.href) === address);
+    for (const row of found) {
+      const page = pages.find(p => p.id === row.page && p.observation === 'matching'), href = page && wikiAddress(root, page.id);
+      if (href && href !== address && names(row.text)) incoming.set(href, page.title + (page.head ? '' : ' · Earlier publication'));
+    }
     const page = pages.find(p => wikiAddress(root, p.id) === address);
     if (data && page) {
       for (const q of questions.values()) {
         if (decisionLinks(q).some(link => target(link.href) === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + q.body);
       }
-      for (const message of [...data.comments, ...found.map(({ id, thread, text: body }) => ({ id, thread, body }))]) {
-        if (questions.has(message.id) || (!message.body.includes(page.title) && !message.body.includes(page.id))) continue;
+      for (const message of [...data.comments, ...found.flatMap(({ id, thread, text: body }) => id ? [{ id, thread, body }] : [])]) {
+        const question = questions.get(message.id);
+        if (question && !question.about && names(message.body)) incoming.set(readDecision(root, question.id), 'Decision · ' + question.body);
+        if (question || (!message.body.includes(page.title) && !message.body.includes(page.id))) continue;
         const href = readThread(root, message.thread);
-        if (incoming.has(href) || !parts(message.body).some(part => part.link && target(part.link.href) === address)) continue;
+        if (incoming.has(href) || !names(message.body)) continue;
         const source = conversation(data, root, message.thread);
         if (source) incoming.set(href, 'Conversation · ' + source.title);
       }

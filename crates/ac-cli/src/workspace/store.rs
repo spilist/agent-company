@@ -25,7 +25,7 @@ mod uncertain;
 mod wake_view;
 mod workers_view;
 pub(super) use comments::{comments_for, read_comments, said_about_wait};
-pub(super) use find::find;
+pub(super) use find::{Links, find};
 pub(super) use history::journal as read_journal;
 pub(super) use history::terminal;
 use replay::replay;
