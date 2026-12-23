@@ -290,7 +290,6 @@ Check the destination locally and require fresh authorization before replacing a
 To revoke a local copy use `ac vault delete ac worker-codex` on that machine.
 Independent copies need separate revocation and already running processes may still hold the old value.
 A missing vault, scope or variable, an empty value, another form of value, or vault files that are not private to the account all show **Key?** for that CLI alone, and nothing starts.
-Destinations of `ac` that begin with `worker-` are not release targets, and `ac vault project` refuses them.
 A shell file and a process's environment are not read for the key, so the person's own shell export and the vault are two copies: after a key change, import it again and replace the allowlist entry with the new `account`.
 The record keeps the variable's name, never its value, and ac keeps the value in no cache.
 Every reader, the survey, a selection and the entry in the pane, reads the vault under the HOME the binding recorded, with a shared lock it releases before returning.

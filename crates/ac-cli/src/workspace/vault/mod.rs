@@ -62,8 +62,6 @@ pub fn optional_setting(
 }
 const HELP: &str = "usage: ac vault import|verify|list|rotate|delete SLUG DESTINATION
        ac vault set SLUG DESTINATION NAME [NAME ...]
-       ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR
-       ac vault project SLUG DESTINATION REQUEST_KEY --from-show < SHOW.json
        ac vault deliver SLUG DESTINATION -- PROGRAM [ARG ...]
 
 import reads a complete UTF-8 .env from redirected stdin (1 MiB, 128 unique
@@ -79,10 +77,6 @@ verify reads stdin and returns 0 for identical bytes or 1 for a mismatch.
 list, import and rotate report names and nonempty flags. For ac worker-*
 the flags mean readable as a worker value here. Check profile admission
 with worker list on each machine.
-project prints a release_target request for workspace apply. Save it for
-identical retries. Use HOST EXECUTOR for a new target. For updates supply
-workspace show on stdin. Previously declared names absent from the vault
-remain required and missing. Nothing is sent or deployed by project.
 rotate changes the encryption key. Replace upstream values via import.
 delete removes this destination and its local keys. Backups are unaffected.
 deliver sends exact bytes to a trusted deployment receiver on stdin. Its
@@ -94,8 +88,7 @@ Destinations of ac that begin with worker- hold the provider key of a
 worker CLI profile, named worker- and that CLI. A worker start on this
 machine reads the one variable its profile names, from a single line holding
 a plain bare value or plain quotes without a backslash. A space followed
-by # starts a comment after a bare value. project refuses
-these destinations. They are not release targets.
+by # starts a comment after a bare value.
 
 Key files live under ~/.config/agent-company/vault and ciphertext under
 ~/.local/share/ac-vault. Keep both private and back them up
@@ -122,21 +115,6 @@ pub fn run(args: &[String]) -> Result<bool> {
             let candidate = input()?;
             let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
             return Ok(crate::storage::digest(&candidate) == crate::storage::digest(&bytes));
-        }
-        ("project", _) if worker => {
-            return Err(
-                "Destinations of ac that begin with worker- hold worker CLI provider keys and are not release targets"
-                    .into(),
-            );
-        }
-        ("project", [key, args @ ..]) => {
-            let command = project(slug, destination, key, args)?;
-            writeln!(
-                io::stdout().lock(),
-                "{}",
-                json!({"key":key,"command":command})
-            )?;
-            return Ok(true);
         }
         ("list", []) => sealed::Vault::open(slug, destination, false)?.read()?,
         ("rotate", []) => sealed::Vault::open(slug, destination, false)?.replace(None)?,
@@ -166,55 +144,6 @@ pub fn run(args: &[String]) -> Result<bool> {
         json!({"slug":slug,"destination":destination,"settings":names(&bytes, worker)?})
     )?;
     Ok(true)
-}
-
-fn project(slug: &str, destination: &str, key: &str, args: &[String]) -> Result<super::Command> {
-    crate::journal::store::validate_key(key)?;
-    if key.len() > 96 {
-        return Err("Workspace request keys must be at most 96 bytes".into());
-    }
-    let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
-    let mut settings = names(&bytes, false)?
-        .into_iter()
-        .map(|(n, v)| (n.to_owned(), v))
-        .collect();
-    let (host, executor, expected) = match args {
-        [flag] if flag == "--from-show" && !io::stdin().is_terminal() => {
-            #[derive(serde::Deserialize)]
-            struct Snapshot {
-                repositories: Vec<super::repositories::Repository>,
-            }
-            // Pretty-printed show can be larger than the state response on the wire.
-            const SHOW_MIB: u64 = 128;
-            let mut input = io::stdin().lock().take((SHOW_MIB << 20) + 1);
-            let snapshot = serde_json::from_reader::<_, Snapshot>(&mut input);
-            // Check the extra byte before accepting EOF or reporting a cut-off document.
-            if input.limit() == 0 {
-                return Err(format!("Workspace snapshot exceeds {SHOW_MIB} MiB").into());
-            }
-            let view = match snapshot {
-                Ok(view) => view,
-                Err(error) if error.is_io() => return Err(error.into()),
-                Err(_) => return Err("Invalid workspace snapshot".into()),
-            };
-            view.repositories
-                .into_iter()
-                .find(|r| r.slug == slug)
-                .and_then(|mut r| r.release_targets.remove(destination))
-                .ok_or("Release target missing from snapshot")?
-                .refresh(&mut settings)?
-        }
-        [host, executor] => (host.clone(), executor.clone(), None),
-        _ => return Err(HELP.into()),
-    };
-    Ok(super::Command::ReleaseTarget {
-        slug: slug.to_owned(),
-        destination: destination.to_owned(),
-        host,
-        executor,
-        expected,
-        settings,
-    })
 }
 
 pub fn validate_target(slug: &str, destination: &str) -> Result<()> {

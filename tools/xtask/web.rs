@@ -63,19 +63,6 @@ pub fn browser(args: &[&str]) -> Result {
         .args(args))
 }
 
-fn view(binary: &str, name: &str, action: &str, args: &[&str]) -> Result {
-    own()?;
-    fs::create_dir_all("web/build")?;
-    let path = format!("web/build/{name}.json");
-    let temp = format!("{path}.new");
-    run(command(binary)
-        .arg(name)
-        .args(args)
-        .stdout(fs::File::create(&temp)?))?;
-    fs::rename(temp, path)?;
-    npm("web", &["run", action])
-}
-
 pub fn company() -> Result {
     company_from(&ac()?)
 }
@@ -83,16 +70,14 @@ pub fn company() -> Result {
 fn company_from(binary: &str) -> Result {
     let source =
         env::var("COMPANY_SOURCE").unwrap_or_else(|_| "docs/Company Vocabulary.yaml".into());
-    view(binary, "company", "build", &["describe", "--json", &source])
-}
-
-pub fn journal(store: &str, task: &[&str]) -> Result {
-    view(
-        &ac()?,
-        "journal",
-        "journal",
-        &[&["show", store][..], task].concat(),
-    )
+    own()?;
+    fs::create_dir_all("web/build")?;
+    let temp = "web/build/company.json.new";
+    run(command(binary)
+        .args(["company", "describe", "--json", &source])
+        .stdout(fs::File::create(temp)?))?;
+    fs::rename(temp, "web/build/company.json")?;
+    npm("web", &["run", "build"])
 }
 
 pub fn workspace() -> Result {

@@ -388,7 +388,7 @@ When that task reports, main adds the owner’s result to the same conversation 
 When the cause is a redundant check, link the existing test review and its result instead of collecting checks again; the [2026-12-20 review](<../docs/design/reviews/Daily Test Review 2026-12-20.md>) lists what it completed and carried.
 
 Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no commander reply.
-The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
+The commander changes the schedule with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
 `ac workspace show` carries the schedule and the boldest retro under `retro`.
 
 ## Promises and outcomes
@@ -711,7 +711,7 @@ An address with a malformed percent-encoding does not open the page.
 The zoom depth and open evidence sections survive refresh; pending write payloads and the text typed in each input survive reload in that browser, and written messages come from the workspace.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
-The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.
+The [structure view](Structure.md) remains available as an offline projection.
 Run `cargo xtask web-verify` for the Svelte check, all builds and real browser boundaries.
 
 ## Publish a conclusion

@@ -139,16 +139,6 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     {
         return Err("Answer recognition requires the authenticated main credential".into());
     }
-    if matches!(
-        request.command,
-        Command::ReleaseTarget { .. }
-            | Command::Release { .. }
-            | Command::ReleaseClaim { .. }
-            | Command::ReleaseObservation { .. }
-    ) && boundary != "authenticated_workspace"
-    {
-        return Err("Release operations require an authenticated workspace credential".into());
-    }
     journal::store::validate_key(&request.key)?;
     storage::create_directory(root)?;
     let _recovery_guard = super::perf::recovery_guard(root, request)?;
@@ -216,10 +206,6 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
         })?;
     if matches!(request.command, Command::Publish { .. }) {
         wiki::finish(root, &request.key)?;
-    }
-    // A replay retrieves the durable reservation, never a second permission to dispatch.
-    if matches!(request.command, Command::ReleaseClaim { .. }) {
-        receipt["dispatch"] = json!(true);
     }
     Ok(receipt)
 }
