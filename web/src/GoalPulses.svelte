@@ -1,15 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import GoalPulse from './GoalPulse.svelte';
   import Notice from './Notice.svelte';
   import { goalOutcomeLabel } from './outcome.ts';
   import WorkSummary from './WorkSummary.svelte';
-  import { addressOf, elapsed, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
+  import { addressOf, placeOf, type HomeGoal, type Listing, type Pulse, type Thread } from './workspace.ts';
   // The goals of a phone's first read: each goal still on the goal overview carries its pulse, the same
   // rows the goal cards of the full board draw, so progress and stalls read before anything else loads.
   let { data, root, open, zoom }: { data: Listing; root: string; open: (thread: string) => void; zoom: (key: string) => void } = $props();
-  let clock = $state(Date.now());
-  onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const home = $derived(data.home);
   const cards = $derived(data.goals.filter(g => g.pulse));
@@ -18,7 +15,6 @@
   const threadOf = (id: string | null) => id ? data.threads.find(t => t.id === id) : undefined;
   const threadLink = (thread: Thread) => ({ href: addressOf(data, root, placeOf(data, thread), thread.id), run: () => open(thread.id) });
   const pulseOf = (row: HomeGoal): Pulse => cards.find(g => g.mission === row.mission)?.pulse ?? { met: row.met, total: row.total, last: row.last, latest_known: row.latest_known, turns: [], more: row.more };
-  const when = (at: string | null) => at ? elapsed(at, clock) : '';
   const promiseLink = (thread: string) => { const found = threadOf(thread); return found ? threadLink(found) : null; };
 </script>
 
@@ -44,12 +40,6 @@
       {/each}
     {/if}
   </section>
-  {#if home.recent}
-    {@const recent = home.recent}
-    <p class="recent board-section" data-recent-change>{#if recent.thread && threadOf(recent.thread)}{@const link = threadLink(threadOf(recent.thread)!)}<span>Recently changed: </span><a href={link.href} onclick={e => inside(e, link.run)}>{recent.title}{#if recent.at} · {when(recent.at)} ago{/if} ↗</a>{:else if recent.mission}{@const link = { href: addressOf(data, root, `mission:${recent.mission}`), run: () => zoom(`mission:${recent.mission}`) }}<span>Recently changed: </span><a href={link.href} onclick={e => inside(e, link.run)}>{recent.title}{#if recent.at} · {when(recent.at)} ago{/if} ↗</a>{:else}<span>Recently changed: {recent.title}{#if recent.at} · {when(recent.at)} ago{/if}</span>{/if}</p>
-  {:else}
-    <p class="recent board-section" data-recent-change>Recently changed: No accepted result yet.</p>
-  {/if}
   <WorkSummary {data} {root} {open} {zoom} />
   {#if home.goals.length}
     <section class="goals board-section" aria-label="Goals" data-destination="goals">
@@ -90,7 +80,6 @@
   @media (max-width: 899px) { .check { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
   .promise-row { margin: var(--g1) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .promise-row.overdue, .promise-row.overdue strong { color: var(--need); }
-  .recent { margin: var(--g2) 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .goal { padding-block: var(--g1) 0; }
   .goal-head { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
   .goal-head a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }

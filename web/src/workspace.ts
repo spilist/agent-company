@@ -126,7 +126,7 @@ export interface HomeGoal { mission: string; repository: string; title: string; 
 export interface HomeBlock { mission: string; goal_title: string; task: string; title: string; thread: string | null; state: 'on_hold' | 'queued' | 'waiting' | 'verify_failed' | 'queue_blocked' | 'stopped' | 'unknown'; reason: string; who: string | null; main: boolean; former: boolean; since: string | null }
 export interface HomeMainReceiver { session: string; receiver: string; label: string; detail: string; action: string; pending: number; observed_at: string }
 export interface HomeStalled { main_missing: boolean; main_receiver?: HomeMainReceiver | null; wip_full: boolean; wip_open: number; wip_limit: number; conditions_attention: number; conditions_unknown: number; conditions_board: string | null; attention?: string[] }
-export interface Home { promises: HomePromise[]; recent: HomeResult | null; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null; machines?: string[]; requests?: string[]; requests_more?: number }
+export interface Home { promises: HomePromise[]; goals: HomeGoal[]; blocked: HomeBlock[]; stalled: HomeStalled; installed: Installed | null; machines?: string[]; requests?: string[]; requests_more?: number }
 export interface Workspace {
   labels?: Labels; amendment_cursors?: Record<string, string>;
   comment_cursors?: Record<string, string>;

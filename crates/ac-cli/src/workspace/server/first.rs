@@ -105,9 +105,6 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
             threads.extend(text(&row["thread"]));
         }
     }
-    if let Some(recent) = home["recent"].as_object() {
-        threads.extend(text(&recent["thread"]));
-    }
     for goal in home["goals"].as_array().into_iter().flatten() {
         if let Some(last) = goal["last"].as_object() {
             threads.extend(text(&last["thread"]));
@@ -160,9 +157,6 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .collect();
     for row in home["promises"].as_array().into_iter().flatten() {
         sessions.extend(text(&row["actor"]));
-    }
-    if let Some(recent) = home["recent"].as_object() {
-        sessions.extend(text(&recent["by"]));
     }
     for row in home["blocked"].as_array().into_iter().flatten() {
         sessions.extend(text(&row["who"]));
