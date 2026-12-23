@@ -233,7 +233,7 @@
     if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail;
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), draft?: Sent, openFrom?: string) {
-    if (blocked || !shown) return false;
+    if (busy || (pending && !pending.committed) || !shown) return false;
     const submission = { input: { key, command }, draft, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
     try { localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission)); }
     catch { sendFailure(key, 'Not sent. This browser could not save the request for retry.'); return false; }

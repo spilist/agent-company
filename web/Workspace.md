@@ -29,6 +29,9 @@ When an article reflows during reload, the reader keeps the visible block in pla
 While typing, **New version ready** appears until you send or leave the field.
 Finish or cancel an open message edit first, and save or close any Settings form you are editing.
 The page waits for uploads and writes and checks the version again before reloading.
+While a finger or a mouse button is down, no [answer of the server](src/press.ts) reaches the page until the click has been handled, so a control stays under the finger that presses it. An answer waits for at most a second. A press without a click, such as a scroll or a key of the on-screen keyboard, is over a tenth of a second after it lifts. Only the first finger counts.
+A read that fails does not stop a press already made: the write is sent and says itself how it went.
+The [arrival check](tests/send-shift.spec.ts) puts a finger on a control of each kind of screen, on a phone and a desktop, lets an answer in and fails when anything moves or the press is lost.
 If the server still delivers the old page, the notice stays visible and the tab stops automatic reloads for that pair of revisions.
 Refresh manually after the server finishes switching builds.
 For a screenshot, attach it while viewing the page you want to report.
@@ -309,7 +312,7 @@ When the browser resizes the whole page the frame already fits the shorter page.
 At normal scale the fit also corrects browser focus panning in standalone mode or while editing a system field.
 
 Mouse hover styles and shortcut hints require a fine hover pointer and no coarse pointer.
-Touch releases after a hold cancel the action without showing a hint.
+A touch that stays on Write or Send for long acts when it lifts and shows no hint; sliding off the button before lifting cancels it.
 Write and Send expose their shortcuts through accessible descriptions.
 The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records the observations and emulation limits.
 

@@ -14,63 +14,6 @@ const cards = (page: Page) => region(page).locator('[data-decision]');
 const noShortcut = (page: Page) => region(page).getByRole('button', { name: 'Go to goals', exact: true });
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
-for (const pressing of [false, true]) test(`a choice on a phone stays put when the whole conversation replaces its preview${pressing ? ' under a finger' : ''}`, async ({ browser }) => {
-  const f = new Fixture();
-  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const page = await phone.newPage();
-  try {
-    await f.start();
-    await login(page, f);
-    await f.whole(page);
-    // Written after the phone loaded, so the page holds the conversation only as a preview.
-    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Keep the installer log?', session: 'fixture-codex' })).result.thread as string;
-    await f.enroll();
-    const question = (await f.apply('fixture-codex', { operation: 'question', thread, basis: (await f.thread(thread)).basis, body: 'Keep the installer log after a successful run?', options: ['Keep for a week', 'Keep the last three'], respondent: 'commander', affects: [], supersedes: null })).key as string;
-    await expect(cards(page)).toHaveCount(1);
-    let release = () => {};
-    const held = new Promise<void>(done => { release = done; });
-    await page.route('**/api/state*', async route => { await held; await route.continue(); });
-    let answers = 0;
-    page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/api/commands')) answers++; });
-    await cards(page).first().getByRole('link', { name: 'Open decision', exact: true }).tap();
-    const full = page.locator(`[data-decision-target="${question}"]`);
-    const choice = full.getByRole('button', { name: 'Keep the last three', exact: true });
-    const previews = page.locator('[data-preview="true"]');
-    await expect(choice).toBeInViewport({ ratio: 1 });
-    await expect(previews).not.toHaveCount(0);
-    // The pane can still be settling into place from being opened.
-    let before = await choice.boundingBox();
-    await expect.poll(async () => { const last = before; before = await choice.boundingBox(); return before!.y - last!.y; }, { intervals: [200] }).toBe(0);
-    // The line that says the rest is loading must not cover the last line.
-    const covered = await page.locator('.pane-body').evaluate(body => {
-      const at = body.scrollTop;
-      body.scrollTop = body.scrollHeight;
-      const under = body.firstElementChild!.getBoundingClientRect().bottom - body.parentElement!.querySelector('.jump.filling')!.getBoundingClientRect().top;
-      body.scrollTop = at;
-      return under;
-    });
-    expect(covered).toBeLessThanOrEqual(0);
-    await expect.poll(() => choice.boundingBox().then(box => box!.y)).toBe(before!.y);
-    if (pressing) {
-      // A choice counts only once it has stood still, and the look under the loading line just scrolled it.
-      await stood(choice);
-      expect((await choice.boundingBox())!.y).toBe(before!.y);
-      const touch = await phone.newCDPSession(page);
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: before!.x + before!.width / 2, y: before!.y + before!.height / 2 }] });
-      release();
-      await expect(previews).toHaveCount(0);
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await expect.poll(() => answers).toBe(1);
-      await expect(cards(page)).toHaveCount(0);
-      expect(answers).toBe(1);
-    } else {
-      release();
-      await expect(previews).toHaveCount(0);
-      expect((await choice.boundingBox())!.y).toBe(before!.y);
-    }
-  } finally { await phone.close(); await f.close(); }
-});
-
 test('level 0 starts with the decisions waiting for the commander, answers and refusals stay in the full view', async ({ page, browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();

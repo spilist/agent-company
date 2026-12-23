@@ -117,7 +117,7 @@ test('the board keyboard and the phone menu dock at the visible bottom', async (
 
 test.describe('phone workspace', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test('board and conversation taps, focus and held actions never expose mouse hints', async ({ page, browserName }, info) => {
+  test('board and conversation taps, focus and sending never expose mouse hints', async ({ page, browserName }, info) => {
     const f = await started(page, longBoard);
     try {
       const board = await f.fresh(page);
@@ -164,24 +164,9 @@ test.describe('phone workspace', () => {
       await write.tap();
       await expect(kept(page)).toHaveCount(1);
       await noHints();
-      const button = send(page);
-      const submissions = await button.evaluateHandle(el => {
-        const events: Event[] = [];
-        el.closest('form')!.addEventListener('submit', event => events.push(event));
-        return events;
-      });
-      await button.focus();
+      await send(page).focus();
       await noHints();
-      await button.dispatchEvent('pointerdown', { pointerType: 'touch' });
-      await page.waitForTimeout(550);
-      await button.dispatchEvent('pointerup', { pointerType: 'touch' });
-      await button.dispatchEvent('click', { detail: 1 });
-      expect(await submissions.evaluate(events => events.length)).toBe(0);
-      await noHints();
-      await expect(kept(page)).toHaveCount(1);
-      await shot(page, info, browserName + '-touch-send');
-      await button.tap();
-      expect(await submissions.evaluate(events => events.length)).toBe(1);
+      await send(page).tap();
       await expect(kept(page)).toHaveCount(0);
       await expect(pane(page).locator('article.message').filter({ hasText: 'A draft for the team' })).toHaveCount(1);
       await noHints();
