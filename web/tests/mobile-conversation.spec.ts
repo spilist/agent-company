@@ -294,7 +294,7 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
       await expect(pane(page).getByRole('group', { name: 'Message being written', exact: true })).toHaveCount(0);
       if (accepted) await expect(kept(page).filter({ hasText: text })).toHaveCount(1);
       else await expect(field).toHaveValue(text);
-      const stored = replaced ? newer : accepted ? null : JSON.stringify({ body: text, images: [] });
+      const stored = replaced ? newer : accepted ? null : JSON.stringify({ body: text, images: [], failed: 'The written message was not kept; it is still in its input. The store is busy.' });
       await expect.poll(() => page.evaluate(storage => localStorage.getItem(storage), storage)).toBe(stored);
       await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
       await open(page, 'Alpha plan');

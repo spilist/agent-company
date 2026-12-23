@@ -452,7 +452,8 @@ test.describe('a covered phone conversation', () => {
     try {
       await standalone(page, f, 'light');
       await page.locator('.decision .grounds').first().tap();
-      const draft = pane(page).getByRole('textbox', { name: 'Message', exact: true });
+      // The open decision's answer is the conversation's one bottom input.
+      const draft = pane(page).getByRole('textbox', { name: 'Your answer', exact: true });
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       await draft.tap();
       for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();

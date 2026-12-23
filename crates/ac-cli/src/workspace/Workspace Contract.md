@@ -245,6 +245,7 @@ Only the commander creates or revokes that standing commission.
 Every commissioned mutation checks the current binding, scope, capability and revocation; old prepared publications retain their original generation.
 
 A grant names its issuer, registered session, company or stable-target scope, capabilities, original source and rationale.
+A newer build may store a `stand_in` grant, requests of operations this build does not know, such as `wake`, a `handed_over` message outcome, settings whose names begin with `stand_in_` and `unseen_since` in a receiver observation. This build reads a store that holds them and keeps them, so that the newer build can be rolled back, but acts on none: it refuses to make a `stand_in` grant or commission, and a session that ever held one, revoked or not, has no authority at all here, whatever else it was granted. Its credential is refused for every read and every request. A receiver observation is replaced whole when its reading changes.
 The source resolves to an exact preserved user event; the application checks its identity and digest but does not prove the semantic scope of the human instruction.
 The grant cannot authorize acts beyond that original meaning.
 Target scope uses the stable key exposed by the conversation, such as `task:TASK` or `document:LOGICAL_ID`.

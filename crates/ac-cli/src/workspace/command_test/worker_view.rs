@@ -56,9 +56,14 @@ fn the_worker_read_holds_every_field_supervision_reads_exactly_as_the_snapshot_d
     );
     let mut sized = (0, 0);
     for actor in ["commander", "worker-a", "worker-b"] {
-        let (status, full) = read(&w, actor, "state");
+        let (status, mut full) = read(&w, actor, "state");
         let (narrow_status, narrow) = read(&w, actor, "state?workers=true");
         assert_eq!((status, narrow_status), (200, 200));
+        for display_only in ["name"] {
+            for session in full["sessions"].as_array_mut().unwrap() {
+                session.as_object_mut().unwrap().remove(display_only);
+            }
+        }
         assert_eq!(narrow["view"], "workers");
         let mut keys: Vec<_> = narrow.as_object().unwrap().keys().cloned().collect();
         keys.sort();
