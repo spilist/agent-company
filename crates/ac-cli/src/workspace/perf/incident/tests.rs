@@ -183,6 +183,11 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
     let status = status(root);
     assert_eq!(status.level, Level::Unknown);
     assert!(status.summary.contains("backlog overflow"));
+    tick(root, "unused", &mut None).unwrap();
+    assert!(
+        !super::tests::state(root).overflow_pending,
+        "a frozen queue resumes without a retained sample"
+    );
 }
 
 #[test]
