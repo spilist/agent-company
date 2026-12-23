@@ -612,6 +612,41 @@ for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as c
   });
 });
 
+for (const [name, width, height, touch] of [['desktop', 1440, 900, false], ['phone', 390, 844, true]] as const) test(`typing a request leaves the board where it was scrolled on a ${name}`, async ({ browser }, info) => {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+  const page = await context.newPage(), f = await started(page, [...longBoard, ...longBoard]);
+  try {
+    await page.goto(f.origin + '/agent-company/');
+    await f.whole(page);
+    await page.locator('details.fold > summary').first().click();
+    const stage = page.locator('.stage'), request = page.getByRole('textbox', { name: 'New request', exact: true });
+    const at = () => stage.evaluate(el => Math.round(el.scrollTop));
+    const middle = await stage.evaluate(el => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2); return Math.round(el.scrollTop); });
+    expect(middle, 'the board is longer than the screen').toBeGreaterThan(150);
+    await request.focus();
+    const seen: number[] = [];
+    for (const key of 'request') { await page.keyboard.press(key); seen.push(await at()); }
+    expect(seen).toEqual(seen.map(() => middle));
+    await expect(request).toHaveValue('request');
+    await shot(page, info, `${name}-request`);
+    if (touch) {
+      await request.tap();
+      const keys = page.locator('.vkb-letters button');
+      for (let i = 0; i < 4; i++) { await keys.nth(i).tap(); expect(await at()).toBe(middle); }
+      await expect(request).toHaveValue(/^request.+/);
+      await shot(page, info, `${name}-request-keyboard`);
+      await page.getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
+      await expect.poll(at).toBe(middle);
+    }
+    const words = await request.inputValue(), sent = page.getByRole('form', { name: 'New request composer', exact: true }).locator('.send');
+    await page.setViewportSize({ width, height: 100 });
+    await expect(request).toHaveValue(words);
+    await request.click({ trial: true });
+    await sent.click();
+    await expect.poll(async () => (await f.state()).comments.some(c => c.body === words)).toBe(true);
+  } finally { await context.close(); await f.close(); }
+});
+
 test.describe('at a desk', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -656,18 +691,19 @@ test.describe('at a desk', () => {
       const request = page.getByRole('textbox', { name: 'New request', exact: true });
       await expect(page.getByRole('button', { name: 'Ship now', exact: true }).or(page.locator('.stage .decision')).first()).toBeVisible();
       await expect(request).toBeVisible();
-      await page.locator('.board-content').evaluate(e => { (e as HTMLElement).tabIndex = -1; (e as HTMLElement).focus(); });
+      await page.locator('.stage').evaluate(e => { (e as HTMLElement).tabIndex = -1; (e as HTMLElement).focus(); });
       const seen: string[] = [];
       for (let i = 0; i < 80; i++) {
         await page.keyboard.press('Tab');
         const at = await page.evaluate(() => {
-          const item = document.activeElement as HTMLElement, box = item.getBoundingClientRect(), form = document.querySelector('.stage > form.composer')!;
-          return { inside: !!item.closest('.board-content'), below: Math.round(box.bottom - form.getBoundingClientRect().top), tall: box.height > 300, name: item.getAttribute('aria-label') ?? item.textContent!.trim().slice(0, 40) };
+          const item = document.activeElement as HTMLElement, box = item.getBoundingClientRect(), form = document.querySelector('.board-stack > form.composer')!;
+          return { inside: !!item.closest('.stage'), below: Math.round(box.bottom - form.getBoundingClientRect().top), tall: box.height > 300, name: item.getAttribute('aria-label') ?? item.textContent!.trim().slice(0, 40) };
         });
         if (!at.inside) break;
         if (!at.tall) expect(at.below, `${at.name} is above the request input`).toBeLessThanOrEqual(0);
         seen.push(at.name);
       }
+      await expect(request).toBeFocused();
       expect(seen.length).toBeGreaterThan(8);
       expect(await page.locator('.stage').evaluate(e => e.scrollTop), 'the items did not all fit').toBeGreaterThan(0);
     } finally { await f.close(); }
