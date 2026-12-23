@@ -263,7 +263,7 @@ For a queued report, before adding other pictures, set `pictures=()` and `trial`
 
 ## Hold or disable
 
-The service logs the current holds when they change:
+The service logs the current holds when they change. If the hold line is not shown, raise `-n`:
 
 ```sh
 journalctl --user -u agent-company-workspace.service -n 200 --no-pager
