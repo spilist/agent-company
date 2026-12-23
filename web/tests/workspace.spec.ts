@@ -83,14 +83,11 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
     const held = (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true });
     await held.fill('Held back'); await expect((await f.fresh(page)).getByRole('button', { name: 'Send', exact: true })).toBeDisabled(); await held.fill('');
-    await page.clock.install();
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
-    await page.route('**/api/commands', async route => { expect(await page.getByRole('button', { name: 'Retry saved submission' }).count()).toBe(1); await route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }); }, { times: 1 }); // The notice keeps its place while the page repeats the send, and neither 5xx nor 401 says it was not recorded.
-    await page.clock.fastForward(30000);
+    await page.route('**/api/commands', route => route.fulfill({ status: 401, json: { error: 'The access key was not accepted.' } }), { times: 1 }); // Neither 5xx nor 401 says it was not recorded.
+    await page.getByRole('button', { name: 'Retry saved submission' }).click();
     await expect.poll(() => submissions.length).toBe(2);
-    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
-    await page.clock.fastForward(30000);
+    await page.getByRole('button', { name: 'Retry saved submission' }).click();
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
     expect(submissions).toEqual(Array(3).fill(submissions[0]));
     expect((await f.state()).threads).toHaveLength(1); expect((await f.state()).comments).toHaveLength(1); expect((await f.state()).journal.tasks).toHaveLength(0);

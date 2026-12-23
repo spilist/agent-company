@@ -228,6 +228,17 @@ fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snap
 fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
     let w = Workspace::new();
     w.accepted();
+    let basis = |v: Value| {
+        v["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == "ws-request-task")
+            .unwrap()["basis"]
+            .clone()
+    };
+    w.apply("asked", "commander", json!({"operation":"question","thread":"ws-request-task","basis":basis(w.show()),"body":"Which scope?","options":[],"respondent":"worker-a","affects":[],"supersedes":null}));
+    w.apply("answered", "worker-a", json!({"operation":"answer","thread":"ws-request-task","question":"asked","basis":basis(w.show()),"body":"All of it"}));
     w.apply("proposal", "worker-a", w.proposal("Recovery result", None));
     w.apply("publication", "commander", w.publish("proposal"));
     let _held = w.hold_revision();
@@ -281,6 +292,10 @@ fn the_screen_refresh_matches_the_board_on_derived_rows_wiki_and_links() {
         ],
     );
     let selected: Value = serde_json::from_slice(&selected).unwrap();
+    assert_eq!(
+        full["wiki"]["proposals"][0]["decisions"][0]["answer_body"],
+        "All of it"
+    );
     assert_eq!(
         selected["wiki"]["proposals"][0]["decisions"],
         full["wiki"]["proposals"][0]["decisions"]

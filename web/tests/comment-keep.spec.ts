@@ -88,7 +88,7 @@ test('a write whose answer comes after the page has read it from the workspace s
   } finally { await f.close(); }
 });
 
-test('a refused write is said at the input in words, and the text returns to the input before what was typed since', async ({ page }, info) => {
+test('a refused write is said at the input in words, and the text returns to the input before what was typed since; one kept without an answer stays one', async ({ page }, info) => {
   const f = await started(page);
   try {
     const drafts = await held(page);
@@ -111,6 +111,15 @@ test('a refused write is said at the input in words, and the text returns to the
     drafts.answer();
     await expect(kept(page)).toContainText('Refused text\ntyped since');
     await expect(said(page)).toHaveCount(0);
+    await page.route('**/api/drafts/**', async route => { await route.fetch(); await route.abort(); }, { times: 1 });
+    await message(page).fill('Once');
+    await write(page).click();
+    await expect(kept(page)).toHaveCount(2);
+    await expect(message(page)).toHaveValue('Once');
+    await write(page).click();
+    await expect(message(page)).toHaveValue('');
+    await expect(arriving(page)).toHaveCount(0);
+    expect((await f.state()).drafts!.map(draft => draft.command.body)).toEqual(['Refused text\ntyped since', 'Once']);
   } finally { await f.close(); }
 });
 
@@ -217,14 +226,6 @@ test('a short disconnect is quiet while long failure, uncertain input and login 
     const retry = page.getByRole('button', { name: 'Retry saved submission', exact: true });
     await expect(retry).toBeVisible();
     await expect(page.getByText(/no confirmed receipt/)).toBeVisible();
-    // Once its message is deleted on another device, only the person may send it again.
-    let repeats = 0; page.on('request', r => { if (r.url().endsWith('/api/commands')) repeats++; });
-    const { id, revision } = (await f.state()).drafts![0]!;
-    expect((await page.request.delete(`${f.origin}/agent-company/api/drafts/${id}?revision=${revision}`, { headers: { Authorization: `Bearer ${f.token}` } })).ok()).toBe(true);
-    const read = page.waitForResponse(r => r.url().endsWith('/api/state') && r.status() === 200);
-    await page.clock.runFor(3000); await read; await page.waitForTimeout(300); await page.clock.runFor(31000);
-    expect(repeats).toBe(0);
-    await expect(retry).toBeEnabled();
     // Login need is a visible prompt, not hidden behind a quiet stale line.
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();

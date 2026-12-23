@@ -89,9 +89,6 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         }
         targets.extend(q["affects"].as_array().into_iter().flatten().cloned());
     }
-    // Home rows (promises, blocked/waiting work, recent change and each goal's last accepted
-    // result) link to their own conversations, so those rows must survive the first read even when
-    // the conversation does not otherwise need the viewer or carry a decision.
     let home = &view["home"];
     let requests: BTreeSet<_> = home["requests"]
         .as_array()
