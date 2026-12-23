@@ -63,6 +63,7 @@ First establish these conditions:
 - Only trusted changes will be queued, since the service builds both revisions locally for web comparisons.
 - The [browser dependencies](../../../../../docs/Development.md#looking-at-the-installed-build) are in the primary checkout, or `AC_LOOK_WEB_DIR` in the service environment names a trusted driver directory.
 - The repository's external reviewer covers ready PRs from `ac-report-*` branches.
+  The PR body holds only the report ID, the commit and the friction notice, not the original request.
 
 Then run [Start or resume](../../../../../docs/Landing.md#start-or-resume) through the board check and this block once, with the standard service and settings files.
 It refuses existing holds or queue settings, a dirty or non-main checkout, and paths with characters outside ASCII letters, digits, slash, dot, underscore and hyphen.
@@ -194,6 +195,7 @@ Qualify repository protection and operating conditions before enabling it; the t
 ## Arrival review for the managed ac queue
 
 An opt-in independent review of each integration before it is published.
+Neither its return rate nor live coverage of all providers has been measured.
 All existing external checks still apply.
 
 To opt in, set absolute paths to trusted, noninteractive review executables in a separate systemd drop-in, not the settings file: `AC_LANDING_ARRIVAL_CODEX`, `AC_LANDING_ARRIVAL_CLAUDE`, `AC_LANDING_ARRIVAL_PI`, `AC_LANDING_ARRIVAL_OPENCODE` and `AC_LANDING_ARRIVAL_AGY`.
