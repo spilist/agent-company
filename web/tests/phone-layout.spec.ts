@@ -541,9 +541,11 @@ test.describe('terminal inside the page', () => {
       const address = page.url();
       expect(address).toContain(thread);
       await message(page).fill('A draft that must survive');
+      // Opening shows a preview first. Its end is no reading position: the pane follows the text that arrives there.
+      await expect(pane(page).getByText('Loading the rest of this conversation…')).toHaveCount(0);
       await scroller(page).evaluate(el => { el.scrollTop = 400; });
       const original = await readingPosition(page, scroller(page));
-      expect(original.scroll).toBeGreaterThan(0);
+      expect(original.scroll).toBe(400);
       const depth = await page.evaluate(() => history.length);
 
       await choose(page, width, 'south');
