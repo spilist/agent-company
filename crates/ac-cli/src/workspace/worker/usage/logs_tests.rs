@@ -31,7 +31,11 @@ fn a_pi_subagent_result_is_charged_to_a_subagent_of_the_parent_role_at_each_resp
         100,
         Record::Messages {
             call: Some("call".into()),
-            rows: vec![row("own time", 1, Some(90)), row("no time", 2, None)],
+            rows: vec![
+                row("own time", 1, Some(90)),
+                row("no time", 2, None),
+                row("later", 3, Some(110)),
+            ],
             gap: false,
             result: None,
         },
@@ -57,7 +61,7 @@ fn a_pi_subagent_result_is_charged_to_a_subagent_of_the_parent_role_at_each_resp
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<rusqlite::Result<_>>()?;
     let charged = |at, input| (at, input, "subagent".to_owned(), "worker".to_owned());
-    assert_eq!(rows, [charged(90, 1), charged(100, 2)]);
+    assert_eq!(rows, [charged(90, 1), charged(100, 2), charged(110, 3)]);
     Ok(())
 }
 

@@ -224,6 +224,8 @@ fn every_codex_start_path_binds_and_reenters_its_effective_settings() {
     let another = r#"{"tokens":{"account_id":"another"}}"#;
     let forced = "forced_login_method = \"api\"\n";
     let overridden = "own login route is overridden";
+    let elsewhere =
+        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://else.test/v1\"\n";
     for (start, setting, change) in [
         (Start::Rotation, None, ("auth.json", another, mismatch)),
         (Start::Peer, None, ("config.toml", forced, overridden)),
@@ -231,6 +233,11 @@ fn every_codex_start_path_binds_and_reenters_its_effective_settings() {
             Start::Named,
             Some("og"),
             ("vault", "GATE_KEY=another-key\n", mismatch),
+        ),
+        (
+            Start::Named,
+            Some("og"),
+            ("og.config.toml", elsewhere, mismatch),
         ),
         (Start::Named, Some("-"), ("auth.json", another, mismatch)),
         (
