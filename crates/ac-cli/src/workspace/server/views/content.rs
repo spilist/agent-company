@@ -7,6 +7,7 @@ const UNCOUNTED: &str = "stats";
 pub(in crate::workspace::server) struct Ready {
     pub stamp: String,
     pub tag: String,
+    pub body: String,
     pub gzip: Bytes,
 }
 
@@ -19,10 +20,12 @@ impl Ready {
     pub fn new(tag: String, value: &Value) -> crate::workspace::Result<Self> {
         let mut packer = BufWriter::new(Packer::default());
         serde_json::to_writer(&mut packer, value)?;
+        let gzip = finish(packer)?;
         Ok(Self {
             stamp: tag.clone(),
             tag,
-            gzip: finish(packer)?,
+            body: crate::storage::digest(&gzip),
+            gzip,
         })
     }
 
@@ -49,10 +52,12 @@ impl Ready {
             packer.write_all(lead)?;
         }
         packer.write_all(b"}")?;
+        let gzip = finish(packer)?;
         Ok(Self {
             stamp,
             tag: format!("\"{tag}\""),
-            gzip: finish(packer)?,
+            body: crate::storage::digest(&gzip),
+            gzip,
         })
     }
 

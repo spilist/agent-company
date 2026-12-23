@@ -27,7 +27,7 @@
   import Links from '../Links.svelte'; import WorkSummary from '../WorkSummary.svelte'; import ResponsePerformance from '../ResponsePerformance.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
-  import { bySilence } from '../silence.ts'; import { updateFavicon } from '../favicon';
+  import { applyChange } from '../screenMerge.ts'; import { bySilence } from '../silence.ts'; import { updateFavicon } from '../favicon';
   import { pushTargetMatches, pushTargetMessage } from '../pushTargets';
   import { loadOverlordFonts } from '../fonts';
   import Reader, { readerRoute } from '../Reader.svelte';
@@ -76,7 +76,7 @@
   let seatSkip = $state(''), seatReason = $state(''), seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false, keyRefused = $state(false), observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
-  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, filling = '', held: Held = {};
+  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, filling = '', held: Held = {}, base: { tag: string; answer?: unknown } = { tag: 'none' };
   const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (!refreshing) void refresh(); else if (thread !== filling) refreshAfterCommit = true; });
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -158,7 +158,7 @@
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = bySilence(); observation = controller; let answered = false;
     try {
       const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); const active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data); filling = active;
-      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : screenHeaders(scope === scoping ? data : null, active)), ...(scoping ? { 'AC-Scope': scoping } : {}) };
+      const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : { 'AC-Base': base.tag, ...screenHeaders(scope === scoping ? data : null, active) }), ...(scoping ? { 'AC-Scope': scoping } : {}) };
       const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, silence.signal]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
@@ -167,8 +167,8 @@
       if (wait !== null) { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); return; }
       const unchanged = response.status === 304 && (firstOnly ? first : scoping ? scope === scoping && data : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
-      const answer: First | Workspace = unchanged || await silence.json(response);
-      if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; keyRefused = false; if (response.headers.get('AC-Stale') !== '1') staleReads = 0; else if (!staleReads++) refreshAfterCommit = true; else { clearTimeout(again503); again503 = setTimeout(() => void refresh(), 1000); } // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
+      const body = unchanged || await silence.json(response), answer: First | Workspace = body?.change ? applyChange(base.answer, body.change) as Workspace : body;
+      if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return; missed = false; answered = true; if (!firstOnly && !unchanged) base = { tag: response.headers.get('AC-Base') ?? 'none', answer }; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; keyRefused = false; if (response.headers.get('AC-Stale') !== '1') staleReads = 0; else if (!staleReads++) refreshAfterCommit = true; else { clearTimeout(again503); again503 = setTimeout(() => void refresh(), 1000); } // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
@@ -180,7 +180,7 @@
       if (wanted?.kind === 'scope' && intent !== wanted) return;
       const screen = isScreen(answer), scoped = !!scoping && (!!unchanged || answer.scope === scoping);
       const fresh = !data || answer.actor !== data.actor || scope !== (scoped ? scoping : '');
-      const read = unchanged ? data! : screen && !fresh ? mergeScreen(data!, answer) : answer, current = drafted === draftEpoch, latest = response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch, snapshot = scoped && latest ? read : asks.drawn(read, latest);
+      const read = unchanged ? data! : screen && !fresh ? mergeScreen(data!, answer) : { ...answer }, current = drafted === draftEpoch, latest = response.headers.get('AC-Stale') !== '1' && observationEpoch === commitEpoch, snapshot = scoped && latest ? read : asks.drawn(read, latest);
       const changedActor = snapshot.actor !== shown?.actor, draftsCurrent = current && response.headers.get('AC-Stale') !== '1';
       if (changedActor) { written = []; takeFirst(null); carried = []; queued = undefined; receipt = null; reason = ''; }
       if (needsLogin || changedActor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
@@ -219,7 +219,7 @@
   function reconnect(kind: RefreshKind = 'confirm') { if (token) void refresh(kind); else if (!needsLogin) void identify(); }
   async function connect() { error = ''; sessionStorage.setItem(workspaceAccessKey, token); await refresh(); }
   function clearAccess() {
-    token = ''; tag = ''; sessionStorage.removeItem(workspaceAccessKey);
+    token = ''; tag = ''; base = { tag: 'none' }; sessionStorage.removeItem(workspaceAccessKey);
     if (data) data = readingPage ? null : { ...data, comment_cursors: {}, amendment_cursors: {} };
   }
   async function disconnect() {

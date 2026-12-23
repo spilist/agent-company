@@ -591,7 +591,7 @@ test('a shortened condition says so within a phone screen', async ({ browser }) 
   try {
     const page = await context.newPage();
     await page.route('**/api/state', async route => {
-      const response = await route.fetch(); if (response.status() !== 200) return route.fulfill({ response });
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'ac-base': '' } }); if (response.status() !== 200) return route.fulfill({ response });
       const board = await response.json();
       for (const goal of board.goals ?? []) for (const work of goal.work ?? []) for (const condition of work.conditions ?? []) Object.assign(condition, { text: `${'long condition words '.repeat(8)}…`, text_preview: true });
       await route.fulfill({ response, json: board });

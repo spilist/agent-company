@@ -400,7 +400,7 @@ for (const width of [390, 1280]) {
         path: join('../vendor/overlord/web', new URL(route.request().url()).pathname),
       }));
       await page.route('**/api/state', async route => {
-        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
         await route.fulfill({ response, json: { ...await response.json(), overlord: f.origin } });
       });
       await page.clock.install();

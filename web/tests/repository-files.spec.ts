@@ -92,7 +92,7 @@ test('explorer links to overlord for changes in the same tab, and only when over
     const drawer = page.getByRole('dialog', { name: 'Project files' });
     await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toHaveCount(0);
     await drawer.getByRole('button', { name: 'Close files' }).click();
-    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
+    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toBeVisible();
     await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toHaveAttribute('href', 'https://overlord.test/f/fixture');
