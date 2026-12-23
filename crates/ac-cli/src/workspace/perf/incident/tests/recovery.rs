@@ -80,6 +80,12 @@ fn a_newer_adverse_or_unknown_sample_supersedes_a_queued_recovery() {
             let recovery = recovered(root);
             add(root, 850., Some("valid"), newer);
             assert!(!closes(root, &recovery));
+            assert!(
+                !state(root)
+                    .pending
+                    .iter()
+                    .any(|event| event.id == recovery.id)
+            );
         }
         let state = state(root);
         assert!(state.active.is_some());
@@ -114,8 +120,11 @@ fn an_incident_that_main_closed_leaves_the_board_before_the_next_sample() {
         add(root, 300., Some("valid"), same());
         add(root, 850., Some("valid"), slower());
         let task = format!("ws-{PREFIX}{}", last(root).id);
-        add(root, 850., Some("valid"), same());
+        document(root, &task, &json!({"state":{"phase":phase}}));
+        let closed = status(root);
+        assert_eq!(closed.level, Level::Ok, "{phase}: {}", closed.summary);
         document(root, &task, &json!({"state":{"phase":"running"}}));
+        add(root, 850., Some("valid"), same());
         assert_eq!(status(root).level, Level::Attention);
         document(root, &task, &json!({"state":{"phase":phase}}));
         assert_eq!(status(root).level, Level::Ok, "{phase}");

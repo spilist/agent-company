@@ -205,7 +205,7 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
                 .iter()
                 .filter(|c| {
                     let body = c["body"].as_str().unwrap();
-                    body.contains(label) && body.contains(&id)
+                    body.starts_with(label) && body.contains(&id)
                 })
                 .count(),
             1
