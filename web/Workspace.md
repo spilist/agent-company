@@ -82,7 +82,7 @@ These labels describe the submission only.
 The delivery indicator reports what the receiver has seen.
 A refused message remains editable above the input with its reason.
 If the draft save fails after you reopen the conversation, the original text and pictures return before anything you have typed since.
-**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input.
+**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input. The page also repeats it every 30 seconds with the same key; an answer of 4xx is a refusal and hands the words back.
 In an open conversation the retry button appears just above the input, leaving the first message in a short conversation in place.
 A resize that brings the bottom into view while you read older messages does not restart automatic scrolling.
 Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.

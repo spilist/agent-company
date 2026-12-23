@@ -83,8 +83,10 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
     const held = (await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true });
     await held.fill('Held back'); await expect((await f.fresh(page)).getByRole('button', { name: 'Send', exact: true })).toBeDisabled(); await held.fill('');
+    await page.clock.install();
     await page.reload();
-    await page.getByRole('button', { name: 'Retry saved submission' }).click();
+    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
+    await page.clock.fastForward(30000);
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
     expect(submissions).toHaveLength(2); expect(submissions[1]).toEqual(submissions[0]);
     expect((await f.state()).threads).toHaveLength(1); expect((await f.state()).comments).toHaveLength(1); expect((await f.state()).journal.tasks).toHaveLength(0);
