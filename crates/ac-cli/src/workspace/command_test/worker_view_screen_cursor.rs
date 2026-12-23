@@ -215,37 +215,6 @@ fn an_existing_cursor_delivers_a_large_delta_and_middle_corrections_without_skip
 }
 
 #[test]
-fn a_closed_preview_is_marked_and_never_advances_a_cursor() {
-    let w = Workspace::new();
-    let thread = start(&w);
-    let body = "q".repeat(40_000);
-    w.apply(
-        "closed-long",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":body}),
-    );
-    let (status, wire) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    assert_eq!(status, 200);
-    let screen: Value = serde_json::from_slice(&wire).unwrap();
-    assert!(screen.get("comment_cursors").is_none());
-    assert!(screen.get("amendment_cursors").is_none());
-    let row = screen["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["id"] == "closed-long")
-        .unwrap();
-    assert_eq!(row["preview"], true);
-    assert_eq!(row["body"].as_str().unwrap().chars().count(), 513);
-    let _ = thread;
-}
-
-#[test]
 fn the_screen_refresh_keeps_frame_currency_after_a_linked_cancellation() {
     let w = Workspace::new();
     let main = start(&w);

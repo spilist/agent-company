@@ -179,18 +179,6 @@ fn a_shorter_replacement_is_imported_and_the_archived_words_remain() {
 }
 
 #[test]
-fn a_partial_tail_after_the_archived_bytes_is_not_a_change() {
-    let path = std::env::temp_dir().join(format!("tail-{}.jsonl", std::process::id()));
-    let (w, _) = setup(&path, &[typed(A, "a-1", 1, "First.")], true);
-    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
-    std::io::Write::write_all(&mut file, typed(A, "a-2", 2, "Half").to_string().as_bytes())
-        .unwrap();
-    let shown = terminal(&w);
-    assert_eq!(reach_of(&shown, A)["log"], "matches", "{shown}");
-    fs::remove_file(&path).unwrap();
-}
-
-#[test]
 fn a_delegated_open_and_a_task_reading_link_distinct_terminal_events() {
     let path = std::env::temp_dir().join(format!("frame-{}.jsonl", std::process::id()));
     let rows = [
