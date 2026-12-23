@@ -248,16 +248,16 @@ test('search says what it searched once a search fails, and searches again', asy
   } finally { await f.closeRouted(page); }
 });
 
-test('Recent says that the rest is loading, then that it could not be loaded, and reads on when the connection returns', async ({ page }) => {
+for (const viewport of sizes) test(`Recent says that the rest is loading, then that it could not be loaded, and reads on when the connection returns at ${viewport.width}`, async ({ page }) => {
   test.setTimeout(60000);
   const { f, threads: [long] } = await talks(1);
   let release = () => {}; const gate = new Promise<void>(done => { release = done; });
   try {
     for (let n = 0; n < 40; n++) await f.apply('commander', { operation: 'comment', thread: long!, body: `Order ${n} ${'word '.repeat(1500)}` });
     let failing = false; await page.route('**/api/state', route => failing || route.request().headers()['ac-after'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
-    await f.openAuthenticated(page, `/agent-company/other/${long}`);
-    await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
+    await page.setViewportSize(viewport); await f.openAuthenticated(page, `/agent-company/other/${long}`); await expect(page.locator('.pane-body')).toContainText('Order 39');
+    await page.evaluate(() => { let seen = false; new MutationObserver(() => { const now = !!document.querySelector('[aria-label="Recent conversations"]')?.textContent?.includes('Order 20 word'); if (seen && !now) document.body.dataset.lost = ''; seen ||= now; }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+    await page.getByRole('button', { name: 'Recent', exact: true }).click(); const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
     await expect(recent).toContainText('Loading conversations…');
     await expect(recent).not.toContainText('No messages from you yet.');
     failing = true;
@@ -265,7 +265,7 @@ test('Recent says that the rest is loading, then that it could not be loaded, an
     await expect(recent).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
     await page.unroute('**/api/state');
     await expect(recent).not.toContainText(/could not be loaded|Loading conversations/, { timeout: 20000 });
-    for (const n of [0, 1, 20, 39]) await expect(recent).toContainText(`Order ${n} word`);
+    for (const n of [0, 1, 20, 39]) await expect(recent).toContainText(`Order ${n} word`); await expect(page.locator('body')).not.toHaveAttribute('data-lost');
   } finally { release(); await f.closeRouted(page); }
 });
 
