@@ -158,11 +158,11 @@ fn a_refresh_is_answered_from_the_kept_view_and_only_a_reader_of_gzip_gets_gzip(
 }
 
 #[test]
-fn a_long_conversation_opens_with_its_newest_messages_and_twice_the_budget() {
+fn a_long_conversation_opens_with_its_newest_messages_up_to_one_mebibyte() {
     let w = Workspace::new();
     let thread = start(&w);
     for n in 0..30 {
-        let body = format!("{n} {}", "x".repeat(10_000));
+        let body = format!("{n} {}", "x".repeat(40_000));
         let command = json!({"operation":"comment","thread":thread,"body":body});
         w.apply(&format!("long-{n:02}"), "worker-a", command);
     }
@@ -183,5 +183,5 @@ fn a_long_conversation_opens_with_its_newest_messages_and_twice_the_budget() {
         (0..5).all(|n| held.contains(&n)),
         "then the oldest: {held:?}"
     );
-    assert!((11..=13).contains(&held.len()), "128 KiB: {held:?}");
+    assert!((25..=27).contains(&held.len()), "1 MiB: {held:?}");
 }
