@@ -84,8 +84,14 @@ export class AnswerTarget {
     return upload || this.left(id) ? ' · not sent yet' : '';
   }
 
+  private held(id: string) {
+    const held = this.source().outbox.held(this.key(id));
+    if (held) this.problem = 'Retry the saved submission first.';
+    return held;
+  }
+
   async aim(id = '', carry = false) {
-    if (id === this.id || (carry && uploads.get(this.key())?.total)) return;
+    if (id === this.id || (carry && (uploads.get(this.key())?.total || this.held(this.id)))) return;
     const words = carry ? this.input?.words() : undefined;
     try {
       if (words?.body || words?.images.length) {
@@ -114,14 +120,16 @@ export class AnswerTarget {
     }
     const words = aimed ? this.input?.words() : undefined;
     const sent = await this.post(question.id, { operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body: option ? [option, words?.body.trim()].filter(Boolean).join('\n\n') : words?.body }, words);
-    if (!sent && !outbox.locked && data.questions.find(q => q.id === question.id)?.state === 'yours') this.problem = 'The workspace refused it; read the current conversation before trying again.';
+    if (!sent && !this.problem && !outbox.locked && data.questions.find(q => q.id === question.id)?.state === 'yours') this.problem = 'The workspace refused it; read the current conversation before trying again.';
   }
   async comment(note = false) {
     const words = this.input?.words();
     if (words && !this.sending) await this.post(this.id, { operation: 'comment', ...(note ? { opinion_only: true } : {}), thread: this.source().thread, body: words.body.trim() }, words);
   }
   private async post(question: string, command: Record<string, unknown>, words?: Words) {
-    this.problem = ''; this.sending = question;
+    this.problem = '';
+    if (this.held(question)) return false;
+    this.sending = question;
     let sent = false;
     try {
       sent = await this.source().send({ ...command, ...attachments(words?.images ?? []) }, undefined, words && { key: this.key(question), ...words });

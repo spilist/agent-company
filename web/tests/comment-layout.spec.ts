@@ -1047,8 +1047,6 @@ test.describe('at a desk', () => {
       await open(page, 'Alpha plan');
       await toAnswer(page);
       await answerInput(page).fill('Because of cost');
-      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
-      await expect(pane(page).locator('.thread-composer .thumb img')).toHaveCount(1);
       // A second tab that was open all along, with the same words in its input.
       const other = await context.newPage();
       await f.openAuthenticated(other, '/agent-company/other');
@@ -1060,19 +1058,17 @@ test.describe('at a desk', () => {
       await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
       const retry = pane(page).getByRole('button', { name: 'Retry saved submission', exact: true });
       await expect(answerInput(page)).toHaveValue('Because of cost');
-      // The words and the image may already be recorded: Write takes neither, also after a reload.
+      // The words may already be recorded: nothing takes them out of this input again, in any tab or after a reload.
       const unwritten = async () => {
         await answerInput(page).press('Control+Enter');
-        await answerInput(page).fill('Other words with the same image');
-        await answerInput(page).press('Control+Enter');
-        await answerInput(page).fill('Because of cost');
         await page.waitForTimeout(500);
         expect((await f.state()).drafts).toEqual([]);
         await expect(answerInput(page)).toHaveValue('Because of cost');
       };
       await unwritten();
       await answerInput(other).press('Control+Enter');
-      await other.waitForTimeout(500);
+      await pane(other).getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(pane(other).getByText('Retry the saved submission first.')).toBeVisible();
       expect((await f.state()).drafts).toEqual([]);
       await other.close();
       await page.route('**/api/commands', route => route.abort('connectionreset'));
@@ -1080,9 +1076,15 @@ test.describe('at a desk', () => {
       await expect(retry).toBeVisible();
       await expect(answerInput(page)).toHaveValue('Because of cost');
       await unwritten();
+      await ask('Ship it next week?', ['Yes'], (await f.state()).questions[0]!.id);
+      const move = pane(page).getByRole('button', { name: 'Answer the new question', exact: true });
+      await turned(page);
+      await move.click();
+      await expect(pane(page).getByText('Retry the saved submission first.')).toBeVisible();
       await page.unroute('**/api/commands');
       await retry.click();
       await expect(retry).toHaveCount(0);
+      await toAnswer(page);
       await expect(answerInput(page)).toHaveValue('');
       expect(await said()).toEqual(['Alpha plan', 'Because of cost']);
       expect(await decision()).toBe('yours');

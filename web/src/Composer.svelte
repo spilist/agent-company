@@ -283,8 +283,7 @@
   let turn: Promise<unknown> = Promise.resolve();
   function write(posting = false) {
     finishInput();
-    const sent = outbox.unconfirmed;
-    if (sent?.key === key && (body.trim() && body.trim() === sent.body.trim() || images.some(image => sent.images.some(one => one.id === image.id)))) return Promise.resolve(false);
+    if (outbox.held(key)) return Promise.resolve(!body.trim() && !images.length);
     const epoch = outbox.connection, from = visit, at = key, owner = actor;
     const next = turn.then(() => {
       if (epoch !== outbox.connection) return false;
