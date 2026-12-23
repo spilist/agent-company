@@ -1039,17 +1039,48 @@ test.describe('at a desk', () => {
     } finally { await f.close(); }
   });
 
-  test('a comment whose receipt was lost leaves the answer input once its retry is confirmed', async ({ page }) => {
+  test('a comment whose receipt was lost leaves the answer input once its retry is confirmed', async ({ page, context }) => {
+    test.setTimeout(60000);
     const { f, ask, said, decision } = await conversation(page);
     try {
       await ask();
       await open(page, 'Alpha plan');
       await toAnswer(page);
       await answerInput(page).fill('Because of cost');
+      await pane(page).getByLabel('Attach images to the answer', { exact: true }).setInputFiles(png);
+      await expect(pane(page).locator('.thread-composer .thumb img')).toHaveCount(1);
+      // A second tab that was open all along, with the same words in its input.
+      const other = await context.newPage();
+      await f.openAuthenticated(other, '/agent-company/other');
+      await open(other, 'Alpha plan');
+      await toAnswer(other);
+      await expect(answerInput(other)).toHaveValue('Because of cost');
+      await page.bringToFront();
       await page.route('**/api/commands', async route => { await route.fetch(); await route.abort('connectionreset'); }, { times: 1 });
       await pane(page).getByRole('button', { name: 'Comment', exact: true }).click();
       const retry = pane(page).getByRole('button', { name: 'Retry saved submission', exact: true });
       await expect(answerInput(page)).toHaveValue('Because of cost');
+      // The words and the image may already be recorded: Write takes neither, also after a reload.
+      const unwritten = async () => {
+        await answerInput(page).press('Control+Enter');
+        await answerInput(page).fill('Other words with the same image');
+        await answerInput(page).press('Control+Enter');
+        await answerInput(page).fill('Because of cost');
+        await page.waitForTimeout(500);
+        expect((await f.state()).drafts).toEqual([]);
+        await expect(answerInput(page)).toHaveValue('Because of cost');
+      };
+      await unwritten();
+      await answerInput(other).press('Control+Enter');
+      await other.waitForTimeout(500);
+      expect((await f.state()).drafts).toEqual([]);
+      await other.close();
+      await page.route('**/api/commands', route => route.abort('connectionreset'));
+      await page.reload();
+      await expect(retry).toBeVisible();
+      await expect(answerInput(page)).toHaveValue('Because of cost');
+      await unwritten();
+      await page.unroute('**/api/commands');
       await retry.click();
       await expect(retry).toHaveCount(0);
       await expect(answerInput(page)).toHaveValue('');
