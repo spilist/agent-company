@@ -147,6 +147,7 @@ Keep only the smallest real execution that exposes each remaining boundary.
 
 For each test, name the fault it catches and the exact theorem, model property or boundary observation that would catch the same fault after deletion.
 Remove duplicated examples when the stronger claim covers their domain, the implementation is connected to that claim and the replacement detects the fault.
+When generation moves fixture construction across the language boundary, have an independent review compare the inputs to each compiled function; a generated test can otherwise stop calling one unnoticed.
 Keep the smallest witness for any remaining gap, including a mismatch between intent and specification.
 Run the fault against the reduced suite and restore coverage if it escapes.
 Reopen the decision when the rule, translation, environment or shipped revision changes.

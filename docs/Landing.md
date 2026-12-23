@@ -263,7 +263,7 @@ For a queued report, before adding other pictures, set `pictures=()` and `trial`
 
 ## Hold or disable
 
-The service logs the current holds when they change:
+The service logs the current holds when they change. If the hold line is not shown, raise `-n`:
 
 ```sh
 journalctl --user -u agent-company-workspace.service -n 200 --no-pager
@@ -333,6 +333,7 @@ An accepted or cancelled task whose commit never reached main was abandoned or l
 A PR the queue cannot identify, such as one whose head it cannot rebuild, also stays with main.
 `"$AC" worker integrations "$STORE"` in the primary checkout lists each open integration with its reason. It closes nothing.
 A PR it shows as `close` over several passes means the closure keeps failing, and the hold log says why.
+`--check` below does not report such a PR.
 
 As a [standing condition](../web/Workspace.md#show-standing-conditions), `--check` exits 1 when a PR is left for main. Replace `CHECKOUT` and `STORE` with that host's paths:
 
