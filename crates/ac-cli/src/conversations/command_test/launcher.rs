@@ -90,7 +90,6 @@ fn seal_sources(root: &std::path::Path, dir: &std::path::Path) {
     std::fs::write(dir.join("source.manifest"), manifest).unwrap();
 }
 
-/// Records the installed hook binary as the verified one of `root`.
 fn seal(root: &std::path::Path) {
     use sha2_10::{Digest, Sha256};
     let dir = root.join(".tools/context-generations/gen.test");
@@ -99,7 +98,6 @@ fn seal(root: &std::path::Path) {
     std::fs::write(dir.join("binary.manifest"), manifest).unwrap();
 }
 
-/// Installs and seals this build as the hook binary of `root`.
 fn install_hook(root: &std::path::Path) {
     let binary = root.join(".tools/context-generations/gen.test/ac-context");
     executable::install(env!("CARGO_BIN_EXE_ac"), &binary);

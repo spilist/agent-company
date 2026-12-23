@@ -76,13 +76,11 @@ fn import_rows(store: &Path, log: &Path, rows: &[Value]) -> Receipt {
     receipts.remove(0)
 }
 
-/// The identities of the messages of SESSION attributed to `sender`.
 fn events(store: &Path, deliveries: &Path, sender: Sender) -> Vec<String> {
     let found = statements(store, deliveries, SESSION, sender).unwrap();
     found.statements.into_iter().map(|one| one.event).collect()
 }
 
-/// Whether the journal accepts the event as a person's source.
 fn cited(store: &Path, session: &str, event: &str, snapshot: &str) -> bool {
     let journal = Connection::open_in_memory().unwrap();
     let source = crate::journal::Source {
@@ -162,7 +160,6 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         shape("typed", uuid, second, &text.join(" "))
     };
     let busy = |uuid, second, id: &str| shape("queued-attachment", uuid, second, &notice(id));
-    // No such rows were seen; they hold that a human origin carries in no meta or summary row.
     let mut marked = shape("meta", "marked", 26, "A meta row beside a human origin.");
     marked["origin"] = json!({"kind": "human"});
     let mut summary = shape("summary", "summary", 8, &notice("delivery-a"));

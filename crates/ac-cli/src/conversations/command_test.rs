@@ -59,8 +59,6 @@ fn rows_digest(store: &Path) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Imports a log of `rows` into `store`; the stored rows must keep their encoding, because a
-/// later import compares its own with them. Returns a caller of the other commands.
 fn archive(
     root: &Path,
     agent: &str,

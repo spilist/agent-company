@@ -27,13 +27,11 @@ pub(super) fn start(name: &str, session: &str, source: &str, env: &Env) -> Strin
     handle(&pushed, name, env).unwrap()
 }
 
-/// Records a prompt the way the hook of `name` receives it.
 pub(super) fn submit(name: &str, session: &str, log: Option<&Path>, prompt: &str, env: &Env) {
     let pushed = json!({"hook_event_name":"UserPromptSubmit", "session_id":session, "turn_id":"t", "transcript_path":log, "prompt":prompt});
     assert_eq!(handle(&pushed, name, env).unwrap(), "{}\n");
 }
 
-/// The state database of Codex with one row for each `(session, rollout, checkout, source)`.
 pub(super) fn threads(codex: &Path, rows: &[(&str, &Path, &str, &str)]) -> Connection {
     fs::create_dir_all(codex).unwrap();
     let db = Connection::open(codex.join("state_5.sqlite")).unwrap();

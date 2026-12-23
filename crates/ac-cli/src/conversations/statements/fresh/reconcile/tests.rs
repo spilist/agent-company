@@ -4,7 +4,6 @@ use super::*;
 use crate::conversations::test_support::{delivery_store, message, write_log};
 use serde_json::{Value, json};
 
-/// Midnight of the day `shape` stamps its rows with.
 const DAY: i64 = 1_796_688_000;
 
 type Receipts<'a> = &'a [(i64, &'a str)];
@@ -27,7 +26,6 @@ fn hooks(rows: Vec<HookRow>, logs: &[String]) -> HookData {
     }
 }
 
-/// Imports each log and matches the receipts recorded for it, in order, as a read does.
 fn read(logs: &[(&[Value], Receipts)]) -> Captures {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
@@ -91,7 +89,6 @@ fn a_receipt_counts_only_for_the_one_message_it_can_have_become() {
         (&lone, &[(i64::MAX, "again")], &[1]),
         (&late(26), &[(1, "first"), (30, "again")], &[]),
         (&late(27), &[(1, "first"), (30, "again")], &[1]),
-        // Evidence that is out of order with the receipts cannot hide a new prompt.
         (&[meta(2), first(10)], &[given, note], &[2]),
         (&[meta(2), first(10)], &[note], &[1]),
         (&[meta(10), first(10)], &[given, note], &[2]),
@@ -193,7 +190,6 @@ fn only_a_positive_mark_near_in_time_accounts_for_an_unarchived_receipt() {
     let dequeue = || shape("dequeue", "", 12, "");
     let plain = |second| shape("command", "u-1", second, "note");
     let (note, sent) = ("automated:meta", "automated:task-notification");
-    // Rows after the first message, receipts of "note", and the evidence each one finds.
     let cases: [(Vec<Value>, &[i64], &[&str]); 21] = [
         (vec![enqueue(10), dequeue(), task(10)], &[10], &[sent]),
         (vec![enqueue(20), removed, absorbed()], &[203], &[sent]),

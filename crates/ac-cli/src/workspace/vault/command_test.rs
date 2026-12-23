@@ -44,7 +44,6 @@ fn receipt(out: &Output) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-/// Compares the delivered document of `fixture live` with `expected`, byte for byte.
 fn matches(home: &Path, expected: &[u8]) {
     let file = home.join("expected");
     fs::write(&file, expected).unwrap();

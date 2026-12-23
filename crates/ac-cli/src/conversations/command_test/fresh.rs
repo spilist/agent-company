@@ -20,7 +20,6 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// A workspace store without deliveries and a log holding `rows`.
     fn new(rows: &[Value]) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let log = directory.path().join("main.jsonl");
@@ -97,13 +96,11 @@ fn statements_catch_up_every_recorded_source_and_report_what_the_agent_never_rec
         json!({"type": "queue-operation", "operation": operation, "content": "draft",
             "timestamp": "2026-12-08T00:00:06.000Z", "sessionId": SESSION})
     };
-    // Longer than any preview, so a prompt read only in part does not match.
     let long = "Second in the same turn. ".repeat(30) + "End.";
     let fixture = Fixture::new(&[typed("a-1", 5, "First.")]);
     fixture.receive("claude", Some(&fixture.log), 5, "First.");
     let (first, stderr) = fixture.status();
     assert_eq!((events(&first), &stderr[..]), (vec!["a-1"], ""));
-    // The rewritten log no longer holds the first message; the archive still does.
     fixture.write(&[typed("a-2", 5, &long), queue("enqueue"), queue("popAll")]);
     fixture.receive("claude", Some(&fixture.log), 5, &long);
     fixture.receive("claude", Some(&fixture.log), 6, "draft");

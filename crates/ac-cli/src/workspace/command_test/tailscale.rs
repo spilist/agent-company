@@ -44,7 +44,6 @@ fn seed_vault(w: &Workspace) {
     import_credentials(w, "fixture-client", "fixture-secret-123");
 }
 
-/// `ac tailscale KIND propose` as the commander on THREAD, or as `thread` names it.
 fn propose_on(w: &Workspace, api: &FakeApi, thread: &str, kind: &str, rest: &[&str]) -> Output {
     let credential = w.credential("commander");
     let to = [&w.endpoint, credential.to_str().unwrap(), thread];
@@ -55,7 +54,6 @@ fn propose_on(w: &Workspace, api: &FakeApi, thread: &str, kind: &str, rest: &[&s
     )
 }
 
-/// Proposes `svc:ac` at `port` and returns what the command printed.
 fn propose(w: &Workspace, api: &FakeApi, port: &str) -> Value {
     let out = propose_on(w, api, THREAD, "acl", &["tag:grokbot", "svc:ac", port]);
     printed(out)
@@ -74,7 +72,6 @@ fn id_of(printed: &Value) -> &str {
     printed["question"].as_str().unwrap()
 }
 
-/// The current decision on THREAD that replaced `old`, once it is open.
 fn replacement(w: &Workspace, old: &str) -> String {
     let mut found = None;
     let opened = wait_until(|| {
@@ -280,7 +277,6 @@ fn recognized_commander_reply_applies_and_session_answer_is_rejected() {
     wait_for_acl(&w, &api, &main_thread, 1, 10000, "적용했습니다");
     let other = discuss("attempt-basis", "second");
     let basis = one("threads", &other)["basis"].clone();
-    // Only a question to the commander may carry an effect.
     refused(
         "session-respondent",
         "commander",

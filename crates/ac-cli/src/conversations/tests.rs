@@ -10,7 +10,6 @@ use std::{
     sync::{Arc, Barrier},
 };
 
-/// A store and the one log that is imported into it.
 struct Archive {
     directory: tempfile::TempDir,
     store: PathBuf,
@@ -39,12 +38,10 @@ impl Archive {
         self.try_import("codex").unwrap()
     }
 
-    /// Rewrites the log with `records`, imports it and returns its bytes with the receipt.
     fn write(&self, records: &[Value]) -> (Vec<u8>, Receipt) {
         (write_log(&self.log, records), self.import())
     }
 
-    /// Why the journal refuses the event as a person's source, if it does.
     fn cited(&self, session: &str, event: &str, snapshot: &str) -> Option<String> {
         let source = crate::journal::Source {
             session: session.into(),
@@ -66,7 +63,6 @@ fn exact_content_short_replies_and_question_context_survive_replay_and_export() 
     let mut records = vec![message(0, "user", "environment"), message(1, "user", exact)];
     records[0]["payload"]["internal_chat_message_metadata_passthrough"]["content_item_metadata"]
         [0]["provenance"]["type"] = json!("harness");
-    // Decimal precision beyond a binary float is kept.
     let precise =
         r#"{"create_time":1796301607.7229373,"large_counter":123456789012345678901234567890}"#;
     records[1]["payload"]["provider"] = serde_json::from_str(precise).unwrap();
@@ -244,7 +240,6 @@ fn malformed_record_is_never_acknowledged_and_a_damaged_container_is_never_read_
     let error = archive.try_import("codex").unwrap_err().to_string();
     assert!(error.contains("shorter than its record"));
     assert_eq!(counts(&archive.store), (1, 1, 1));
-    // A container moved behind a link is read and extended where it now is.
     let moved = archive.directory.path().join("moved.container");
     fs::write(&moved, &bytes).unwrap();
     fs::remove_file(&container).unwrap();
