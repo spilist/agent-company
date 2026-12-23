@@ -1,6 +1,8 @@
 <script lang="ts">
   import Notice from './Notice.svelte';
   import Rest from './Rest.svelte';
+  import Message from './Message.svelte';
+  import { oneLine } from './messageText.ts';
   import { covers } from './boardScope.ts';
   import { conversation } from './wikiLinks.ts';
   import { actorName, askedOf, placeOf, repositoryOf, type Question, type Workspace } from './workspace.ts';
@@ -43,17 +45,17 @@
       <summary>
         <span class="muted">{#if by}Answered by {by === 'commander' ? 'Commander' : actorName(data, by)}{:else if q.withdrawal}Withdrawn by {actorName(data, q.withdrawal.actor)}{:else}Replaced by {next ? actorName(data, next.actor) : 'unknown'}{/if}
           · {#if at}<time datetime={at}>{new Date(at).toLocaleString()}</time>{:else if !covered}Time not loaded{:else}<Notice id="decision-history-unavailable" tag="span">Time unavailable</Notice>{/if}</span>
-        <span class="excerpt">{asked}</span>
+        {#if opened[q.id]}<div class="excerpt"><Message text={asked} /></div>{:else}<span class="excerpt">{oneLine(asked, 400)}</span>{/if}
       </summary>
       {#if by}
         {#if q.recognition}
           <p class="prose"><strong>{q.recognition.choice}</strong> · recorded by {actorName(data, q.recognition.actor)}</p>
-          {#if q.recognition.rationale}<p class="prose">{q.recognition.rationale}</p>{/if}
+          {#if q.recognition.rationale}<div class="prose"><Message text={q.recognition.rationale} /></div>{/if}
         {/if}
-        {#if answer}<p class="prose">{answer.body}</p>{:else if covered}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
-      {:else if q.withdrawal}<p class="prose">{q.withdrawal.reason}</p>
-      {:else if next}<p class="prose">Replacement question · {replacement}</p>{#if opened[q.id] && next.thread !== q.thread}<Rest {data} thread={next.thread} />{/if}{/if}
-      {#if q.grounds}<p class="prose">Grounds · {q.grounds}</p>{/if}
+        {#if answer}<div class="prose"><Message text={answer.body} /></div>{:else if covered}<Notice id="decision-history-unavailable" class="prose">Answer unavailable</Notice>{/if}
+      {:else if q.withdrawal}<div class="prose"><Message text={q.withdrawal.reason} /></div>
+      {:else if next}<p class="muted">Replacement question</p><div class="prose"><Message text={replacement ?? ''} /></div>{#if opened[q.id] && next.thread !== q.thread}<Rest {data} thread={next.thread} />{/if}{/if}
+      {#if q.grounds}<p class="muted">Grounds</p><div class="prose"><Message text={q.grounds} /></div>{/if}
       {#if opened[q.id]}<Rest {data} thread={q.thread} />{/if}
       {#if source}<a href={source.href} onclick={event => navigate(event, source.href, q)}>Open in conversation ↗</a>{:else}<Notice id="decision-history-unavailable">Conversation unavailable</Notice>{/if}
     </details>
@@ -68,6 +70,6 @@
   select { width: auto; }
   a, select, summary { min-height: var(--tap); }
   summary { padding-block: var(--g3); border-top: 1px solid var(--line); cursor: pointer; }
-  .excerpt { display: block; white-space: pre-line; font-size: var(--fs-read); }
+  .excerpt { display: block; font-size: var(--fs-read); }
   details:not([open]) .excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 </style>

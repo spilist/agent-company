@@ -517,40 +517,25 @@ Named OpenCode starts, missing `entry_go_fallback` records, generic `rate_limit`
 
 ## Machine evidence
 
-Select **Machines** on the left rail below Tokens, or read `.seat.machines` in `ac workspace show`.
+Select **Capacity** on the left rail, or read `.seat.machines` in `ac workspace show`.
 The controller samples its own CLI environment and the Overlord peer roster at startup and every five minutes when `AC_OVERLORD` is set.
 It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
 Missing or stale readings leave recognition unknown.
-The table includes a CLI when at least one machine has an installed profile observation, a current service lookup failure or a recorded delivery.
-**CLI error** (the API's **CLI not found by the service**) means the local quota collector could identify the profile but could not locate that executable.
+**Not found by Overlord** (the API's **CLI not found by the service**) means the local quota collector could identify the profile but could not locate that executable.
 The survey matches the named error to a unique local provider and account, even when the starter also lacks the executable.
 It records only the collection time in `missing_cli_at`, without copying error text, account identifiers or paths.
 Both the collection and the survey must be current for the warning to appear.
 A retained balance keeps its original timestamp and cannot authorize pickup after a failed probe.
 When upgrading, update the controller before importing surveys with this optional field, then [verify the new daemon reading](<../../../../../docs/design/reviews/Native Worker Observations.md#service-path-and-usage>).
-Blank cells have neither a current profile observation nor a delivery.
-A machine heading opens its check time and missing executables, including CLIs absent everywhere.
-**Missing** means the worker could not find the CLI on its PATH or in the login shell.
-**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read, uses an authentication method other than `env_key` or another provider, endpoint or credential setting, or its own login route is overridden by `config.toml`, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
-**Not allowed** means another provider bills the profile, so ac cannot read its usage, and no enabled entry of that machine's allowlist names its account; Pi shows **Not allowed** when its account is not listed for the same allowlist reason.
+A machine row names the CLIs that can start and one reason for each that cannot; opening it shows the explanation, the last report, tests and the check time.
+**Not installed** means the worker could not find the CLI on its PATH or in the login shell, and appears only in the opened machine.
+**Profile needs setup** means the [CLI profile](#cli-profile) set on that machine cannot be read, uses an authentication method other than `env_key` or another provider, endpoint or credential setting, or its own login route is overridden by `config.toml`, or that the machine has profiles and names none, and **key missing** that its provider key is not readable in that machine's vault.
+**Not on the allowlist** means another provider bills the profile, so ac cannot read its usage, and no enabled entry of that machine's allowlist names its account.
 The API's `availability` names each of these states instead of one `Unavailable`.
-A status with a profile also shows its name and provider ID, and the reason when its usage cannot be read.
-**At limit** means a current quota check found no allowance left.
-Pi shows its OpenGateway balance and key state in the Pi row summary and each machine cell, with **Suspended**, **No credit**, **Limit exhausted**, **Credits failed** or **Stale** when applicable, and selecting the cell shows the current USD balance, credit line, available balance, applicable model credits and expiry, key status and spending limits with their separate spend and observation times; failures clear on a fresh successful survey and per-machine readings are never added together.
-A date below the status identifies the last real report, marked ↻ when it came from an automatic start.
-Select a status to read the reason, full timestamp, automatic pickup, tests and task links.
-The question mark beside Auto explains readiness, dates, the automatic mark and why peers stay unconfirmed.
-
-Machines without a current check or any deliveries appear below the table.
-Select one to see why readiness is unknown.
-The machine names and Auto help stay available even before the first check.
-An empty roster shows the Overlord connection hint instead.
-**No reading** on a peer means the workspace has no matching [peer survey](#peer-readings).
-The roster alone cannot establish which CLIs are installed or whether the machine is online.
-**Stale** means the reading expired or the machine clocks disagree.
-When a delivery keeps a column visible, its heading still shows the problem.
-The selection follows its visible cell as readings change.
+**Limit reached** means a current quota check found no allowance left.
+A machine without a current check shows no CLI states, only when it was last checked.
+The roster alone cannot establish which CLIs are installed; the panel says **Unavailable** when Overlord cannot read that machine's sessions either, which does not show that it is off.
 The seat switch stays in Settings.
 The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
 
@@ -606,7 +591,7 @@ A start request's survey never carries members, so an older controller keeps acc
 The board judges each member with [Observation.lean](../../journal/spec/Worker/Observation.lean) `progress` at its own sample time, never extrapolated: evidence that advanced within twenty minutes is working, unchanged for twenty minutes a stall candidate, and progress after a candidate recovered; a sample older than twenty minutes or an expired machine survey is progress unknown.
 The sortie is shown only while the journal holds it as this member's current take.
 A cron turn records its sortie when it takes, reports or waits through `ac workspace apply`, which finds the turn's binding file in `AC_CRON_MEMBER`, and the wake writes it when it resumes a stopped sortie.
-Machines shows the members of the selected machine and marks the machine header with its stall candidates.
+Capacity shows the members of an opened machine and marks its row with its stall candidates.
 These rows cancel no session, take no task back and send no notice; the idle alert stays the one warning, and only a cron wake's own stall bound stops its own turn ([Cron Wake](<../../../../../docs/design/Cron Wake.md>)).
 A machine whose survey is not refreshed shows no members, which is a coverage gap, not evidence that nothing runs there.
 
@@ -626,13 +611,13 @@ Use it before reporting that a machine cannot be reached, and quote its line for
   Working directories, requests and screen text are left out; the provider session of an unregistered agent pane is given, since registering it needs that.
 - An agent pane that no session is registered for carries `missing`, read from the same observation: that no workspace session has its provider session, or that Overlord has no session ID for it yet; that an approximate identity would refuse input even after registration; that machine's seat reading for the CLI, or that none is current.
   A credential on that machine and its route to the workspace cannot be seen from here, and the line says so.
-  The commander sees the same list under a machine's heading in Machines.
+  The commander sees the same list in an opened machine in Capacity.
 - `settings.peer_request` is how that machine's worker loop last asked the controller, with its time and `age_seconds`: `ok`, or the `problem` the controller answered, such as a key that is not the current main's.
   It is absent for a machine that never asked, and is kept only while this machine's own survey lists that machine.
   A machine whose slots are all busy, or whose network is held, does not ask, so an age of more than two minutes shows only that the loop is quiet: busy, held and stopped cannot be told apart from it; a refusal newer than the request and younger than two minutes shows it alive.
   `settings.peer_refusal` is the last read the controller refused one of that machine's workers, such as a peer too old to clean up a cancelled worker; it keeps its own time because the same tick goes on to ask for work successfully.
-  Nothing clears a refusal, so one older than two minutes is past, and Machines stops showing it then.
-  An open machine heading reads again 30 seconds after each reading ends, one at a time and never while the page is hidden, because a machine that stopped sends nothing that would cause a reading.
+  Nothing clears a refusal, so one older than two minutes is past, and Capacity stops showing it then.
+  An open machine reads again 30 seconds after each reading ends, one at a time and never while the page is hidden, because a machine that stopped sends nothing that would cause a reading.
   It names a quiet loop only when no refusal younger than two minutes is newer than its last request, and gives a reading ten seconds.
   After a failure it keeps the sessions last read in place under the failure and its time, and shows neither the request nor the refusal, since only a reading tells their age.
   One reading asks Overlord for the roster and then for every machine in it, whichever machine is open.
@@ -666,7 +651,7 @@ Neither context means server use, a fixed machine or an allowed network path.
 Between surveys the controller reads only its own facts again after `observeAfter` seconds: sixty when portable, otherwise with the five-minute survey, which keeps its own `checked_at` and CLI readings.
 Each reading carries the time it was taken; a restart or an import never renews it.
 Nothing here admits or holds work; the network verdict joins `observeAfter` when the peer start path takes these facts.
-Machines shows the facts under a machine heading with the observation time, marked stale when it expired, and separates **Runs this workspace (observed)** from **Server (declared)**; a peer whose version reports none reads **Host facts not reported**.
+Capacity shows the facts in an opened machine with the observation time, marked stale when it expired, and separates **Runs this workspace (observed)** from **Server (declared)**; a peer whose version reports none reads **Host facts not reported**.
 Older peers omit `machine`; an older controller refuses a survey that carries it, in an import and in an automatic peer reservation alike, so upgrade the controller before its peers.
 
 ### Peer readings
@@ -834,7 +819,7 @@ The report link opens the task conversation.
 A report does not establish acceptance or slot release.
 The report field `seat_start` is true for a confirmed local seat-loop start or, on a peer, a registered or finished peer start for the same session and task.
 It is false when the readable ledger has no matching record.
-It is absent when the [history](machines/history.rs#collect) ledger could not be read or a peer's registration is unfinished, and Machines then shows **Start unknown**.
+It is absent when the [history](machines/history.rs#collect) ledger could not be read or a peer's registration is unfinished, and Capacity then shows **Start unknown**.
 Automatic resumes and manual launches can lack that record.
 Every peer start writes the controller's peer ledger, so its absence means none was recorded.
 A missing local seat ledger, an unreadable ledger or a peer reservation whose registration was not recorded as complete leaves the delivery's origin unknown (`null`).

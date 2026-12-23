@@ -16,8 +16,8 @@
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
   import Notice from '../Notice.svelte';
-  import Sidebar, { type RailPanel } from '../Sidebar.svelte';
-  import RailPanelView from '../RailPanel.svelte';
+  import Sidebar from '../Sidebar.svelte';
+  import RailPanel from '../RailPanel.svelte';
   import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
   import QuestionCard from '../QuestionCard.svelte'; import { chosen } from '../answer-target.svelte.ts'; import { composing, forgetHeld, spend } from '../drafts.svelte.ts';
   import Composer from '../Composer.svelte';
@@ -328,9 +328,9 @@
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args)); async function answerHere(command: Record<string, unknown>) { if (sending || blocked) return false; sending = true; receipt = null; observation?.abort(); try { return await send(command); } finally { sending = false; void refresh('confirm'); } }
   $effect(() => { if ((wide || view !== 'boards') && first && !data) untrack(() => view === 'boards' ? need(undefined, true) : wholeNow()); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
-  let inlinePanel = $state<RailPanel>(); $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord && shown?.actor !== 'commander') || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
-  function dismissPanel() { inlinePanel = undefined; }
-  function togglePanel(panel: RailPanel) { if (inlinePanel !== panel) drop(); inlinePanel = inlinePanel === panel ? undefined : panel; }
+  let inlinePanel = $state(false); $effect(() => { if (!shown?.overlord && shown?.actor !== 'commander' && !shown?.seat?.machines) inlinePanel = false; });
+  function dismissPanel() { inlinePanel = false; }
+  function togglePanel() { if (!inlinePanel) drop(); inlinePanel = !inlinePanel; }
   const toggleSide = () => { dismissPanel(); if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() {
     const old = selected; drop(); selected = '';
@@ -445,8 +445,8 @@
   if (e.key === 'Escape') { close(); menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
-<div class="shell" class:withPanel={!!inlinePanel}>
-  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !keying && !showCompany && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !keying && !showCompany && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !keying}<RailPanelView data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
+<div class="shell" class:withPanel={inlinePanel}>
+  <div class="top">{#if restoring}<Notice id="workspace-restoring" tag="div" class="notice update">Loading the full board to recover saved drafts or check delivery.</Notice>{/if}{#if release.ready && !terminals.current}<Notice id="workspace-new-version" tag="div" class="notice update">New version ready</Notice>{/if}{#if shown && !keying && !showCompany && showNotice && !recovery}{@render statusNotice()}{/if}{#if shown && !keying && !showCompany && !connected && !showNotice}<Notice id="workspace-stale" tag="p" class="stale-bar">Last updated {Math.max(0, Math.round((clockNow - (lastObservationAt || clockNow)) / 1000))}s ago · reconnecting…</Notice>{/if}{#if shown && !keying}<RailPanel data={shown} {root} {token} open={gate(open)} active={inlinePanel} whole={() => need()} />{/if}</div>
   {#if keying}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">{needsLogin ? 'Enter your access key to open the shared workspace.' : 'The workspace has not answered yet. It still opens by itself once it recognizes you.'}</p><form class="connect" onsubmit={e => { e.preventDefault(); token = accessKey; accessKey = ''; if (readingPage) needsLogin = false; void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={accessKey} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}

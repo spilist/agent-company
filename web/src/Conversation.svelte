@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { readerLinks } from './readerLinks.ts';
-  import LinkedText from './LinkedText.svelte';
+  import Message from './Message.svelte';
   import AnswerInput from './AnswerInput.svelte';
   import QuestionCard from './QuestionCard.svelte';
   import MessageImage from './MessageImage.svelte';
@@ -80,11 +80,10 @@
     {@const message = entry.value}
       {@render controls(message)}
       {#if editing !== message.id}
-      {#if !message.amended && question?.body_html}<div class="prose body-html" data-sveltekit-reload>{@html links ? links.render(question.body_html, repo ? { repo, path: '' } : undefined, true).html : question.body_html}</div>
-      {:else}<p class="prose"><LinkedText text={message.body} {links} {data} {root} {repo} /></p>{/if}
+      <div class="prose"><Message text={message.preview && !message.amended && question && !question.body_preview ? question.body : message.body} {links} {data} {root} {repo} /></div>
       {/if}
       {@render receipt?.(message)}
-      {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
+      {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><div class="prose"><Message text={message.amended.original} {links} {data} {root} {repo} /></div></details>{/if}
       {#each message.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}
         {@const outcomes = messageOutcomes(data, message.id)}
@@ -98,7 +97,7 @@
     {:else}
       {@const item = entry.value}
       <div class="meta"><strong>{actorName(data, data.actor)}</strong><Notice id="message-state" tag="span">{item.label}</Notice></div>
-      <p class="prose">{item.command.body}</p>
+      <div class="prose"><Message text={item.command.body ?? ''} {links} {data} {root} {repo} /></div>
       {#each item.command.images ?? [] as id}
         {#await loadImage(id)}<span class="muted">Loading…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="preview" src={url} alt="Attached to this message" /></a>{:catch}<Notice id="image-unavailable-inline" tag="span" class="muted">Image unavailable</Notice>{/await}
       {/each}
@@ -114,10 +113,6 @@
   .outcome-badge[data-outcome='none'] { color: var(--dim); font-weight: 400; background: transparent; }
   .outcome-badge[data-outcome='declined'] { color: var(--need); background: var(--need-bg); }
   .promise { border-left: 2px solid var(--line-strong); padding-left: var(--g3); font-size: var(--fs-ui); overflow-wrap: anywhere; }
-  .body-html :global(p) { margin: var(--g3) 0; }
-  .body-html :global(ol), .body-html :global(ul) { padding-inline-start: var(--g6); margin-block: var(--g2); }
-  .body-html :global(table) { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
-  .body-html :global(td), .body-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
   .message { margin: 0; padding: var(--g2) 0; border-bottom: 1px solid var(--line); }.human { border-left: 3px solid var(--fg-muted); padding-left: var(--g3); }.uncovered { border-left: 3px solid var(--line-strong); padding-left: var(--g3); }.meta { display: flex; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: var(--g4); font-size: var(--fs-ui); color: var(--fg-muted); }.human .meta { color: var(--fg); }time { order: -1; font-size: var(--fs-ui); color: var(--dim); font-variant-numeric: tabular-nums; }.prose { font-size: var(--fs-read); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }.unread { color: var(--fg); text-decoration: underline; font-size: var(--fs-ui); margin: var(--g2) 0 0; }details { margin-top: 0; font-size: var(--fs-meta); color: var(--dim); }summary { cursor: pointer; }code { display: block; font-size: var(--fs-ui); overflow-wrap: anywhere; margin-top: var(--g2); }
   .message-menu { position: relative; margin-left: auto; }.message-menu summary { display: block; list-style: none; cursor: pointer; font-size: var(--fs-read); padding: 0 var(--g3); }.message-menu summary::-webkit-details-marker { display: none; }.message-menu > summary::before { content: none; }.source { position: absolute; right: 0; z-index: 5; width: var(--width-source); padding: var(--g4); background: var(--bg); border: 1px solid var(--line-strong); box-shadow: var(--popover-shadow); overflow-wrap: anywhere; }.source p { margin: var(--g2) 0; }
   .record .source { position: static; max-width: 100%; }.record summary { width: var(--tap); margin-left: auto; }

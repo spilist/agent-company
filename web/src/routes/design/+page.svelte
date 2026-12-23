@@ -9,13 +9,15 @@
   import Waiting from '../../Waiting.svelte';
   import Conditions from '../../Conditions.svelte';
   import Conversation from '../../Conversation.svelte';
-  import Machines from '../../Machines.svelte';
+  import Capacity from '../../Capacity.svelte';
+  import { limits } from '../../limits.ts';
+  import { parseSessions } from '../../../../vendor/overlord/web/src/protocol';
   import Composer from '../../Composer.svelte';
-  import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_MACHINES, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_STACK, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
+  import { ATLAS, ATLAS_DECISIONS, ATLAS_DRAFT, ATLAS_HOSTS, ATLAS_LIMITS, ATLAS_MACHINES, ATLAS_NOW, ATLAS_QUESTION_STATES, ATLAS_STACK, ATLAS_THREADS, ATLAS_TOKENS, atlasOutbox, atlasQuestion } from '../../design-fixtures.ts';
   import { boardOf, type ImageRef } from '../../workspace.ts';
   import { applyTheme, rememberedOverlord, type Theme } from '../../theme';
 
-  const AREAS = [['tokens', 'Tokens & Type'], ['machines', 'Machines'], ['stack', 'First screen'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Whiteboards'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
+  const AREAS = [['tokens', 'Tokens & Type'], ['capacity', 'Capacity'], ['stack', 'First screen'], ['post-its', 'Post-its'], ['decisions', 'Decisions First'], ['decision', 'Decision'], ['goals', 'Whiteboards'], ['conditions', 'Conditions'], ['conversation', 'Messages & Input'], ['controls', 'Buttons & Chips']] as const;
   const params = new URLSearchParams(location.search);
   let only = $state(params.get('only') ?? '');
   const capture = params.get('capture') === '1';
@@ -27,6 +29,7 @@
   const overlord = rememberedOverlord();
   function focusArea(id: string) { only = id; history.replaceState({}, '', withTheme(id ? `?only=${encodeURIComponent(id)}` : '') || location.pathname); }
   const board = boardOf(ATLAS, 'other')!;
+  const hosts = new Map(ATLAS_HOSTS.map(h => [h.name, h.sessions ? parseSessions(h).sessions : null]));
   const decision = ATLAS.threads.find(t => t.id === ATLAS_THREADS.decision)!;
   const outbox = atlasOutbox([ATLAS_DRAFT]);
   const none = atlasOutbox([]);
@@ -61,8 +64,8 @@
         </div></div>
       </div>
     </section>{/if}
-    {#if visible('machines')}<section class="atlas-section" data-area="machines">{@render head('machines', 'Machines and CLIs')}
-      <div class="machine-frame"><Machines data={ATLAS_MACHINES} open={noop} /></div>
+    {#if visible('capacity')}<section class="atlas-section full" data-area="capacity">{@render head('capacity', 'Accounts and Machines')}
+      {#each ['wide', 'phone'] as size (size)}<div class="capacity-frame {size}"><Capacity data={ATLAS_MACHINES} limits={limits(ATLAS_LIMITS)} sessions={hosts} now={ATLAS_NOW} open={noop} /></div>{/each}
     </section>{/if}
     {#if visible('stack')}<section class="atlas-section full" data-area="stack">{@render head('stack', 'First screen')}
       <div class="board-stack">
@@ -102,7 +105,7 @@
   </main>
 </div>
 <style>
-  .machine-frame { width: var(--width-tokens); max-width: 100%; background: var(--bg); }
+  .capacity-frame { max-width: 100%; background: var(--bg); }.capacity-frame.phone { width: var(--width-phone); }
   .atlas-page { min-height: 100dvh; padding: var(--g8) var(--g9) var(--g13); background: var(--page); color: var(--fg); font-family: var(--mono); }
   .atlas-page.solo, .atlas-page.capture { padding: var(--g7); }.atlas-page.capture .atlas-sec-head { display: none; }
   .atlas-topbar { position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--g5); padding: var(--g5) 0 var(--g6); margin: calc(-1 * var(--g8)) 0 var(--g9); background: var(--page); border-bottom: 1px solid var(--line); }

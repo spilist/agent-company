@@ -62,6 +62,7 @@ function parseCredit(wrapper: unknown) {
   };
 }
 
+export type Limits = ReturnType<typeof limits>;
 export function limits(value: unknown) {
   const rawSnapshot = record(value);
   const rows = rawSnapshot.accounts;
@@ -73,27 +74,21 @@ export function limits(value: unknown) {
     const cli = typeof row.cli === 'string' ? row.cli : account.provider;
     return { ...account, index, cli, ordinal, shared: row.source === 'Shared', current: row.current === true };
   });
-  const samples = Array.isArray(rawSnapshot.surveys) ? rawSnapshot.surveys : [];
-  const surveys = samples.map(raw => {
-    const row = record(raw);
-    const q = record(row.quota);
-    return {
-      host: text(row.host), cli: text(row.cli), checked: number(row.checked_at),
-      at: number(q.updated_at), reset: q.reset_at == null ? null : number(q.reset_at),
-      fresh: row.fresh === true, positive: q.positive === true
-    };
+  const surveys = (Array.isArray(rawSnapshot.surveys) ? rawSnapshot.surveys : []).map(raw => {
+    const row = record(raw), q = record(row.quota);
+    return { host: text(row.host), cli: text(row.cli), checked: number(row.checked_at), at: number(q.updated_at), reset: optionalNumber(q.reset_at), fresh: row.fresh === true, positive: q.positive === true };
   });
   const rawCredits = Array.isArray(rawSnapshot.credits) ? rawSnapshot.credits : [];
   const credits = rawCredits.map(parseCredit);
-  return { accounts, surveys, credits, collected: number(rawSnapshot.updated_at) };
+  return { accounts, surveys, credits };
 }
 
-export function elapsed(at: number, now: number) {
+function elapsed(at: number, now: number) {
   return now - at > 1_200_000 || at - now > 120_000;
 }
 
-type Account = ReturnType<typeof limits>['accounts'][number];
-export type Credit = ReturnType<typeof limits>['credits'][number];
+export type Account = Limits['accounts'][number];
+export type Credit = Limits['credits'][number];
 type CreditSnapshot = NonNullable<Credit['snapshot']>;
 
 export function condition(a: Account, now: number, failed: boolean) {
@@ -123,11 +118,16 @@ export function creditError(error: string) {
   }
 }
 
+export function surveyState(s: Limits['surveys'][number], now: number, failed: boolean) {
+  const stale = failed || !s.fresh || elapsed(s.at, now) || elapsed(s.checked, now) || (s.reset && s.reset <= now);
+  return stale ? 'Stale' : s.positive ? 'OK' : 'Limit';
+}
+
 export function creditStale(c: Credit, now: number, failed: boolean) {
   return failed || !c.fresh || elapsed(c.observedAt, now) || elapsed(c.checked, now);
 }
 
-export function usableModelCredits(snapshot: CreditSnapshot, now: number) {
+function usableModelCredits(snapshot: CreditSnapshot, now: number) {
   return snapshot.modelCredits.filter(m => m.expiresAt > now && m.remainingMicros > 0);
 }
 
@@ -141,30 +141,11 @@ function hasCredit(snapshot: CreditSnapshot, now: number) {
   return snapshot.availableMicros > 0 || usableModelCredits(snapshot, now).length > 0;
 }
 
-export function creditUsable(c: Credit, now: number, failed = false) {
-  if (creditStale(c, now, failed) || c.error || !c.snapshot) return false;
-  if (c.snapshot.keyStatus !== 'active') return false;
-  return hasCredit(c.snapshot, now) && !limitExhausted(c.snapshot, now);
-}
-
-export function creditLabel(c: Credit, now: number, failed = false) {
+export function creditLabel(c: Credit, now: number, failed: boolean) {
   if (creditStale(c, now, failed)) return 'Stale';
   if (c.error) return creditError(c.error);
   if (!c.snapshot) return 'No reading';
   if (c.snapshot.keyStatus === 'suspended') return 'Suspended';
-  if (creditUsable(c, now, failed)) return 'Active';
-  return c.snapshot.keyStatus === 'active' && hasCredit(c.snapshot, now) ? 'Limit exhausted' : 'No credit';
-}
-
-export function availableCredit(snapshot: CreditSnapshot) {
-  return (snapshot.availableMicros === snapshot.balanceMicros ? '' : 'Available ') + usd(snapshot.availableMicros);
-}
-
-export function creditSummary(c: Credit, now: number, failed = false) {
-  const label = creditLabel(c, now, failed);
-  if (!c.snapshot || c.error || creditStale(c, now, failed)) return label;
-  const parts = [availableCredit(c.snapshot), label];
-  const credits = usableModelCredits(c.snapshot, now).length;
-  if (credits) parts.push(credits + ' model credit' + (credits === 1 ? '' : 's'));
-  return parts.join(' · ');
+  if (c.snapshot.keyStatus !== 'active' || !hasCredit(c.snapshot, now)) return 'No credit';
+  return limitExhausted(c.snapshot, now) ? 'Limit exhausted' : 'Active';
 }

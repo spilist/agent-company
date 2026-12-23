@@ -213,21 +213,12 @@ pub(super) fn trim(
                     row.insert(format!("{key}_preview"), Value::Bool(true));
                 }
             }
-            for (key, marker) in [
-                ("body_html", "body_preview"),
-                ("grounds_html", "grounds_preview"),
-            ] {
-                if row.get(key).and_then(Value::as_str).is_some()
-                    && (row.get(marker) == Some(&Value::Bool(true))
-                        || !open
-                            && row
-                                .get(key)
-                                .and_then(Value::as_str)
-                                .is_some_and(|html| html.chars().count() > 512))
-                {
-                    row.remove(key);
-                    row.insert(marker.into(), Value::Bool(true));
-                }
+            if let Some(html) = row.get("grounds_html").and_then(Value::as_str)
+                && (row.get("grounds_preview") == Some(&Value::Bool(true))
+                    || !open && html.chars().count() > 512)
+            {
+                row.remove("grounds_html");
+                row.insert("grounds_preview".into(), Value::Bool(true));
             }
         }
     }

@@ -3,6 +3,8 @@
   import { conversation } from './wikiLinks.ts';
   import { actorName, askedOf, isLandingRecord, type Workspace } from './workspace.ts';
   import LandingRecord from './LandingRecord.svelte';
+  import Message from './Message.svelte';
+  import { oneLine } from './messageText.ts';
   import { readDecision, type readerLinks } from './readerLinks.ts';
   import Notice from './Notice.svelte';
   import Rest from './Rest.svelte';
@@ -21,23 +23,23 @@
   {#if decision && question}
     <section data-decision-target={question.id}>
       <p class="muted">Decision · {question.state}</p>
-      <h1>{askedOf(question, messages.find(m => m.id === question.id))}</h1>
-      {#if question.grounds}<p class="prose">{question.grounds}</p>{/if}
+      <div class="asked" role="heading" aria-level="1"><Message text={askedOf(question, messages.find(m => m.id === question.id))} {links} {repo} /></div>
+      {#if question.grounds}<div class="prose"><Message text={question.grounds} {links} {repo} /></div>{/if}
       {#each links.decisionLinks(question) as subject}
         {#if subject.href}<p><a data-sveltekit-reload data-reader={subject.href.startsWith(root + '?') ? true : undefined} href={subject.href}>{subject.title}</a></p>{/if}
       {/each}
-      {#if answer}<strong>{actorName(data, answer.actor)}</strong><p class="prose">{answer.body}</p>{/if}
+      {#if answer}<strong>{actorName(data, answer.actor)}</strong><div class="prose"><Message text={answer.body} {links} {repo} /></div>{/if}
       <Rest {data} {thread} />
     </section>
   {:else}
-    <h1>{source.title === messages.find(m => !isLandingRecord(m))?.body.trim().replace(/\s+/g, ' ').slice(0, 95) ? 'Conversation' : source.title}</h1>
+    <h1>{source.title === oneLine(messages.find(m => !isLandingRecord(m))?.body ?? '', 95) ? 'Conversation' : source.title}</h1>
     <Rest {data} {thread} />
     {#each messages as message (message.id)}
       {#if isLandingRecord(message)}<LandingRecord {data} record={message} load={loadImage} />{:else}
       <section data-entry={message.id}>
         <strong>{actorName(data, message.actor)}</strong>
         <time class="muted" datetime={message.recorded_at}>{new Date(message.recorded_at).toLocaleString('en')}</time>
-        <p class="prose">{#each links.parts(message.body, repo ? { repo, path: '' } : undefined) as part}{#if part.link}<a data-reader href={part.link.href}>{part.title}</a>{:else}{part.title}{/if}{/each}</p>
+        <div class="prose"><Message text={message.body} {links} {repo} names /></div>
         {#if data.questions.some(q => q.id === message.id)}
           <a data-reader href={readDecision(root, message.id)}>Read decision</a>
         {/if}
@@ -50,7 +52,7 @@
   <Notice id="reader-not-found">Record not found.</Notice>
 {/if}
 <style>
-  h1 { font-size: var(--fs-title); }
+  h1, .asked { font-size: var(--fs-title); }.asked { font-weight: 700; margin-block: var(--g5); }
   section { border-bottom: 1px solid var(--line); padding: var(--g5) 0; margin-bottom: var(--g5); }
   time { font-size: var(--fs-meta); margin-left: var(--g3); }
   .prose { font: var(--fs-read)/1.7 var(--sans); }

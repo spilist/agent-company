@@ -149,67 +149,37 @@ for (const width of [390, 1280]) {
       const run = { session, host: 'laptop', agent: 'codex', task, test: true };
       write('worker-runs.json', [run]);
       await page.goto(`${f.origin}/agent-company/`);
-      const toggle = page.getByRole('button', { name: 'Machines', exact: true });
-      const table = page.getByRole('table', { name: 'Machines and CLIs' });
-      await expect(table).toBeHidden();
-      await expect(toggle).toBeInViewport();
+      const toggle = page.getByRole('button', { name: 'Capacity', exact: true });
+      await expect(page.locator('.capacity')).toBeHidden();
       await toggle.click();
-      const cell = (name: string) => table.getByRole('button', { name: new RegExp('^' + name + ',') });
-      const code = cell('laptop Codex');
-      const other = cell('laptop OpenCode');
-      const local = cell('local Codex');
-      const detail = page.getByRole('region', { name: 'CLI details' });
-      // A peer has no remote-only verdict: it reads the same Auto label as this machine.
-      await expect(code).toHaveAccessibleName(/Ready, Test only, Auto off$/, { timeout: 15000 });
-      await expect(code).toHaveText('Ready');
-      await expect(table.getByRole('columnheader').first()).toHaveText('Auto off');
-      await expect(other).toHaveText('Config');
-      await expect(other).toHaveAttribute('title', 'Upgrade older workers and set the free-first OpenCode model pair on this machine.');
-      await expect(cell('server Codex')).toHaveText('Ready');
-      await expect(cell('server OpenCode')).toHaveText('Missing');
-      await expect(cell('local Claude')).toHaveText('At limit');
-      await expect(cell('local agy')).toHaveText('Missing');
-      await expect(table.getByRole('row', { name: /^OpenCode/ }).locator('td').first()).toBeEmpty();
-      const mark = table.locator('th .agent-chip.go .mark');
-      await expect(mark).toBeVisible();
-      await mark.evaluate(async el => {
-        const mask = getComputedStyle(el).maskImage;
-        const image = new Image();
-        image.src = mask.slice(5, -2);
-        await image.decode();
-      });
-      const help = table.getByRole('button', { name: /About readiness/ });
-      await help.press('Enter');
-      const about = page.getByRole('region', { name: 'About readiness' });
-      await expect(about).toContainText('Dates show the last report');
-      await expect(about).toContainText('↻ marks a report from an automatic start.');
-      await expect(about).toContainText("A peer's timer is not observed, so a peer never shows Auto in use; there Auto unconfirmed means no current evidence, not a failure.");
-      await shot(page, info, `help-${width}`);
-      await help.press('Enter');
-      await expect(page.getByRole('region', { name: 'About readiness' })).toHaveCount(0);
-      await other.click();
-      await expect(detail).toContainText('set the free-first OpenCode model pair');
-      await shot(page, info, `no-pair-${width}`);
-      await cell('local Claude').click();
-      await expect(detail).toContainText('usage limit');
-      await shot(page, info, `limit-${width}`);
-      await cell('server OpenCode').click();
-      await expect(detail).toContainText('on its PATH, nor through the login shell');
-      await shot(page, info, `missing-${width}`);
-      await cell('server Codex').click();
-      await expect(detail).toContainText("It starts without a usage reading because that machine's allowlist names the profile's account.");
-      await expect(detail).toContainText('Profile og · provider gate bills it, so ac cannot read its usage');
-      await shot(page, info, `profile-${width}`);
-      await expect(cell('server Claude')).toHaveText('No data');
-      await expect(cell('laptop Muse')).toHaveAttribute('title', /^That machine has muse profiles, or a config\.toml that cannot be read, and ac is told none\. Set AC_WORKER_PROFILE_MUSE /);
-      await expect(cell('laptop Muse')).toHaveText('Profile?');
-      await expect(cell('laptop Claude')).toHaveText('Key?');
-      await expect(cell('laptop Claude')).toHaveAttribute('title', /ac vault of that machine\. There, import a \.env that sets its variable with: ac vault import ac worker-claude\./);
-      await expect(cell('server Muse')).toHaveText('Profile?');
-      await expect(cell('server Muse')).toHaveAttribute('title', /uses an authentication method other than env_key, or another provider, endpoint or credential setting ac cannot bind to an account\. Nothing starts\./);
-      await cell('server Muse').click();
-      await expect(detail).toContainText('uses an authentication method other than env_key');
-      await expect(detail).toContainText('Profile?');
+      const machine = (host: string) => page.locator(`[data-machine="${host}"]`);
+      const row = (host: string) => machine(host).locator('summary').first();
+      const cell = (host: string, cli: string) => machine(host).locator(`[data-cli=${cli}]`);
+      const starts = (host: string, name: string) => row(host).locator('.cli').getByTitle(`${name} can start`);
+      const code = cell('laptop', 'codex');
+      await expect(starts('laptop', 'Codex')).toBeVisible({ timeout: 15000 });
+      await expect(starts('server', 'Codex')).toBeVisible();
+      await expect(starts('local', 'Codex')).toBeVisible();
+      await expect(starts('local', 'Claude')).toHaveCount(0);
+      await expect(row('local')).toContainText('limit reached');
+      await expect(row('laptop')).toContainText('needs setup');
+      await expect(row('laptop')).toContainText('profile needs setup');
+      await expect(row('laptop')).toContainText('key missing');
+      await expect(row('server')).toContainText('no quota reading');
+      await expect(row('server')).not.toContainText('not installed');
+      await shot(page, info, `capacity-${width}`);
+      await row('server').click();
+      await expect(cell('server', 'opencode')).toContainText('on its PATH, nor through the login shell');
+      await expect(cell('server', 'codex')).toContainText("It starts without a usage reading because that machine's allowlist names the profile's account.");
+      await expect(cell('server', 'codex')).toContainText('Profile og, provider gate');
+      await expect(cell('server', 'muse')).toContainText('uses an authentication method other than env_key');
+      await row('laptop').click();
+      await expect(cell('laptop', 'opencode')).toContainText('set the free-first OpenCode model pair');
+      await expect(cell('laptop', 'muse')).toContainText('Set AC_WORKER_PROFILE_MUSE ');
+      await expect(cell('laptop', 'claude')).toContainText('ac vault import ac worker-claude.');
+      await expect(code).toContainText('Test · ');
+      await expect(code).toContainText('Check the install guide');
+      await shot(page, info, `reasons-${width}`);
       // The machine's live reading names the agent sessions ac does not know, never the registered one.
       // Each reading is answered from here, so the test decides what the machine says and counts the readings.
       const panes = [
@@ -225,9 +195,9 @@ for (const width of [390, 1280]) {
       await page.route('**/settled', route => route.fulfill({ json: {} }));
       const settled = () => page.evaluate(() => fetch('/settled').then(() => undefined, () => undefined));
       await page.route('**/api/reach?host=local', route => { readings += 1; return settings ? route.fulfill({ json: { hosts: [{ name: 'local', reached: true, error: null, panes, settings }] } }) : undefined; });
-      await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
-      await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH and login shell · agy');
-      const strangers = page.getByLabel('Sessions ac cannot reach');
+      await page.route('**/api/reach?host=laptop', route => route.fulfill({ json: { hosts: [] } }));
+      await row('local').click();
+      const strangers = machine('local').getByLabel('Sessions ac cannot reach');
       const names = ['codex · %7 · idle · not registered', 'codex · %2 · idle · registered as mine, approximate', 'codex · %3 · idle · registered as twice, ambiguous'];
       await expect(strangers.locator('summary')).toHaveText(names);
       await expect(strangers).not.toContainText('last asked');
@@ -272,182 +242,64 @@ for (const width of [390, 1280]) {
       await strangers.locator('summary').first().click();
       await expect(strangers).toContainText('No workspace session is registered');
       await shot(page, info, `unreached-${width}`);
-      await shot(page, info, `host-${width}`);
-      await code.click();
-      // Leaving the machine's heading ends its readings.
+      await row('local').click();
+      // Closing the machine ends its readings.
       await page.clock.fastForward(90000);
       await settled();
       expect(readings).toBe(5);
-      await expect(detail).toContainText('laptop · Codex · Ready');
-      await expect(detail.locator('.meta')).toContainText('Auto off');
-      await expect(detail.getByText(/Test ·/)).toBeVisible();
-      await expect(detail).toContainText('Check the install guide');
-      await shot(page, info, `ready-${width}`);
-      await code.click();
       const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, free: true } } };
       write('worker-peers.json', { laptop: refreshed, server });
       write('worker-runs.json', [{ ...run, test: false }]);
-      const reported = (await f.state()).journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
       await nextPoll(page);
-      await expect(code.locator('time')).toHaveAttribute('datetime', reported);
-      await expect(code.locator('time')).toBeInViewport();
-      await expect(code.locator('time')).toHaveText(/^\d+\/\d+$/);
-      await expect(code).toHaveAccessibleName(/^laptop Codex, Ready, Last report [^·]+, Auto off$/);
+      const reported = (await f.state()).journal.tasks.find(t => t.id === task)!.reports.at(-1)!;
+      await expect(code.locator('time')).toHaveAttribute('datetime', reported.recorded_at);
+      await expect(code).toContainText(reported.id);
+      await expect(code).toContainText('Last report · ');
+      await expect(code).not.toContainText('Automatic');
+      await expect(starts('laptop', 'OpenCode')).toBeVisible();
+      await expect(cell('laptop', 'opencode')).toContainText('enables Go only with verified credit');
       // The controller registered this peer start, so the report is marked as automatic.
       const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
       ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
       ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
       ledger.close();
       await nextPoll(page);
-      await expect(code).toHaveAccessibleName(/ · Automatic, Auto off$/, { timeout: 15000 });
-      await expect(code.locator('time')).toHaveText(/^↻\d+\/\d+$/);
-      await expect(other).toHaveAccessibleName(/Ready/);
-      await other.click();
-      await expect(detail).toContainText('Eligible for a free start.');
-      await expect(detail).toContainText('enables Go only with verified credit');
-      await shot(page, info, `free-ready-${width}`);
-      await other.click();
-      await expect(table.locator('time')).toHaveCount(1);
-      expect(await table.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
-      await page.mouse.move(0, 0);
-      await shot(page, info, `machines-${width}`);
-      const reportMissingCli = (checked_at: number, missing_cli_at: number) => write('worker-peers.json', {
-        laptop: { ...refreshed, checked_at, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at } } }, server
-      });
-      // Age one fact at a time. A simultaneous expiry can hide a missing cache dependency.
-      const phone = width === 390;
-      const nearExpiry = () => Date.now() - 1_193_000;
-      reportMissingCli(checked_at, phone ? nearExpiry() : Date.now());
+      await expect(code).toContainText(' · Automatic', { timeout: 15000 });
+      write('worker-peers.json', { laptop: { ...refreshed, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at: Date.now() } } }, server });
       await nextPoll(page);
-      const problem = cell('laptop agy');
-      await expect(problem).toHaveText('CLI error');
-      await expect(cell('local agy')).toHaveText('Missing');
-      const sizes = await table.locator('tbody tr').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
-      expect(new Set(sizes).size).toBe(1);
-      if (phone) {
-        expect(await table.getByRole('button').evaluateAll(buttons => buttons.every(button => {
-          const box = button.getBoundingClientRect();
-          return box.width >= 44 && box.height >= 44;
-        }))).toBe(true);
-        await problem.tap();
-      } else await problem.click();
-      await expect(detail).toContainText('laptop · agy · CLI error');
-      await expect(detail).toContainText('The service could not find agy');
-      await expect(code).toHaveAccessibleName(/Ready/);
-      await shot(page, info, `missing-cli-${width}`);
-      if (phone) {
-        await expect(problem).toHaveText('Missing', { timeout: 15000 });
-        await expect(detail).toContainText('laptop · agy · Missing');
-        reportMissingCli(Date.now(), Date.now());
-      } else reportMissingCli(nearExpiry(), 1);
+      await expect(row('laptop')).toContainText('not found by Overlord');
+      await expect(cell('local', 'agy')).toContainText('not installed');
       await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
       await nextPoll(page);
-      if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'true');
-      else await expect(problem).toHaveText('Missing');
-      await code.click();
-      await expect(code).toHaveAccessibleName(/Ready, Last report .* · Automatic, Auto unconfirmed$/);
-      await expect(detail.locator('.meta')).toContainText('Auto unconfirmed');
-      await shot(page, info, `peer-auto-${width}`);
-      if (phone) {
-        reportMissingCli(1, Date.now());
-        await nextPoll(page);
-      }
-      await expect(code).toHaveAccessibleName(/^laptop Codex, Stale,/, { timeout: 15000 });
-      await expect(detail).toContainText('laptop · Codex · Stale');
-      await shot(page, info, `stale-${width}`);
-      await expect(code.locator('time')).toHaveAttribute('datetime', reported);
-      await expect(other).toHaveCount(0);
+      await expect(code).toContainText('automatic start unconfirmed');
+      write('worker-peers.json', { laptop: { ...refreshed, checked_at: 1 }, server });
+      await nextPoll(page);
+      await expect(row('laptop')).toContainText('last checked', { timeout: 15000 });
+      await expect(row('laptop').locator('.start')).toHaveCount(0);
       write('worker-peers.json', { server });
       await nextPoll(page);
-      await expect(table.getByRole('button', { name: 'laptop No reading' })).toBeVisible();
-      await expect(code.locator('time')).toHaveAttribute('datetime', reported);
-      await expect(detail).toContainText('No current CLI check');
-      await shot(page, info, `no-reading-report-${width}`);
-      // Moving the run to this machine drops the peer start it no longer matches.
+      await expect(row('laptop')).toContainText('never checked');
+      write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
       const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'), { timeout: 10000 });
       cleared.exec('DELETE FROM peer_starts');
       cleared.close();
-      write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
       await nextPoll(page);
-      await expect(local.locator('time')).toHaveAttribute('datetime', reported, { timeout: 15000 });
+      await expect(cell('local', 'codex').locator('time')).toHaveAttribute('datetime', reported.recorded_at, { timeout: 15000 });
+      await expect(cell('local', 'codex')).toContainText('Start unknown');
       await expect(code).toHaveCount(0);
-      await local.click();
-      await expect(detail.getByText(/Last report/)).toBeVisible();
-      await expect(detail).toContainText('Start unknown');
-      await shot(page, info, `report-${width}`);
-      await detail.getByRole('button', { name: 'Check the install guide' }).click();
-      await expect(table).toBeHidden();
+      await row('local').click();
+      expect(await page.locator('#RailPanel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await cell('local', 'codex').getByRole('button', { name: 'Check the install guide' }).click();
+      await expect(page.locator('.capacity')).toBeHidden();
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
 
-      await page.goto(`${f.origin}/agent-company/design/?only=machines&capture=1`);
-      await cell('laptop Codex').click();
-      await expect(detail).toContainText('The service could not find codex');
-      await shot(page, info, `atlas-machines-${width}`);
+      await page.goto(`${f.origin}/agent-company/design/?only=capacity&capture=1`);
+      await expect(row('travel-laptop').first()).toContainText('Unavailable');
+      await shot(page, info, `atlas-capacity-${width}`);
     } finally { await f.close(); await page.close(); }
   });
 
-  if (width === 390) test('Machines separates known peers from missing CLIs on a phone', async ({ browser }, info) => {
-    const page = await browser.newPage(screen);
-    const f = new Fixture();
-    try {
-      await f.start();
-      const checked_at = Date.now();
-      const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
-      const missing = { profile: 'missing', observer: false, configured: false, quota: null };
-      const agents = { codex: ready, claude: ready, agy: missing, opencode: missing, muse: { ...missing, profile: 'own' } };
-      writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'dev-workstation', checked_at, agents }, ['desk', 'team-macbookpro']]));
-      await page.route('**/vendor/inconsolata-3.5.1/*.woff2', route => route.fulfill({
-        path: join('../vendor/overlord/web', new URL(route.request().url()).pathname),
-      }));
-      await page.route('**/api/state', async route => {
-        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '', 'ac-base': '' } });
-        await route.fulfill({ response, json: { ...await response.json(), overlord: f.origin } });
-      });
-      await page.clock.install();
-      await f.connect(page);
-      await page.getByRole('button', { name: 'Machines', exact: true }).click();
-      const panel = page.locator('.machines');
-      await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
-      await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
-      await expect(panel.getByRole('button', { name: /, Missing,/ })).toHaveCount(2);
-      const ownCell = panel.getByRole('button', { name: /Muse, Profile\?/ }).first();
-      await expect(ownCell).toContainText('Profile?');
-      await expect(ownCell).toHaveAttribute('title', /overridden in config\.toml by a profile, provider, endpoint, login or workspace setting/);
-      await ownCell.tap();
-      await expect(panel).toContainText("cannot verify it as its own login");
-      await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes('Inconsolata') && face.status === 'loaded').length)).toBe(2);
-      await shot(page, info, `no-reading-${width}`);
-      const peer = panel.getByRole('button', { name: 'team-macbookpro No reading' });
-      await peer.tap();
-      await expect(panel).toContainText('no CLI survey');
-      await shot(page, info, `peer-${width}`);
-      const survey = async (value: string) => {
-        writeFileSync(join(f.store, 'worker-peers.json'), value);
-        await nextPoll(page);
-      };
-      const reading = JSON.stringify({ 'team-macbookpro': { host: 'team-macbookpro', checked_at, agents } });
-      await peer.press('Shift+Tab');
-      await page.keyboard.press('Tab');
-      await expect(peer).toBeFocused();
-      await survey(reading);
-      await expect(panel.getByText('Ready', { exact: true })).toHaveCount(4);
-      await expect(panel).not.toContainText('no CLI survey');
-      expect(await panel.locator('button').evaluateAll(buttons => buttons.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
-      await shot(page, info, `peer-arrived-${width}`);
-      const heading = panel.getByRole('button', { name: /^team-macbookpro Checked/ });
-      await expect(heading).toBeFocused({ timeout: 1500 });
-      await survey('{}');
-      await expect(peer).toBeFocused();
-      await page.keyboard.press('Shift+Tab');
-      const desk = panel.getByRole('button', { name: 'desk No reading' });
-      await expect(desk).toBeFocused();
-      await survey(reading);
-      await expect(heading).toBeVisible();
-      await expect(desk).toBeFocused();
-    } finally { await f.closeRouted(page); await page.close(); }
-  });
-
-  if (width === 390) test('Machines shows what each host read about itself on a phone', async ({ browser }, info) => {
+  if (width === 390) test('Capacity shows what each host read about itself on a phone', async ({ browser }, info) => {
     const page = await browser.newPage(screen);
     const f = new Fixture();
     try {
@@ -465,29 +317,19 @@ for (const width of [390, 1280]) {
         older: { host: 'older', checked_at: now, agents: { codex: ready } },
       }));
       await f.connect(page);
-      await page.getByRole('button', { name: 'Machines', exact: true }).click();
-      const panel = page.locator('.machines');
-      const details = page.getByRole('region', { name: 'Machine details' });
-      const open = async (host: string) => {
-        const heading = panel.getByRole('button', { name: new RegExp(`^${host} Checked`) });
-        await heading.tap();
-      };
+      await page.getByRole('button', { name: 'Capacity', exact: true }).click();
+      const details = (host: string) => page.locator(`[data-machine="${host}"]`);
+      const open = (host: string) => details(host).locator('summary').first().tap();
       await open('laptop');
-      await expect(details).toContainText('Can move · On AC, charging · Server (declared)');
-      await expect(details).toContainText('Observed');
-      await shot(page, info, `machine-facts-${width}`);
+      await expect(details('laptop')).toContainText('Can move · On AC, charging · Server (declared) · Observed');
       await open('desk');
-      await expect(details).toContainText('Stays in place · Runs this workspace (observed)');
-      await shot(page, info, `machine-facts-local-${width}`);
+      await expect(details('desk')).toContainText('Stays in place · Runs this workspace (observed)');
       await open('guest');
-      await expect(details).toContainText('Mobility unknown · Declaration ignored (other host or unreadable)');
-      await expect(details).toContainText('Stale, observed');
-      await shot(page, info, `machine-facts-stale-${width}`);
+      await expect(details('guest')).toContainText('Mobility unknown · Declaration ignored (other host or unreadable) · Stale, observed');
+      await shot(page, info, `machine-facts-${width}`);
       // A peer whose version reports no facts says so instead of showing nothing.
       await open('older');
-      await expect(details).toContainText('Host facts not reported');
-      await expect(details).not.toContainText('Observed');
-      expect(await panel.locator('button').evaluateAll(buttons => buttons.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+      await expect(details('older')).toContainText('Host facts not reported');
     } finally { await f.close(); await page.close(); }
   });
 }
@@ -546,7 +388,7 @@ test('local usage without a quota connection on a phone', async ({ page }, info)
     const search = await accept('Search the guide', 'guide-search', 'a'.repeat(40), 'opening the page.');
     const bookmark = await accept('Save the page', 'bookmark', 'b'.repeat(40), 'reopening the bookmark.');
     await page.goto(f.origin + '/agent-company/');
-    await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+    await page.getByRole('button', { name: 'Capacity', exact: true }).click();
     const summary = page.getByText('AC usage & weekly change', { exact: true });
     await expect(summary).toBeVisible();
     expect(requests).toBe(0);

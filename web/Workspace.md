@@ -69,6 +69,7 @@ A key that ends an input-method composition writes and sends nothing.
 A new post-it sent by itself opens its conversation only on the board page where you pressed Send.
 Only the original send opens it. Retrying leaves the current board or conversation open, even after a reload.
 **Edit** on a sent message of your own replaces its text at once: the message shows the new text and **Edited**, **Original** opens the first text, and nobody but the author can do it.
+Messages, report replies and answers draw Markdown: bold, lists, headings, code, tables, quotes and links. Line ends, dates, globs and names such as `snake_case` stay as typed, HTML stays text, and **Edit** opens the original.
 In that editor every save key saves the edit and sends nothing else, Escape leaves the edit and not the conversation, a blank or unchanged text is not sent, and a message that answers a question offers no edit.
 A conversation opens at its latest message unless a decision link names the reading position.
 At the bottom it follows messages and images as they arrive.
@@ -110,20 +111,33 @@ Beside those, Recent shows what you typed to a main in a terminal, each marked *
 When such an import fails, the server log names only the session, because the error can contain the log path.
 Finished work threads (accepted or cancelled, with no commander question or decision and nothing newer than the last seen messages) fold by fact on the board and in Recent under finished; a new post or commander share opens them again. Seeing a conversation records its current messages without a manual Done control. This display fact leaves tasks, promises, delivery and reply obligations unchanged.
 
-Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
-Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
-A reported missing CLI stays visible even when no host has it installed and it has no work history.
-Machines without a current check or any reports appear below the table.
-Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
-While the heading stays open [Machines](src/Machines.svelte) reads the list again when the machine's survey or the seat switch changes and every 30 seconds besides, since a machine that stopped sends nothing that would cause a reading.
-[Machines](src/Machines.svelte) readings run one at a time with ten seconds each, and none runs while the page is hidden.
-A later [Machines](src/Machines.svelte) reading that fails leaves the last one's sessions in place, dated, under the failure; its request and refusal lines go, because each is shown by an age that only a reading can tell.
-When a survey moves the focused [Machines](src/Machines.svelte) machine between the list and the table, focus follows it.
-**Tokens** and **Machines** open one [inline panel](src/RailPanel.svelte) with the machine grid first when there are agent observations.
-With Overlord configured, the commander sees [account limits](src/Limits.svelte) and the machine survey together.
-A cell shows quota status and local display time only when the host, CLI and survey timestamp match.
-A ready CLI may have no measured quota, for example when a free route is available.
-The commander can also open **Tokens → AC usage & weekly change** without Overlord.
+Tap **Capacity** on the left rail to see, in one [inline panel](src/RailPanel.svelte), how much of each account is left, which machines are up and where work can start.
+It opens above the frame on Home, Recent, Boards, the file reader and conversations, never as a dialog, and Escape closes it before the conversation.
+
+[Accounts](src/Capacity.svelte) come first, one row each, however many machines share one.
+A pie and a rounded percentage show what is left of the 5-hour, 7-day and monthly windows, and the time beside them says when that window resets.
+A 5-hour, 7-day or monthly pie is red when the share left is under 80% of the share of the window's time still ahead, so at this pace it runs out before it resets; an empty pie is always red, with a red **0%**.
+A column appears only when an account has that window, and a window an account does not have stays blank.
+A quiet note after the row holds what is not a window: banked resets, and, when the reading is not current, its age or **no reading**; **Exact values** gives the reason.
+Pi shows the available OpenGateway credit of the newest current reading from a machine whose Pi is **Fit**, names that machine when there are several and counts the others **to check**.
+When no machine is eligible it says **No eligible reading**; machine balances are never added together.
+**Exact values** opens the unrounded percentages, reset times, banked resets, source and measurement time of every account, and each machine's credit, key state, spend and spending limits.
+
+Each machine is one row: its CPU load, its agents by the state Overlord reports, and the CLIs that **can start** work.
+Only agents that are all idle read **Idle**; **running** means Overlord sees the agent without knowing its state, and failed sessions and those waiting for you are red.
+A CLI that cannot start shows [one reason](src/readiness.ts); one that is not installed appears only when you open the machine.
+CPU load is the one-minute load average divided by the CPU count, so it can exceed a full bar; it turns red when the server calls the machine overloaded and holds automatic starts.
+macOS hosts do not report it, so they show no bar.
+When every CLI on every checked machine is skipped, one line above the machines says so instead of each row.
+Memory, disk and GPU are not shown, because the workspace does not receive them.
+A machine without a current check shows no CLI states, only when it was last checked, and still shows its sessions while Overlord can read them.
+A failed sessions read says **unavailable**, never offline, because one missed answer does not show that a machine is off.
+
+Open a machine for each CLI's explanation, the quota evidence of that machine's own survey (**OK**, **Limit**, **Stale** or **unconfirmed**), the exact time and identifier of its last report and test, its [host facts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#host-facts>), its members and, for the commander, the agent sessions there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
+While it stays open, [Reach](src/Reach.svelte) reads that list again when the machine's survey or the seat switch changes and every 30 seconds besides, one at a time, with ten seconds each and never while the page is hidden.
+A later reading that fails leaves the last sessions in place, dated, under the failure; its request and refusal lines go, because only a reading can tell their age.
+
+The commander can also open **Capacity → AC usage & weekly change** without Overlord.
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
 Subsequent reads resume from stored offsets and message update times.
@@ -159,34 +173,23 @@ The numerator covers local AC logs. Missing sources, incomplete records and unob
 Other acceptances stay visible, including those without surviving installation records.
 The ratio includes carried work and does not attribute a particular task's cost or prove freedom from regressions.
 
-Neither table opens when you expand the sidebar or select Terminals.
+The panel does not open when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
-The panel sits above the frame and below the status bar on Home, Recent, Boards, the file reader and conversations.
-The agent column shows the latest provider reading and its lowest remaining window.
-Select it to see the account rows below.
 Opening and closing the panel preserves the stage scroll position, including scrolling while the panel was open.
-Escape dismisses the panel before closing the conversation.
 
 The [commander response](../crates/ac-cli/src/workspace/worker/machines/limits.rs#panel) groups local and shared readings by provider and exact account identifier before removing identifiers.
 An unrecognized provider cannot replace a supported provider’s account with the same identifier.
 An account shows its weekly usage number when the local ledger has a matching record.
 An account without that record stays unnumbered.
 Conflicting local readings for one identity leave its allowance unknown in either input order.
-Selecting a status scrolls the explanation into view while keeping keyboard focus on the control.
-The display keeps collection failures visible alongside the best available reading and never assigns a shared account to a host by name.
-Each row shows the source, measurement time, remaining allowance and reset delay for each live window, including ties and banked reset expiries.
+The display never assigns a shared account to a host by name.
 Unrecognized bucket names receive numbered labels to keep private text off the wire.
 The server uses the worker [observation rule](../crates/ac-cli/src/workspace/worker/rotation.rs#observed) for current readings.
-The panel checks the feed on opening, every 15 seconds after a response while visible and on return from the background.
-After a failed read it marks retained data stale until recovery and clears it on denied access.
-The Pi summary identifies the latest fresh OpenGateway balance from a machine reporting Pi as **Fit**.
-A newer failed check remains visible in the warning count and machine details. A successful zero or suspended balance still counts as a reading.
-If all matching readings belong to ineligible machines, the summary shows **No eligible reading** and the individual cells retain their evidence.
-The summary and cells show available USD, labelled **Available** when it differs from the general balance.
-Selecting a cell shows that machine's general balance, credit line, available balance, applicable `deepseek/deepseek-v4.1-flash-eco` model credits with expiry, key status and reason, each spending window's limit, spent, remaining and reset time, the separate spend `as_of` time and local observation time.
-A fresh suspended or empty credit shows **Suspended** or **No credit**.
-An active key with credit whose hard spending window has nothing remaining before its reset shows **Limit exhausted** beside the unchanged balance; a soft limit or a window whose reset has passed does not.
-**Credits failed** and **Stale** clear on the next successful survey.
+The panel checks the accounts and the terminal list on opening, every 15 seconds after a response while visible and on return from the background.
+After a failed read it says so, keeps the last readings with their age until recovery and clears them on denied access.
+A Pi credit that is suspended, empty or at its hard spending limit is the reason shown on that machine, and it clears on the next successful survey.
+A credit that failed to refresh, expired or belongs to another survey reads **credit unknown**, never **can start**.
+A soft limit, or a window whose reset has passed, does not block it.
 The workspace uses stored machine surveys, preserves the existing allowlist admission rules and never sums machine values or converts them to percentages.
 
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last. The area names in `docs/Areas.yaml` are the commander's plain words: 대화, 화이트보드, 중대, 규칙 and 개발.
@@ -757,7 +760,7 @@ Use **Back** and **Forward** in the reader or your browser to return to the prev
 | Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A direct visit keeps a static link to the list. |
 | Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
 | Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) covers separate visits, late file responses, repeated titles and diagrams. |
-| Open a conversation's document in place | [Reader navigation](src/Reader.svelte) takes a plain click on a reader link in the capture phase, before SvelteKit's link handling; [conversation text](src/LinkedText.svelte) links explicit references and the wiki titles it always linked | The [conversation link tests](tests/repositories.spec.ts) opens, copies and returns with every board response held and the page never reloaded, at phone and desktop widths. Without the full board, a decision card's wiki link still loads the page. |
+| Open a conversation's document in place | [Reader navigation](src/Reader.svelte) takes a plain click on a reader link in the capture phase, before SvelteKit's link handling; [conversation text](src/Message.svelte) links explicit references and the wiki titles it always linked | The [conversation link tests](tests/repositories.spec.ts) opens, copies and returns with every board response held and the page never reloaded, at phone and desktop widths. Without the full board, a decision card's wiki link still loads the page. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
 Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
 A conclusion proposed while its task still runs is Knowledge "In progress" at once, and one proposed after acceptance is settled and replaces it; the status line says which, and a newer message shows an in-progress conclusion outdated like any other.

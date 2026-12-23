@@ -16,7 +16,7 @@
   import Notice from './Notice.svelte';
   import Rest from './Rest.svelte';
   import { covers } from './boardScope.ts';
-  import LinkedText from './LinkedText.svelte';
+  import Message from './Message.svelte';
   import { conversation } from './wikiLinks.ts';
   import { readerLinks } from './readerLinks.ts';
   import { productOfThread } from './products.ts';
@@ -123,7 +123,7 @@
 
 {#snippet wholeTask(id: string, what: string)}{@const whole = conversation(data, root, id)}{#if whole && id !== thread.id}<p class="muted">Shortened here. <a href={whole.href} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); open(id); }}>Read the whole {what} ↗</a></p>{/if}{/snippet}{#snippet referenceLink(text: string, repository: string | null | undefined)}
   {#if !text.startsWith('/') && references.prose(text, repository).some(part => part.link)}
-    <code><LinkedText {text} links={references} {data} {root} repo={repository} /></code>
+    <code>{#each references.prose(text, repository) as part}{#if part.link}<a data-sveltekit-reload data-reader href={part.link.href} title={part.link.title}>{part.title}</a>{:else}{part.title}{/if}{/each}</code>
   {:else if fileLink(data, text, here)}
     <a href={fileLink(data, text, here)}>{text}</a>
   {:else}<code>{text}</code>{/if}
@@ -153,7 +153,7 @@
             {@const latest = one.reports.find(r => r.id === one.latest_report) ?? one.reports.at(-1)}
             <article class="report-card" aria-label={`Report: ${card.id}`} data-reference-scope={card.id}>
               <p class="eyebrow">{card.outcome === 'uncertain' ? 'Uncertain outcome' : card.outcome === 'waiting' ? 'Waiting condition' : 'Report'}{#if card.id === latest?.id} · latest{/if} · {clock(card.recorded_at)} · {actorName(data, card.actor)}</p>
-              <p class="prose"><LinkedText text={card.summary} links={references} {data} {root} repo={taskRepo} /></p>
+              <div class="prose"><Message text={card.summary} links={references} {data} {root} repo={taskRepo} /></div>
               {#if card.cut}{@render wholeTask(one.id, 'report')}{/if}
               {#if card.gate}<p class="gate" class:fail={card.gate.status === 'fail'}>gate: {card.gate.status} — {card.gate.observation}</p>{/if}
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
@@ -165,7 +165,7 @@
               {:else}<p class="preview">No preview</p>{/if}
               {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
                 {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} load={loadImage} />{:else}
-                <p class="reply" data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br /><LinkedText text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
+                <div class="reply" data-reference-scope={reply.id}><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<Message text={reply.body} links={references} {data} {root} repo={taskRepo} />{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</div>
                 {@render receipt(reply)}{/if}
               {/each}
               <button type="button" class="reply-here" aria-pressed={target.report === card.id} aria-disabled={target.settling || undefined} onclick={e => { if (target.settling) return; e.currentTarget.blur(); void target.aim(AnswerTarget.of(card.id)); }}>{target.report === card.id ? 'Replying on this report' : `Reply on this report…${target.waits(AnswerTarget.of(card.id))}`}</button>

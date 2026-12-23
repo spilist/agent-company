@@ -1,4 +1,5 @@
 import { codeReference, home, inferPage } from './repository.generated.ts';
+import { oneLine } from './messageText.ts';
 import { excerpt } from './publicationReading.ts';
 import { conversation, mentions, subjects, wikiAddress } from './wikiLinks.ts';
 import type { FoundMessage } from './find.ts';
@@ -74,7 +75,7 @@ export function readerLinks(data: Workspace | null, root: string) {
   function record(id: string) {
     if (threads.has(id)) return { href: readThread(root, id), title: 'Conversation · ' + id };
     const question = questions.get(id);
-    if (question) return { href: readDecision(root, id), title: question.body };
+    if (question) return { href: readDecision(root, id), title: oneLine(question.body, 300) };
     return exact.get(id);
   }
   function named(name: string) {
@@ -243,11 +244,11 @@ export function readerLinks(data: Workspace | null, root: string) {
     const page = pages.find(p => wikiAddress(root, p.id) === address);
     if (data && page) {
       for (const q of questions.values()) {
-        if (decisionLinks(q).some(link => target(link.href) === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + q.body);
+        if (decisionLinks(q).some(link => target(link.href) === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + oneLine(q.body));
       }
       for (const message of [...data.comments, ...found.flatMap(({ id, thread, text: body }) => id ? [{ id, thread, body }] : [])]) {
         const question = questions.get(message.id);
-        if (question && !question.about && names(message.body)) incoming.set(readDecision(root, question.id), 'Decision · ' + question.body);
+        if (question && !question.about && names(message.body)) incoming.set(readDecision(root, question.id), 'Decision · ' + oneLine(question.body));
         if (question || (!message.body.includes(page.title) && !message.body.includes(page.id))) continue;
         const href = readThread(root, message.thread);
         if (incoming.has(href) || !names(message.body)) continue;

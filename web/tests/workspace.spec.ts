@@ -645,7 +645,7 @@ test('screen previews keep held full question, proposal content and decisions', 
   const longAnswer = 'a'.repeat(800);
   const before = {
     ...base,
-    questions: [{ id: 'q', state: 'answered', body: longBody, grounds: longBody, body_html: '<p>full</p>', grounds_html: '<p>grounds</p>' }],
+    questions: [{ id: 'q', state: 'answered', body: longBody, grounds: longBody, grounds_html: '<p>grounds</p>' }],
     wiki: {
       proposals: [{ id: 'p', digest: 'd', content: longBody, html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }] }],
       publications: [{ id: 'pub', digest: 'd', html: `<p>${longBody}</p>`, decisions: [{ thread: 't', question: 'q', question_body: longBody, answer: 'a', answer_body: longAnswer }], decisions_old: 1 }],
@@ -665,7 +665,6 @@ test('screen previews keep held full question, proposal content and decisions', 
   const merged = mergeScreen(before, after);
   expect(merged.questions[0]!.body).toBe(longBody);
   expect(merged.questions[0]!.grounds).toBe(longBody);
-  expect(merged.questions[0]!.body_html).toBe('<p>full</p>');
   expect(merged.questions[0]!.grounds_html).toBe('<p>grounds</p>');
   expect((merged.questions[0] as unknown as Record<string, unknown>).body_preview).toBeUndefined();
   expect(merged.wiki.proposals[0]!.content).toBe(longBody);
