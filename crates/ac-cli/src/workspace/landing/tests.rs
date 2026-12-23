@@ -20,7 +20,7 @@ fn work() -> Work {
 }
 
 fn action(dir: &Path, provider: &Path) -> String {
-    pass(dir, provider, &work(), Some(CANDIDATE), false).unwrap()["action"]
+    pass(dir, provider, &work(), Some(CANDIDATE)).unwrap()["action"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -28,7 +28,7 @@ fn action(dir: &Path, provider: &Path) -> String {
 
 fn recover_failed_merge(dir: &Path, provider: &Path, fault: &str) -> String {
     fs::write(dir.join(fault), "").unwrap();
-    let error = pass(dir, provider, &work(), Some(CANDIDATE), false).unwrap_err();
+    let error = pass(dir, provider, &work(), Some(CANDIDATE)).unwrap_err();
     let state: Value =
         serde_json::from_slice(&fs::read(dir.join("landing-state")).unwrap()).unwrap();
     match fault {
@@ -276,7 +276,7 @@ fn opens_tests_exact_integration_then_merges_and_installs() {
     let provider = provider(dir.path());
     for expected in ["open", "merge", "install", "done"] {
         assert_eq!(
-            pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
+            pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap()["action"],
             expected
         );
     }
@@ -289,7 +289,7 @@ fn opens_tests_exact_integration_then_merges_and_installs() {
 fn stale_ci_waits_and_current_failure_requests_rework() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider(dir.path());
-    pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap();
+    pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap();
     let path = dir.path().join("landing-state");
     let mut state: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     state["tested_base"] = json!(HEAD);
@@ -309,13 +309,13 @@ fn stale_ci_waits_and_current_failure_requests_rework() {
 fn lost_merge_response_recovers_by_observing_the_committed_effect() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider(dir.path());
-    pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap();
+    pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap();
     assert_eq!(
         recover_failed_merge(dir.path(), &provider, "lose-response"),
         "install"
     );
     assert_eq!(
-        pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap()["action"],
+        pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap()["action"],
         "done"
     );
 }
@@ -324,33 +324,10 @@ fn lost_merge_response_recovers_by_observing_the_committed_effect() {
 fn base_movement_at_merge_is_refused_and_ci_becomes_stale() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider(dir.path());
-    pass(dir.path(), &provider, &work(), Some(CANDIDATE), false).unwrap();
+    pass(dir.path(), &provider, &work(), Some(CANDIDATE)).unwrap();
     assert_eq!(
         recover_failed_merge(dir.path(), &provider, "move-base"),
         "wait"
-    );
-}
-
-#[test]
-fn unprotected_external_queue_activity_is_not_adopted() {
-    let dir = tempfile::tempdir().unwrap();
-    let script = provider(dir.path());
-    for state in ["queued", "merged", "failed"] {
-        let observation = json!({"mode":"queue","exists":true,"head":HEAD,"base":BASE,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":false,"merged_commit":if state=="merged" {Some(CANDIDATE)} else {None},"installed_commit":null,"queue_policy_verified":true,"queue_state":state,"merged_commit_checks_verified":true});
-        fs::write(dir.path().join("landing-state"), observation.to_string()).unwrap();
-        assert!(pass(dir.path(), &script, &work(), None, false).is_err());
-    }
-}
-
-#[test]
-fn positively_observed_conflict_before_enqueue_requests_repair() {
-    let dir = tempfile::tempdir().unwrap();
-    let script = provider(dir.path());
-    let observation = json!({"mode":"queue","exists":true,"head":HEAD,"base":BASE,"tested_head":null,"tested_base":null,"tested_merge":null,"ci":null,"conflict":true,"merged_commit":null,"installed_commit":null,"queue_policy_verified":true,"queue_state":"failed","merged_commit_checks_verified":false});
-    fs::write(dir.path().join("landing-state"), observation.to_string()).unwrap();
-    assert_eq!(
-        pass(dir.path(), &script, &work(), None, false).unwrap()["action"],
-        "retry"
     );
 }
 
@@ -367,7 +344,7 @@ fn sha_infra_reruns_once_then_retries() {
     fs::write(&path, sha_state("timed_out").to_string()).unwrap();
     let observed = observe(dir.path(), &script, &work()).unwrap();
     let run = |state, attempted| {
-        pass_observed(dir.path(), &script, &work(), None, false, attempted, state).unwrap()
+        pass_observed(dir.path(), &script, &work(), None, attempted, state).unwrap()
     };
     assert_eq!(run(observed.clone(), false)["action"], "rerun");
     assert_eq!(run(observed, true)["action"], "retry");
@@ -379,8 +356,7 @@ fn sha_test_failure_retries_without_rerun_and_red_waits() {
     let dir = tempfile::tempdir().unwrap();
     let absent = dir.path().join("no-effects");
     let action = |state| {
-        pass_observed(dir.path(), &absent, &work(), None, false, false, state).unwrap()["action"]
-            .clone()
+        pass_observed(dir.path(), &absent, &work(), None, false, state).unwrap()["action"].clone()
     };
     assert_eq!(action(sha_state("failure")), "retry");
     let mut red = sha_state("success");
@@ -417,14 +393,14 @@ fn review_receipt_is_carried_without_a_new_merge_gate() {
         fs::write(dir.path().join("landing-state"), state.to_string()).unwrap();
     };
     write(HEAD, "review-head-1");
-    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE), false).unwrap();
+    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE)).unwrap();
     // The receipt follows the shipping record; the merge decision still follows CI and the exact head.
     assert_eq!(result["review_commit"], HEAD);
     assert_eq!(result["review_receipt"], "review-head-1");
     assert_eq!(result["action"], "merge");
     // A stale review head is carried, not gated: landing still follows its existing head rule.
     write(&"4".repeat(40), "review-stale");
-    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE), false).unwrap();
+    let result = pass(dir.path(), &script, &work(), Some(CANDIDATE)).unwrap();
     assert_eq!(result["review_commit"], "4".repeat(40));
     assert_eq!(result["action"], "merge");
 }

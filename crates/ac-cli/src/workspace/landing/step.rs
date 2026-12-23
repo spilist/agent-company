@@ -190,11 +190,6 @@ pub(super) fn step(
             |r| r.get(0),
         )
         .optional()?;
-    let attempted: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM landing_queue_attempt WHERE task=?1 AND report=?2)",
-        params![work.task, work.report],
-        |r| r.get(0),
-    )?;
     let rerun_seen: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM landing_rerun WHERE task=?1 AND report=?2 AND head=?3)",
         params![work.task, work.report, work.commit],
@@ -209,7 +204,6 @@ pub(super) fn step(
             provider,
             work,
             fenced.as_deref(),
-            attempted,
             rerun_attempted,
             observed.clone(),
         )?
@@ -243,17 +237,7 @@ pub(super) fn step(
             super::send_prepare(root, provider, work, &merged)?;
             return Ok(());
         }
-        Some("reserve_enqueue") => {
-            tx.execute("INSERT INTO landing_queue_attempt(task,report) VALUES(?1,?2) ON CONFLICT(task) DO UPDATE SET report=excluded.report", params![work.task, work.report])?;
-            tx.commit()?;
-            super::send_enqueue(root, provider, work)?;
-            return Ok(());
-        }
         Some("done") => {
-            tx.execute(
-                "DELETE FROM landing_queue_attempt WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
             tx.execute(
                 "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
                 params![work.task, work.report],
@@ -268,10 +252,6 @@ pub(super) fn step(
             )?;
         }
         Some("retry") => {
-            tx.execute(
-                "DELETE FROM landing_queue_attempt WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
             tx.execute(
                 "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
                 params![work.task, work.report],

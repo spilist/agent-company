@@ -272,7 +272,7 @@ fn reported_failure_restarts(conflict: bool) {
     let provider = root.join("repair-provider");
     crate::process_support::fixture(&provider, "case-unit");
     let base = "b".repeat(40);
-    let state = json!({"exists":true,"head":commit,"base":base,"conflict":conflict,
+    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":conflict,
         "tested_head":(!conflict).then_some(&commit),"tested_base":(!conflict).then_some(&base),
         "tested_merge":(!conflict).then(|| "c".repeat(40)),"ci":(!conflict).then_some("failure")});
     std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
@@ -351,7 +351,7 @@ fn an_unreachable_slot_holder_does_not_block_one_exact_repair_worker() {
     let provider = root.join("repair-provider");
     crate::process_support::fixture(&provider, "case-unit");
     let base = "b".repeat(40);
-    let state = json!({"exists":true,"head":commit,"base":base,"conflict":true,
+    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":true,
         "tested_head":null,"tested_base":null,"tested_merge":null,"ci":null});
     std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let new_cwd = root.join("slots/2");
@@ -442,7 +442,7 @@ fn unknown_delivery_reading_does_not_replace_the_old_slot_holder() {
     let provider = root.join("repair-provider");
     crate::process_support::fixture(&provider, "case-unit");
     let base = "b".repeat(40);
-    let state = json!({"exists":true,"head":commit,"base":base,"conflict":true,
+    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":true,
         "tested_head":null,"tested_base":null,"tested_merge":null,"ci":null});
     std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let new_cwd = root.join("slots/2");
