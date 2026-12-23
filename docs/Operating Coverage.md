@@ -27,7 +27,6 @@ A limit names what the evidence does not cover, so do not promise it.
 | Connected chat clients | [Remote conversation entry](<../web/Workspace.md#remote-conversation-entry>) | A relayed quote does not prove who wrote it. |
 | Formal issues | [Issue contract](<../crates/ac-cli/src/issues/Issue Contract.md>) | Edits made on GitHub bypass admission. |
 | Review, CI, merge and installation of ac | [Landing](Landing.md) | The serial queue serves the ac repository only. |
-| Releases of other products | [Repository releases](<../crates/ac-cli/src/workspace/Workspace Contract.md#repository-releases>) | ac records the request, one attempt and the readback; the product's executor releases. |
 | Development checks and language | [Development](Development.md) | Whether stopping a background run ends all of it was observed for shell job control and Claude Code only, not for Codex, OpenCode, muse or agy. |
 | Working copies and disk | [Slot contract](<../crates/ac-cli/src/slots/Slot Contract.md>), [disk rules](<Development.md#disk>) | |
 | Installing, upgrading and restoring | [Install](Install.md), [upgrade](<../crates/ac-cli/src/workspace/Workspace Contract.md#upgrade>) | Removal is a manual procedure. |

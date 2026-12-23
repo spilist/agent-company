@@ -130,13 +130,7 @@ Discover local instructions, tools, checks and deployment conventions there befo
 Keep a new manifest optional until a fact cannot be expressed by the existing sources.
 The `$sync-quality` skill in `.agents/skills/sync-quality/SKILL.md` is a separate action with a reviewable plan and explicit scope before edits.
 
-The desired release flow accepts a request on one machine and runs it where the target environment is available and authorized.
-Record the repository, verified revision, destination and observed result.
-On a lost response reconcile the deployed revision before considering another attempt.
-Let the commander register development and deployment settings per repository through either the CLI or the web workspace.
-Show required setting names and readiness in both places.
 The local `ac vault` CLI stores encrypted values by repository and destination.
-The [release protocol](<../../crates/ac-cli/src/workspace/Workspace Contract.md#repository-releases>) accepts readiness flags entered manually or projected from the vault for the commander to apply.
 The combined attention count across products also remains open.
 
 ## Acceptance

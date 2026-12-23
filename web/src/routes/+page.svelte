@@ -25,7 +25,6 @@
   import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
   import Waiting from '../Waiting.svelte';
   import Links from '../Links.svelte'; import WorkSummary from '../WorkSummary.svelte'; import ResponsePerformance from '../ResponsePerformance.svelte';
-  import Releases from '../Releases.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { updateFavicon } from '../favicon';
@@ -475,7 +474,7 @@
           <Decisions bind:this={fullDecisions} fresh={spanning} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
           {#if !repo}<WorkSummary {data} {root} {open} zoom={zoomTo} />{/if}<Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
-          {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{/if}{#if !repo || repository}<Products {repo} {data} {root} {open} zoom={zoomTo} {enter} />{/if}
+          {#if !repo || repository}<Products {repo} {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           <Retro {data} {open} />
           {#if !main?.session}<Notice id="workspace-main-wait" tag="p" class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</Notice>{/if}          {#if data.home?.stalled.main_receiver}<Notice id="workspace-main-receiver" tag="p" class="main-receiver" data-stall="main-receiver">Main cannot receive messages: {data.home.stalled.main_receiver.label}{#if data.home.stalled.main_receiver.detail}{` · ${data.home.stalled.main_receiver.detail}`}{/if}. {data.home.stalled.main_receiver.pending} {data.home.stalled.main_receiver.pending === 1 ? 'message waits' : 'messages wait'}. {data.home.stalled.main_receiver.action}.</Notice>{/if}
           {#if data.wip.full}<Notice id="workspace-wip-limit" tag="p" class="main-wait">WIP limit reached · Close a goal or raise the limit in settings.</Notice>{/if}

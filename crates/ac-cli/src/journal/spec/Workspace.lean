@@ -9,7 +9,7 @@ inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish
   | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | withdrawQuestion | interpret | work | reconcile | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | retro | seatLoop
-  | releaseTarget | release | releaseClaim | releaseObservation | concludeGoal
+  | concludeGoal
   deriving Repr, DecidableEq
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
@@ -24,15 +24,13 @@ inductive Capability where
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish,
   .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .withdrawQuestion, .interpret, .work, .reconcile, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .retro, .seatLoop,
-  .releaseTarget, .release, .releaseClaim, .releaseObservation, .concludeGoal]
+  .concludeGoal]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
   .lifecycle, .enrolled, .respondent, .author, .disposer]
 def required : Action → List Guard
   | .register | .grant | .revoke => [.administrator]
   | .commission | .revokeCommission | .wip | .retro | .seatLoop => [.commander]
-  | .releaseTarget | .release => [.commander]
-  | .releaseClaim | .releaseObservation => [.session]
   | .bind => [.lifecycle, .enrolled]
   | .frame | .question => [.manage, .basis, .covered, .previous]
   | .recognizeAnswer => [.session, .manage, .basis, .covered, .previous, .proposal]
@@ -178,8 +176,7 @@ theorem a_session_alone_cannot_publish (facts : Guard → Bool) (noGrant : facts
     allowed .publish facts = false := by simp [allowed, required, noGrant]
 
 def Action.name : Action → String
-  | .releaseTarget => "ReleaseTarget" | .release => "Release"
-  | .releaseClaim => "ReleaseClaim" | .releaseObservation => "ReleaseObservation" | .concludeGoal => "ConcludeGoal"
+  | .concludeGoal => "ConcludeGoal"
   | .wip => "Wip" | .register => "Register" | .grant => "Grant" | .revoke => "Revoke" | .open => "Open"
   | .discuss => "Discuss" | .context => "Context" | .comment => "Comment" | .assign => "Assign"
   | .returnThread => "ReturnThread" | .take => "Take" | .report => "Report" | .wait => "Wait" | .assess => "Assess"
@@ -288,10 +285,6 @@ def Action.fields : Action → List (String × String)
   | .amend => [("thread", "String"), ("comment", "String"), ("body", "String"), ("expected_digest", "Option<String>")]
   | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>"), ("edit_reading", "Option<super::types::ReadingEdit>")]
   | .retract => [("subjects", "Vec<String>"), ("report_sequence", "Option<u64>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
-  | .releaseTarget => [("slug", "String"), ("destination", "String"), ("host", "String"), ("executor", "String"), ("settings", "std::collections::BTreeMap<String, bool>"), ("expected", "Option<String>")]
-  | .release => [("slug", "String"), ("destination", "String"), ("expected", "String"), ("revision", "String")]
-  | .releaseClaim => [("slug", "String"), ("destination", "String"), ("host", "String"), ("release", "String"), ("verified_revision", "String")]
-  | .releaseObservation => [("slug", "String"), ("destination", "String"), ("host", "String"), ("claim", "String"), ("observed", "String")]
   | .concludeGoal => [("mission", "String"), ("mission_revision", "u64"), ("work_key", "String"), ("outcome", "crate::journal::GoalOutcome"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .wip => [("limit", "u64"), ("reason", "String")]
   | .retro => [("hour", "u64"), ("minute", "u64"), ("period_hours", "u64"), ("reason", "String")]

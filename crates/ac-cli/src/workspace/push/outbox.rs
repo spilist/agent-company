@@ -25,10 +25,6 @@ pub fn relevant(command: &Command) -> bool {
             | Command::Hold { .. }
             | Command::Repository { .. }
             | Command::PlaceGoal { .. }
-            | Command::ReleaseTarget { .. }
-            | Command::Release { .. }
-            | Command::ReleaseClaim { .. }
-            | Command::ReleaseObservation { .. }
             | Command::MessageOutcome { .. }
             | Command::ResolveReply { .. }
             | Command::Wip { .. }
