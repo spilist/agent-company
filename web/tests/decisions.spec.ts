@@ -954,7 +954,7 @@ test.describe('answering where the grounds are open', () => {
       // A poll that began before the retry arrives after it, and does not bring the answered card back.
       const began = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => {
-        const response = await route.fetch({ headers: { ...await route.request().allHeaders(), 'if-none-match': '' } });
+        const response = await route.fetch({ headers: { ...await route.request().allHeaders(), 'if-none-match': '', 'ac-base': '' } });
         began.resolve(); await expect(receipt).toBeVisible(); await route.fulfill({ response }); late.resolve();
       }, { times: 1 });
       await began.promise; await retry.tap(); await late.promise; await page.waitForTimeout(300);
