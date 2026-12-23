@@ -103,7 +103,7 @@ The agent independently discovered its local guide before the request arrived.
 The operator pressed Enter and the agent then acknowledged the ID in the same turn.
 Attribute that promotion to the operator. A queued item and a related reply without the ID are insufficient evidence of steering.
 Key meanings depend on the CLI and its current mode. For a supervised terminal handoff use the [worker adapter](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>). Never automate Enter against a busy screen.
-See [busy receivers](<Reaching A Busy Receiver.md>) and [live delivery evidence](<Live CLI Delivery Qualification.md>).
+See [busy receivers](<Reaching A Busy Receiver.md>).
 
 Record timing, sender, acknowledgement and result in the [owning conversation](../../web/Workspace.md#use-a-delegated-cli).
 Keep private terminal details out of public changes. Verify the actual revision and running service independently.

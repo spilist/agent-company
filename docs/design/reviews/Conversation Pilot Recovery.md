@@ -40,7 +40,7 @@ Implementation must still exercise that ordering, primary-response replay and un
 
 ## Implementation preparation
 
-Two additional fresh contexts reviewed source `a4b1eb89bb710c91b090649ab817fb6c683571ad` and immutable operational snapshots retained under the [recovery evidence index](../evidence/2026-12-06-conversation-recovery.json).
+Two additional fresh contexts reviewed source `a4b1eb89bb710c91b090649ab817fb6c683571ad` and immutable operational snapshots.
 Intent context `01a248ba-c685-7dc1-8b8b-e2b771a2d8d7` blocked v2 because the configured installed binary lacked the guide and the instructions permitted a different PATH binary.
 The parent activated the exact verified release, made the executable path explicit and added a digest/guide preflight; its bounded v3 follow-up passed.
 That follow-up independently executed the installed nine-operation guide outside the checkout; claim/cessation correctness and autonomous outcomes remained unread.
@@ -54,4 +54,4 @@ The v5 manifest SHA-256 is `6bf03a08bc4ebe2a79bfa4cd43faedaa94ff19e1f77307cbc830
 Unchanged implementation and broader live acceptance were outside that follow-up.
 
 The parent received and read both final preparation judgments; all original blocked verdicts remain preserved.
-They approved the repaired preparation boundaries, not the [subsequent operating outcome](<../Conversation Pilot Recovery Qualification.md>), which still lacks work or handoff.
+They approved the repaired preparation boundaries, not the subsequent operating outcome, which still lacks work or handoff.

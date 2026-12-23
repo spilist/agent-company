@@ -106,7 +106,7 @@ The following source paths were inspected at [64f0327b](https://github.com/spili
 This is a source-path review, not a complete mechanism inventory or a verification of installed services and remote hosts.
 No production session was injected, restarted, or migrated during this review.
 The operator reports prior SSH/tmux delivery verification.
-The subsequent [isolated CLI qualification](<Live CLI Delivery Qualification.md>) records same-session local responses from both engines, input hazards, and SSH delivery blocked by expired remote authentication.
+A subsequent isolated CLI qualification observed same-session local responses from both engines, input hazards, and SSH delivery blocked by expired remote authentication.
 The new ac adapter still requires end-to-end trigger and recovery evidence.
 
 ## Builds and resources

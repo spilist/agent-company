@@ -21,7 +21,7 @@ The design below is our proposed application, not a claim that either source pre
 
 ## What went wrong
 
-The historical `docs/design/Workspace Concept.html` already contains parent boards, conversation cards, goal context and thread/wiki views.
+The earlier design already proposed parent boards, conversation cards, goal context and thread/wiki views.
 The shipped `web/src/routes/+page.svelte` instead centers a task request form with title, acceptance criteria, receiver and consumer, then a list/detail view.
 `NewDiscussion.svelte` asks the user to supply logical IDs, observed versions and routing.
 The workspace contract and schema allow only one thread per stable target, blocking the original multiple-post-it structure at the data layer too.

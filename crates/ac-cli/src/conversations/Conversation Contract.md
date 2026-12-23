@@ -57,7 +57,7 @@ The attachment's own `uuid` and timestamp identify the event, so rows imported b
 Tool-result rows, sidechain rows, synthetic API-error rows and every user row without a prompt mark are not received and remain only in the archived source.
 Some CLI versions write command, interrupt, teammate and compaction rows with no marker at all, so the adapter requires the mark instead of excluding known CLI-written kinds.
 Journal admission cites a Claude Code event as a person's source only when its origin is user; Codex events keep the role-only rule until their origin migration.
-That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was [observed](<../../../../docs/design/Workspace Delivery Qualification.md#claude-code-wake>) to record a human-origin queued prompt.
+That origin is the provider's record, not proof of a person: `claude --resume SESSION PROMPT` run by another process under a terminal was observed to record a human-origin queued prompt.
 `import claude` does not select among rewound branches, so views of a Claude session are marked `archive` with unknown membership.
 
 Only newline-terminated JSON records advance coverage; an unfinished tail remains visible in the receipt even when its JSON already parses.
@@ -287,7 +287,14 @@ The output identifies the source and bounded coverage, or reports that the sourc
 The hook does not determine whether an input was answered or whether a task is complete.
 The stale-build fallback checks its explicit hook protocol version before using an older executable; changes incompatible with its capture or recovery safety require a new accepted protocol version.
 The [independent review record](<../../../../docs/design/reviews/Context Recovery.md>) preserves the original blocked subject and bounded follow-up.
-The [qualification record](<../../../../docs/design/Context Recovery Qualification.md>) distinguishes actual compact, resume, prompt-edit and cross-provider new-session observations from remaining sustained-operation work.
+
+These parts of context recovery are unverified:
+
+- model comprehension, and a person finding the restored context sufficient or accepting it
+- an interactive terminal handoff
+- a rewound Claude conversation in an actual session, and Claude transcripts beyond the 8 MiB tail
+- arbitrary mid-effect failure recovery and provider-wide compatibility
+- a productivity improvement
 
 ### Hook builds
 
