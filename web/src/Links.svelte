@@ -79,7 +79,7 @@
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
   const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
-  const retro = $derived(data.threads.find(t => t.id === data.retro.latest?.thread));
+  const retro = $derived(threadOf('ws-work-regroup-daily-retro-20261210'));
   const retroHref = $derived(retro ? addressOf(data, root, placeOf(data, retro), retro.id) : undefined);
   const prompts = $derived((data.links ?? []).filter(link => link.group === 'Prompts'));
   const vocabulary = $derived((data.links ?? []).find(link => link.title === 'Company Vocabulary'));
@@ -222,8 +222,8 @@
     {#each SNAPSHOT.growth.totals_lines as line (line)}<p class="item"><span>{line.split(':')[0]}</span><span>{line.split(':')[1]?.trim()}</span></p>{/each}
     <p class="muted">{SNAPSHOT.growth.note}</p>
     <h3>Daily retrospective</h3>
-    {#if retroHref}<p class="item"><a href={retroHref}>Latest retrospective</a></p>
-    {:else}<p class="muted">No retrospective yet.</p>{/if}
+    {#if retroHref}<p class="item"><a href={retroHref}>Daily retrospective task</a><span>Review the last 24 hours.</span></p>
+    {:else}<p class="muted">No retrospective task is available.</p>{/if}
     <h3>Prompts</h3>
     {#if prompts.length}
       {#each prompts as link (link.group + link.title)}
