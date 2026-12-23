@@ -399,9 +399,11 @@ test('another session corrects a middle message on the mounted board and while i
     await post('Closed reply C');
     await amend('Middle version one', 'Middle version three');
     await amend('End row', 'Newer preview edit');
-    const closed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200);
+    const closed = page.waitForResponse(async r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200 && (await r.text()).includes('Closed reply C'));
     await wake(page);
-    await (await closed).finished();
+    await page.clock.resume();
+    await closed;
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
     await open(page, 'Review text');
     await expect(shown('Closed reply A')).toBeVisible();
     await expect(shown('Closed reply C')).toBeVisible();
@@ -465,9 +467,11 @@ test('a closed preview is not editable as full text until its full row arrives',
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     const long = 'c'.repeat(40_000);
     await f.apply('commander', { operation: 'comment', thread, body: long });
-    const closed = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200);
+    const closed = page.waitForResponse(async r => r.url().endsWith('/api/state') && r.request().headers()['ac-refresh'] === '1' && !r.request().headers()['ac-thread'] && r.status() === 200 && (await r.text()).includes(long.slice(0, 512)));
     await nextPoll(page);
-    await (await closed).finished();
+    await page.clock.resume();
+    await closed;
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
     const gate = Promise.withResolvers<void>();
     let held = true;
     await page.route('**/api/state*', async route => {
