@@ -18,10 +18,6 @@ pub(super) fn build(program: &str, args: &[&str]) {
     match (program, args) {
         ("cargo", ["xtask", "upgrade"]) => {
             let rev = env::var("AC_INSTALL_REVISION").unwrap();
-            let gate = store.join("serial");
-            if gate.is_file() {
-                fs::File::open(gate).unwrap().lock().unwrap();
-            }
             let pending = store.join("runtime/upgrade-pending");
             assert!(
                 fs::read_to_string(&pending)
@@ -40,12 +36,6 @@ pub(super) fn build(program: &str, args: &[&str]) {
                 exit(status.code().unwrap_or(1));
             }
             assert_eq!(env::var("AC_UPGRADE_REVISION").unwrap(), rev);
-            if store.join("check-settings").is_file() {
-                assert_eq!(
-                    Path::new(&env::var_os("AC_SETTINGS").unwrap()),
-                    store.parent().unwrap().join("nondefault-settings.env")
-                );
-            }
             if store.join("fail-upgrade").is_file() {
                 eprintln!("No such file or directory (os error 2)");
                 fs::write(store.join("upgrade-failed"), &rev).unwrap();

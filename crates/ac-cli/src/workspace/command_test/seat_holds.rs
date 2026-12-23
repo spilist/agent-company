@@ -277,9 +277,7 @@ fn queued_report(evidence: serde_json::Value, snapshot: &serde_json::Value) -> s
     );
     w.apply("deliver", "worker-a", json!({"operation":"report","task":task,"expected":w.basis(),"sortie":take["result"]["key"],"summary":"Done","commit":"b".repeat(40),"evidence":evidence,"gate":{"status":"pass","observation":"cargo xtask verify passed"}}));
     w.stop();
-    for marker in ["builtin-landing", "serial-queue"] {
-        std::fs::write(w.directory.path().join(marker), "").unwrap();
-    }
+    std::fs::write(w.directory.path().join("builtin-landing"), "").unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute_batch("CREATE TABLE landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT); CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
         INSERT INTO landing_progress SELECT id,json_extract(document,'$.latest_report'),'active' FROM tasks;").unwrap();

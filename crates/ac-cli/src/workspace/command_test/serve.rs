@@ -127,60 +127,33 @@ impl Workspace {
         if root.join("login-fast").exists() {
             server.env("AC_LOGIN_TICK_SECONDS", "1");
         }
-        if root.join("repair-provider").exists() {
-            server.env("AC_LANDING_PROVIDER", root.join("repair-provider"));
-            server.env("AC_LANDING_KEY", self.credential("z-main"));
-        }
-        if root.join("landing-enabled").exists() {
-            server.env("AC_LANDING_PROVIDER", root.join("landing-provider"));
-            server.env("AC_LANDING_KEY", self.credential("worker-b"));
-        }
-        if root.join("builtin-landing").exists() {
+        let settings = root.join("builtin-landing");
+        if let Ok(changed) = std::fs::read_to_string(&settings) {
+            server.env("AC_SETTINGS", settings);
             server.env("AC_LANDING_PROVIDER", "builtin:github");
             server.env("AC_LANDING_KEY", self.credential("worker-b"));
-            server.env("AC_LANDING_GITHUB_REPO", "owner/repo");
+            server.env("AC_LANDING_GITHUB_REPO", "spilist/agent-company");
             server.env("AC_LANDING_GITHUB_SLUG", "ac");
             server.env("AC_LANDING_GITHUB_CHECKOUT", root.join("builtin-checkout"));
-            server.env("AC_LANDING_GITHUB_GH", root.join("builtin-bin/gh"));
-            server.env("AC_LANDING_GITHUB_GIT", root.join("builtin-bin/git"));
             server.env("AC_LANDING_MANAGED_INSTALL", "1");
-            server.env("AC_LANDING_REVIEW_CMD", root.join("builtin-bin/reviewer"));
+            server.envs(changed.lines().filter_map(|line| line.split_once('=')));
             server.env("AC_LANDING_SYSTEMD_RUN", root.join("fake-systemd-run"));
             server.env("AC_LANDING_SYSTEMCTL", root.join("unit-status"));
             server.env("AC_STORE", &self.store);
             server.env("AC_SLOTS", root.join("builtin-slots"));
             server.env("AC_SLOT_COUNT", "5");
             server.env("GIT_CONFIG_GLOBAL", "/dev/null");
-            if root.join("serial-queue").exists() {
-                server.env("AC_LANDING_GITHUB_REPO", "spilist/agent-company");
-                server.env_remove("AC_LANDING_REVIEW_CMD");
-                server.env("SERIAL_FIXTURE", root);
-                server.env("AC_LANDING_PASS_MILLIS", "500");
-                self.arrival_fixture(&mut server);
-                server.env_remove("AC_LANDING_LANES");
-                if !root.join("lanes").exists() {
-                    server.env("AC_LANDING_LANES", "1");
-                }
-                if root.join("queue-handoff").exists() {
-                    server.env("AC_LANDING_KEY", self.credential("worker-a"));
-                }
+            server.env("SERIAL_FIXTURE", root);
+            server.env("AC_LANDING_PASS_MILLIS", "500");
+            self.arrival_fixture(&mut server);
+            server.env_remove("AC_LANDING_LANES");
+            if !root.join("lanes").exists() {
+                server.env("AC_LANDING_LANES", "1");
             }
-            if root.join("builtin-delayed").exists() {
-                server.env("AC_LANDING_PROVIDER_SECONDS", "1");
+            if root.join("queue-handoff").exists() {
+                server.env("AC_LANDING_KEY", self.credential("worker-a"));
             }
             fixture_bin = Some(root.join("builtin-bin"));
-            if root.join("builtin-resume").exists() {
-                server.env("AC_WORKER_RESUME_KEY", self.credential("worker-b"));
-                server.env("AC_WORKER_RESUME_TARGET", "%1");
-            }
-        }
-        if root.join("managed-landing").exists() {
-            server.env("AC_SETTINGS", root.join("nondefault-settings.env"));
-            server.env("AC_LANDING_MANAGED_INSTALL", "1");
-            server.env("AC_LANDING_SYSTEMD_RUN", root.join("fake-systemd-run"));
-            server.env("AC_LANDING_SYSTEMCTL", root.join("unit-status"));
-            server.env("AC_STORE", &self.store);
-            fixture_bin = Some(root.join("bin"));
         }
         // Any fixture with a daemon can now survey worker configuration at startup.
         server.env("HOME", root);

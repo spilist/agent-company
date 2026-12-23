@@ -234,8 +234,19 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
     assert_eq!(stand.posts(201).len(), 1);
 }
 
+fn request_repair(w: &Workspace) {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(format!("{TASK}:ws-old-report").as_bytes());
+    let hex: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    w.apply(
+        &format!("repair-{hex}"),
+        STARTER,
+        json!({"operation":"comment","thread":TASK,"body":"Repair the reported commit"}),
+    );
+}
+
 #[test]
-fn reported_ci_failure_restarts_the_exact_reported_commit() {
+fn a_reported_repair_restarts_the_exact_reported_commit() {
     let (mut w, stand, root) = fixture();
     let project = project(&root, "Reported work");
     let oid = Command::new("git")
@@ -257,14 +268,9 @@ fn reported_ci_failure_restarts_the_exact_reported_commit() {
     );
     let picked = prepare(&w, &root, &project, "Repair");
     w.apply("old-report", "old-worker", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}));
+    request_repair(&w);
     w.stop();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let provider = root.join("repair-provider");
-    crate::process_support::fixture(&provider, "case-unit");
-    let base = "b".repeat(40);
-    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":false,
-        "tested_head":commit,"tested_base":base,"tested_merge":"c".repeat(40),"ci":"failure"});
-    std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let cwd = root.join("slots/1");
     stand.set(vec![pane(
         "%5",
@@ -335,14 +341,9 @@ fn an_unreachable_slot_holder_does_not_block_one_exact_repair_worker() {
         json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],
             "summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}),
     );
+    request_repair(&w);
     w.stop();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let provider = root.join("repair-provider");
-    crate::process_support::fixture(&provider, "case-unit");
-    let base = "b".repeat(40);
-    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":true,
-        "tested_head":null,"tested_base":null,"tested_merge":null,"ci":null});
-    std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let new_cwd = root.join("slots/2");
     stand.set(vec![
         pane(
@@ -427,14 +428,9 @@ fn unknown_delivery_reading_does_not_replace_the_old_slot_holder() {
         json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],
             "summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}),
     );
+    request_repair(&w);
     w.stop();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let provider = root.join("repair-provider");
-    crate::process_support::fixture(&provider, "case-unit");
-    let base = "b".repeat(40);
-    let state = json!({"mode":"sha","review":"pass","exists":true,"head":commit,"base":base,"conflict":true,
-        "tested_head":null,"tested_base":null,"tested_merge":null,"ci":null});
-    std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let new_cwd = root.join("slots/2");
     stand.set(vec![
         pane(
