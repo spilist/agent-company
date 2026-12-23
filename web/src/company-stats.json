@@ -1,16 +1,12 @@
 {
   "date": "2026-12-10",
-  "generated_by": "web/scripts/company-stats.mjs",
   "scope": "Pull requests created on 2026-12-10 KST, their eight newest GitHub runs per branch and refresh commits, weekly git additions since 2026-12-01, and this host’s timer units. Every number links to its source; absent records are null or empty.",
-  "revert_commits_in_range": 0,
   "ci": [
     {
       "pr": 79,
       "title": "Design the end picture: the board embeds overlord",
       "branch": "design/end-picture",
       "state": "MERGED",
-      "created_at": "2026-12-09T15:44:03Z",
-      "merged_at": "2026-12-09T15:54:10Z",
       "url": "https://github.com/spilist/agent-company/pull/79",
       "runs": [
         {
@@ -35,8 +31,6 @@
       "title": "Hand the commander's unread input to a running turn through the agent's own hook",
       "branch": "hook/channel",
       "state": "MERGED",
-      "created_at": "2026-12-09T15:47:57Z",
-      "merged_at": "2026-12-09T16:11:14Z",
       "url": "https://github.com/spilist/agent-company/pull/80",
       "runs": [
         {
@@ -61,8 +55,6 @@
       "title": "Give boards and conversations addresses",
       "branch": "board/addresses",
       "state": "MERGED",
-      "created_at": "2026-12-09T16:10:49Z",
-      "merged_at": "2026-12-09T16:31:50Z",
       "url": "https://github.com/spilist/agent-company/pull/81",
       "runs": [
         {
@@ -87,8 +79,6 @@
       "title": "Add the member skill a worker session follows",
       "branch": "skill/member",
       "state": "MERGED",
-      "created_at": "2026-12-09T16:12:38Z",
-      "merged_at": "2026-12-09T16:19:59Z",
       "url": "https://github.com/spilist/agent-company/pull/82",
       "runs": [
         {
@@ -106,8 +96,6 @@
       "title": "Start worker CLIs in their no-ask mode",
       "branch": "worker/no-ask",
       "state": "MERGED",
-      "created_at": "2026-12-09T16:34:05Z",
-      "merged_at": "2026-12-09T16:42:10Z",
       "url": "https://github.com/spilist/agent-company/pull/83",
       "runs": [
         {
@@ -125,8 +113,6 @@
       "title": "Name the product's five areas and record the decisions since the end picture",
       "branch": "design/areas",
       "state": "MERGED",
-      "created_at": "2026-12-09T16:46:21Z",
-      "merged_at": "2026-12-09T17:02:33Z",
       "url": "https://github.com/spilist/agent-company/pull/84",
       "runs": [
         {
@@ -158,8 +144,6 @@
       "title": "Keep ownerless duty occurrences quiet",
       "branch": "quiet-ownerless-2",
       "state": "MERGED",
-      "created_at": "2026-12-09T16:51:28Z",
-      "merged_at": "2026-12-09T16:59:08Z",
       "url": "https://github.com/spilist/agent-company/pull/85",
       "runs": [
         {
@@ -177,8 +161,6 @@
       "title": "Link a post-it to its session's terminal in overlord, with the way back",
       "branch": "overlord/links",
       "state": "MERGED",
-      "created_at": "2026-12-09T17:19:21Z",
-      "merged_at": "2026-12-09T17:38:38Z",
       "url": "https://github.com/spilist/agent-company/pull/86",
       "runs": [
         {
@@ -203,8 +185,6 @@
       "title": "Start a worker without the commander's key, and close four launch defects",
       "branch": "worker-launch-fixes",
       "state": "MERGED",
-      "created_at": "2026-12-09T18:26:14Z",
-      "merged_at": "2026-12-09T19:51:46Z",
       "url": "https://github.com/spilist/agent-company/pull/87",
       "runs": [
         {
@@ -229,8 +209,6 @@
       "title": "Record the first onboarding walk and draft the installation page",
       "branch": "onboarding/walk",
       "state": "MERGED",
-      "created_at": "2026-12-09T18:42:02Z",
-      "merged_at": "2026-12-09T18:51:00Z",
       "url": "https://github.com/spilist/agent-company/pull/88",
       "runs": [
         {
@@ -248,8 +226,6 @@
       "title": "Write comments where they go, keep them as drafts, send together, and amend what was sent",
       "branch": "worker/comment-ux-2",
       "state": "MERGED",
-      "created_at": "2026-12-09T19:28:51Z",
-      "merged_at": "2026-12-09T19:37:27Z",
       "url": "https://github.com/spilist/agent-company/pull/89",
       "runs": [
         {
@@ -267,8 +243,6 @@
       "title": "Draw the board with overlord's tokens and add a specimen page",
       "branch": "worker/board-style",
       "state": "MERGED",
-      "created_at": "2026-12-09T19:58:12Z",
-      "merged_at": "2026-12-09T20:07:19Z",
       "url": "https://github.com/spilist/agent-company/pull/90",
       "runs": [
         {
@@ -286,8 +260,6 @@
       "title": "Put the decisions waiting for the viewer first on level 0 and compress the state",
       "branch": "worker/decisions-first",
       "state": "MERGED",
-      "created_at": "2026-12-09T20:33:06Z",
-      "merged_at": "2026-12-09T21:57:29Z",
       "url": "https://github.com/spilist/agent-company/pull/91",
       "runs": [
         {
@@ -312,8 +284,6 @@
       "title": "Fix two CI races and count the identity socket by inode",
       "branch": "fix/ci-flakes",
       "state": "MERGED",
-      "created_at": "2026-12-09T21:56:41Z",
-      "merged_at": "2026-12-09T22:15:46Z",
       "url": "https://github.com/spilist/agent-company/pull/92",
       "runs": [
         {
@@ -338,8 +308,6 @@
       "title": "Record the board's look and structure as the commander decided them",
       "branch": "design/board-decisions",
       "state": "MERGED",
-      "created_at": "2026-12-09T22:33:58Z",
-      "merged_at": "2026-12-09T22:41:29Z",
       "url": "https://github.com/spilist/agent-company/pull/93",
       "runs": [
         {
@@ -357,8 +325,6 @@
       "title": "Give the board light and dark modes, three colour meanings and overlord's font by its URL",
       "branch": "board-light",
       "state": "MERGED",
-      "created_at": "2026-12-09T22:40:31Z",
-      "merged_at": "2026-12-09T22:48:00Z",
       "url": "https://github.com/spilist/agent-company/pull/94",
       "runs": [
         {
@@ -376,8 +342,6 @@
       "title": "Lay the board out as overlord does: a sidebar, whiteboards with their threads, and zoom by address",
       "branch": "worker/board-whiteboards",
       "state": "MERGED",
-      "created_at": "2026-12-09T23:06:45Z",
-      "merged_at": "2026-12-09T23:18:29Z",
       "url": "https://github.com/spilist/agent-company/pull/95",
       "runs": [
         {
@@ -395,8 +359,6 @@
       "title": "Let a conversation's decisions become knowledge while its work is in progress",
       "branch": "knowledge-progress",
       "state": "MERGED",
-      "created_at": "2026-12-09T23:08:58Z",
-      "merged_at": "2026-12-09T23:21:49Z",
       "url": "https://github.com/spilist/agent-company/pull/96",
       "runs": [
         {
@@ -421,8 +383,6 @@
       "title": "Name the repository the main links page reads, and do not follow symlinks there",
       "branch": "fix/main-links",
       "state": "MERGED",
-      "created_at": "2026-12-09T23:30:17Z",
-      "merged_at": "2026-12-09T23:38:44Z",
       "url": "https://github.com/spilist/agent-company/pull/97",
       "runs": [
         {
@@ -440,8 +400,6 @@
       "title": "Design serving several repositories from one company store",
       "branch": "design/several-repositories",
       "state": "MERGED",
-      "created_at": "2026-12-09T23:37:12Z",
-      "merged_at": "2026-12-09T23:44:33Z",
       "url": "https://github.com/spilist/agent-company/pull/98",
       "runs": [
         {
@@ -459,8 +417,6 @@
       "title": "Have a worker check its plan and its result against the commander's own words",
       "branch": "skill/intent-critique",
       "state": "MERGED",
-      "created_at": "2026-12-10T00:21:00Z",
-      "merged_at": "2026-12-10T00:29:23Z",
       "url": "https://github.com/spilist/agent-company/pull/99",
       "runs": [
         {
@@ -478,8 +434,6 @@
       "title": "Serve several repositories from one company store: ac and overlord",
       "branch": "worker/several-repos",
       "state": "MERGED",
-      "created_at": "2026-12-10T00:29:09Z",
-      "merged_at": "2026-12-10T01:01:43Z",
       "url": "https://github.com/spilist/agent-company/pull/100",
       "runs": [
         {
@@ -497,8 +451,6 @@
       "title": "Design overlord as an internal package of ac",
       "branch": "work/overlord-inside-design",
       "state": "MERGED",
-      "created_at": "2026-12-10T00:51:59Z",
-      "merged_at": "2026-12-10T03:34:25Z",
       "url": "https://github.com/spilist/agent-company/pull/101",
       "runs": [
         {
@@ -516,8 +468,6 @@
       "title": "Bring overlord inside ac: the shell, large whiteboards, semantic zoom and the keyboard",
       "branch": "work/inside-step1",
       "state": "MERGED",
-      "created_at": "2026-12-10T01:56:34Z",
-      "merged_at": "2026-12-10T02:05:12Z",
       "url": "https://github.com/spilist/agent-company/pull/102",
       "runs": [
         {
@@ -535,8 +485,6 @@
       "title": "Switch the sidebar between terminal and board modes",
       "branch": "worker/shell-modes",
       "state": "MERGED",
-      "created_at": "2026-12-10T03:21:58Z",
-      "merged_at": "2026-12-10T03:30:51Z",
       "url": "https://github.com/spilist/agent-company/pull/103",
       "runs": [
         {
@@ -554,8 +502,6 @@
       "title": "Return ended worker conversations and deliver main answers",
       "branch": "worker/orphan-threads",
       "state": "MERGED",
-      "created_at": "2026-12-10T03:22:00Z",
-      "merged_at": "2026-12-10T03:30:55Z",
       "url": "https://github.com/spilist/agent-company/pull/104",
       "runs": [
         {
@@ -573,8 +519,6 @@
       "title": "Connect another machine from one Install document",
       "branch": "worker/install-oc-3",
       "state": "MERGED",
-      "created_at": "2026-12-10T03:22:02Z",
-      "merged_at": "2026-12-10T03:30:58Z",
       "url": "https://github.com/spilist/agent-company/pull/105",
       "runs": [
         {
@@ -592,8 +536,6 @@
       "title": "Record main's promises against the commander's words",
       "branch": "worker/promises-2-20261210",
       "state": "MERGED",
-      "created_at": "2026-12-10T03:42:59Z",
-      "merged_at": "2026-12-10T03:52:26Z",
       "url": "https://github.com/spilist/agent-company/pull/106",
       "runs": [
         {
@@ -611,8 +553,6 @@
       "title": "Keep send status from shifting conversations and hide source and receipt",
       "branch": "worker/send-shift",
       "state": "MERGED",
-      "created_at": "2026-12-10T03:49:28Z",
-      "merged_at": "2026-12-10T03:58:24Z",
       "url": "https://github.com/spilist/agent-company/pull/107",
       "runs": [
         {
@@ -630,8 +570,6 @@
       "title": "Support Muse workers with an Overlord observer",
       "branch": "worker/muse-observer",
       "state": "MERGED",
-      "created_at": "2026-12-10T03:52:17Z",
-      "merged_at": "2026-12-10T04:00:36Z",
       "url": "https://github.com/spilist/agent-company/pull/108",
       "runs": [
         {
@@ -649,8 +587,6 @@
       "title": "Limit open goals with a commander-set WIP",
       "branch": "worker/goal-wip",
       "state": "MERGED",
-      "created_at": "2026-12-10T04:27:27Z",
-      "merged_at": "2026-12-10T04:36:07Z",
       "url": "https://github.com/spilist/agent-company/pull/109",
       "runs": [
         {
@@ -668,8 +604,6 @@
       "title": "Rotate worker CLIs when no agent is named",
       "branch": "worker/cli-rotation",
       "state": "MERGED",
-      "created_at": "2026-12-10T04:27:29Z",
-      "merged_at": "2026-12-10T04:36:31Z",
       "url": "https://github.com/spilist/agent-company/pull/110",
       "runs": [
         {
@@ -687,8 +621,6 @@
       "title": "Use the Overlord keyboard in board inputs",
       "branch": "worker/ac-keyboard",
       "state": "MERGED",
-      "created_at": "2026-12-10T04:39:40Z",
-      "merged_at": "2026-12-10T05:06:53Z",
       "url": "https://github.com/spilist/agent-company/pull/111",
       "runs": [
         {
@@ -719,8 +651,6 @@
       "title": "Retarget the promise and rotation clone ignore",
       "branch": "fix/nose-rotation-promise",
       "state": "MERGED",
-      "created_at": "2026-12-10T04:47:36Z",
-      "merged_at": "2026-12-10T04:56:37Z",
       "url": "https://github.com/spilist/agent-company/pull/112",
       "runs": [
         {
@@ -738,8 +668,6 @@
       "title": "Polish board navigation and mobile composition",
       "branch": "worker/board-polish",
       "state": "MERGED",
-      "created_at": "2026-12-10T05:03:15Z",
-      "merged_at": "2026-12-10T05:24:43Z",
       "url": "https://github.com/spilist/agent-company/pull/113",
       "runs": [
         {
@@ -770,8 +698,6 @@
       "title": "Answer page messages on the page: owed replies, one-line reply, Stop block",
       "branch": "worker/owed-replies",
       "state": "MERGED",
-      "created_at": "2026-12-10T05:22:32Z",
-      "merged_at": "2026-12-10T05:33:54Z",
       "url": "https://github.com/spilist/agent-company/pull/114",
       "runs": [
         {
@@ -802,8 +728,6 @@
       "title": "Nudge an idle main with owed replies, whatever its CLI",
       "branch": "worker/idle-nudge",
       "state": "MERGED",
-      "created_at": "2026-12-10T05:52:35Z",
-      "merged_at": "2026-12-10T06:01:58Z",
       "url": "https://github.com/spilist/agent-company/pull/115",
       "runs": [
         {
@@ -834,8 +758,6 @@
       "title": "Prevent reply hook lockouts",
       "branch": "worker/owed-lock",
       "state": "MERGED",
-      "created_at": "2026-12-10T06:06:54Z",
-      "merged_at": "2026-12-10T06:16:02Z",
       "url": "https://github.com/spilist/agent-company/pull/116",
       "runs": [
         {
@@ -866,8 +788,6 @@
       "title": "Browse registered checkouts and preview text, commander only",
       "branch": "worker/ac-files",
       "state": "MERGED",
-      "created_at": "2026-12-10T07:37:05Z",
-      "merged_at": "2026-12-10T07:46:45Z",
       "url": "https://github.com/spilist/agent-company/pull/117",
       "runs": [
         {
@@ -885,8 +805,6 @@
       "title": "Clarify board zoom and highlight decisions",
       "branch": "worker/legacy-design",
       "state": "MERGED",
-      "created_at": "2026-12-10T07:54:15Z",
-      "merged_at": "2026-12-10T08:02:21Z",
       "url": "https://github.com/spilist/agent-company/pull/118",
       "runs": [
         {
@@ -917,8 +835,6 @@
       "title": "Give workers the verified conversation originals of their work",
       "branch": "worker/originals-2",
       "state": "CLOSED",
-      "created_at": "2026-12-10T07:54:56Z",
-      "merged_at": null,
       "url": "https://github.com/spilist/agent-company/pull/119",
       "runs": [],
       "refresh_commits": []
@@ -928,8 +844,6 @@
       "title": "Show and copy the commander's terminal command beside the terminal link",
       "branch": "worker/postit-command",
       "state": "CLOSED",
-      "created_at": "2026-12-10T08:07:18Z",
-      "merged_at": null,
       "url": "https://github.com/spilist/agent-company/pull/120",
       "runs": [
         {
@@ -960,8 +874,6 @@
       "title": "Give workers the verified conversation originals of their work",
       "branch": "worker/originals-3",
       "state": "MERGED",
-      "created_at": "2026-12-10T08:08:15Z",
-      "merged_at": "2026-12-10T08:17:16Z",
       "url": "https://github.com/spilist/agent-company/pull/121",
       "runs": [
         {
@@ -992,8 +904,6 @@
       "title": "Fill whiteboards, tidy outside, show every condition, band section heads",
       "branch": "worker/board-density",
       "state": "CLOSED",
-      "created_at": "2026-12-10T08:34:36Z",
-      "merged_at": null,
       "url": "https://github.com/spilist/agent-company/pull/122",
       "runs": [],
       "refresh_commits": []
@@ -1003,8 +913,6 @@
       "title": "Open a temporary terminal from a post-it",
       "branch": "worker/postit-terminal",
       "state": "MERGED",
-      "created_at": "2026-12-10T08:38:05Z",
-      "merged_at": "2026-12-10T09:03:57Z",
       "url": "https://github.com/spilist/agent-company/pull/123",
       "runs": [
         {
@@ -1035,8 +943,6 @@
       "title": "Fill whiteboards, tidy outside, show every condition, band section heads",
       "branch": "worker/board-density-3",
       "state": "MERGED",
-      "created_at": "2026-12-10T08:46:27Z",
-      "merged_at": "2026-12-10T08:55:32Z",
       "url": "https://github.com/spilist/agent-company/pull/124",
       "runs": [
         {
@@ -1054,8 +960,6 @@
       "title": "Trust coding CLI folders by recorded consent",
       "branch": "worker/cli-trust",
       "state": "MERGED",
-      "created_at": "2026-12-10T09:38:07Z",
-      "merged_at": "2026-12-10T09:46:36Z",
       "url": "https://github.com/spilist/agent-company/pull/125",
       "runs": [
         {
@@ -1073,8 +977,6 @@
       "title": "Device-specific push for decisions and open post-it comments, count in the tab title",
       "branch": "worker/push-20261210b",
       "state": "CLOSED",
-      "created_at": "2026-12-10T13:22:48Z",
-      "merged_at": null,
       "url": "https://github.com/spilist/agent-company/pull/126",
       "runs": [],
       "refresh_commits": []
@@ -1084,8 +986,6 @@
       "title": "Let a member build from a quoted terminal statement until show holds it",
       "branch": "skill/terminal-quote",
       "state": "MERGED",
-      "created_at": "2026-12-10T13:25:03Z",
-      "merged_at": "2026-12-10T13:32:26Z",
       "url": "https://github.com/spilist/agent-company/pull/127",
       "runs": [
         {
@@ -1103,8 +1003,6 @@
       "title": "Search checkouts, preview sanitized Markdown and images",
       "branch": "worker/ac-preview",
       "state": "MERGED",
-      "created_at": "2026-12-10T13:35:20Z",
-      "merged_at": "2026-12-10T13:42:29Z",
       "url": "https://github.com/spilist/agent-company/pull/128",
       "runs": [
         {
@@ -1128,8 +1026,6 @@
       "title": "Resume waiting workers when answered; serial PR, exact-SHA CI, merge and install",
       "branch": "worker/auto-resume",
       "state": "MERGED",
-      "created_at": "2026-12-10T13:41:59Z",
-      "merged_at": "2026-12-10T13:57:18Z",
       "url": "https://github.com/spilist/agent-company/pull/129",
       "runs": [
         {
@@ -1167,8 +1063,6 @@
       "title": "Device-specific push for decisions and open post-it comments, count in the tab title",
       "branch": "worker/push-2-20261210",
       "state": "OPEN",
-      "created_at": "2026-12-10T13:57:02Z",
-      "merged_at": null,
       "url": "https://github.com/spilist/agent-company/pull/130",
       "runs": [
         {
@@ -1193,8 +1087,6 @@
       "title": "Rank what the legacy runtime still has that ac lacks",
       "branch": "worker/legacy-coverage-2",
       "state": "MERGED",
-      "created_at": "2026-12-10T13:58:56Z",
-      "merged_at": "2026-12-10T14:08:31Z",
       "url": "https://github.com/spilist/agent-company/pull/131",
       "runs": [
         {
@@ -1225,8 +1117,6 @@
       "title": "Link the file explorer's changes to Overlord",
       "branch": "worker/ac-keyboard-12",
       "state": "MERGED",
-      "created_at": "2026-12-10T14:18:20Z",
-      "merged_at": "2026-12-10T14:25:14Z",
       "url": "https://github.com/spilist/agent-company/pull/132",
       "runs": [
         {
