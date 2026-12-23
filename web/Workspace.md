@@ -711,7 +711,7 @@ An address with a malformed percent-encoding does not open the page.
 The zoom depth and open evidence sections survive refresh; pending write payloads and the text typed in each input survive reload in that browser, and written messages come from the workspace.
 The first workspace targets small records loaded in memory; pagination and event streaming should follow measured need.
 
-The [snapshot journal](Journal.md) and [structure view](Structure.md) remain available as offline projections.
+The [structure view](Structure.md) remains available as an offline projection.
 Run `cargo xtask web-verify` for the Svelte check, all builds and real browser boundaries.
 
 ## Publish a conclusion
