@@ -253,6 +253,15 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     assert_eq!(pending(w), 0, "a changed base retires both delayed notices");
     run(&repo, &["update-ref", origin, &base]);
     assert_eq!(pending(w), 2);
+    let (told, review): (String, String) = db.query_row("SELECT l.report,json_extract(l.snapshot,'$.review')
+        FROM landing_checks l JOIN landing_progress p ON p.report=l.report WHERE p.task='ws-decision-a-task'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    let review = serde_json::from_str(&review).unwrap();
+    judge(w, "ws-decision-a-task", &told, "again", &review);
+    assert_eq!(
+        pending(w),
+        2,
+        "a repeated pass leaves the installation choice"
+    );
     let basis = &crate::conversation::thread(w, task)["basis"];
     let asked = w.apply("hold-second","worker-b",json!({"operation":"question","thread":task,"basis":basis,
         "body":"Install now?","options":[format!("Install {head}"),"Hold"],"respondent":"commander","affects":[],"supersedes":null}));
