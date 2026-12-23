@@ -4,7 +4,7 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 .shell { position: relative; top: var(--app-top, 0px); height: var(--app-height, 100dvh); max-height: min(100vh, 100dvh + var(--st)); display: flex; flex-direction: column; overflow: hidden; }
 .shell .top { flex: none; }
 .shell .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
-.shell .workspace > button, .shell .workspace .board-content > button { min-height: var(--tap); }
+.shell .workspace > button { min-height: var(--tap); }
 .shell .rail-panel { flex: none; }
 .shell .top:has(+ .frame + .keyboard) .rail-panel { max-height: calc(var(--space-inset-top) + 4 * var(--tap) + var(--g1)); }
 @media (max-height: 740px) { .shell .top:has(+ .frame + .keyboard) .rail-panel { max-height: calc(var(--space-inset-top) + var(--tap)); } }
@@ -19,19 +19,21 @@ html:has(.shell), body:has(.shell) { overflow: hidden; overscroll-behavior: none
 }
 .shell .frame[hidden] { display: none; } .shell .under { display: contents; }
 .shell .reading .board-keyboard { z-index: 4; }
-.shell .stage { grid-column: 2; height: calc(100% - var(--board-dock) - var(--stage-inset, 0px)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
-.shell .stage[inert] { overflow: hidden; isolation: isolate; }
-.shell .stage.board-stack { display: flex; flex-direction: column; padding-bottom: 0; scroll-padding-bottom: var(--request-height, 0px); }
-.shell .stage.board-stack > .board-content { order: 1; flex: 1 0 auto; min-width: 0; padding-bottom: var(--g11); }
-@media (max-width: 650px) { .shell .stage.board-stack > .board-content { padding-bottom: var(--g9); } }
+.shell .stage { min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+.shell .frame > .board-stack { grid-column: 2; height: calc(100% - var(--board-dock) - var(--stage-inset, 0px)); display: flex; flex-direction: column; padding: 0; }
+.shell .frame > .board-stack[inert] { isolation: isolate; }
+.shell .board-stack[inert] > .stage { overflow: hidden; }
+.shell .board-stack > .stage { flex: 1; padding: var(--g5) var(--space-board-right) 0 var(--space-board-left); }
+.shell .board-stack > .stage::after { content: ''; display: block; height: var(--g11); }
+@media (max-width: 650px) { .shell .board-stack > .stage::after { height: var(--g9); } }
 @media (max-width: 899px) {
-  .shell .frame:not(:has(+ .keyboard)) .stage { --stage-inset: var(--space-inset); }
+  .shell .frame:not(:has(+ .keyboard)) > .board-stack { --stage-inset: var(--space-inset); }
   .shell .top:has(.notice) { padding-top: var(--space-inset-top); }
   .shell .top:has(.update) .rail-panel, .shell .top:has(.update) + .frame :is(.pane > .owner, .side .toolbar, .side .panel) { padding-top: var(--g1); }
   .shell .frame .stage { padding-top: var(--g3); }
   .shell .top:not(:has(.notice)) + .stage { margin-top: var(--space-inset-top); }
   .shell > .stage { margin-bottom: var(--space-inset); }
-  .shell .top:not(:has(.notice)) + .frame:not(.withPanel) .stage,
+  .shell .top:not(:has(.notice)) + .frame:not(.withPanel) > .board-stack,
   .shell .top:not(:has(.notice)) + .frame .reading { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock) - var(--stage-inset, 0px)); }
 }
 @media (min-width: 900px) {
