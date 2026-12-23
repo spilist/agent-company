@@ -91,7 +91,8 @@ The login identifies a tailnet account only on a connection from another machine
 The route exists only behind Tailscale Serve, so a source outside those ranges, such as a container or virtual machine on this machine whose address cannot be bound here, is refused, and so is a tailnet that uses other ranges.
 Any other untagged device signed in to that account, and any page served from the same HTTPS origin, can obtain the credential, so the variable belongs only on an origin that serves nothing else.
 Workspace APIs use no ambient authentication cookie.
-Requests are bounded, responses are not cached, and source text and evidence links are escaped or restricted to HTTP(S).
+Requests are bounded, and source text and evidence links are escaped or restricted to HTTP(S).
+Browsers keep the built scripts and styles [for a year](server/headers.rs) and store no other response.
 The [operations guide](../../../../web/Workspace.md) owns startup, exposure and credential recovery.
 
 ## Connected conversation over stdio
@@ -257,6 +258,8 @@ Journal generation and sortie checks still fence competing or stale owners.
 Management authority permits revision, cancellation, context changes and routing within scope.
 Assessment requires both an assessment grant and the current task's judging seat.
 The [journal acceptance rule](<../journal/Journal Contract.md#consumer-assessment>) checks the consumer's evidence against the current numbered counterexamples.
+Accepting the latest report is refused when a linked message was corrected after it.
+That check covers only messages whose recorded work outcome is this task; a correction in an unrelated or unlinked source is not inferred.
 The receipt records the specific authority and authenticated actor; task requirements and assessments retain consumer provenance.
 A technical consumer may assess its own implementation when explicitly authorized, while independent critique remains a different context claim.
 
@@ -553,6 +556,11 @@ The snapshot is read for the credential's identity, and the page renders what it
 `work_sources` projects each visible conversation-first `work` interpretation's (in a task read, only that task's own) source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
 A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
 This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
+Never link a terminal message to work by session, turn, hook prompt ID or time alone: several messages can share a turn, a stale process can use the same session, and with Claude Code's hook a message queued during a turn carries the first message's prompt ID.
+When the exact message cannot be shown, leave the work unlinked. A missing event, an ambiguous or incomplete transcript and an unknown origin read as unknown, never as the commander's.
+Before earlier terminal input is attached to work automatically, limit who may read it and record who may view each part, because it can hold private or unrelated words.
+When a worker may not read all of it, keep it with its owner and show the access as incomplete.
+Never drop words and call the delivery complete.
 `reach ENDPOINT CREDENTIAL_FILE [HOST]` gives the commander and the current main [every machine in one reading](<worker/Worker Contract.md#every-machine-in-one-reading>).
 `task-sources ENDPOINT CREDENTIAL_FILE TASK` derives the worker's `origin` from the task-selected snapshot on every outcome, naming records by ID and count without copying bodies.
 Its `kind` is `work` when a `work` interpretation names the task, `commander_open` when the commander wrote the task's first revision and `delegated_open` otherwise; `words` follows [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) `originWords`: `verified` with at least one recovered commander message, `none_in_scope` for a verified scope without one, and `unknown` for an unlinked, unverified or missing source, so a delegated `open` or an absent projection never reads as zero.
@@ -645,6 +653,10 @@ The session credential proves the executor identity, so provision a dedicated se
 The workspace cannot attest which physical machine used that credential.
 Only environment variable names and readiness flags belong in `settings`.
 The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
+At `ac vault set`, wait for the prompt before typing the next value.
+If the receipt of an `ac vault set` is lost, run `ac vault list` for that scope before trying again.
+An error from `import`, `rotate` or `set` does not prove that nothing changed; run `ac vault list` first.
+`import` and `rotate` also fail when only their receipt could not be written, and all three when a storage step after the replacement fails.
 On the vault host, `ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR` prints a new target request for `ac workspace apply`.
 To refresh a target, feed the latest authenticated `ac workspace show` JSON to `ac vault project SLUG DESTINATION REQUEST_KEY --from-show` on stdin.
 The CLI streams one complete JSON document up to 128 MiB including formatting and rejects trailing data other than whitespace.
@@ -691,7 +703,10 @@ Schema 12 reduces a delivery attempt to when it was sent and seen, as the [deliv
 Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.
-Schema 21 adds the `workspace_terminal_openings` table.
+Schema 21 adds the `workspace_terminal_openings` table, which records each terminal window opened through `/api/terminal-open`.
+Only the commander can open such a window, for a conversation with exactly one linked task, a registered repository with a local checkout and a loopback Overlord.
+An opening without a valid pane answer stays uncertain and is never sent again under its key.
+At 10,000 records it refuses and deletes nothing.
 Schema 22 adds promise outcome columns to `workspace_promises`: `outcome_kind`, `outcome_reference`, and `outcome_phase` bind a promise to one existing record (`task`, `comment`, or `commit`), and `notified_at` records the single overdue notification; a rebind keeps the original notification. When a bound outcome is observed exactly matching, the next write closes that promise with the matching record id as evidence and a resolution comment; the write that binds or rebinds a promise does not close it. Schema 22 also adds the `workspace_retros` table and the default retro schedule of 09:00(KST) every 24 hours, and changes no stored row.
 Schema 28 added the `workspace_issue_watches` table; nothing reads or writes it any more.
 Schema 29 adds the `mission_outcomes` table, records `legacy` for each goal the earlier rule had closed, and keeps the last retro's journal position as `retro_effect_sequence`.
