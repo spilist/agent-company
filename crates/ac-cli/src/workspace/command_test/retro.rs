@@ -225,14 +225,24 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     // conversation, even when an earlier retro names one with the same words.
     let long = format!("Keep{}", "한".repeat(5_000));
     let mut basis = asked["response_basis"].clone();
-    for (id, question) in [("confirmed", "follow-up"), ("later-answer", "later-question")] {
+    for (id, question) in [
+        ("confirmed", "follow-up"),
+        ("later-answer", "later-question"),
+    ] {
         if id == "later-answer" {
             basis = w.apply(question,"commander",json!({"operation":"question","thread":thread,"basis":super::delegation::basis(&w,&thread),"body":"Keep the next one?","options":["Keep","Change"],"respondent":"commander","affects":[],"supersedes":null}))["result"]["response_basis"].clone();
         }
         w.apply(id,"commander",json!({"operation":"answer","thread":thread,"question":question,"basis":basis,"body":long}));
-        db.execute("UPDATE workspace_comments SET recorded_at='2001-01-01T00:00:00Z' WHERE id=?1", [id]).unwrap();
+        db.execute(
+            "UPDATE workspace_comments SET recorded_at='2001-01-01T00:00:00Z' WHERE id=?1",
+            [id],
+        )
+        .unwrap();
         let body = next_retro(&mut w);
-        assert!(body.len() <= 10 * 1024 && body.contains("사령관 결정 · 총 1건\n- 1건 생략"), "{body}");
+        assert!(
+            body.len() <= 10 * 1024 && body.contains("사령관 결정 · 총 1건\n- 1건 생략"),
+            "{body}"
+        );
         let view = w.show_as("worker-a");
         let comments = view["comments"].as_array().unwrap();
         let post = comments.iter().find(|c| c["body"] == body).unwrap();
