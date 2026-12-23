@@ -10,6 +10,7 @@ mod board_time;
 mod brief;
 mod client;
 mod conversation;
+mod copy;
 mod credentials;
 mod delivery;
 pub(crate) use delivery::memory as fault_memory;
@@ -132,6 +133,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace init --help
        ac workspace upgrade --help
        ac workspace look --help
+       ac workspace copy --help
        ac workspace admin-apply STORE REQUEST.json
        ac workspace admin-show STORE
        ac workspace work-index PAGE (HOLDER | ENGINE PROVIDER_SESSION) < SNAPSHOT
@@ -233,6 +235,11 @@ pub fn run(args: &[String]) -> Result<()> {
         ["init", tail @ ..] => settings::run(tail)?,
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
+        ["copy", "--help" | "-h"] => println!("{}", copy::HELP),
+        ["copy", store, "--", program, args @ ..] => {
+            std::process::exit(copy::run(store, program, args)?)
+        }
+        ["copy", ..] => return Err(copy::HELP.into()),
         ["look", "--help" | "-h"] => println!("{}", look::HELP),
         ["look-serve", parent, ac, store, assets, address, origin] => {
             look::serve(parent, ac, [store, assets, address, origin])?

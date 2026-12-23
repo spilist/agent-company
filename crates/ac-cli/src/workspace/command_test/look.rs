@@ -1,4 +1,5 @@
 use super::*;
+use std::os::unix::fs::PermissionsExt;
 
 fn digest(root: &Path) -> Vec<(String, String)> {
     let mut found = Vec::new();
@@ -86,11 +87,29 @@ fn look_refuses_a_capture_folder_inside_the_store() {
     assert!(!store.join("captured-via-alias").exists());
 }
 
-#[test]
-fn look_copies_the_store_without_the_runtime_backups_or_captures() {
-    let directory = tempfile::tempdir().unwrap();
-    let from = directory.path().join("store");
-    for dir in [
+fn copy(home: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+    command
+        .args(["workspace", "copy"])
+        .arg(home.join("store"))
+        .arg("--")
+        .args(args)
+        .env("PATH", format!("{}:/usr/bin:/bin", home.display()))
+        .env("HOME", home);
+    command
+}
+
+fn copies(home: &Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(home.join(".cache/agent-company/store-copies"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect()
+}
+
+fn copied_store(home: &Path) -> rusqlite::Connection {
+    let store = home.join("store");
+    super::upgrade_test::fixture_link(&home.join("store-user"));
+    for folder in [
         "credentials",
         "runtime/releases/x",
         "backups",
@@ -98,34 +117,118 @@ fn look_copies_the_store_without_the_runtime_backups_or_captures() {
         "sources",
         "journal-requests",
     ] {
-        std::fs::create_dir_all(from.join(dir)).unwrap();
+        std::fs::create_dir_all(store.join(folder)).unwrap();
     }
-    let source = rusqlite::Connection::open(from.join("journal.sqlite3")).unwrap();
-    source.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE sample(v); INSERT INTO sample VALUES (42); BEGIN; DELETE FROM sample").unwrap();
-    std::fs::write(from.join("credentials/commander.key"), "secret").unwrap();
-    std::fs::write(from.join("runtime/releases/x/ac"), "ac").unwrap();
-    let to = directory.path().join("copy");
-    ac_cli::workspace::look::copy_store(&from, &to).unwrap();
-    assert_eq!(
-        rusqlite::Connection::open(to.join("journal.sqlite3"))
-            .unwrap()
-            .query_row("SELECT v FROM sample", [], |r| r.get::<_, i64>(0))
-            .unwrap(),
-        42
-    );
-    assert_eq!(
-        std::fs::read(to.join("credentials/commander.key")).unwrap(),
-        b"secret"
-    );
-    for skipped in [
-        "runtime",
-        "backups",
-        "evidence",
-        "sources",
-        "journal-requests",
+    std::fs::create_dir(home.join("outside")).unwrap();
+    std::fs::set_permissions(home.join("outside"), PermissionsExt::from_mode(0o500)).unwrap();
+    for name in [
+        "commander.key",
+        "administration.key",
+        "credentials/worker-a.key",
+        "credentials/commander.key",
+        "runtime/releases/x/ac",
+        "direct-push.json",
+        "push-devices.sqlite3",
+        "worker-peers.json",
     ] {
-        assert!(!to.join(skipped).exists(), "{skipped}");
+        std::fs::write(store.join(name), "secret").unwrap();
     }
+    rusqlite::Connection::open(store.join("conversations.sqlite3"))
+        .unwrap()
+        .execute_batch("CREATE TABLE sample(v)")
+        .unwrap();
+    let journal = rusqlite::Connection::open(store.join("journal.sqlite3")).unwrap();
+    journal.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE sample(v); INSERT INTO sample VALUES (42); BEGIN; DELETE FROM sample").unwrap();
+    journal
+}
+
+#[test]
+fn a_copy_holds_only_committed_databases_and_ends_with_its_command() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path();
+    let _writer = copied_store(home);
+    let kept = home.join("kept.sqlite3");
+    let neighbour = home.join(".cache/agent-company/store-copies/benchmark");
+    std::fs::create_dir_all(&neighbour).unwrap();
+    let done = copy(home, &["store-user", "leave", kept.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        (
+            done.status.code(),
+            String::from_utf8_lossy(&done.stdout).as_ref(),
+            String::from_utf8_lossy(&done.stderr).as_ref(),
+        ),
+        (
+            Some(7),
+            "conversations.sqlite3 600\njournal.sqlite3 600\n700\n",
+            ""
+        )
+    );
+    assert_eq!(copies(home), std::slice::from_ref(&neighbour));
+    let outside = std::fs::metadata(home.join("outside")).unwrap();
+    assert_eq!(outside.permissions().mode() & 0o777, 0o500);
+    let value: i64 = rusqlite::Connection::open(kept)
+        .unwrap()
+        .query_row("SELECT v FROM sample", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(value, 42);
+    std::fs::rename(home.join("store"), &neighbour).unwrap();
+    std::os::unix::fs::symlink(&neighbour, home.join("store")).unwrap();
+    let refused = copy(home, &["true"]).output().unwrap();
+    assert!(!refused.status.success());
+    let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(error.contains("inside the folder for copies"), "{error}");
+    assert!(neighbour.join("journal.sqlite3").is_file());
+}
+
+#[test]
+fn a_stopped_copy_is_removed_and_a_killed_owners_copy_by_the_next_run() {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::io::Read;
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path();
+    let _writer = copied_store(home);
+    std::fs::remove_file(home.join("store/conversations.sqlite3")).unwrap();
+    let hold = ["store-user", "hold"];
+    let start = |args: &[&str]| {
+        let mut owner = copy(home, args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = [0];
+        owner
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut ready)
+            .unwrap();
+        owner
+    };
+    let stop = |owner: &mut std::process::Child, signal| {
+        kill_process(Pid::from_raw(owner.id() as i32).unwrap(), signal).unwrap();
+        let input = owner.stdin.take();
+        let status = owner.wait().unwrap();
+        drop(input);
+        status.code()
+    };
+    let mut live = start(&hold);
+    let owned = copies(home);
+    assert_eq!(owned.len(), 1);
+    assert_eq!(stop(&mut start(&hold), Signal::TERM), Some(143));
+    assert_eq!(copies(home), owned);
+    let mut deaf = start(&["nohup", "store-user", "nap"]);
+    assert_eq!(stop(&mut deaf, Signal::HUP), Some(137));
+    assert_eq!(copies(home), owned);
+    assert_eq!(stop(&mut start(&hold), Signal::KILL), None);
+    assert_eq!(copies(home).len(), 2);
+    let next = copy(home, &hold).stdin(Stdio::null()).output().unwrap();
+    assert!(next.status.success());
+    assert_eq!(copies(home), owned);
+    drop(live.stdin.take());
+    assert!(live.wait().unwrap().success());
+    assert_eq!(copies(home), Vec::<std::path::PathBuf>::new());
 }
 
 #[test]
@@ -191,6 +294,7 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         .env("AC_LOOK_WEB_DIR", web)
         .env("SERIAL_FIXTURE", root)
         .env("PATH", root)
+        .env("HOME", root)
         .env("XDG_RUNTIME_DIR", &run)
         .output()
         .unwrap();
@@ -212,6 +316,7 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         12
     );
     assert_eq!(digest(&run), before);
+    assert_eq!(copies(root), Vec::<std::path::PathBuf>::new());
 }
 
 #[test]
@@ -236,6 +341,7 @@ fn a_checkout_without_the_capture_script_is_named() {
         .env("AC_REPOSITORIES", root.join("repositories.json"))
         .env("AC_LOOK_WEB_DIR", &web)
         .env("PATH", root)
+        .env("HOME", root)
         .env("XDG_RUNTIME_DIR", root.join("run"))
         .output()
         .unwrap();
@@ -249,6 +355,7 @@ fn a_checkout_without_the_capture_script_is_named() {
         "{error}"
     );
     assert!(!root.join("photos/rules.json").exists());
+    assert_eq!(copies(root), Vec::<std::path::PathBuf>::new());
     let made = fs::metadata(root.join("photos")).unwrap();
     assert_eq!(std::os::unix::fs::MetadataExt::mode(&made), 0o40700);
 }

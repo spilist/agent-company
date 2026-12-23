@@ -603,6 +603,13 @@ The snapshot is read for the credential's identity, and the page renders what it
 `ac workspace look STORE [OUTDIR]` runs an installed server against a disposable store.
 The live controller must still be the only owner of its reply routes and pending markers after that server exits, so the disposable server gets a private HOME and runtime directory.
 
+[`ac workspace copy STORE -- COMMAND`](copy.rs) lends a command a private copy of a store and removes it when the command ends; `look STORE` keeps its copy in the same place.
+A copy takes the [named databases](copy.rs#DATABASES) only: the store also holds keys, session credentials, push devices and peer settings, and a list of exclusions would let the next secret through.
+Each owner holds a file lock on its copy's folder, which the kernel releases however the owner ends, so the [next claim](copy.rs#Scratch::claim) removes exactly the copies without an owner. It looks only at folders carrying the copies' own name prefix and refuses a store inside the copies' folder, so it leaves other folders there alone. The prefix is reserved: a store someone names that way there by hand is removed like an abandoned copy. The command does not inherit the lock, so one that outlives a killed owner loses the copy instead of keeping it.
+Claims take turns on the parent folder's lock, so a new folder is never seen before it is locked.
+Removal first restores access to the copy's folders without following links, so a command that made its copy read-only leaves nothing behind.
+A command that ignores a stop signal is killed after five seconds. A process that leaves its process group is not stopped, but its copy is still removed.
+
 `work_sources` projects each visible conversation-first `work` interpretation's (in a task read, only that task's own) source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
 A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
 This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
