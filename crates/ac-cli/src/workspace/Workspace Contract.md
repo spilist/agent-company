@@ -646,13 +646,13 @@ The browser retains immutable unconfirmed submissions for retry and shows discon
 
 ## Repository releases
 
-Open a repository’s **Release targets and settings** or use `ac workspace describe release_target release release_claim release_observation` with authenticated `apply`.
+Use `ac workspace describe release_target release release_claim release_observation` with authenticated `apply`.
 The commander names a destination, host and registered executor session for that repository.
 The host label describes the execution environment.
 The session credential proves the executor identity, so provision a dedicated session on the intended host and keep its credential there.
 The workspace cannot attest which physical machine used that credential.
 Only environment variable names and readiness flags belong in `settings`.
-The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
+The commander can write readiness flags by hand or prepare them from the local [vault CLI](vault/mod.rs).
 At `ac vault set`, wait for the prompt before typing the next value.
 If the receipt of an `ac vault set` is lost, run `ac vault list` for that scope before trying again.
 An error from `import`, `rotate` or `set` does not prove that nothing changed; run `ac vault list` first.
