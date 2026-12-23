@@ -101,13 +101,15 @@ fn competing_processes_share_one_claim_and_lost_receipts_replay_without_mutation
     assert_eq!(outputs.iter().filter(|o| o.status.success()).count(), 1);
     let comment =
         json!({"operation":"comment","thread":"ws-request-task","body":"A receipt can be lost."});
-    assert!(
-        w.command("lost", "commander", comment.clone())
-            .stdout(Stdio::null())
-            .status()
-            .unwrap()
-            .success()
-    );
+    let (writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(reader);
+    let lost = w
+        .command("lost", "commander", comment.clone())
+        .stdout(Stdio::from(std::os::fd::OwnedFd::from(writer)))
+        .output()
+        .unwrap();
+    assert!(!lost.status.success());
+    assert!(String::from_utf8_lossy(&lost.stderr).contains("Receipt delivery failed"));
     let before = w.show();
     w.apply("lost", "commander", comment);
     assert_eq!(before["comments"], w.show()["comments"]);
@@ -590,8 +592,6 @@ fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
     assert!(!refused.status.success());
     assert_eq!(w.show()["comments"], json!([]));
 }
-#[path = "command_test/releases.rs"]
-mod releases;
 mod reply_command;
 #[path = "command_test/terminal.rs"]
 mod terminal;

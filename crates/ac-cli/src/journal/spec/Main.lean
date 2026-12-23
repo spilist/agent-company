@@ -49,7 +49,6 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["generate"] => Translate.generate artifacts
   | ["check-generated"] => Translate.checkGenerated artifacts
-  | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
       ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules)])).compress
@@ -58,5 +57,5 @@ def main (args : List String) : IO UInt32 := do
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("receipt", AcDelivery.receiptModule)])).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | rules | cases | receipt-cases"
+    (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | cases | receipt-cases"
     return 2

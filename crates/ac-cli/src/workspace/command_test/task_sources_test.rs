@@ -10,7 +10,6 @@ fn hook(state: &std::path::Path, session: &str, text: &str) {
         .current_dir(state)
         .env("XDG_STATE_HOME", state)
         .env("HOME", state)
-        .env_remove("AC_CONTEXT_GOAL")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .spawn()

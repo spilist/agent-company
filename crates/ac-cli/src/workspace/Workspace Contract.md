@@ -678,47 +678,13 @@ Reading it does not claim work, wake a model or establish that a provider is onl
 [Delivery](<delivery/Delivery Contract.md>) types unread input into the pane that runs the assigned session, through overlord, and records it before it is sent.
 The browser retains immutable unconfirmed submissions for retry and shows disconnection separately from its last observation.
 
-## Repository releases
+## Vault settings
 
-Open a repository’s **Release targets and settings** or use `ac workspace describe release_target release release_claim release_observation` with authenticated `apply`.
-The commander names a destination, host and registered executor session for that repository.
-The host label describes the execution environment.
-The session credential proves the executor identity, so provision a dedicated session on the intended host and keep its credential there.
-The workspace cannot attest which physical machine used that credential.
-Only environment variable names and readiness flags belong in `settings`.
-The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
+The [vault CLI](vault/mod.rs) keeps encrypted settings for each repository destination.
 At `ac vault set`, wait for the prompt before typing the next value.
 If the receipt of an `ac vault set` is lost, run `ac vault list` for that scope before trying again.
 An error from `import`, `rotate` or `set` does not prove that nothing changed; run `ac vault list` first.
 `import` and `rotate` also fail when only their receipt could not be written, and all three when a storage step after the replacement fails.
-On the vault host, `ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR` prints a new target request for `ac workspace apply`.
-To refresh a target, feed the latest authenticated `ac workspace show` JSON to `ac vault project SLUG DESTINATION REQUEST_KEY --from-show` on stdin.
-The CLI streams one complete JSON document up to 128 MiB including formatting and rejects trailing data other than whitespace.
-The refresh preserves the existing host and executor, marks previously required names absent from the vault as missing and refuses pending releases.
-Review and save the emitted JSON before sending it with the commander credential, and use the saved request for identical retries.
-A ready flag from the vault means a nonempty value at projection time.
-The executor must verify the required settings again on its host.
-Each repository holds up to 16 destinations with up to 128 settings each.
-
-1. On creation use `expected: null`.
-   For changes and release requests copy `expected` from the latest `repositories[].release_targets[DESTINATION].key` in `show`.
-   Request a full lowercase Git revision after checking the build.
-   Saving the target again with the pending request key withdraws an unclaimed request, including one that failed local verification.
-   A claim that committed first blocks withdrawal.
-2. The designated executor verifies the exact revision and target locally before supplying the request key as `release` and the verified commit as `verified_revision` in `release_claim`.
-   The [release guards](<../journal/spec/Repository.lean>) and the workspace writer transaction reserve that request before any provider call, using the [single reservation model](<../journal/spec/TerminalOpen.tla>).
-   Only a fresh claim response carrying top-level `dispatch: true` permits one attempt.
-   Keep the release key as the provider idempotency key where supported.
-3. The reservation remains `uncertain` through timeouts and restarts.
-   Replaying the claim recovers its receipt without permission to dispatch again.
-   Wait until any attempt has settled, then read the destination and supply the current claim key and observed revision or confirmed `absent` in `release_observation`.
-   Leave unknown observations unresolved.
-   The snapshot shows `confirmed` for a match and `different` otherwise.
-   A new release requires a fresh commander request.
-
-The workspace supplies the request and readback protocol.
-Provider execution and readback remain the executor’s responsibility.
-The [process tests](<command_test/releases.rs>) exercise readiness projection, concurrent claims, lost replies before and after a write, confirmed absence and stale readback against a disposable target.
 
 ## Migration
 
@@ -737,10 +703,7 @@ Schema 12 reduces a delivery attempt to when it was sent and seen, as the [deliv
 Schema 13 adds the `workspace_amendments` table and, to each acknowledgement, the amendment it holds; every existing acknowledgement holds the original text.
 Schema 14 adds the empty `workspace_drafts` table and changes no stored row.
 Schema 18 adds the `workspace_settings` table with the default open-goal limit of 5.
-Schema 21 adds the `workspace_terminal_openings` table, which records each terminal window opened through `/api/terminal-open`.
-Only the commander can open such a window, for a conversation with exactly one linked task, a registered repository with a local checkout and a loopback Overlord.
-An opening without a valid pane answer stays uncertain and is never sent again under its key.
-At 10,000 records it refuses and deletes nothing.
+Schema 21 added the `workspace_terminal_openings` table; nothing reads or writes it any more.
 Schema 22 adds promise outcome columns to `workspace_promises`: `outcome_kind`, `outcome_reference`, and `outcome_phase` bind a promise to one existing record (`task`, `comment`, or `commit`), and `notified_at` records the single overdue notification; a rebind keeps the original notification. When a bound outcome is observed exactly matching, the next write closes that promise with the matching record id as evidence and a resolution comment; the write that binds or rebinds a promise does not close it. Schema 22 also adds the `workspace_retros` table and the default retro schedule of 09:00(KST) every 24 hours, and changes no stored row.
 Schema 28 added the `workspace_issue_watches` table; nothing reads or writes it any more.
 Schema 29 adds the `mission_outcomes` table, records `legacy` for each goal the earlier rule had closed, and keeps the last retro's journal position as `retro_effect_sequence`.

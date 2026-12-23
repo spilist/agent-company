@@ -70,8 +70,7 @@ impl Fixture {
             .arg(self.directory.path().join("store"))
             .args(&args[1..])
             .env("HOME", self.directory.path())
-            .env("XDG_STATE_HOME", self.directory.path())
-            .env_remove("AC_CONTEXT_GOAL");
+            .env("XDG_STATE_HOME", self.directory.path());
         command
     }
 

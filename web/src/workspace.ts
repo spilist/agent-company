@@ -60,12 +60,7 @@ export function hasGrounds(question: Question) {
 export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
 export interface OwedReply { goal_proposal?: { title: string; intent: string }; actor?: string; thread: string; comment: string; session: string; body: string; body_preview?: boolean; recorded_at: string }
 /** A repository of the company: its record, and what the server reads of the checkout it keeps for it. */
-export interface ReleaseTarget {
-  key: string; host: string; executor: string; settings: Record<string, boolean>;
-  status: 'idle' | 'requested' | 'uncertain' | 'confirmed' | 'different';
-  release: string | null; revision: string | null; observed: string | null; updated_at: string;
-}
-export interface Repository { release_targets?: Record<string, ReleaseTarget>; slug: string; remote: string | null; actor: string; reason: string; recorded_at: string; checkout: boolean; areas: { id: string; name: string }[] }
+export interface Repository { slug: string; remote: string | null; actor: string; reason: string; recorded_at: string; checkout: boolean; areas: { id: string; name: string }[] }
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }
@@ -74,7 +69,6 @@ export interface TerminalStatement { session: string; event: string; recorded_at
 export interface TerminalReach { session: string; read_through: string | null; captured_later: number | null; log: 'matches' | 'changed' | 'unverified' | 'unlocated' }
 export interface TerminalSpeech { statements: TerminalStatement[]; read_through: string | null; sessions: TerminalReach[]; captured_later: number | null; unread: string[] }
 export interface MessageOutcome { digest?: string; thread: string; source: string; kind: 'answered' | 'work' | 'declined' | 'resolved'; reference: string; reason: string | null }
-export interface TerminalOpening { key: string; thread: string; actor: string; recorded_at: string; status: 'opened' | 'uncertain'; host: string | null; pane: string | null }
 export interface Schedule { device: string; interval_seconds: number; next_due_at: string; last_started_at: string | null; last_finished_at: string | null; status: 'waiting' | 'uncertain'; last_result: string | null }
 export interface Stats {
   observed_at: string;
@@ -143,7 +137,6 @@ export interface Workspace {
   installed?: Installed | null;
   schedules?: Schedule[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[]; report_reviews?: ReportReview[] };
-  terminal_openings?: TerminalOpening[];
   promises?: PromiseRecord[];
   owed_replies?: OwedReply[];
   message_outcomes?: MessageOutcome[];

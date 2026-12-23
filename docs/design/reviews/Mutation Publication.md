@@ -18,7 +18,6 @@ Restoration cannot protect a reader during that interval.
 
 Both callers now share the launcher.
 Manual runs end before workspace apply.
-The separate audit is a manual diagnostic for test attribution and remains outside the timer.
 
 ## Qualification
 

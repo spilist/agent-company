@@ -24,7 +24,3 @@ export function noticeEntry(id: string): NoticeEntry {
   if (!entry) throw new Error(`Unknown notice id: ${id}`);
   return entry;
 }
-
-export function isNoticeId(id: string): id is NoticeId {
-  return Object.hasOwn(notices, id);
-}
