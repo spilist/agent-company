@@ -90,6 +90,24 @@ fn seal_sources(root: &std::path::Path, dir: &std::path::Path) {
     std::fs::write(dir.join("source.manifest"), manifest).unwrap();
 }
 
+/// Records the installed hook binary as the verified one of `root`.
+fn seal(root: &std::path::Path) {
+    use sha2_10::{Digest, Sha256};
+    let dir = root.join(".tools/context-generations/gen.test");
+    let hash = Sha256::digest(std::fs::read(dir.join("ac-context")).unwrap());
+    let manifest = format!("{hash:x}  .tools/context-generations/gen.test/ac-context\n");
+    std::fs::write(dir.join("binary.manifest"), manifest).unwrap();
+}
+
+/// Installs and seals this build as the hook binary of `root`.
+fn install_hook(root: &std::path::Path) {
+    let binary = root.join(".tools/context-generations/gen.test/ac-context");
+    executable::install(env!("CARGO_BIN_EXE_ac"), &binary);
+    let stripped = Command::new("strip").arg(&binary).status();
+    assert!(stripped.unwrap().success());
+    seal(root);
+}
+
 fn launcher_tree() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let tree = recent::worktree(tmp.path());
@@ -109,73 +127,47 @@ fn launcher_tree() -> (tempfile::TempDir, std::path::PathBuf) {
 #[test]
 fn each_launcher_session_gets_its_first_warning_and_repeats_stay_quiet() {
     let (_tmp, root) = launcher_tree();
-    let event = |session: &str| {
-        json!({"hook_event_name":"UserPromptSubmit","session_id":session,"turn_id":"t","prompt":"captured"})
-            .to_string()
-    };
-    let first = run_launcher(&root, "codex", &event("session-a"));
-    assert!(first.contains("unavailable"), "{first}");
-    assert_eq!(
-        run_launcher(&root, "codex", &event("session-a")),
-        "",
-        "repeat A is quiet"
-    );
-    let second = run_launcher(&root, "codex", &event("session-b"));
-    assert!(
-        second.contains("unavailable"),
-        "B has its own first warning: {second}"
-    );
-    assert_eq!(
-        run_launcher(&root, "codex", &event("session-b")),
-        "",
-        "repeat B is quiet"
-    );
-    assert_eq!(
-        run_launcher(&root, "codex", &event("session-a")),
-        "",
-        "A stays quiet"
-    );
-    assert!(
-        run_launcher(&root, "codex", "").contains("unavailable"),
-        "missing identity is not yet warned"
-    );
+    for (session, warned) in [
+        ("a", true),
+        ("a", false),
+        ("b", true),
+        ("b", false),
+        ("a", false),
+        ("", true),
+        ("", true),
+    ] {
+        let event = match session {
+            "" => String::new(),
+            _ => json!({"hook_event_name":"UserPromptSubmit","session_id":session,"turn_id":"t","prompt":"captured"}).to_string(),
+        };
+        let output = run_launcher(&root, "codex", &event);
+        assert_eq!(
+            output.contains("unavailable"),
+            warned,
+            "{session}: {output}"
+        );
+        assert!(warned || output.is_empty());
+    }
 }
 
 #[test]
 fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
-    use sha2_10::{Digest, Sha256};
     let (_tmp, root_buf) = launcher_tree();
     let root = root_buf.as_path();
     let dir = root.join(".tools/context-generations/gen.test");
     let binary = dir.join("ac-context");
-    let seal = || {
-        let hash = Sha256::digest(std::fs::read(&binary).unwrap());
-        std::fs::write(
-            dir.join("binary.manifest"),
-            format!("{hash:x}  .tools/context-generations/gen.test/ac-context\n"),
-        )
-        .unwrap();
-    };
     let run = |provider: &str, prompt: &str| run_launcher(root, provider, prompt);
     let first = json!({"hook_event_name":"SessionStart","session_id":"first","source":"startup"})
         .to_string();
-    assert!(run("codex", "").contains("unavailable"));
     assert!(run("codex", &first).contains("unavailable"));
-    assert_eq!(run("codex", &first), "", "the same failure is told once");
-    assert!(
-        run("codex", "").contains("unavailable"),
-        "missing identity warns again"
-    );
     let success = std::fs::read("/usr/bin/true").unwrap();
     let mut failure = std::fs::read("/usr/bin/false").unwrap();
     if failure == success {
         failure.push(b'\n');
     }
-    let install = |content: &[u8]| {
-        executable::script(&binary, content);
-    };
+    let install = |content: &[u8]| executable::script(&binary, content);
     install(&success);
-    seal();
+    seal(root);
     install(&failure);
     assert_eq!(
         run("codex", &first),
@@ -183,21 +175,13 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         "the same fault, now at verification"
     );
     assert!(!root.join(".tools/context-verified").exists());
-    seal();
+    seal(root);
     assert!(run("codex", &first).contains("cannot report a stale build"));
     assert_eq!(run("codex", &first), "", "a stale hook is told once");
     assert!(root.join(".tools/context-verified").exists());
     install(&success);
     assert_eq!(run("codex", &first), "", "an unrepaired fault stays told");
-    executable::install(env!("CARGO_BIN_EXE_ac"), &binary);
-    assert!(
-        Command::new("strip")
-            .arg(&binary)
-            .status()
-            .unwrap()
-            .success()
-    );
-    seal();
+    install_hook(root);
     seal_sources(root, &dir);
     for agent in ["codex", "claude"] {
         std::fs::write(root.join("tools/xtask/main.rs"), "").unwrap();
@@ -211,24 +195,13 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         let result = run(agent, &stale.to_string());
         assert!(result.contains("last verified"), "{agent}: {result}");
         assert!(run(agent, "invalid").contains("last verified"));
-        let db =
-            rusqlite::Connection::open(root.join("agent-company/codex-inputs.sqlite3")).unwrap();
-        let text: String = db
-            .query_row(
-                "SELECT text FROM input_event WHERE session=?1",
-                [agent],
-                |row| row.get(0),
-            )
+        let db = rusqlite::Connection::open(root.join("agent-company/codex-inputs.sqlite3"));
+        let query = "SELECT group_concat(session || ' ' || text, ',' ORDER BY id) FROM input_event WHERE provider=?1";
+        let kept: String = db
+            .unwrap()
+            .query_row(query, [agent], |row| row.get(0))
             .unwrap();
-        assert_eq!(text, "captured");
-        let count: i64 = db
-            .query_row(
-                "SELECT count(*) FROM input_event WHERE session=?1",
-                [format!("{agent}-stale")],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(kept, format!("{agent} captured,{agent}-stale captured"));
     }
     let feed = recent::read(root, &["goal", "shared"]);
     assert_eq!(feed["entries"].as_array().unwrap().len(), 4);
@@ -236,12 +209,9 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     let local = recent::read(root, &["recent"]);
     assert_eq!(local["entries"], feed["entries"]);
     let nested = recent::read_in(root, &root.join("nested"), &["recent"]);
-    assert_eq!(nested["entries"].as_array().unwrap().len(), 4);
     assert_eq!(nested, local);
-    assert_eq!(
-        recent::read_in(root, _tmp.path(), &["recent"])["entries"],
-        json!([])
-    );
+    let outside = recent::read_in(root, _tmp.path(), &["recent"]);
+    assert_eq!(outside["entries"], json!([]));
     assert!(!root.join("target").exists());
     let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
         .map(|dir| dir.join("git"))
@@ -313,26 +283,10 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
 
 #[test]
 fn a_stale_notice_lost_with_a_failed_hook_is_told_by_the_next_one() {
-    use sha2_10::{Digest, Sha256};
     let (_tmp, root_buf) = launcher_tree();
     let root = root_buf.as_path();
-    let dir = root.join(".tools/context-generations/gen.test");
-    let binary = dir.join("ac-context");
-    executable::install(env!("CARGO_BIN_EXE_ac"), &binary);
-    assert!(
-        Command::new("strip")
-            .arg(&binary)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let hash = Sha256::digest(std::fs::read(&binary).unwrap());
-    std::fs::write(
-        dir.join("binary.manifest"),
-        format!("{hash:x}  .tools/context-generations/gen.test/ac-context\n"),
-    )
-    .unwrap();
-    seal_sources(root, &dir);
+    install_hook(root);
+    seal_sources(root, &root.join(".tools/context-generations/gen.test"));
     std::fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
     let prompt = json!({"hook_event_name":"UserPromptSubmit","session_id":"lost","turn_id":"t","prompt":"p","transcript_path":root.join("transcript")})
         .to_string();
@@ -354,22 +308,11 @@ fn a_stale_notice_lost_with_a_failed_hook_is_told_by_the_next_one() {
 
 #[test]
 fn a_registration_failure_in_a_linked_checkout_is_told_again_after_a_recovery() {
-    use sha2_10::{Digest, Sha256};
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     let main = tmp.path().canonicalize().unwrap();
     let tree = recent::worktree(&main);
-    let dir = main.join(".tools/context-generations/gen.test");
-    std::fs::create_dir_all(&dir).unwrap();
-    let binary = dir.join("ac-context");
-    executable::install(env!("CARGO_BIN_EXE_ac"), &binary);
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let hash = Sha256::digest(std::fs::read(&binary).unwrap());
-    std::fs::write(
-        dir.join("binary.manifest"),
-        format!("{hash:x}  .tools/context-generations/gen.test/ac-context\n"),
-    )
-    .unwrap();
+    std::fs::create_dir_all(main.join(".tools/context-generations/gen.test")).unwrap();
+    install_hook(&main);
     let current = main.join(".tools/context-current");
     symlink("context-generations/gen.test", current).unwrap();
     let registration = main.join(".git/worktrees/tree/gitdir");

@@ -1,64 +1,84 @@
+use super::super::super::tests::{SESSION, shape, write_rows};
 use super::*;
-use serde_json::json;
-use std::fs;
-
-fn write_log(path: &Path, rows: &[serde_json::Value]) {
-    let text: String = rows.iter().map(|row| format!("{row}\n")).collect();
-    fs::write(path, text).unwrap();
-}
-
-fn typed(session: &str, uuid: &str, second: u8, text: &str) -> serde_json::Value {
-    json!({
-        "parentUuid": "00000000-0000-4000-8000-0000000000aa",
-        "isSidechain": false,
-        "promptId": "00000000-0000-4000-8000-0000000000bb",
-        "type": "user",
-        "message": {"role": "user", "content": text},
-        "origin": {"kind": "human"},
-        "promptSource": "typed",
-        "turnOrigin": "human",
-        "uuid": uuid,
-        "timestamp": format!("2026-12-08T00:00:{second:02}.000Z"),
-        "userType": "external",
-        "entrypoint": "cli",
-        "cwd": "/work/project",
-        "sessionId": session,
-        "version": "2.1.337",
-        "gitBranch": "main"
-    })
-}
+use crate::conversations::read;
 
 #[test]
 fn changed_source_or_archive_head_is_not_current() {
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
-    let log = root.join("main.jsonl");
-    write_log(&log, &[typed("s", "a-1", 1, "First.")]);
-    let (state, verified) = catch_up(root, "claude", log.to_str().unwrap(), "s");
-    assert!(state.error.is_none(), "{:?}", state.error);
-    let verified = verified.unwrap();
-    write_log(
-        &log,
-        &[
-            typed("s", "a-1", 1, "First."),
-            typed("s", "a-2", 2, "Second."),
-        ],
-    );
-    let error = still_current(root, "s", &verified).unwrap_err();
-    assert!(
-        error.contains("source") && error.contains("changed"),
-        "{error}"
-    );
-    let directory = tempfile::tempdir().unwrap();
-    let root = directory.path();
-    let log = root.join("main.jsonl");
-    write_log(&log, &[typed("s", "a-1", 1, "First.")]);
-    let (state, verified) = catch_up(root, "claude", log.to_str().unwrap(), "s");
-    assert!(state.error.is_none(), "{:?}", state.error);
-    let verified = verified.unwrap();
-    let db = rusqlite::Connection::open(root.join("conversations.sqlite3")).unwrap();
-    db.execute("UPDATE snapshots SET consumed_bytes = 0", [])
-        .unwrap();
-    let error = still_current(root, "s", &verified).unwrap_err();
-    assert!(error.contains("archive source head changed"), "{error}");
+    for change in ["source", "archive source head"] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let log = root.join("main.jsonl");
+        let first = shape("typed", "a-1", 1, "First.");
+        write_rows(&log, std::slice::from_ref(&first));
+        let (state, verified) = catch_up(root, "claude", log.to_str().unwrap(), SESSION);
+        assert_eq!((state.import, state.error), ("imported", None));
+        let verified = verified.unwrap();
+        still_current(root, SESSION, &verified).unwrap();
+        if change == "source" {
+            write_rows(&log, &[first, shape("typed", "a-2", 2, "Second.")]);
+        } else {
+            let db = Connection::open(root.join("conversations.sqlite3")).unwrap();
+            db.execute("UPDATE snapshots SET consumed_bytes = 0", [])
+                .unwrap();
+        }
+        let error = still_current(root, SESSION, &verified).unwrap_err();
+        assert!(
+            error.starts_with(change) && error.contains("changed"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_source_that_did_not_import_whole_is_not_verified_and_keeps_what_was_archived() {
+    let row = shape("typed", "a-1", 1, "Archived words.");
+    let rewritten = shape("typed", "a-1", 1, "Other words.");
+    for (after, agent, session, reason) in [
+        (
+            Some(format!("{row}\n{{\"type\"")),
+            "claude",
+            SESSION,
+            "7 deferred bytes",
+        ),
+        (
+            Some(format!("{row}\nnot-json\n")),
+            "claude",
+            SESSION,
+            "invalid JSON",
+        ),
+        (
+            Some(format!("{rewritten}\n")),
+            "claude",
+            SESSION,
+            "conflicts",
+        ),
+        (None, "claude", SESSION, "unavailable"),
+        (
+            Some(format!("{row}\n")),
+            "claude",
+            "other",
+            "different session",
+        ),
+        (Some(format!("{row}\n")), "codex", SESSION, "did not match"),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let log = root.join("main.jsonl");
+        write_rows(&log, std::slice::from_ref(&row));
+        import("claude", root, std::slice::from_ref(&log)).unwrap();
+        let db = Connection::open(root.join("conversations.sqlite3")).unwrap();
+        db.execute("UPDATE snapshots SET agent = ?1", [agent])
+            .unwrap();
+        match after {
+            Some(text) => fs::write(&log, text).unwrap(),
+            None => fs::rename(&log, root.join("gone")).unwrap(),
+        }
+        let (state, verified) = catch_up(root, "claude", log.to_str().unwrap(), session);
+        let error = state.error.unwrap();
+        assert!(error.contains(reason), "{error}");
+        assert!(state.import == "failed" && verified.is_none(), "{reason}");
+        let kept = read(root, SESSION, None).unwrap().entries;
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].event.content[0]["text"], "Archived words.");
+    }
 }

@@ -1,129 +1,104 @@
 use super::{plain, statements};
 use crate::{
-    conversations::{import, read, test_support::delivery_store},
+    conversations::{Receipt, history, import, read, test_support::delivery_store},
     workspace::origin::Sender,
 };
-use ac_agents::Marks;
+use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::fs;
+use std::{fs, path::Path};
 
-const SESSION: &str = "00000000-0000-4000-8000-000000000001";
+pub(super) const SESSION: &str = "00000000-0000-4000-8000-000000000001";
 const SLASH: &str = "<command-message>relieve</command-message>\n<command-name>/relieve</command-name>\n<command-args>Take main.</command-args>";
 
 /// One row of each shape copied from a Claude Code 2.1.337 transcript, with neutral text,
 /// identities and paths. The slash, skill-body and command-output shapes were seen in 2.1.352.
-fn shape(name: &str, uuid: &str, second: u8, text: &str) -> Value {
-    let mut row = match name {
-        "typed" | "queued" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-            "message": {"role": "user", "content": text},
-            "permissionMode": "bypassPermissions", "origin": {"kind": "human"},
-            "promptSource": name, "turnOrigin": "human",
-            "turnPromptId": "00000000-0000-4000-8000-0000000000bb",
-            "turnPosition": {"promptIndex": 8, "turnIndex": 14}, "slug": "neutral-slug"
-        }),
-        "queued-attachment" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "attachment": {"type": "queued_command", "prompt": text,
-                "source_uuid": "00000000-0000-4000-8000-0000000000cc",
-                "delivery_id": "00000000-0000-4000-8000-0000000000dd",
-                "commandMode": "prompt", "origin": {"kind": "human"},
-                "timestamp": "2026-12-08T12:20:46.634Z", "humanTurn": true},
-            "type": "attachment", "rendered": [{"content": "The user sent a message."}],
-            "renderedRole": "system", "session_id": SESSION, "slug": "neutral-slug"
-        }),
-        "notification-attachment" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "attachment": {"type": "queued_command", "prompt": text,
-                "source_uuid": "00000000-0000-4000-8000-0000000000cc",
-                "delivery_id": "00000000-0000-4000-8000-0000000000dd",
-                "commandMode": "task-notification",
-                "origin": {"kind": "task-notification", "producer": "session-task"},
-                "rowSource": "recorded", "runId": "0aaaaaaaa-00000000",
-                "timestamp": "2026-12-07T23:49:48.453Z",
-                "usage": {"totalTokens": 1, "toolUses": 1, "durationMs": 1}},
-            "type": "attachment", "rendered": [{"content": "A task finished."}],
-            "renderedInHumanTurn": [{"content": "A task finished."}],
-            "renderedRole": "system", "session_id": SESSION
-        }),
-        "notification" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-            "message": {"role": "user", "content": text},
-            "permissionMode": "bypassPermissions",
-            "origin": {"kind": "task-notification", "producer": "session-task",
-                "runId": "0aaaaaaaa-00000000"},
-            "promptSource": "system", "rowSource": "recorded", "queueSkipAttachments": true,
-            "sentAtMs": 1796691677787u64, "turnOrigin": "task-notification",
-            "turnPromptId": "00000000-0000-4000-8000-0000000000bb",
-            "turnPosition": {"promptIndex": 8, "turnIndex": 14}, "slug": "neutral-slug"
-        }),
+pub(super) fn shape(name: &str, uuid: &str, second: u16, text: &str) -> Value {
+    let at = |second: u16| format!("2026-12-08T00:{:02}:{:02}.000Z", second / 60, second % 60);
+    let human = json!({"kind": "human"});
+    let task = json!({"kind": "task-notification", "producer": "session-task"});
+    let mut row = json!({
+        "uuid": uuid, "timestamp": at(second), "sessionId": SESSION, "isSidechain": false,
+        "type": "user", "message": {"role": "user", "content": text}, "userType": "external",
+        "entrypoint": "cli", "cwd": "/work/project", "version": "2.1.337", "gitBranch": "main"
+    });
+    let queued = |mode: &str, origin: &Value| {
+        json!({"type": "queued_command", "prompt": text, "delivery_id": uuid,
+            "commandMode": mode, "origin": origin, "timestamp": at(second)})
+    };
+    let own = match name {
+        "typed" | "queued" => {
+            json!({"origin": human, "promptSource": name, "turnOrigin": "human"})
+        }
+        "queued-attachment" => {
+            json!({"type": "attachment", "attachment": queued("prompt", &human)})
+        }
+        "notification-attachment" => {
+            json!({"type": "attachment", "attachment": queued("task-notification", &task)})
+        }
+        "notification" => json!({"origin": task, "promptSource": "system",
+            "rowSource": "recorded", "turnOrigin": "task-notification"}),
         // A skill invoked by a slash command: the person's origin, and no prompt source.
-        "slash" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-            "message": {"role": "user", "content": text},
-            "origin": {"kind": "human"}, "turnOrigin": "human",
-            "turnPromptId": "00000000-0000-4000-8000-0000000000bb",
-            "turnPosition": {"promptIndex": 1, "turnIndex": 1}
-        }),
-        "skill-body" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-            "message": {"role": "user", "content": [{"type": "text", "text": text}]},
-            "isMeta": true, "turnCompanion": true, "rowSource": "local"
-        }),
+        "slash" => json!({"origin": human, "turnOrigin": "human"}),
+        "skill-body" => json!({"isMeta": true, "turnCompanion": true, "rowSource": "local",
+            "message": {"role": "user", "content": [{"type": "text", "text": text}]}}),
         // Output of a local command inside a person's turn: the turn's origin is not the row's.
-        "command-output" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-            "message": {"role": "user", "content": text}, "rowSource": "local",
-            "turnOrigin": "human"
-        }),
-        "command" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-            "message": {"role": "user", "content": text}, "rowSource": "local"
-        }),
-        "meta" => json!({
-            "parentUuid": null, "isSidechain": false,
-            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-            "message": {"role": "user", "content": text}, "isMeta": true,
-            "rowSource": "harness"
-        }),
-        "summary" => json!({
-            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
-            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
-            "message": {"role": "user", "content": text},
-            "isVisibleInTranscriptOnly": true, "isCompactSummary": true,
-            "turnPosition": {"promptIndex": 12, "turnIndex": 27}, "slug": "neutral-slug"
-        }),
+        "command-output" => json!({"rowSource": "local", "turnOrigin": "human"}),
+        "command" => json!({"rowSource": "local"}),
+        "meta" => json!({"isMeta": true, "rowSource": "harness"}),
+        "summary" => json!({"isVisibleInTranscriptOnly": true, "isCompactSummary": true}),
+        "enqueue" | "dequeue" | "remove" | "popAll" => json!({"type": "queue-operation",
+            "operation": name, "content": (name != "dequeue").then_some(text)}),
         other => panic!("unknown shape {other}"),
     };
-    for (key, value) in [
-        ("uuid", json!(uuid)),
-        (
-            "timestamp",
-            json!(format!("2026-12-08T00:00:{second:02}.000Z")),
-        ),
-        ("userType", json!("external")),
-        ("entrypoint", json!("cli")),
-        ("cwd", json!("/work/project")),
-        ("sessionId", json!(SESSION)),
-        ("version", json!("2.1.337")),
-        ("gitBranch", json!("main")),
-    ] {
-        row[key] = value;
+    let row_fields = row.as_object_mut().unwrap();
+    row_fields.extend(own.as_object().unwrap().clone());
+    if name.ends_with("attachment") {
+        row_fields.remove("message");
     }
     row
 }
 
-fn notice(delivery: &str) -> String {
+pub(super) fn write_rows(path: &Path, rows: &[Value]) {
+    let lines: String = rows.iter().map(|row| format!("{row}\n")).collect();
+    fs::write(path, lines).unwrap();
+}
+
+pub(super) fn notice(delivery: &str) -> String {
     format!(
         "{} {delivery}. A conversation has new input.",
         crate::workspace::DELIVERY_NOTICE
     )
+}
+
+fn import_rows(store: &Path, log: &Path, rows: &[Value]) -> Receipt {
+    write_rows(log, rows);
+    let mut receipts = import("claude", store, &[log.to_path_buf()]).unwrap();
+    receipts.remove(0)
+}
+
+/// The identities of the messages of SESSION attributed to `sender`.
+fn events(store: &Path, deliveries: &Path, sender: Sender) -> Vec<String> {
+    let found = statements(store, deliveries, SESSION, sender).unwrap();
+    found.statements.into_iter().map(|one| one.event).collect()
+}
+
+/// Whether the journal accepts the event as a person's source, and as an exact record.
+fn cited(store: &Path, session: &str, event: &str, snapshot: &str) -> (bool, bool) {
+    let journal = Connection::open_in_memory().unwrap();
+    let source = crate::journal::Source {
+        session: session.into(),
+        event: event.into(),
+        snapshot: snapshot.into(),
+    };
+    let context = crate::journal::intent::preserved(&journal, store, &source);
+    let exact = crate::journal::intent::streaming_event(&journal, store, &source);
+    for found in [
+        context.as_ref().ok().map(|(event, ..)| event),
+        exact.as_ref().ok(),
+    ] {
+        assert!(found.is_none_or(|found| found.id == event));
+    }
+    (context.is_ok(), exact.is_ok())
 }
 
 #[test]
@@ -131,70 +106,63 @@ fn each_real_row_shape_yields_its_origin_fields() {
     let marks = |row: Value| {
         let event = json!({"id": "", "timestamp": "", "kind": "", "role": "", "origin": "",
             "content": [], "record": {"payload": row}});
-        ac_agents::marks(None, &serde_json::from_value(event).unwrap())
+        let read = ac_agents::marks(None, &serde_json::from_value(event).unwrap());
+        let named = [
+            (read.person, "person"),
+            (read.automated, "automated"),
+            (read.meta, "meta"),
+            (read.summary, "summary"),
+            (read.sidechain, "sidechain"),
+            (read.headless, "headless"),
+        ];
+        named
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, name)| *name)
+            .collect::<Vec<_>>()
     };
-    let read = |name| marks(shape(name, "u", 0, "text"));
-    let person = Marks {
-        person: true,
-        ..Marks::default()
-    };
-    let automated = Marks {
-        automated: true,
-        ..Marks::default()
-    };
-    assert_eq!(read("typed"), person);
-    assert_eq!(read("queued"), person);
-    // The turn's origin on command output is not the row's.
-    assert_eq!(read("command-output"), Marks::default());
-    assert_eq!(read("queued-attachment"), person);
-    assert_eq!(read("notification"), automated);
-    assert_eq!(read("notification-attachment"), automated);
-    assert_eq!(read("command"), Marks::default());
-    assert_eq!(
-        read("meta"),
-        Marks {
-            meta: true,
-            ..Marks::default()
-        }
-    );
-    assert_eq!(
-        read("summary"),
-        Marks {
-            summary: true,
-            ..Marks::default()
-        }
-    );
+    for (name, expected) in [
+        ("typed", &["person"][..]),
+        ("queued", &["person"]),
+        ("slash", &["person"]),
+        ("queued-attachment", &["person"]),
+        ("command-output", &[]),
+        ("command", &[]),
+        ("notification", &["automated"]),
+        ("notification-attachment", &["automated"]),
+        ("meta", &["meta"]),
+        ("summary", &["summary"]),
+    ] {
+        assert_eq!(marks(shape(name, "u", 0, "text")), expected, "{name}");
+    }
     let mut side = shape("typed", "u", 0, "text");
     side["isSidechain"] = json!(true);
     side["entrypoint"] = json!("sdk-cli");
-    assert_eq!(
-        marks(side),
-        Marks {
-            person: true,
-            sidechain: true,
-            headless: true,
-            ..Marks::default()
-        }
-    );
+    assert_eq!(marks(side), ["person", "sidechain", "headless"]);
 }
 
 #[test]
 fn statements_are_the_persons_messages_and_deliveries_are_not() {
     let directory = tempfile::tempdir().unwrap();
-    let (store, log) = (
-        directory.path().join("store"),
-        directory.path().join("t.jsonl"),
-    );
+    let store = directory.path().join("store");
+    let log = directory.path().join("t.jsonl");
     let exact = "First line.\n\n  Second `line` with ``` inside.  ";
     let mut print = shape("typed", "print", 9, "Printed prompt.");
     print.as_object_mut().unwrap().remove("origin");
     print["promptSource"] = json!("sdk");
-    let on_branch = |uuid, second| {
+    let branch = |uuid, second| {
         let mut row = shape("typed", uuid, second, "A branch from the same parent.");
         row["parentUuid"] = json!("typed");
         row
     };
-    let both = |first, second| format!("{} {}", notice(first), notice(second));
+    let sent = |uuid, second, ids: &[&str]| {
+        let text: Vec<_> = ids
+            .iter()
+            .map(|id| notice(&format!("delivery-{id}")))
+            .collect();
+        shape("typed", uuid, second, &text.join(" "))
+    };
+    let busy = |uuid, second, id: &str| shape("queued-attachment", uuid, second, &notice(id));
     // No such row was seen; it holds that a human origin does not carry a meta row in.
     let mut marked = shape("meta", "marked", 26, "A meta row beside a human origin.");
     marked["origin"] = json!({"kind": "human"});
@@ -208,7 +176,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         ),
         shape("typed", "typed", 2, exact),
         shape("notification", "notification", 3, "<task-notification>done"),
-        shape("typed", "delivered", 4, &notice("delivery-a")),
+        sent("delivered", 4, &["a"]),
         shape("queued", "queued", 5, "Queued as a user row."),
         shape(
             "notification-attachment",
@@ -219,22 +187,17 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         shape("queued-attachment", "attached", 7, "Sent while a turn ran."),
         shape("summary", "summary", 8, &notice("delivery-a")),
         print,
-        shape("typed", "repeated", 10, &notice("delivery-a")),
-        shape("typed", "foreign", 11, &notice("delivery-b")),
-        shape("queued-attachment", "unseen", 12, &notice("delivery-c")),
-        shape("typed", "quoted", 13, &notice("delivery-unrecorded")),
-        shape(
-            "queued-attachment",
-            "delivered-busy",
-            14,
-            &notice("delivery-d"),
-        ),
-        on_branch("rewound", 15),
-        on_branch("continued", 16),
-        shape("typed", "pair", 17, &both("delivery-e", "delivery-f")),
-        shape("typed", "half", 18, &notice("delivery-f")),
-        shape("typed", "mixed", 19, &both("delivery-g", "delivery-b")),
-        shape("typed", "after-mixed", 20, &notice("delivery-g")),
+        sent("repeated", 10, &["a"]),
+        sent("foreign", 11, &["b"]),
+        busy("unseen", 12, "delivery-c"),
+        sent("quoted", 13, &["unrecorded"]),
+        busy("delivered-busy", 14, "delivery-d"),
+        branch("rewound", 15),
+        branch("continued", 16),
+        sent("pair", 17, &["e", "f"]),
+        sent("half", 18, &["f"]),
+        sent("mixed", 19, &["g", "b"]),
+        sent("after-mixed", 20, &["g"]),
         shape("slash", "slash", 21, SLASH),
         shape(
             "skill-body",
@@ -246,17 +209,12 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
             "command-output",
             "command-output",
             23,
-            "<local-command-stdout>Set model.</local-command-stdout>",
+            "<local-command-stdout>Set model.",
         ),
         marked,
     ];
-    let write = |rows: &[Value]| {
-        let lines: String = rows.iter().map(|row| row.to_string() + "\n").collect();
-        fs::write(&log, lines).unwrap();
-    };
-    write(&rows);
-    let receipt = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    assert_eq!(receipt[0].inserted, 17);
+    let receipt = import_rows(&store, &log, &rows);
+    assert_eq!(receipt.inserted, 17);
     let archived = read(&store, SESSION, Some("attached")).unwrap();
     let attached = &archived.entries[2].event;
     assert_eq!(
@@ -265,26 +223,11 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     );
     assert_eq!(attached.record["payload"], rows[7]);
 
-    delivery_store(
-        &store,
-        &[
-            ("delivery-a", SESSION),
-            ("delivery-b", "another-session"),
-            ("delivery-c", SESSION),
-            ("delivery-d", SESSION),
-            ("delivery-e", SESSION),
-            ("delivery-f", SESSION),
-            ("delivery-g", SESSION),
-        ],
-    );
-    let events = |sender| -> Vec<String> {
-        statements(&store, &store, SESSION, sender)
-            .unwrap()
-            .statements
-            .into_iter()
-            .map(|statement| statement.event)
-            .collect()
-    };
+    let ours = ["a", "c", "d", "e", "f", "g"].map(|id| format!("delivery-{id}"));
+    let mut deliveries: Vec<_> = ours.iter().map(|id| (id.as_str(), SESSION)).collect();
+    deliveries.push(("delivery-b", "another-session"));
+    delivery_store(&store, &deliveries);
+    let by = |sender| events(&store, &store, sender);
     let person = [
         "typed",
         "queued",
@@ -294,167 +237,123 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         "continued",
         "slash",
     ];
-    let sent = ["delivered", "unseen", "delivered-busy", "pair"];
+    let ac = ["delivered", "unseen", "delivered-busy", "pair"];
     let unknown = ["repeated", "foreign", "half", "mixed", "after-mixed"];
-    assert_eq!(events(Sender::Person), person);
-    assert_eq!(events(Sender::SentByAc), sent);
-    assert_eq!(events(Sender::Automated), ["print"]);
-    assert_eq!(events(Sender::Unknown), unknown);
+    assert_eq!(by(Sender::Person), person);
+    assert_eq!(by(Sender::SentByAc), ac);
+    assert_eq!(by(Sender::Automated), ["print"]);
+    assert_eq!(by(Sender::Unknown), unknown);
 
     let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
     assert!(found.deliveries_read);
     assert_eq!(found.statements[0].text, exact);
-    assert_eq!(found.statements[0].time, "2026-12-08T00:00:02.000Z");
     assert_eq!(found.statements[6].text, SLASH);
-    let invoked = crate::journal::Source {
-        session: SESSION.into(),
-        event: "slash".into(),
-        snapshot: receipt[0].snapshot.clone(),
-    };
-    let journal = rusqlite::Connection::open_in_memory().unwrap();
-    let cited = crate::journal::intent::preserved(&journal, &store, &invoked);
-    assert_eq!(cited.unwrap().0.id, "slash");
+    assert!(cited(&store, SESSION, "slash", &receipt.snapshot).0);
+    assert!(!cited(&store, SESSION, "print", &receipt.snapshot).0);
     assert!(plain(&found.statements).starts_with(&format!(
         "## 2026-12-08T00:00:02.000Z typed\n\n````text\n{exact}\n````\n\n## "
     )));
 
     let absent = directory.path().join("no-workspace-store");
-    let unread = statements(&store, &absent, SESSION, Sender::Unknown).unwrap();
-    assert!(!unread.deliveries_read);
-    assert_eq!(unread.statements.len(), 10);
-    let unread = statements(&store, &absent, SESSION, Sender::Person).unwrap();
-    assert_eq!(unread.statements.len(), 6);
+    assert!(
+        !statements(&store, &absent, SESSION, Sender::Person)
+            .unwrap()
+            .deliveries_read
+    );
+    assert_eq!(events(&store, &absent, Sender::Unknown).len(), 10);
+    assert_eq!(events(&store, &absent, Sender::Person).len(), 6);
 
     rows.push(shape("typed", "later", 24, "Typed after the first import."));
-    rows.push(shape("typed", "late-repeat", 25, &notice("delivery-a")));
-    write(&rows);
-    let again = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    assert_eq!((again[0].inserted, again[0].replayed), (2, 17));
-    assert_eq!(events(Sender::Person), [&person[..], &["later"]].concat());
-    assert_eq!(events(Sender::SentByAc), sent);
+    rows.push(sent("late-repeat", 25, &["a"]));
+    let again = import_rows(&store, &log, &rows);
+    assert_eq!((again.inserted, again.replayed), (2, 17));
+    assert_eq!(by(Sender::Person), [&person[..], &["later"]].concat());
+    assert_eq!(by(Sender::SentByAc), ac);
     assert_eq!(
-        events(Sender::Unknown),
+        by(Sender::Unknown),
         [&unknown[..], &["late-repeat"]].concat()
     );
 }
 
 #[test]
-fn a_row_no_adapter_owns_is_never_a_person_or_a_source() {
+fn archive_order_and_its_end_follow_the_instant_and_then_the_import() {
     let directory = tempfile::tempdir().unwrap();
-    let (store, log) = (directory.path().join("store"), directory.path().join("log"));
-    let mut unowned = shape("typed", "unowned", 2, "no session on this row");
-    unowned.as_object_mut().unwrap().remove("sessionId");
-    let rows = [shape("typed", "owned", 1, "a session on this row"), unowned];
-    let lines: String = rows.iter().map(|row| row.to_string() + "\n").collect();
-    fs::write(&log, lines).unwrap();
-    let receipt = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    assert_eq!(receipt[0].inserted, 2);
-    let sent = |sender| {
-        let found = statements(&store, &store, SESSION, sender)
-            .unwrap()
-            .statements;
-        found.into_iter().map(|one| one.event).collect::<Vec<_>>()
-    };
-    assert_eq!(sent(Sender::Person), ["owned"]);
-    assert_eq!(sent(Sender::Unknown), ["unowned"]);
-    let journal = rusqlite::Connection::open_in_memory().unwrap();
-    let cite = |event: &str| {
-        let (session, snapshot) = (SESSION.into(), receipt[0].snapshot.clone());
-        let source = crate::journal::Source {
-            session,
-            event: event.into(),
-            snapshot,
-        };
-        crate::journal::intent::preserved(&journal, &store, &source).map(|found| found.0.id)
-    };
-    assert_eq!(cite("owned").unwrap(), "owned");
-    assert!(cite("unowned").is_err());
+    let store = directory.path().join("store");
+    let rows = [
+        ("one", "2026-12-08T09:00:05+09:00"),
+        ("two", "2026-12-08T00:00:05Z"),
+        ("four", "2026-12-07T19:00:05.010-05:00"),
+        ("three", "2026-12-08T00:00:05.001Z"),
+    ]
+    .map(|(id, date)| {
+        let mut row = shape("typed", id, 5, id);
+        row["timestamp"] = json!(date);
+        row
+    });
+    import_rows(&store, &directory.path().join("log"), &rows);
+    let order = ["one", "two", "three", "four"];
+    assert_eq!(events(&store, &store, Sender::Person), order);
+    let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
+    assert_eq!(
+        found.archived_through.as_deref(),
+        rows[2]["timestamp"].as_str()
+    );
+    let shown = serde_json::to_value(history(&store, SESSION, None).unwrap()).unwrap();
+    assert!(shown["entries"][0]["sources"][0].get("path").is_none());
 }
 
 #[test]
-fn a_recorded_adapter_reads_its_own_record_back_and_another_adapter_does_not() {
+fn a_row_is_read_only_by_the_adapter_that_owns_it_and_that_its_snapshot_records() {
     let root = tempfile::tempdir().unwrap();
-    let log = root.path().join("transcript.jsonl");
-    let row = shape("typed", "owned", 1, "a session on this row");
-    fs::write(&log, row.to_string() + "\n").unwrap();
-    let import = || import("claude", root.path(), std::slice::from_ref(&log)).unwrap();
-    let snapshot = import().remove(0).snapshot;
-    let person = || {
-        let found = statements(root.path(), root.path(), SESSION, Sender::Person).unwrap();
-        found.statements.len()
-    };
-    let journal = rusqlite::Connection::open_in_memory().unwrap();
-    let source = crate::journal::Source {
-        session: SESSION.into(),
-        event: "owned".into(),
-        snapshot,
-    };
-    let exact = || crate::journal::intent::streaming_event(&journal, root.path(), &source);
-    let archive = rusqlite::Connection::open(root.path().join("conversations.sqlite3")).unwrap();
-    let agent = || {
-        let recorded = |row: &rusqlite::Row| row.get::<_, Option<String>>(0);
-        archive.query_row("SELECT agent FROM snapshots", [], recorded)
-    };
-    assert_eq!(agent().unwrap().as_deref(), Some("claude"));
-    assert_eq!((person(), exact().unwrap().id.as_str()), (1, "owned"));
+    let (store, log) = (root.path().join("store"), root.path().join("log"));
+    let mut unowned = shape("typed", "unowned", 2, "no session on this row");
+    unowned.as_object_mut().unwrap().remove("sessionId");
+    let rows = [shape("typed", "owned", 1, "a session on this row"), unowned];
+    let snapshot = import_rows(&store, &log, &rows).snapshot;
+    let person = || events(&store, &store, Sender::Person);
+    let exact = || cited(&store, SESSION, "owned", &snapshot).1;
+    assert_eq!(person(), ["owned"]);
+    assert_eq!(events(&store, &store, Sender::Unknown), ["unowned"]);
+    assert_eq!(cited(&store, SESSION, "owned", &snapshot), (true, true));
+    assert!(!cited(&store, SESSION, "unowned", &snapshot).0);
+
+    let archive = Connection::open(store.join("conversations.sqlite3")).unwrap();
     let before = "ALTER TABLE snapshots DROP COLUMN agent";
     archive.execute(before, []).unwrap();
-    assert!(person() == 1 && exact().is_err());
-    assert_eq!(import()[0].stored, "known");
-    assert_eq!(agent().unwrap().as_deref(), Some("claude"));
-    assert!(exact().is_ok());
+    assert!(person() == ["owned"] && !exact());
+    assert_eq!(import_rows(&store, &log, &rows).stored, "known");
+    assert!(exact());
     let other = "UPDATE snapshots SET agent = 'codex'";
     archive.execute(other, []).unwrap();
-    assert!(person() == 0 && exact().is_err());
+    assert!(person().is_empty() && !exact());
 }
 
 #[test]
 fn a_crafted_import_under_another_name_cannot_change_the_reading_of_an_earlier_snapshot() {
     let root = tempfile::tempdir().unwrap();
     let (store, log) = (root.path().join("store"), root.path().join("log.jsonl"));
-    let row = shape("typed", "owned", 1, "a session on this row").to_string();
-    fs::write(&log, format!("{row}\n")).unwrap();
-    let first = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    let real = &first[0].snapshot;
-    let crafted = |before: bool| {
+    let row = shape("typed", "owned", 1, "a session on this row");
+    let real = import_rows(&store, &log, std::slice::from_ref(&row)).snapshot;
+    let forged = [true, false].map(|before| {
         let text = |nonce: &u32| {
             let meta =
                 json!({"type": "session_meta", "payload": {"id": format!("crafted-{nonce}")}});
             format!("{meta}\n{row}\n")
         };
-        let sorts =
-            |nonce: &u32| (crate::storage::digest(text(nonce).as_bytes()) < *real) == before;
+        let sorts = |nonce: &u32| (crate::storage::digest(text(nonce).as_bytes()) < real) == before;
         let path = root.path().join(format!("crafted-{before}.jsonl"));
         fs::write(&path, text(&(0..).find(sorts).unwrap())).unwrap();
         let other = import("codex", &store, std::slice::from_ref(&path)).unwrap();
         let again = import("claude", &store, &[path]).unwrap();
         assert_eq!((other[0].selected_events, again[0].replayed), (0, 1));
         again[0].snapshot.clone()
-    };
-    let forged = [crafted(true), crafted(false)];
-    assert!(forged[0] < *real && *real < forged[1]);
-    let archive = rusqlite::Connection::open(store.join("conversations.sqlite3")).unwrap();
-    let agents = "SELECT group_concat(agent) FROM (SELECT agent FROM snapshots ORDER BY rowid)";
-    let agents: String = archive.query_row(agents, [], |row| row.get(0)).unwrap();
-    assert_eq!(agents, "claude,codex,codex", "a recorded agent stays");
-    let found = statements(&store, &store, SESSION, Sender::Person).unwrap();
-    assert_eq!(found.statements.len(), 1);
-    let cited = |snapshot: &str| cited(&store, SESSION, "owned", snapshot);
-    assert_eq!(cited(real), (true, true));
-    assert_eq!(cited(&forged[0]), (false, false));
-    assert_eq!(cited(&forged[1]), (false, false));
-}
-
-fn cited(store: &std::path::Path, session: &str, event: &str, snapshot: &str) -> (bool, bool) {
-    let journal = rusqlite::Connection::open_in_memory().unwrap();
-    let source = crate::journal::Source {
-        session: session.into(),
-        event: event.into(),
-        snapshot: snapshot.into(),
-    };
-    let context = crate::journal::intent::preserved(&journal, store, &source).is_ok();
-    let exact = crate::journal::intent::streaming_event(&journal, store, &source).is_ok();
-    (context, exact)
+    });
+    assert!(forged[0] < real && real < forged[1]);
+    assert_eq!(events(&store, &store, Sender::Person), ["owned"]);
+    assert_eq!(cited(&store, SESSION, "owned", &real), (true, true));
+    for snapshot in forged {
+        assert_eq!(cited(&store, SESSION, "owned", &snapshot), (false, false));
+    }
 }
 
 #[test]
@@ -465,12 +364,11 @@ fn the_adapter_recorded_on_the_cited_snapshot_decides_whether_its_row_is_a_sourc
     let both = json!({"type": "response_item", "timestamp": "2026-12-08T00:00:01.000Z",
         "payload": {"type": "message", "id": "m", "role": "user", "uuid": "u", "sessionId": "x",
             "content": [{"type": "input_text", "text": "owned by either shape"}]}});
-    fs::write(&log, format!("{meta}\n{both}\n")).unwrap();
+    write_rows(&log, &[meta, both]);
     let snapshot = import("codex", &store, &[log]).unwrap().remove(0).snapshot;
-    let cited = || cited(&store, "thread", "m", &snapshot);
-    assert_eq!(cited(), (true, true));
-    let archive = rusqlite::Connection::open(store.join("conversations.sqlite3")).unwrap();
+    assert_eq!(cited(&store, "thread", "m", &snapshot), (true, true));
+    let archive = Connection::open(store.join("conversations.sqlite3")).unwrap();
     let unrecorded = "UPDATE snapshots SET agent = NULL";
     archive.execute(unrecorded, []).unwrap();
-    assert_eq!(cited(), (false, false));
+    assert_eq!(cited(&store, "thread", "m", &snapshot), (false, false));
 }
