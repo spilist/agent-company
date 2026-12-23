@@ -41,6 +41,7 @@ when local changes stay here, rewrites the date and short reason after the commi
 Keep the marker on a line of its own.
 Record what was taken, already present, deliberately left out and offered back.
 No automatic pull, push or installation follows a ref change.
+After an import, run the package, terminal authorization and phone keyboard checks, and keep the prior revision for rollback.
 
 ### Changes since d126b98c
 

@@ -1,5 +1,4 @@
-The independent reviews block implementation release of the Muse peer-delivery draft until its identity, ownership and consumer boundaries are concrete.
-The [candidate contract](<../Muse Peer Delivery.md>) retains the limited local observations and the original review findings below.
+The independent reviews block implementation release of the Muse [peer-delivery](<../../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) draft until its identity, ownership and consumer boundaries are concrete.
 
 | Reviewed subject | Perspective | Verdict | Finding and disposition |
 |---|---|---|---|

@@ -1,4 +1,4 @@
-Two fresh independent contexts reviewed the [recovery protocol](<../Conversation Pilot Recovery.md>) after the operator requested another attempt.
+Two fresh independent contexts reviewed a repeated run of [replacing main](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#delegation-and-consumer-authority>) after the operator requested another attempt.
 Fresh-Eye Satisfaction: parent-delegated.
 The parent received and read both original judgments and their bounded follow-ups; specification closure does not establish installed success.
 

@@ -4,7 +4,6 @@ decided_on: "2026-12-05"
 sources:
   - "[Autonomy and delivery clarifications](<../design/Initial Design Discussion.md#clarifications>)"
   - "[Team-management comparison](<../design/Initial Design Research.md#team-management-and-information>)"
-  - "[Terminology and structure review](<../design/Company Terminology.md>)"
   - "[Earlier runtime review](<../design/Initial Design Research.md#live-session-delivery>)"
 relations:
   - kind: depends_on
@@ -22,7 +21,6 @@ The [management comparison](<../design/Initial Design Research.md#team-managemen
 
 Use the [company vocabulary](<../Company Vocabulary.yaml>) as the owning source for names, meanings, responsibilities and relations.
 Use its mission, task, sortie, report and completion language in product views; stable implementation keys such as `goal`, `work` and `attempt` remain technical identifiers.
-The [terminology review](<../design/Company Terminology.md>) explains the existing report's influence and the changes required by our principles.
 
 The human sets intent and reserved decisions; assigning main appoints an operations officer within existing delegated authority.
 A task force is a temporary focused assignment, including direct work with the commander, rather than another command tier.
@@ -36,6 +34,7 @@ Investigation, verification and justified waiting remain useful contributions wi
 Admit work against shared priorities, authority, dependencies, and resources with atomic ownership claims.
 Give conversation owners the original messages, conversation target, relevant decisions and revisions, and delegated authority.
 Preserve that context outside any provider session so another session can continue the work.
+A replacement receives intent, adopted knowledge, unread input, rejected alternatives, open decisions and unfinished effects, and stays responsible for reconciling them.
 
 Keep object identities flat and connect them through explicit relations, following [It is not a tree](https://wiki.g15e.com/pages/It%20is%20not%20a%20tree).
 Evidence may support several work items or decisions without duplication or reparenting.
@@ -50,7 +49,7 @@ All members use interactive CLI sessions on their hosts by default; eligible idl
 Busy, question, draft and unavailable states remain pending unless a qualified provider policy safely handles them, preserving that provider’s turn semantics.
 
 The shared runtime must support Muse Code, OpenCode, Codex, Claude Code and future providers through provider-specific adapters; an authorized actor can also select noninteractive execution.
-The [runtime migration draft](<../design/Interactive Runtime Migration.md>) distinguishes the target architecture from qualified provider and transport combinations.
+Unsupported or unverified combinations remain unavailable or pending with a visible reason, rather than silently selecting another provider, transport or execution mode.
 Use existing local or SSH terminal control and provider integration where suitable, preserving the assigned session and its terminal.
 
 CLI is the initial ac interface; MCP is optional and does not own the wake lifecycle.
