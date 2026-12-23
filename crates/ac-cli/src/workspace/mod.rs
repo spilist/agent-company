@@ -12,6 +12,8 @@ mod client;
 mod conversation;
 mod credentials;
 mod delivery;
+pub(crate) use delivery::memory as fault_memory;
+pub(crate) use delivery::{RECEIPT as HOOK_RECEIPT, replay as replay_hook_receipt};
 mod describe;
 mod drafts;
 pub(crate) mod duty;

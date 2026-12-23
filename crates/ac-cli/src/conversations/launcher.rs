@@ -1,4 +1,5 @@
 use super::{Result, generated::launch_hook};
+use crate::workspace::{HOOK_RECEIPT, replay_hook_receipt};
 use sha2_10::{Digest, Sha256};
 use std::{
     env,
@@ -12,7 +13,7 @@ use std::{
 mod notice;
 mod stamp;
 pub(crate) use notice::retire_session_state;
-use notice::{STALE_NOTICE, first_notice};
+use notice::{STALE_NOTICE, check, receipt, told};
 use stamp::{source_fresh, source_stamp};
 
 const CURRENT: &str = ".tools/context-current";
@@ -156,7 +157,8 @@ fn run(
     pending: bool,
     event: Option<&str>,
     warning: impl Fn(&str),
-    stale_news: impl Fn() -> bool,
+    stale_news: impl Fn(bool) -> bool,
+    succeeded: impl Fn(&str),
 ) -> Result<()> {
     let cwd = env::current_dir()?;
     let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
@@ -188,6 +190,9 @@ fn run(
     let binary = env::current_dir()?.join(&dir).join("ac-context");
     let valid = verified(&dir)?;
     let fresh = valid && source_fresh(&dir, &checkout, &stamp);
+    if fresh {
+        succeeded("stale");
+    }
     let compatible = valid
         && !fresh
         && Command::new(&binary)
@@ -208,9 +213,14 @@ fn run(
         .args(["conversations", "context-hook", provider])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if !fresh && stale_news() {
+    if !fresh && stale_news(false) {
         cmd.env("AC_CONTEXT_SOURCE_STALE", "1");
     }
+    let receipt = receipt();
+    match &receipt {
+        Some(file) => cmd.env(HOOK_RECEIPT, file.path()),
+        None => cmd.env(HOOK_RECEIPT, ""),
+    };
     if event.is_some() {
         cmd.stdin(Stdio::piped());
     }
@@ -224,7 +234,16 @@ fn run(
     }
     let output = child.wait_with_output()?;
     if output.status.success() {
-        io::stdout().write_all(&output.stdout)?
+        succeeded("failure");
+        deliver(&output.stdout)?;
+        if let Some(file) = receipt
+            && let Ok(text) = fs::read_to_string(file.path())
+        {
+            replay_hook_receipt(&text);
+        }
+        if !fresh {
+            stale_news(true);
+        }
     } else if fresh {
         warning("Agent Company context hook failed; this input may not be captured.")
     } else {
@@ -233,6 +252,12 @@ fn run(
         )
     }
     Ok(())
+}
+
+fn deliver(output: &[u8]) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(output)?;
+    stdout.flush()
 }
 
 fn event_input(pending: bool) -> Result<Option<String>> {
@@ -255,39 +280,52 @@ pub(super) fn launch(provider: &str, pending: bool) {
     let hook = value
         .as_ref()
         .and_then(|v| ac_agents::hook(v).ok().flatten());
-    let warned = std::cell::Cell::new(false);
-    let stale_asked = std::cell::Cell::new(false);
+    let checkout = env::current_dir().map_or_else(
+        |_| PathBuf::new(),
+        |cwd| {
+            let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
+            let root = project.unwrap_or_else(|| worktree(&cwd).unwrap_or(&cwd).to_path_buf());
+            root.canonicalize().unwrap_or(root)
+        },
+    );
+    let place = (provider, checkout.as_path());
     let warning = |message: &str| {
-        warned.set(true);
-        first_notice(provider, session, "stale", "", false);
         let reason = format!("{message} Run cargo xtask context-hook-build.");
-        if !first_notice(provider, session, "failure", &reason, true) {
+        let Some(since) = check(place, session, "failure", &reason, true) else {
             return;
-        }
-        if let Some(agent) = ac_agents::agent(provider)
+        };
+        let text = if let Some(agent) = ac_agents::agent(provider)
             && let (Some(value), Some(hook)) = (&value, &hook)
         {
-            print!("{}", agent.hook_warning(hook, value, &reason));
+            agent.hook_warning(hook, value, &reason)
         } else {
-            println!("{}", serde_json::json!({"systemMessage":reason}));
+            format!("{}\n", serde_json::json!({"systemMessage":reason}))
+        };
+        if deliver(text.as_bytes()).is_ok() {
+            told(place, session, "failure", &reason, since);
         }
     };
-    let stale_news = || {
-        stale_asked.set(true);
-        hook.as_ref()
-            .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment))
-            && first_notice(provider, session, "stale", STALE_NOTICE, true)
+    let stale_due = std::cell::Cell::new(None);
+    let stale_news = |written: bool| {
+        if written {
+            if let Some(since) = stale_due.take() {
+                told(place, session, "stale", STALE_NOTICE, since);
+            }
+            return false;
+        }
+        let shown = hook
+            .as_ref()
+            .is_none_or(|h| super::context_hook::output::shows_stale_notice(h.moment));
+        stale_due.set(check(place, session, "stale", STALE_NOTICE, shown));
+        stale_due.get().is_some()
     };
-    if input.is_err() || run(provider, pending, event, warning, stale_news).is_err() {
+    let succeeded = |kind: &str| {
+        check(place, session, kind, "", false);
+    };
+    if input.is_err() || run(provider, pending, event, warning, stale_news, succeeded).is_err() {
         warning(
             "Agent Company context hook is unavailable or its executable failed verification; this input may not be captured.",
         )
-    }
-    if !warned.get() {
-        first_notice(provider, session, "failure", "", false);
-    }
-    if !stale_asked.get() {
-        first_notice(provider, session, "stale", "", false);
     }
 }
 

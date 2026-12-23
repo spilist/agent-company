@@ -1,13 +1,14 @@
-use super::super::{client::TIMED_OUT, reply_config::folder};
+use super::super::reply_config::folder;
+use super::memory::{acknowledged, now, observed, reminder_acknowledged, reminder_observed};
 use crate::storage;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    fs,
+    cell::RefCell,
+    env, fs,
     io::{Read, Seek, Write},
     time::{SystemTime, UNIX_EPOCH},
 };
-
-const QUIET_SECONDS: u64 = 600;
 
 pub(super) fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
     let dir = folder(directory)?;
@@ -33,37 +34,71 @@ pub(super) fn remember(mut file: fs::File, identity: &str) -> std::io::Result<bo
     Ok(true)
 }
 
-pub(super) fn stop_limit(session: &str, identity: &str) -> bool {
+pub(super) enum Limit {
+    Block,
+    Tell,
+    Quiet,
+}
+
+fn stop_limit(
+    session: &str,
+    identity: &str,
+    unanswered: &[String],
+    later: &mut Option<(fs::File, String, Vec<String>)>,
+) -> Limit {
     let Some(mut file) = reply_file("reply-stop", session) else {
-        return false;
+        return Limit::Tell;
     };
     if file.lock().is_err() {
-        return false;
+        return Limit::Tell;
     }
     let mut old = String::new();
     if file.read_to_string(&mut old).is_err() {
-        return false;
+        return Limit::Tell;
     }
-    let (last, count) = old.trim().split_once(' ').unwrap_or(("", "0"));
+    let mut lines = old.lines();
+    let first = lines.next().unwrap_or("");
+    let told: Vec<&str> = lines.collect();
+    let (last, count) = first.split_once(' ').unwrap_or(("", "0"));
     let count = if last == identity {
         count.parse::<u32>().unwrap_or(0)
     } else {
         0
     };
+    let unnamed: Vec<&str> = unanswered
+        .iter()
+        .map(String::as_str)
+        .filter(|item| !told.contains(item))
+        .collect();
+    let limit = if count < 3 {
+        Limit::Block
+    } else if unnamed.is_empty() {
+        Limit::Quiet
+    } else {
+        Limit::Tell
+    };
     let next = count.saturating_add(1).min(4);
-    if file.set_len(0).is_err()
-        || file.rewind().is_err()
-        || writeln!(file, "{identity} {next}").is_err()
-    {
-        return false;
+    let mut text = format!("{identity} {next}\n");
+    for item in told {
+        text += &format!("{item}\n");
     }
-    count < 3
+    if replace(&file, &text).is_err() {
+        return Limit::Tell;
+    }
+    if matches!(limit, Limit::Tell) {
+        for item in &unnamed {
+            text += &format!("{item}\n");
+        }
+        let named = unnamed.into_iter().map(str::to_owned).collect();
+        *later = Some((file, text, named));
+    }
+    limit
 }
 
-#[derive(Clone, Copy)]
-enum Scope {
-    Channel,
-    Held { tell: bool },
+fn replace(mut file: &fs::File, text: &str) -> std::io::Result<()> {
+    file.rewind()?;
+    file.write_all(text.as_bytes())?;
+    file.set_len(text.len() as u64)
 }
 
 enum Memory {
@@ -72,13 +107,102 @@ enum Memory {
     Unsaved,
 }
 
+pub(crate) const RECEIPT: &str = "AC_HOOK_RECEIPT";
+
+#[derive(Serialize, Deserialize)]
+enum Entry {
+    Fault {
+        channel: String,
+        kind: String,
+        detail: String,
+        since: u64,
+    },
+    Named(Vec<String>),
+    Hint {
+        identity: String,
+        since: u64,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+struct Receipt {
+    session: String,
+    entries: Vec<Entry>,
+}
+
+fn acknowledge(mut file: &fs::File, channel: &str, kind: &str, detail: &str, since: u64) {
+    let mut old = String::new();
+    if file.rewind().is_ok() && file.read_to_string(&mut old).is_ok() {
+        let _ = replace(file, &acknowledged(&old, channel, kind, detail, since));
+    }
+}
+
+pub(crate) fn replay(receipt: &str) {
+    let Ok(Receipt { session, entries }) = serde_json::from_str(receipt) else {
+        return;
+    };
+    for entry in entries {
+        match entry {
+            Entry::Fault {
+                channel,
+                kind,
+                detail,
+                since,
+            } => {
+                if let Some(file) =
+                    reply_file("reply-fault", &session).filter(|file| file.try_lock().is_ok())
+                {
+                    acknowledge(&file, &channel, &kind, &detail, since);
+                }
+            }
+            Entry::Named(items) => {
+                let Some(mut file) = reply_file("reply-stop", &session) else {
+                    continue;
+                };
+                let mut text = String::new();
+                if file.lock().is_err()
+                    || file.read_to_string(&mut text).is_err()
+                    || text.is_empty()
+                {
+                    continue;
+                }
+                for item in items {
+                    if !text.lines().any(|line| line == item) {
+                        text += &format!("{item}\n");
+                    }
+                }
+                let _ = replace(&file, &text);
+            }
+            Entry::Hint { identity, since } => {
+                if let Some(file) =
+                    reply_file("reply-hint", &session).filter(|file| file.try_lock().is_ok())
+                {
+                    acknowledge_hint(&file, &identity, since);
+                }
+            }
+        }
+    }
+}
+
+fn acknowledge_hint(mut file: &fs::File, identity: &str, since: u64) {
+    let mut old = String::new();
+    if file.rewind().is_ok() && file.read_to_string(&mut old).is_ok() {
+        let _ = replace(file, &reminder_acknowledged(&old, identity, since));
+    }
+}
+
 pub(super) struct Faults {
     memory: Memory,
     stop: bool,
+    silent: bool,
+    session: String,
+    limit: RefCell<Option<(fs::File, String, Vec<String>)>>,
+    hint: RefCell<Option<(fs::File, String, u64)>>,
+    entries: RefCell<Vec<Entry>>,
 }
 
 impl Faults {
-    pub(super) fn observe(session: &str, stop: bool) -> Self {
+    pub(super) fn observe(session: &str, stop: bool, silent: bool) -> Self {
         let memory = match reply_file("reply-fault", session) {
             None => Memory::Unsaved,
             Some(file) => match file.try_lock() {
@@ -87,22 +211,87 @@ impl Faults {
                 Err(fs::TryLockError::Error(_)) => Memory::Unsaved,
             },
         };
-        Self { memory, stop }
+        Self {
+            memory,
+            stop,
+            silent,
+            session: session.to_owned(),
+            limit: RefCell::default(),
+            hint: RefCell::default(),
+            entries: RefCell::default(),
+        }
+    }
+
+    pub(super) fn stop_limit(&self, session: &str, identity: &str, unanswered: &[String]) -> Limit {
+        stop_limit(session, identity, unanswered, &mut self.limit.borrow_mut())
+    }
+
+    pub(super) fn hint(&self, mut file: fs::File, identity: &str, owed: bool) -> bool {
+        let mut previous = String::new();
+        if file.read_to_string(&mut previous).is_err() {
+            return false;
+        }
+        let new = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |now| u64::try_from(now.as_nanos()).unwrap_or(u64::MAX));
+        let (text, due) = reminder_observed(&previous, identity, owed, new);
+        if previous != text && replace(&file, &text).is_err() {
+            return false;
+        }
+        let Some(since) = due else {
+            return false;
+        };
+        *self.hint.borrow_mut() = Some((file, identity.to_owned(), since));
+        true
+    }
+
+    pub(super) fn delivered(self) {
+        let (limit, hint) = (self.limit.into_inner(), self.hint.into_inner());
+        let mut entries = self.entries.into_inner();
+        if let Some(path) = env::var_os(RECEIPT) {
+            entries.extend(limit.map(|(_, _, named)| Entry::Named(named)));
+            entries.extend(hint.map(|(_, identity, since)| Entry::Hint { identity, since }));
+            let receipt = Receipt {
+                session: self.session,
+                entries,
+            };
+            if let Ok(text) = serde_json::to_vec(&receipt) {
+                let _ = fs::write(path, text);
+            }
+            return;
+        }
+        if let Memory::Held(file) = &self.memory {
+            for entry in entries {
+                if let Entry::Fault {
+                    channel,
+                    kind,
+                    detail,
+                    since,
+                } = entry
+                {
+                    acknowledge(file, &channel, &kind, &detail, since);
+                }
+            }
+        }
+        if let Some((file, text, _)) = limit {
+            let _ = replace(&file, &text);
+        }
+        if let Some((file, identity, since)) = hint {
+            acknowledge_hint(&file, &identity, since);
+        }
     }
 
     pub(super) fn settle(&self, kind: &str, details: &[String]) -> Vec<String> {
-        self.record(kind, details, Scope::Channel)
+        self.record(kind, details, false)
     }
 
-    pub(super) fn settle_held(&self, held: &[String], tell: bool) -> Vec<String> {
-        self.record("route", held, Scope::Held { tell })
+    pub(super) fn settle_held(&self, held: &[String]) -> Vec<String> {
+        self.record("route", held, true)
     }
 
-    fn record(&self, kind: &str, details: &[String], scope: Scope) -> Vec<String> {
-        let unsaved = || match scope {
-            Scope::Held { tell: false } => Vec::new(),
-            _ => details.to_vec(),
-        };
+    fn record(&self, kind: &str, details: &[String], absent_succeeded: bool) -> Vec<String> {
+        let tell = !self.silent;
+        let unsaved = || if tell { details.to_vec() } else { Vec::new() };
         let mut file = match &self.memory {
             Memory::Held(file) => file,
             Memory::Busy => return Vec::new(),
@@ -113,81 +302,23 @@ impl Faults {
             return unsaved();
         }
         let channel = if self.stop { "stop" } else { "tool" };
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |now| now.as_secs());
-        let (text, fresh) = settled(&old, channel, kind, details, scope, now);
-        if old != text
-            && (file.rewind().is_err()
-                || file.write_all(text.as_bytes()).is_err()
-                || file.set_len(text.len() as u64).is_err())
-        {
+        let (text, due) = observed(&old, channel, kind, details, absent_succeeded, tell, now());
+        if old != text && replace(file, &text).is_err() {
             return unsaved();
         }
-        fresh
+        let mut entries = self.entries.borrow_mut();
+        due.into_iter()
+            .map(|due| {
+                entries.push(Entry::Fault {
+                    channel: channel.to_owned(),
+                    kind: kind.to_owned(),
+                    detail: due.detail.clone(),
+                    since: due.since,
+                });
+                due.detail
+            })
+            .collect()
     }
-}
-
-fn settled(
-    old: &str,
-    channel: &str,
-    kind: &str,
-    details: &[String],
-    scope: Scope,
-    now: u64,
-) -> (String, Vec<String>) {
-    let stamp = format!("last {kind} ");
-    let last = old
-        .lines()
-        .find_map(|line| line.strip_prefix(&stamp)?.parse::<u64>().ok());
-    let recent = last.is_some_and(|last| now.saturating_sub(last) < QUIET_SECONDS);
-    let unstamped: String = old
-        .split_inclusive('\n')
-        .filter(|line| !line.starts_with(&stamp))
-        .collect();
-    let (mut text, fresh) = next(&unstamped, channel, kind, details, scope);
-    if details.iter().any(|detail| detail == TIMED_OUT) {
-        text += &format!("{stamp}{now}\n");
-    } else if recent {
-        let timeout = format!(" {kind} {TIMED_OUT}\n");
-        let kept = |line: &&str| line.ends_with(&timeout) && !text.contains(*line);
-        let kept: String = unstamped.split_inclusive('\n').filter(kept).collect();
-        text += &kept;
-        text += &format!("{stamp}{}\n", last.unwrap_or(now));
-    }
-    (text, fresh)
-}
-
-fn next(
-    old: &str,
-    channel: &str,
-    kind: &str,
-    details: &[String],
-    scope: Scope,
-) -> (String, Vec<String>) {
-    let one_line = |text: &str| text.replace('\n', " ");
-    let entry = |detail: &str| format!("{channel} {kind} {}", one_line(detail));
-    let keeps = |line: &&str| {
-        let mut words = line.splitn(3, ' ');
-        let (line_channel, line_kind, detail) =
-            (words.next(), words.next(), words.next().unwrap_or(""));
-        let current = details.iter().any(|d| one_line(d) == detail);
-        let mine = match scope {
-            Scope::Channel if !details.is_empty() => line_channel == Some(channel),
-            _ => true,
-        };
-        line_kind != Some(kind) || current || !mine
-    };
-    let mut lines: Vec<String> = old.lines().filter(keeps).map(str::to_owned).collect();
-    let fresh: Vec<String> = details
-        .iter()
-        .filter(|_| !matches!(scope, Scope::Held { tell: false }))
-        .filter(|detail| !old.lines().any(|line| line == entry(detail)))
-        .cloned()
-        .collect();
-    lines.extend(fresh.iter().map(|detail| entry(detail)));
-    let text = lines.iter().map(|line| format!("{line}\n")).collect();
-    (text, fresh)
 }
 
 pub(super) fn with_notice(output: &str, notice: &str) -> String {
@@ -216,6 +347,3 @@ pub(super) fn with_notice(output: &str, notice: &str) -> String {
     }
     format!("{value}\n")
 }
-
-#[cfg(test)]
-mod tests;
