@@ -1,4 +1,6 @@
 import { test, expect, chromium } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
+import { EventEmitter } from 'node:events';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -6,6 +8,85 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { closeWithin, launchCaptureBrowser, loadState, persistCapture, trackTransport, whole } from '../playwright.config.ts';
+
+function transportFixture() {
+  const events = new EventEmitter();
+  const mainFrame = {};
+  return {
+    events, mainFrame,
+    page: { on: events.on.bind(events), mainFrame: () => mainFrame } as unknown as Page,
+  };
+}
+
+function stateRequest(frame: unknown, origin = 'http://look.test', view = 'board', resourceType = 'fetch') {
+  return {
+    url: () => `${origin}/agent-company/api/state`,
+    method: () => 'GET',
+    resourceType: () => resourceType,
+    headers: () => ({ 'ac-view': view }),
+    failure: () => ({ errorText: 'connection reset' }),
+    isNavigationRequest: () => false,
+    frame: () => frame,
+  } as unknown as Request;
+}
+
+function responseTo(request: Request, status: number) {
+  return { request: () => request, status: () => status };
+}
+
+test('an older overlapping completion cannot clear a newer failure', () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const old = stateRequest(mainFrame);
+  const current = stateRequest(mainFrame);
+  events.emit('request', old);
+  events.emit('request', current);
+  events.emit('requestfailed', current);
+  events.emit('response', responseTo(old, 200));
+  events.emit('requestfinished', old);
+  expect(transport.failure()?.message).toContain('connection reset');
+});
+
+test('a failure older than a successful recovery cannot resurrect transport loss', () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const old = stateRequest(mainFrame);
+  const recovered = stateRequest(mainFrame);
+  events.emit('request', old);
+  events.emit('request', recovered);
+  events.emit('response', responseTo(recovered, 200));
+  events.emit('requestfinished', recovered);
+  events.emit('requestfailed', old);
+  expect(transport.failure()).toBeUndefined();
+});
+
+test('a later disconnect cannot erase a confirmed state observation', async () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const invalid = stateRequest(mainFrame);
+  const disconnected = stateRequest(mainFrame);
+  events.emit('request', invalid);
+  events.emit('response', {
+    request: () => invalid,
+    status: () => 200,
+    json: async () => { throw new SyntaxError('Unexpected end of JSON input'); },
+  });
+  events.emit('requestfinished', invalid);
+  await Promise.resolve();
+  events.emit('request', disconnected);
+  events.emit('requestfailed', disconnected);
+  expect(transport.failure()?.message).toContain('Malformed browser state response');
+});
+
+test('a late failure from the previous navigation cannot explain the next screen', () => {
+  const { events, page, mainFrame } = transportFixture();
+  const transport = trackTransport(page, 'http://look.test');
+  const previous = stateRequest(mainFrame);
+  events.emit('request', previous);
+  transport.reset();
+  events.emit('requestfailed', previous);
+  expect(transport.failure()).toBeUndefined();
+});
 
 test('capture records the actual browser process group for timeout cleanup', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'capture-owner-'));
