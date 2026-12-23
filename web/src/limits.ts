@@ -25,13 +25,8 @@ function parseCredit(wrapper: unknown) {
   const raw = row.snapshot;
   const snapshot = raw == null ? null : (() => {
     const s = record(raw);
-    const key = record({
-      status: s.key_status,
-      suspension_reason: s.suspension_reason,
-      spending_limit: s.spending_limit,
-    });
-    const spending = key.spending_limit == null ? null : (() => {
-      const limit = record(key.spending_limit);
+    const spending = s.spending_limit == null ? null : (() => {
+      const limit = record(s.spending_limit);
       return {
         enforcement: text(limit.enforcement),
         daily: parseSpendWindow(limit.daily),

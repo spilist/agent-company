@@ -10,8 +10,7 @@
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const home = $derived(data.home);
   const cards = $derived(data.goals.filter(g => g.pulse));
-  const built = $derived(cards.some(g => g.repository === 'ac') ? data.installed : null);
-  const install = $derived(cards.some(g => g.repository === 'ac') ? (home?.installed ?? built) : null);
+  const install = $derived(cards.some(g => g.repository === 'ac') ? home?.installed : null);
   const threadOf = (id: string | null) => id ? data.threads.find(t => t.id === id) : undefined;
   const threadLink = (thread: Thread) => ({ href: addressOf(data, root, placeOf(data, thread), thread.id), run: () => open(thread.id) });
   const pulseOf = (row: HomeGoal): Pulse => cards.find(g => g.mission === row.mission)?.pulse ?? { met: row.met, total: row.total, last: row.last, latest_known: row.latest_known, turns: [], more: row.more };
@@ -58,17 +57,6 @@
       <p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {install.rev.slice(0, 8)}{install.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>
     </details>
   {/if}
-{:else if cards.length}
-  <section class="goals board-section" aria-label="Goals" data-destination="goals">
-    <p class="head section-title"><strong>Goals</strong><span class="count">{cards.filter(g => !g.closed).length}{#if cards.some(g => g.closed)}{` open · ${cards.filter(g => g.closed).length} closed with open questions`}{/if}</span></p>
-    {#if built}<p class="installed" data-installed>Accepted does not mean installed. ac's installed build: {built.rev.slice(0, 8)}{built.confirmed ? ' (confirmed by its measured start)' : ' (start not confirmed)'}</p>{/if}
-    {#each cards as goal (goal.mission)}
-      <div class="goal board-card" data-goal={goal.mission}>
-        <p class="goal-head"><a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>{#if goal.closed}<span class="repo">{goalOutcomeLabel(goal.outcome)}</span>{:else if goal.awaiting_outcome}<span class="repo">Awaiting goal outcome</span>{/if}{#if goal.repository}<span class="repo">{goal.repository}</span>{/if}</p>
-        <GoalPulse pulse={goal.pulse!} mission={goal.mission} repository={goal.repository} {data} {root} {open} {zoom} />
-      </div>
-    {/each}
-  </section>
 {/if}
 
 <style>

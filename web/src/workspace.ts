@@ -282,9 +282,6 @@ export function mergeScreen(current: Workspace, next: Workspace & { screen?: tru
     const tasks = after.tasks.map(task => oldTasks.has(task.id) ? mergeTask(oldTasks.get(task.id)!, task as unknown as Record<string, unknown>) : task);
     merged.journal = { ...before, ...after, tasks, missions: after.missions ?? before.missions };
   }
-  if (update.main_brief && typeof update.main_brief === 'object') {
-    merged.main_brief = { ...current.main_brief, ...(update.main_brief as Workspace['main_brief']) };
-  }
   return merged as unknown as Workspace;
 }
 /** One authenticated read per id, kept until it fails so that a later call reads again. */
