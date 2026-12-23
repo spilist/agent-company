@@ -183,18 +183,23 @@ pub(super) fn preview(
     }
     let mut order: BTreeMap<String, Brief> = BTreeMap::new();
     let mut chosen: BTreeSet<String> = BTreeSet::new();
+    let mut relayed: BTreeSet<String> = BTreeSet::new();
     if screen.scope.is_none() {
         let mut named = tx.prepare(
-            "SELECT id,thread FROM workspace_comments
+            "SELECT id,thread,1 FROM workspace_comments
              WHERE id GLOB 'mcp-*' AND json_extract(source,'$.record.relay')=1
-             UNION SELECT c.id,c.thread FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id
-             UNION SELECT c.id,c.thread FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.reference
+             UNION SELECT c.id,c.thread,0 FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id
+             UNION SELECT c.id,c.thread,coalesce((SELECT json_extract(r.source,'$.record.relay')=1
+                 FROM workspace_comments r WHERE r.id=o.source),0) FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.reference
                  WHERE o.kind='answered'",
         )?;
         let mut rows = named.query([])?;
         while let Some(row) = rows.next()? {
             let thread = row.get_ref(1)?.as_str()?;
             if selected != Some(thread) && visible.contains(thread) {
+                if row.get(2)? {
+                    relayed.insert(row.get(0)?);
+                }
                 chosen.insert(row.get(0)?);
             }
         }
@@ -218,7 +223,7 @@ pub(super) fn preview(
             if entry.tail.len() > 2 {
                 entry.tail.remove(0);
             }
-            if actor != "commander" && screen.scope.is_none() {
+            if actor != "commander" && screen.scope.is_none() && !relayed.contains(&id) {
                 entry.reply = Some(id.clone());
             }
         }

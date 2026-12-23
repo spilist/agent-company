@@ -324,7 +324,9 @@ pub(super) fn narrow_to_open_work(value: &mut Value, selected: Option<&str>, sco
                 last.insert(thread.to_owned(), index);
                 let own = comment["actor"] == "commander";
                 let answer = |id| answers.contains(id);
-                if !scoped && (own || comment["id"].as_str().is_some_and(answer)) {
+                let apart =
+                    !comment["relay"].is_null() || comment["id"].as_str().is_some_and(answer);
+                if !scoped && (own || apart) {
                     kept.insert(index);
                 } else if own || !scoped {
                     said.insert(thread.to_owned(), index);
@@ -362,12 +364,14 @@ mod tests {
         let message = |id: &str, thread: &str, actor: &str| json!({"id": id, "thread": thread, "actor": actor});
         let landing =
             |id: &str| json!({"id": id, "thread": "done", "actor": "w", "landing_review": true});
+        let relay =
+            |id: &str| json!({"id": id, "thread": "done", "actor": "w", "relay": {"text": "said"}});
         let mut value = json!({
             "threads": [{"id": "open", "done": false}, {"id": "done", "done": true}, {"id": "picked", "done": true}],
             "comments": [
                 message("o1", "open", "w"), message("o2", "open", "w"),
                 landing("l0"), message("d0", "done", "controller"), message("d1", "done", "w"), message("d2", "done", "commander"),
-                message("d3", "done", "w"), message("d4", "done", "w"), message("d5", "done", "commander"), landing("l5"),
+                message("d3", "done", "w"), relay("r3"), message("d4", "done", "w"), message("d5", "done", "commander"), landing("l5"),
                 message("p1", "picked", "w"), message("p2", "picked", "w"),
             ],
             "wiki": {
@@ -389,7 +393,7 @@ mod tests {
         };
         assert_eq!(
             ids(&value["comments"], "id"),
-            ["o1", "o2", "d0", "d2", "d4", "d5", "p1", "p2"]
+            ["o1", "o2", "d0", "d2", "r3", "d4", "d5", "p1", "p2"]
         );
         assert_eq!(
             ids(&board["comments"], "id"),
