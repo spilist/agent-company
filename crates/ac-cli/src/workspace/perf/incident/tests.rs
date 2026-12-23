@@ -174,8 +174,9 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
     state.record(Some("valid"), None, &row, true, true, true);
     state.retry_validation(root).unwrap();
     assert!(!state.paused);
+    let slowed = super::tests::row("slowed", None, 1700., Some(slower()));
     let pending_before = state.pending.len();
-    state.record(Some("valid"), Some(&row), &row, true, false, false);
+    record(&mut state, Some(&row), &slowed);
     assert_eq!(state.pending.len(), pending_before);
     row.state = Some(state);
     write_rows_atomic(&series_file(root), &[row]).unwrap();
@@ -313,6 +314,15 @@ fn an_opening_without_a_valid_origin_is_retired_with_its_follow_ups_unless_it_wa
         assert!(retired.pending.is_empty() && retired.active.is_none());
         assert_eq!(retired.deferred.unwrap().rev, "before");
     }
+    let mut queue = state.clone();
+    let mut earlier = queue.pending[0].clone();
+    (earlier.id, earlier.baseline.id) = ("earlier".into(), "earlier".into());
+    earlier.baseline.origin = Some("valid".into());
+    queue.pending.insert(0, earlier);
+    queue.retry_validation(root).unwrap();
+    assert!(queue.active.is_none());
+    assert_eq!(queue.pending.len(), 1, "only the bad opening is retired");
+    assert_eq!(queue.pending[0].id, "earlier");
     let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
     db.execute_batch("INSERT INTO workspace_requests VALUES('state-build-last')")
         .unwrap();

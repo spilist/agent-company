@@ -26,6 +26,9 @@ fn median_opening_recovers_only_by_the_median() {
         ]
     );
     assert!(state.active.is_none());
+    let single = row("single", None, 5000., Some(slower()));
+    record(&mut state, Some(&installs[3]), &single);
+    assert_eq!(state.pending.len(), 3, "a single read is not a median");
     let opened = &state.pending[0].baseline;
     assert!(!opened.median && opened.opened_by_median);
     assert_eq!(opened.ms, 550.);

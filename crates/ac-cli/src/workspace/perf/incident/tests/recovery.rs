@@ -114,6 +114,7 @@ fn an_incident_that_main_closed_leaves_the_board_before_the_next_sample() {
         add(root, 300., Some("valid"), same());
         add(root, 850., Some("valid"), slower());
         let task = format!("ws-{PREFIX}{}", last(root).id);
+        add(root, 850., Some("valid"), same());
         document(root, &task, &json!({"state":{"phase":"running"}}));
         assert_eq!(status(root).level, Level::Attention);
         document(root, &task, &json!({"state":{"phase":phase}}));
