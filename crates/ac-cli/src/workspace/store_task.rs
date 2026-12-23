@@ -162,7 +162,7 @@ pub(super) type Facts = std::collections::HashMap<String, CommentFacts>;
 pub(super) struct Said {
     pub facts: Facts,
     pub messages: std::collections::HashMap<String, Vec<String>>,
-    landing: std::collections::HashSet<String>,
+    pub landing: std::collections::HashSet<String>,
 }
 
 impl Said {

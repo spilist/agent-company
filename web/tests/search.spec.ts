@@ -104,22 +104,17 @@ for (const viewport of sizes) {
       let release = () => {};
       const gate = new Promise<void>(done => { release = done; });
       let whole = 0;
-      await page.route('**/api/state', async route => {
-        const headers = route.request().headers();
-        if (headers['ac-view'] === 'board' && !headers['ac-refresh']) whole++;
-        await gate;
-        await route.continue().catch(() => {});
-      });
+      page.on('request', r => { const h = r.headers(); if (h['ac-view'] === 'board' && !h['ac-refresh']) whole++; });
+      await page.route('**/api/find?*', async route => { await gate; await route.continue().catch(() => {}); });
       await search.fill('overnight');
       await expect(matches.getByRole('link')).toContainText('overnight');
       await search.fill('heliotrope');
-      await expect(matches).toContainText('Still reading newer messages…');
+      await expect(matches).toContainText('Searching every message…');
       await expect(matches).not.toContainText('Nothing matches.');
       await page.screenshot({ path: info.outputPath(`search-loading-${viewport.width}.png`) });
       release();
-      await wake(page);
       await expect(matches.getByRole('link')).toContainText('heliotrope');
-      await expect(matches).not.toContainText('Still reading newer messages…');
+      await expect(matches).not.toContainText('Searching every message…');
       for (const ending of ['zanzibar', 'vermilion']) {
         await search.fill(ending);
         await expect(matches.getByRole('link')).toContainText(ending);
@@ -150,12 +145,8 @@ for (const viewport of sizes) {
       // A controller's notice moves no coverage and is not in a refresh, but its sequence marks the conversation, which is then read again.
       let release = () => {}, whole = 0;
       const gate = new Promise<void>(done => { release = done; });
-      await page.route('**/api/state', async route => {
-        const headers = route.request().headers();
-        if (!headers['ac-refresh']) whole++;
-        if (!headers['ac-refresh'] || headers['ac-thread'] === talk) await gate;
-        await route.continue().catch(() => {});
-      });
+      page.on('request', r => { const h = r.headers(); if (h['ac-view'] === 'board' && !h['ac-refresh']) whole++; });
+      await page.route('**/api/find?*', async route => { await gate; await route.continue().catch(() => {}); });
       const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 10000 });
       try {
         db.prepare(`INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest) SELECT 'hidden-notice',thread,'controller','The job saffron failed.',recorded_at,json_set(source,'$.kind','report_notice'),'hidden-notice' FROM workspace_comments WHERE id=?`).run(third.id);
@@ -164,12 +155,11 @@ for (const viewport of sizes) {
       await f.read('fixture-codex', (await f.state()).comments.find(c => c.body === bodies[5])!);
       await wake(page);
       await refreshed;
-      await expect(matches, 'the unchanged search notices it too').toContainText('Still reading newer messages…');
-      await search.fill('');
-      await search.fill('elsewhere');
-      await expect(matches).toContainText('Still reading newer messages…');
-      await search.fill('saffron');
-      await expect(matches).toContainText('Still reading newer messages…');
+      await expect(matches, 'the unchanged search notices it too').toContainText('Searching every message…');
+      for (const next of ['', 'elsewhere', 'saffron']) {
+        await search.fill(next);
+        if (next) await expect(matches).toContainText('Searching every message…');
+      }
       await expect(matches).not.toContainText('Nothing matches.');
       release();
       await expect(matches.getByRole('link')).toContainText('saffron');
@@ -199,14 +189,13 @@ for (const viewport of sizes) {
       };
       await page.getByRole('button', { name: 'Recent', exact: true }).click();
       const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
-      await expect(recent).not.toContainText('Loading conversations…');
-      const opened = whole;
-      expect(opened).toBeLessThanOrEqual(1);
+      await expect(recent).toContainText('Collect my notes.'); await expect(recent).not.toContainText('Loading conversations…');
+      const opened = whole; expect(opened).toBeLessThanOrEqual(1);
       for (const word of ['Amber', 'Birch', 'Cedar']) {
         await arrive(mine, 'commander', word);
         await expect(recent.locator(`[data-recent="${mine}"]`)).toContainText(`${word} middle.`);
       }
-      expect(whole, 'Recent fills by conversation').toBe(opened);
+      expect(whole, 'Recent reads no whole board').toBe(opened);
       await search.fill('dahlia middle');
       await expect(matches).toContainText('Nothing matches.');
       const asked = whole;
@@ -216,7 +205,7 @@ for (const viewport of sizes) {
         await search.fill(`${word} middle`);
         await expect(matches.getByRole('link')).toContainText(`${word} middle.`);
       }
-      expect(whole, 'an open search fills by conversation').toBe(asked);
+      expect(whole, 'an open search reads no whole board').toBe(asked);
     } finally { await f.closeRouted(page); }
   });
 }
@@ -245,25 +234,38 @@ test('a phone opens on a marked first view and keeps the mark until a current on
   } finally { await f.closeRouted(page); }
 });
 
-for (const where of ['search', 'Recent']) test(`${where} says that the rest could not be loaded once a read fails, and reads on when the connection returns`, async ({ page }) => {
+test('search says what it searched once a search fails, and searches again', async ({ page }) => {
   const f = new Fixture();
+  try {
+    const { search, matches } = await heldInPart(f, page, sizes[1]!);
+    await page.route('**/api/find?*', route => route.abort('connectionrefused'));
+    await search.fill('heliotrope');
+    await expect(matches).toContainText('Only the messages loaded here were searched.');
+    await expect(matches).not.toContainText('Nothing matches.');
+    await page.unroute('**/api/find?*');
+    await expect(matches.getByRole('link')).toContainText('heliotrope');
+    await expect(matches).not.toContainText('were searched');
+  } finally { await f.closeRouted(page); }
+});
+
+test('Recent says that the rest is loading, then that it could not be loaded, and reads on when the connection returns', async ({ page }) => {
+  test.setTimeout(60000);
+  const { f, threads: [long] } = await talks(1);
   let release = () => {}; const gate = new Promise<void>(done => { release = done; });
   try {
-    const { talk, search, matches } = await heldInPart(f, page, sizes[1]!);
-    let failing = false;
-    await page.route('**/api/state', route => failing || route.request().headers()['ac-thread'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
-    const list = where === 'search' ? matches : page.getByRole('navigation', { name: 'Whiteboards', exact: true });
-    const loading = where === 'search' ? 'Still reading newer messages…' : 'Loading conversations…';
-    if (where === 'search') await search.fill('heliotrope');
-    else await page.getByRole('button', { name: 'Recent', exact: true }).click();
-    await expect(list).toContainText(loading);
+    for (let n = 0; n < 40; n++) await f.apply('commander', { operation: 'comment', thread: long!, body: `Order ${n} ${'word '.repeat(1500)}` });
+    let failing = false; await page.route('**/api/state', route => failing || route.request().headers()['ac-after'] ? gate.then(() => route.abort('connectionrefused')) : route.continue());
+    await f.openAuthenticated(page, `/agent-company/other/${long}`);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    const recent = page.getByRole('region', { name: 'Recent conversations', exact: true });
+    await expect(recent).toContainText('Loading conversations…');
+    await expect(recent).not.toContainText('No messages from you yet.');
     failing = true;
     release();
-    await expect(list).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
-    await expect(list).not.toContainText(loading);
+    await expect(recent).toContainText('Not every message is here. The rest could not be loaded.', { timeout: 20000 });
     await page.unroute('**/api/state');
-    await expect(where === 'search' ? matches.getByRole('link') : page.locator(`[data-recent="${talk}"]`)).toContainText(where === 'search' ? 'heliotrope' : 'Watch the overnight', { timeout: 20000 });
-    await expect(list).not.toContainText('could not be loaded');
+    await expect(recent).not.toContainText(/could not be loaded|Loading conversations/, { timeout: 20000 });
+    for (const n of [0, 1, 20, 39]) await expect(recent).toContainText(`Order ${n} word`);
   } finally { release(); await f.closeRouted(page); }
 });
 
@@ -330,27 +332,25 @@ test('search catches up on every changed conversation after one poll', async ({ 
   } finally { await f.close(); }
 });
 
-test('an open conversation never says it is loading while search fills in another', async ({ page }) => {
+test('an open conversation never says it is loading while search looks in another', async ({ page }) => {
   test.setTimeout(90000);
   const { f, threads: [open, other], say } = await talks(2);
   try {
     await f.openAuthenticated(page, `/agent-company/other/${open}`);
     await expect(pane(page)).toContainText('Matter 0');
     await page.getByLabel('Find a conversation').fill('needle');
-    let filling = 0;
-    page.on('response', async response => { if (response.url().endsWith('/api/state') && response.status() === 200) { const read = await response.json().catch(() => null); if (read?.screen_pending && read.message_state?.thread === other) filling++; } });
     await page.evaluate(() => { const observer = new MutationObserver(() => { if (document.querySelector('[data-notice="conversation-rest"], .pane-body[aria-busy="true"]')) { observer.disconnect(); document.body.dataset.said = 'loading'; } }); observer.observe(document.body, { childList: true, subtree: true, attributes: true }); });
     await page.context().setOffline(true);
     for (let n = 0; n < 40; n++) await say(other!, `needle ${n} ${'word '.repeat(1500)}`);
     await page.context().setOffline(false);
     await expect(page.getByRole('region', { name: 'Matching conversations' }).locator('a')).toHaveCount(1, { timeout: 20000 });
-    await expect(page.getByText('Still reading newer messages…')).toHaveCount(0, { timeout: 20000 });
-    expect(filling).toBeGreaterThan(0);
+    await expect(page.getByText('Searching every message…')).toHaveCount(0, { timeout: 20000 });
+    await page.waitForResponse(response => response.request().headers()['ac-thread'] === open);
     await expect(page.locator('body')).not.toHaveAttribute('data-said');
   } finally { await f.close(); }
 });
 
-for (const width of [390, 1280]) test(`decision history says an answer still on its way is loading at ${width}px`, async ({ page }) => {
+for (const width of [390, 1280]) test(`decision history says that the rest of a conversation is loading at ${width}px`, async ({ page }) => {
   test.setTimeout(60000);
   const { f, threads: [thread], say } = await talks(1);
   let release = () => {}; const held = new Promise<void>(resolve => { release = resolve; });
@@ -369,7 +369,7 @@ for (const width of [390, 1280]) test(`decision history says an answer still on 
     await page.getByRole('button', { name: 'History', exact: true }).first().click();
     const row = page.getByRole('region', { name: 'Decision history' }).locator('details', { hasText: 'Which day?' });
     await row.locator('summary').click();
-    await expect(row.getByText('Loading the rest of this conversation…')).toHaveCount(2);
+    await expect(row.getByText('Loading the rest of this conversation…')).toHaveCount(1);
     await expect(row).not.toContainText('unavailable');
     release();
     await expect(row).toContainText('Friday it is.', { timeout: 15000 });

@@ -1,6 +1,6 @@
 use super::{
-    Actor, App, Arc, Duration, Flight, Inner, Instant, Slot, Source, Views, Wait, lock, read, run,
-    trim,
+    Actor, App, Arc, Duration, Flight, Inner, Instant, ScreenHeaders, Slot, Source, Views, Wait,
+    lock, read, run, trim,
 };
 
 const WARM_EVERY: Duration = Duration::from_secs(60);
@@ -27,16 +27,12 @@ pub(in crate::workspace::server) async fn keep_open(app: Arc<App>) {
     let commander = Actor("commander".into());
     loop {
         let began = Instant::now();
-        for kind in ["first", "board"] {
-            let _ = read(
-                &app,
-                &commander,
-                kind,
-                None,
-                Default::default(),
-                Wait::Fresh,
-            )
-            .await;
+        for (kind, refresh) in [("first", false), ("board", true)] {
+            let screen = ScreenHeaders {
+                refresh,
+                ..Default::default()
+            };
+            let _ = read(&app, &commander, kind, None, screen, Wait::Fresh).await;
         }
         let rest = WARM_EVERY.max(10 * began.elapsed());
         let _ = tokio::time::timeout(rest, app.views.0.wake.notified()).await;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { documentAddress, readDecision, readThread, type readerLinks } from './readerLinks.ts';
   import { repositoryRequest } from './repositoryRequest.ts';
   import CopyMarkdown from './CopyMarkdown.svelte';
@@ -9,6 +10,7 @@
   import Notice from './Notice.svelte';
   import Rest from './Rest.svelte';
   import { covers } from './boardScope.ts';
+  import { findMessages, heard, type FoundMessage } from './find.ts';
   import { conversation, publication, wikiAddress, wikiSource } from './wikiLinks.ts';
   import type { Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
@@ -25,7 +27,19 @@
   const repo = $derived(query?.get('repo') ?? '');
   const citation = $derived(query?.get('source'));
   const address = $derived(isFile ? documentAddress(data, root, repo, path) : wikiAddress(root, id));
-  const incoming = $derived(reader && address && (isFile || page) ? reader.links.backlinks(address) : []);
+  const cited = $derived(!reader?.token || !data ? '' : isFile ? path && `${path}\n${encodeURIComponent(path)}` : page ? `${page.id}\n${page.title}` : '');
+  const said = $derived(cited && data ? heard(data) + data.wiki.publications.map(p => `${p.id}:${p.state}`).join() : '');
+  let found = $state.raw<{ cited: string; rows?: FoundMessage[] }>();
+  const mentions = $derived(found?.cited === cited ? found : undefined);
+  const incoming = $derived(reader && address && (isFile || page) ? reader.links.backlinks(address, mentions?.rows) : []);
+  $effect(() => {
+    const text = cited, key = token;
+    void said;
+    if (!text || !key) return;
+    const controller = new AbortController();
+    void findMessages(root, key, text, controller.signal, isFile ? 'pages' : 'all').then(rows => { found = { cited: text, rows }; }, () => { if (!controller.signal.aborted && untrack(() => !mentions?.rows)) found = { cited: text }; });
+    return () => controller.abort();
+  });
   let file = $state.raw<{ html?: string; text?: string; error?: string }>();
   const title = $derived(isFile ? path.split('/').at(-1)?.replace(/\.md$/i, '') : page?.title);
   const html = $derived(isFile ? file?.html : page?.observation === 'matching' ? page.html : null);
@@ -198,10 +212,11 @@
   {:else if !reader?.boardFailed}
     <Notice id="wiki-loading" class="wiki-status">Loading…</Notice>
   {/if}
-  {#if incoming.length}
+  {#if incoming.length || (cited && !mentions?.rows)}
     <section aria-label="Linked from" class="incoming">
       <h2>Linked from</h2>
       {#each incoming as link (link.href)}<a data-reader href={link.href}>{link.title}</a>{/each}
+      {#if cited && !mentions}<p class="muted">{isFile ? 'Searching every page…' : 'Searching every page and message…'}</p>{:else if cited && !mentions?.rows}<p class="muted">Only what is loaded here was searched.</p>{/if}
     </section>
   {/if}
 </div>

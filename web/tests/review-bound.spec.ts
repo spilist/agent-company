@@ -152,6 +152,7 @@ test('landing review records fold apart from replies and say nothing in previews
       await route.fulfill({ json: { key, actor: data.actor, result: { thread: 'work', comment: record.id, amendment: key } } });
     }
     else if (path === 'api/images/record-image') await route.fulfill({ contentType: 'image/png', body: Buffer.from(pixel, 'base64') });
+    else if (path === 'api/find') await route.fulfill({ json: { matches: [] } });
     else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
     else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
   });
