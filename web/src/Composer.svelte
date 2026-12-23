@@ -2,7 +2,7 @@
   import { type Snippet, onDestroy, tick, untrack } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import ComposerFrame from './ComposerFrame.svelte';
-  import { keyboardDock, keyboardSurface } from './keyboard.svelte.ts';
+  import { boundary, keyboardDock, keyboardSurface, moveCaret } from './keyboard.svelte.ts';
   import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
@@ -121,12 +121,6 @@
     observer.observe(node);
     return { update: resize, destroy: () => observer.disconnect() };
   }
-  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-  function boundary(at: number, direction: -1 | 1) {
-    const part = graphemes.segment(body).containing(direction < 0 ? at - 1 : at);
-    if (!part) return direction < 0 ? 0 : body.length;
-    return direction < 0 ? part.index : part.index + part.segment.length;
-  }
   function keyboardKey(key: string) {
     display(composing);
     if (key === 'C-a') { cursorStart = 0; cursorEnd = body.length; editor.setSelectionRange(cursorStart, cursorEnd); control = false; return; }
@@ -140,28 +134,10 @@
     if (key === 'C-v') { pasteClipboard(); control = false; return; }
     if (key.startsWith('C-')) { control = false; return; }
     if (key === 'BSpace') {
-      if (cursorStart === cursorEnd && cursorStart > 0) cursorStart = boundary(cursorStart, -1);
+      if (cursorStart === cursorEnd && cursorStart > 0) cursorStart = boundary(body, cursorStart, -1);
       insert('');
     } else if (key === 'Enter') insert('\n');
-    else {
-      const shifted = key.startsWith('S-');
-      const direction = shifted ? key.slice(2) : key;
-      if (!['Left', 'Right', 'Up', 'Down'].includes(direction)) return;
-      const at = editor.selectionDirection === 'backward' ? cursorStart : cursorEnd;
-      let next = at;
-      if (direction === 'Left') next = boundary(at, -1);
-      if (direction === 'Right') next = boundary(at, 1);
-      if (direction === 'Up' || direction === 'Down') {
-        const line = body.lastIndexOf('\n', at - 1) + 1;
-        const column = at - line;
-        if (direction === 'Up' && line > 0) { const previous = body.lastIndexOf('\n', line - 2) + 1; next = Math.min(line - 1, previous + column); }
-        if (direction === 'Down') { const after = body.indexOf('\n', at); if (after >= 0) { const end = body.indexOf('\n', after + 1); next = Math.min(end < 0 ? body.length : end, after + 1 + column); } }
-      }
-      const anchor = editor.selectionDirection === 'backward' ? cursorEnd : cursorStart;
-      cursorStart = shifted ? Math.min(anchor, next) : next;
-      cursorEnd = shifted ? Math.max(anchor, next) : next;
-      editor.setSelectionRange(cursorStart, cursorEnd, shifted && next < anchor ? 'backward' : 'forward');
-    }
+    else [cursorStart, cursorEnd] = moveCaret(editor, body, cursorStart, cursorEnd, key);
   }
 
   function pasteClipboard() {
