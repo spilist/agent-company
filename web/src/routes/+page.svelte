@@ -27,7 +27,7 @@
   import Links from '../Links.svelte'; import WorkSummary from '../WorkSummary.svelte'; import ResponsePerformance from '../ResponsePerformance.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
-  import { updateFavicon } from '../favicon';
+  import { bySilence } from '../silence.ts'; import { updateFavicon } from '../favicon';
   import { pushTargetMatches, pushTargetMessage } from '../pushTargets';
   import { loadOverlordFonts } from '../fonts';
   import Reader, { readerRoute } from '../Reader.svelte';
@@ -76,7 +76,7 @@
   let seatSkip = $state(''), seatReason = $state(''), seatOn = $state(false), seatVersion = $state(0), seatDirty = $state(false);
   $effect(() => { if (data?.seat && !seatDirty) { seatOn = data.seat.enabled; seatSkip = data.seat.skip.join(','); seatVersion = data.seat.version; } });
   let needsLogin = $state(false), rejected = false, keyRefused = $state(false), observation: AbortController | undefined; let scope = $state(''), intent = $state.raw<Intent>(null), again503: ReturnType<typeof setTimeout> | undefined;
-  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, held: Held = {};
+  let refreshing = false, placed = false, refreshAfterCommit = false, refreshEpoch = 0, commitEpoch = 0, staleReads = 0, held: Held = {}, listening: ReturnType<typeof bySilence> | undefined;
   const wants = wantedThreads(thread => { if (!data || scope || thread === selected || !data.lacking?.has(thread)) return; if (refreshing) refreshAfterCommit = true; else void refresh(); });
   type RefreshKind = 'normal' | 'click' | 'confirm' | 'speculative'; let activeRefreshKind: RefreshKind | null = null, queuedPrepare = '', queuedConfirm = false, observedSpeculatively = $state(false);
   let targetLoading = $state(false), targetRefreshing = $state(false); const imageUrls = new Set<string>(), endpoint = `${root.replace(/\/$/, '')}/api`;
@@ -155,11 +155,11 @@
     refreshing = true; refreshAfterCommit = false; activeRefreshKind = kind;
     const wanted = intent, scoping = restoring || gone ? '' : wanted?.kind === 'scope' ? wanted.key : !wanted && data && scope ? scope : '', whole = !!gone || wanted?.kind === 'whole';
     const sent = token, firstOnly = !scoping && !whole && !data && firstWanted(first), known = firstOnly ? first && firstTag : !!data && scope === scoping && !gone && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(), silence = listening = bySilence(); observation = controller; let answered = false;
     try {
       const settling = String(gone?.input.command.thread ?? ''), next = (from: Workspace | null) => settling || nextThread(from, held, selected || (landing && threadOfPath(landing)) || '', scoping ? [] : wants.keys(), new URLSearchParams(readingPage ? location.search : '')); const active = wanted?.kind === 'scope' && (wanted.thread || scope !== scoping) ? wanted.thread ?? '' : next(data);
       const headers = { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}), 'AC-Wait': 'bounded', ...(firstOnly ? {} : screenHeaders(scope === scoping ? data : null, active)), ...(scoping ? { 'AC-Scope': scoping } : {}) };
-      const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      const response = await fetch(`${endpoint}/state`, { headers, signal: AbortSignal.any([controller.signal, silence.signal]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return;
       if (response.status === 401) { rejected = keyRefused = true; clearAccess(); }
@@ -167,7 +167,7 @@
       if (wait !== null) { missed = false; answered = true; clearTimeout(again503); again503 = setTimeout(() => void refresh(), wait); return; }
       const unchanged = response.status === 304 && (firstOnly ? first : scoping ? scope === scoping && data : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
-      const answer: First | Workspace = unchanged || await response.json();
+      const answer: First | Workspace = unchanged || await silence.json(response);
       if (controller.signal.aborted || token !== sent || epoch !== refreshEpoch) return; missed = false; answered = true; lastObservationAt = Date.now(); disconnectedSince = 0; connectionKind = ''; keyRefused = false; if (response.headers.get('AC-Stale') !== '1') staleReads = 0; else if (!staleReads++) refreshAfterCommit = true; else { clearTimeout(again503); again503 = setTimeout(() => void refresh(), 1000); } // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
@@ -202,7 +202,7 @@
         if (network && connected && !missed) { missed = true; if (targetLoading || targetRefreshing) refreshAfterCommit = true; return; }
         if (connected || !disconnectedSince) disconnectedSince = Date.now(); connected = false;
         connectionKind = network ? 'network' : 'read'; connectionError = cause instanceof Error ? cause.message : String(cause); targetLoading = false; }
-    } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
+    } finally { silence.done(); // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
       if (refreshEpoch === epoch) { refreshing = false; activeRefreshKind = null;
         if (queuedConfirm) { queuedConfirm = false; void refresh('confirm'); }
         else if (refreshAfterCommit) void refresh(kind);
@@ -365,7 +365,7 @@
     const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; reconnect('normal');
-    const wake = () => { if (!document.hidden) reconnect('normal'); };
+    const wake = () => { if (!document.hidden) reconnect('normal'); }, returned = () => { if (!document.hidden && refreshing && listening?.asleep()) supersede(); else wake(); };
     const timer = setInterval(wake, 3000), clock = setInterval(() => { clockNow = Date.now(); }, 1000);
     const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { visited = true; landing = here(); if ((scope || intent?.kind === 'scope') && !landing.length && !location.search) { landing = null; selected = ''; zoomed = ''; leaveScope(); } else if (landing.length || location.search) need(undefined, false, scopeFor(scopeOfPath(landing)), threadOfPath(landing) || undefined); } };
     const pushed = (event: MessageEvent) => {
@@ -375,8 +375,8 @@
       event.ports[0]?.postMessage(matches);
     };
     if (navigator.serviceWorker?.addEventListener) navigator.serviceWorker.addEventListener('message', pushed);
-    window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back); window.addEventListener('notice-input', writing);
-    return () => { stopTiming(); observation?.abort(); clearTimeout(again503); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); window.removeEventListener('notice-input', writing); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    window.addEventListener('online', wake); document.addEventListener('visibilitychange', returned); window.addEventListener('popstate', back); window.addEventListener('notice-input', writing);
+    return () => { stopTiming(); observation?.abort(); clearTimeout(again503); clearInterval(timer); clearInterval(clock); if (navigator.serviceWorker?.removeEventListener) navigator.serviceWorker.removeEventListener('message', pushed); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); window.removeEventListener('notice-input', writing); document.removeEventListener('visibilitychange', returned); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing && lands(landing)) { const at = landing; landing = null; arrive(at); } else if (scope && zoomed && zoomed !== scope && !intent) need(undefined, false, zoomed, selected || undefined); });
