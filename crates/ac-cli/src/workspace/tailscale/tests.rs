@@ -50,94 +50,58 @@ fn policy_plan_refuses_malformed_grants_and_bad_service_names() {
     assert!(policy::plan(&json!({}), &bad).is_err());
 }
 
-#[test]
-fn question_effects_require_the_commander_and_exact_approval_option() {
-    let acl = Effect::Acl(effect());
-    let approve = vec![APPROVE.to_owned(), LATER.to_owned()];
-    assert!(policy::validate_question_effect(&acl, "commander", &approve).is_ok());
-    assert!(policy::validate_presentation(&acl, "Apply?", "").is_err());
-    assert!(policy::validate_question_effect(&acl, "worker-a", &approve).is_err());
-    assert!(policy::validate_question_effect(&acl, "commander", &[LATER.to_owned()]).is_err());
-    let setup = Effect::Setup(super::SetupEffect {
+fn setup() -> Effect {
+    Effect::Setup(super::SetupEffect {
         source: "tag:grokbot".into(),
         service: "svc:ac".into(),
         port: 10000,
-    });
-    assert!(policy::validate_question_effect(&setup, "commander", &[DONE.to_owned()]).is_ok());
-    assert!(policy::validate_question_effect(&setup, "commander", &[APPROVE.to_owned()]).is_err());
+    })
+}
+
+#[test]
+fn question_effects_require_the_commander_and_exact_approval_option() {
+    let acl = Effect::Acl(effect());
+    assert!(policy::validate_presentation(&acl, "Apply?", "").is_err());
+    for (effect, respondent, options, accepted) in [
+        (&acl, "commander", &[APPROVE, LATER][..], true),
+        (&acl, "worker-a", &[APPROVE, LATER], false),
+        (&acl, "commander", &[LATER], false),
+        (&setup(), "commander", &[DONE], true),
+        (&setup(), "commander", &[APPROVE], false),
+    ] {
+        let options: Vec<_> = options.iter().map(|one| one.to_string()).collect();
+        let judged = policy::validate_question_effect(effect, respondent, &options);
+        assert_eq!(judged.is_ok(), accepted, "{respondent} {options:?}");
+    }
 }
 
 #[test]
 fn commander_approval_accepts_direct_and_recognized_exact_choices_only() {
     let acl = Effect::Acl(effect());
-    assert!(policy::approved_choice(
-        &acl,
-        "commander",
-        "commander",
-        None,
-        " 적용 \n"
-    ));
-    assert!(policy::approved_choice(
-        &acl,
-        "commander",
-        "commander",
-        Some(APPROVE),
-        "적용해 주세요"
-    ));
-    assert!(!policy::approved_choice(
-        &acl,
-        "commander",
-        "main",
-        None,
-        APPROVE
-    ));
-    assert!(!policy::approved_choice(
-        &acl,
-        "commander",
-        "worker-a",
-        None,
-        APPROVE
-    ));
-    assert!(!policy::approved_choice(
-        &acl,
-        "worker-a",
-        "commander",
-        None,
-        APPROVE
-    ));
-    assert!(!policy::approved_choice(
-        &acl,
-        "commander",
-        "commander",
-        None,
-        LATER
-    ));
-    assert!(!policy::approved_choice(
-        &acl,
-        "commander",
-        "commander",
-        Some("설치"),
-        "설치"
-    ));
-    let setup = Effect::Setup(super::SetupEffect {
-        source: "tag:grokbot".into(),
-        service: "svc:ac".into(),
-        port: 10000,
-    });
-    assert!(policy::approved_choice(
-        &setup,
-        "commander",
-        "commander",
-        None,
-        DONE
-    ));
-    assert!(!policy::approved_choice(
-        &setup,
-        "commander",
-        "commander",
-        None,
-        APPROVE
-    ));
+    for (effect, respondent, actor, recognized, body, approved) in [
+        (&acl, "commander", "commander", None, " 적용 \n", true),
+        (
+            &acl,
+            "commander",
+            "commander",
+            Some(APPROVE),
+            "적용해 주세요",
+            true,
+        ),
+        (&acl, "commander", "main", None, APPROVE, false),
+        (&acl, "commander", "worker-a", None, APPROVE, false),
+        (&acl, "worker-a", "commander", None, APPROVE, false),
+        (&acl, "commander", "commander", None, LATER, false),
+        (&acl, "commander", "commander", Some("설치"), "설치", false),
+        (&setup(), "commander", "commander", None, DONE, true),
+        (&setup(), "commander", "commander", None, APPROVE, false),
+    ] {
+        assert_eq!(
+            policy::approved_choice(effect, respondent, actor, recognized, body),
+            approved,
+            "{respondent} {actor} {recognized:?} {body}"
+        );
+    }
 }
 
 #[test]

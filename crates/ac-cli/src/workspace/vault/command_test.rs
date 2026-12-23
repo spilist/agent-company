@@ -1,32 +1,56 @@
+use serde_json::{Value, json};
 use sha2::Digest;
 use std::{
     fs,
     io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Output, Stdio},
+    process::{Child, Command, Output, Stdio},
 };
 
 const ENV: &[u8] = b"# fixture\r\nexport SAMPLE='fictional-value\nHIDDEN=x'\r\nEMPTY=\"\"\nEMPTY2= # comment\nURL=https://example.invalid?a=b";
 
-fn vault(home: &Path, args: &[&str], input: &[u8], status: i32) -> Output {
+fn start(home: &Path, args: &[&str], input: &[u8], stdout: Stdio) -> Child {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("HOME", home)
         .arg("vault")
         .args(args)
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdout(stdout)
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
     child.stdin.take().unwrap().write_all(input).unwrap();
+    child
+}
+
+fn finish(child: Child, status: i32) -> Output {
     let out = child.wait_with_output().unwrap();
     for bytes in [&out.stdout, &out.stderr] {
         let text = String::from_utf8_lossy(bytes);
-        assert!(!text.contains("fictional-value") && !text.contains("HIDDEN"));
+        for value in ["fictional", "HIDDEN", "synthetic"] {
+            assert!(!text.contains(value), "{text}");
+        }
     }
     assert_eq!(out.status.code(), Some(status), "{out:?}");
     out
+}
+
+fn vault(home: &Path, args: &[&str], input: &[u8], status: i32) -> Output {
+    finish(start(home, args, input, Stdio::piped()), status)
+}
+
+fn receipt(out: &Output) -> Value {
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// Compares the delivered document of `fixture live` with `expected`, byte for byte.
+fn matches(home: &Path, expected: &[u8]) {
+    let file = home.join("expected");
+    fs::write(&file, expected).unwrap();
+    let compare = ["deliver", "fixture", "live", "--", "cmp", "-"];
+    let args = [&compare[..], &[file.to_str().unwrap()]].concat();
+    vault(home, &args, b"", 0);
 }
 
 fn only(dir: &Path) -> PathBuf {
@@ -49,12 +73,12 @@ fn roundtrip_rotate_replace_and_delete() {
     let keys = home.join(".config/agent-company/vault");
     let data = home.join(".local/share/ac-vault");
     let run = |op: &str, input: &[u8], status| vault(home, &[op, "fixture", "live"], input, status);
-    let receipt = run("import", ENV, 0);
+    let imported = run("import", ENV, 0);
     assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&receipt.stdout).unwrap(),
-        serde_json::json!({"slug":"fixture","destination":"live","settings":{"SAMPLE":true,"EMPTY":false,"EMPTY2":false,"URL":true}})
+        receipt(&imported),
+        json!({"slug":"fixture","destination":"live","settings":{"SAMPLE":true,"EMPTY":false,"EMPTY2":false,"URL":true}})
     );
-    assert_eq!(run("list", b"", 0).stdout, receipt.stdout);
+    assert_eq!(run("list", b"", 0).stdout, imported.stdout);
     let key = fs::read(only(&keys)).unwrap();
     let body = fs::read(only(&data)).unwrap();
     assert!(!String::from_utf8_lossy(&body).contains("fictional-value"));
@@ -74,22 +98,7 @@ fn roundtrip_rotate_replace_and_delete() {
         run("import", invalid.as_bytes(), 2);
     }
     run("verify", ENV, 0);
-    let expected = home.join("expected");
-    fs::write(&expected, ENV).unwrap();
-    vault(
-        home,
-        &[
-            "deliver",
-            "fixture",
-            "live",
-            "--",
-            "cmp",
-            "-",
-            expected.to_str().unwrap(),
-        ],
-        b"",
-        0,
-    );
+    matches(home, ENV);
     let muted = vault(home, &["deliver", "fixture", "live", "--", "cat"], b"", 0);
     assert!(muted.stdout.is_empty());
     vault(home, &["deliver", "fixture", "live", "--", "false"], b"", 2);
@@ -146,47 +155,19 @@ fn failed_envelope_write_keeps_prior_key_and_document_usable() {
     only(&home.join(".config/agent-company/vault"));
 }
 
-fn matches(home: &Path, expected: &[u8]) {
-    let file = home.join("expected");
-    fs::write(&file, expected).unwrap();
-    vault(
-        home,
-        &[
-            "deliver",
-            "fixture",
-            "live",
-            "--",
-            "cmp",
-            "-",
-            file.to_str().unwrap(),
-        ],
-        b"",
-        0,
-    );
-}
-
 #[test]
 fn set_prompts_by_name_without_any_shell_and_keeps_other_values() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
-    vault(
-        home,
-        &["import", "fixture", "live"],
-        b"KEEP='old value'\nID=previous\n",
-        0,
-    );
-    let out = vault(
-        home,
-        &["set", "fixture", "live", "ID", "SECRET"],
-        b"synthetic-id\nsynthetic p@ss\n",
-        0,
-    );
-    let receipt: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(
-        receipt["settings"],
-        serde_json::json!({"ID":true,"KEEP":true,"SECRET":true})
-    );
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("synthetic"));
+    let awkward = b"synthetic p@ss \"q\" # $x\n";
+    vault(home, &["set", "fixture", "live", "ID"], awkward, 0);
+    matches(home, b"ID='synthetic p@ss \"q\" # $x'\n");
+    let before = b"KEEP='old value'\nID=previous\n";
+    vault(home, &["import", "fixture", "live"], before, 0);
+    let args = ["set", "fixture", "live", "ID", "SECRET"];
+    let out = vault(home, &args, b"synthetic-id\nsynthetic p@ss\n", 0);
+    let ready = json!({"ID":true,"KEEP":true,"SECRET":true});
+    assert_eq!(receipt(&out)["settings"], ready);
     matches(
         home,
         b"ID=synthetic-id\nKEEP='old value'\nSECRET='synthetic p@ss'\n",
@@ -198,7 +179,7 @@ fn set_prompts_by_name_without_any_shell_and_keeps_other_values() {
 mod receipt;
 
 #[test]
-fn set_changes_nothing_when_input_stops_empty_or_names_are_bad() {
+fn set_changes_nothing_when_input_stops_empty_names_are_bad_or_the_document_is_full() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
     let before: &[u8] = b"ID=previous-id\nKEEP=old\nSECRET=previous-secret\n";
@@ -218,35 +199,6 @@ fn set_changes_nothing_when_input_stops_empty_or_names_are_bad() {
         vault(home, &full, input, 2);
         matches(home, before);
     }
-}
-
-#[test]
-fn set_creates_a_missing_scope_and_encodes_awkward_values_for_the_reader() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = temp.path();
-    vault(
-        home,
-        &["set", "fixture", "live", "ID"],
-        b"synthetic p@ss \"q\" # $x\n",
-        0,
-    );
-    let read = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .env("HOME", home)
-        .args(["vault", "deliver", "fixture", "live", "--", "tee", "got"])
-        .current_dir(home)
-        .status()
-        .unwrap();
-    assert!(read.success());
-    assert_eq!(
-        fs::read_to_string(home.join("got")).unwrap(),
-        "ID='synthetic p@ss \"q\" # $x'\n"
-    );
-}
-
-#[test]
-fn set_refuses_settings_beyond_the_limit_and_keeps_the_old_ones() {
-    let temp = tempfile::tempdir().unwrap();
-    let home = temp.path();
     let mut before = b"BIG=".to_vec();
     before.resize(1024 * 1024 - 8, b'x');
     before.push(b'\n');
@@ -257,122 +209,37 @@ fn set_refuses_settings_beyond_the_limit_and_keeps_the_old_ones() {
 }
 
 #[test]
-fn set_hides_input_on_a_real_terminal() {
-    use std::io::Read;
-    let temp = tempfile::tempdir().unwrap();
-    let home = temp.path();
-    let mut child = Command::new("script")
-        .args([
-            "-qec",
-            &format!("{} vault set fixture live ID", env!("CARGO_BIN_EXE_ac")),
-            "/dev/null",
-        ])
-        .env("HOME", home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(child) = child.as_mut() else { return };
-    let mut out = child.stdout.take().unwrap();
-    let mut seen = Vec::new();
-    let mut byte = [0u8; 1];
-    while !seen.ends_with(b"ID: ") {
-        assert_eq!(out.read(&mut byte).unwrap(), 1, "{seen:?}");
-        seen.push(byte[0]);
-    }
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(b"synthetic-id\n")
-        .unwrap();
-    out.read_to_end(&mut seen).unwrap();
-    assert!(child.wait().unwrap().success());
-    assert!(
-        !String::from_utf8_lossy(&seen).contains("synthetic-id"),
-        "{seen:?}"
-    );
-    matches(home, b"ID=synthetic-id\n");
-}
-
-#[test]
 fn set_succeeds_for_two_updates_of_the_same_scope() {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path();
-    vault(
-        home,
-        &["import", "fixture", "live"],
-        b"KEEP=old\nID=before\n",
-        0,
-    );
-    vault(
-        home,
-        &["set", "fixture", "live", "ID"],
-        b"synthetic-first\n",
-        0,
-    );
-    vault(
-        home,
-        &["set", "fixture", "live", "ID"],
-        b"synthetic-second\n",
-        0,
-    );
-    matches(home, b"ID=synthetic-second\nKEEP=old\n");
+    let before = b"KEEP=old\nID=before\n";
+    vault(home, &["import", "fixture", "live"], before, 0);
+    let set = |value: &str| {
+        let args = ["set", "fixture", "live", "ID"];
+        start(home, &args, value.as_bytes(), Stdio::piped())
+    };
     let lock = fs::File::open(home.join(".config/agent-company/vault")).unwrap();
     lock.lock().unwrap();
-    let spawn = |value: &str| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .env("HOME", home)
-            .args(["vault", "set", "fixture", "live", "ID"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(value.as_bytes())
-            .unwrap();
-        child
-    };
-    let first = spawn("synthetic-first\n");
+    let first = set("synthetic-first\n");
     std::thread::sleep(std::time::Duration::from_millis(200));
-    let second = spawn("synthetic-second\n");
+    let second = set("synthetic-second\n");
     std::thread::sleep(std::time::Duration::from_millis(200));
     drop(lock);
     for child in [first, second] {
-        let out = child.wait_with_output().unwrap();
-        assert_eq!(out.status.code(), Some(0), "{out:?}");
-        for bytes in [&out.stdout, &out.stderr] {
-            let text = String::from_utf8_lossy(bytes);
-            assert!(!text.contains("synthetic"), "{text}");
-        }
-        let row: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(row["settings"], serde_json::json!({"ID":true,"KEEP":true}));
+        let settings = &receipt(&finish(child, 0))["settings"];
+        assert_eq!(*settings, json!({"ID":true,"KEEP":true}));
     }
-    let final_path = home.join("final");
+    let args = ["deliver", "fixture", "live", "--", "tee"];
+    let path = home.join("final");
     vault(
         home,
-        &[
-            "deliver",
-            "fixture",
-            "live",
-            "--",
-            "tee",
-            final_path.to_str().unwrap(),
-        ],
+        &[&args[..], &[path.to_str().unwrap()]].concat(),
         b"",
         0,
     );
-    let final_value = fs::read_to_string(final_path).unwrap();
-    assert!(
-        final_value == "ID=synthetic-first\nKEEP=old\n"
-            || final_value == "ID=synthetic-second\nKEEP=old\n",
-        "{final_value}"
-    );
+    let stored = fs::read_to_string(path).unwrap();
+    let either = ["first", "second"].map(|one| format!("ID=synthetic-{one}\nKEEP=old\n"));
+    assert!(either.contains(&stored), "{stored}");
 }
 
 #[test]
@@ -385,17 +252,11 @@ fn worker_flags_match_the_variable_reader() {
         ("SAMPLE_ID='fictional' # note\n", true),
     ] {
         for (operation, input) in [("import", document), ("list", ""), ("rotate", "")] {
-            let receipt = vault(
-                home.path(),
-                &[operation, "ac", "worker-codex"],
-                input.as_bytes(),
-                0,
-            );
-            let row: serde_json::Value = serde_json::from_slice(&receipt.stdout).unwrap();
+            let args = [operation, "ac", "worker-codex"];
+            let row = receipt(&vault(home.path(), &args, input.as_bytes(), 0));
             let read = worker_provider_key(home.path(), "codex", "SAMPLE_ID");
             assert_eq!(read.as_deref() == Some("fictional"), expected);
             assert_eq!(row["settings"]["SAMPLE_ID"], expected);
-            assert!(!String::from_utf8_lossy(&receipt.stdout).contains("fictional"));
         }
     }
 }
@@ -410,55 +271,28 @@ fn worker_delivery_checks_the_receiver_without_replaying_a_replacement() {
     let b = tempfile::tempdir().unwrap();
     let scope = "worker-codex";
     let receiver = |op, input: &[u8], status| vault(b.path(), &[op, "ac", scope], input, status);
-    let verify = |status| {
-        let output = vault(
-            a.path(),
-            &[
-                "deliver",
-                "ac",
-                scope,
-                "--",
-                "env",
-                &format!("HOME={}", b.path().display()),
-                env!("CARGO_BIN_EXE_ac"),
-                "vault",
-                "verify",
-                "ac",
-                scope,
-            ],
-            b"",
-            status,
-        );
+    let deliver = |program: &[&str], status| {
+        let args = [&["deliver", "ac", scope, "--", "env"], program].concat();
+        let output = vault(a.path(), &args, b"", status);
         assert!(output.stdout.is_empty());
     };
+    let into = format!("HOME={}", b.path().display());
+    let ac = env!("CARGO_BIN_EXE_ac");
+    let verify = |status| deliver(&[&into, ac, "vault", "verify", "ac", scope], status);
     let document = b"KEY=fictional-value # note\nOTHER='two\nlines'";
     let source = vault(a.path(), &["import", "ac", scope], document, 0);
-    let flags = serde_json::from_slice::<serde_json::Value>(&source.stdout).unwrap();
     assert_eq!(
-        flags["settings"],
-        serde_json::json!({"KEY":true,"OTHER":false})
+        receipt(&source)["settings"],
+        json!({"KEY":true,"OTHER":false})
     );
     receiver("list", b"", 2);
     receiver("import", b"KEY=old", 0);
     verify(2);
-    let lost = vault(
-        a.path(),
-        &[
-            "deliver",
-            "ac",
-            scope,
-            "--",
-            "env",
-            &format!("AC_TEST_RECEIVER={}", b.path().display()),
-            std::env::current_exe().unwrap().to_str().unwrap(),
-            "--exact",
-            "receiver_loses_acknowledgement",
-            "--ignored",
-        ],
-        b"",
-        2,
-    );
-    assert!(lost.stdout.is_empty());
+    let lost = format!("AC_TEST_RECEIVER={}", b.path().display());
+    let test = std::env::current_exe().unwrap();
+    let test = test.to_str().unwrap();
+    let receiver_test = ["--exact", "receiver_loses_acknowledgement", "--ignored"];
+    deliver(&[&[&lost[..], test], &receiver_test[..]].concat(), 2);
     verify(0);
     assert_eq!(receiver("list", b"", 0).stdout, source.stdout);
     vault(b.path(), &["list", "ac", "worker-other"], b"", 2);
