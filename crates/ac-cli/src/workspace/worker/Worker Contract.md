@@ -108,6 +108,7 @@ The collector queries each distinct nonblank key once per refresh, with concurre
 Each response belongs to its own account, including failures.
 An older daemon that reports only a different Pi login leaves the OpenCode Go fallback closed.
 agy's account and usage are read from `agy login --status` and `agy usage --json` with the force-file environment; the token file is not opened and only the hashed email is recorded. A missing or expired login (status exit 1) appears as the survey profile `login_required`. When a host's fresh survey has `login_required`, the controller opens one commander question in its own `Target::Main` thread for that host and attempt with the host, the command `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login --no-browser`, and the Overlord web-terminal path and steps; a fresh survey showing the signed-in account withdraws the question, while stale, absent, missing-CLI or unreadable readings change nothing, and a later need opens a new attempt. The controller remembers the latest conclusive check time for each host across restarts, even before any question or after recovery. Only a strictly newer check can open or withdraw a decision. Upgrade the controller before its peers because an older controller refuses the new survey state.
+`agy login --status` runs before and after the usage reading, so an account that changes from A to B and back between the two goes unnoticed; the collector claims only that the account was the same at both.
 The existing Overlord cache limit is 32 accounts including extensions.
 On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
@@ -132,6 +133,7 @@ After the answer or the limit ac ends the shell alone; a job its files left in t
 A CLI found this way starts with the login shell's whole PATH, so its own runtime is the one the person uses.
 Without SHELL, with another shell or when the shell does not have it either, the CLI stays missing; SHELL is the service's own variable, which a unit or LaunchAgent may have to set.
 It rechecks the login before spawning and records a refusal in `status` if it changed.
+A login can still change between that check and the CLI opening its credentials.
 Only a unique, matching observation with positive remaining usage in every window qualifies, except for the OpenCode free route below.
 Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude routes that require positive credit.
 An expired reset time needs a new observation.
@@ -595,6 +597,7 @@ These readings measure CPU, not purpose, so a stall candidate is a reason to loo
 - Shown as a stall: work under 100 ticks in five minutes, such as a download, a remote check or a long model answer that writes no log.
 - Shown as a stall: work whose CPU never reaches a process of the member, such as a container, another user's process or a build daemon started elsewhere.
 - Shown as a stall: processes that end between samples when nobody of the member waits for them, such as detached jobs or children of a parent that ignores their exit; Linux keeps their time nowhere the sampler reads.
+- Shown as a stall: a turn dated in the future by the pane's clock hides later turns until the clock catches up.
 - Dated late: when such a child was seen alive, its counted ticks can hide as many ticks of its parent's other children, for at most two samples.
 - Shown as working: a loop that polls or spins for 100 ticks or more in five minutes without getting anywhere.
 - Dated late: a helper's tick within five minutes after a burst moves the date by up to five minutes.
