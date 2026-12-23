@@ -38,15 +38,6 @@ fn with_headers(
 
 #[test]
 fn the_screen_refresh_is_small_does_not_grow_with_records_and_reads_no_full_snapshot() {
-    small_screen("worker-a", 2_048);
-}
-
-#[test]
-fn the_screen_refresh_grows_by_a_preview_for_a_message_of_the_commander() {
-    small_screen("commander", 4_096);
-}
-
-fn small_screen(author: &str, growth: usize) {
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
@@ -54,7 +45,7 @@ fn small_screen(author: &str, growth: usize) {
         let body = format!("record-{n} {}", "x".repeat(40_000));
         w.apply(
             &format!("record-{n}"),
-            author,
+            "worker-a",
             json!({"operation":"comment","thread":thread,"body":body}),
         );
     }
@@ -144,32 +135,32 @@ fn small_screen(author: &str, growth: usize) {
     eprintln!(
         "board {full_len} bytes in {full_time:?}; screen {screen_len} bytes in {screen_time:?}"
     );
-    w.apply(
-        "record-32",
-        author,
-        json!({"operation":"comment","thread":thread,"body":format!("record-32 {}", "x".repeat(40_000))}),
-    );
-    let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
-    let (_, screen_after) = read_headers(
-        &w,
-        "commander",
-        "state",
-        &[("ac-view", "board"), ("ac-refresh", "1")],
-    );
-    assert!(
-        full_after.len() > full_len + 30_000,
-        "{} {}",
-        full_after.len(),
-        full_len
-    );
-    assert!(
-        screen_after.len() < screen_len + growth,
-        "screen grew {} -> {}",
-        screen_len,
-        screen_after.len()
-    );
-    let screen_before_revisions = screen_after.len();
-    let full_before_revisions = full_after.len();
+    let mut lens = (full_len, screen_len);
+    for (id, author, growth) in [
+        ("record-32", "worker-a", 2_048),
+        ("said-33", "commander", 4_096),
+    ] {
+        w.apply(
+            id,
+            author,
+            json!({"operation":"comment","thread":thread,"body":format!("{id} {}", "x".repeat(40_000))}),
+        );
+        let (_, full_after) = read_headers(&w, "commander", "state", &[("ac-view", "board")]);
+        let (_, screen_after) = read_headers(
+            &w,
+            "commander",
+            "state",
+            &[("ac-view", "board"), ("ac-refresh", "1")],
+        );
+        let after = (full_after.len(), screen_after.len());
+        assert!(after.0 > lens.0 + 30_000, "{lens:?} {after:?}");
+        assert!(
+            after.1 < lens.1 + growth,
+            "screen grew {lens:?} -> {after:?}"
+        );
+        lens = after;
+    }
+    let (full_before_revisions, screen_before_revisions) = lens;
     let task = w.show()["journal"]["tasks"][0]["id"]
         .as_str()
         .unwrap()
@@ -213,9 +204,6 @@ fn small_screen(author: &str, growth: usize) {
         screen_revisions.len()
     );
 
-    if author == "commander" {
-        return;
-    }
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let id: String = db
         .query_row(

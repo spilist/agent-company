@@ -86,4 +86,13 @@ fn premortem_flags_a_released_wait_nobody_takes_and_retires_it_on_take() {
         json!({"operation":"take","task":p.draft,"expected":w.basis_for(&p.draft)}),
     );
     assert_eq!(main_pending(&w), before);
+    w.apply("revise","commander",json!({"operation":"revise","task":p.draft,"expected":w.basis_for(&p.draft),"title":"Draft","requirements":"1. Check it","consumer":"commander","reason":"Changed"}));
+    let view = w.show();
+    let mut tasks = view["journal"]["tasks"].as_array().unwrap().iter();
+    let kept = &tasks.find(|t| t["id"] == p.draft).unwrap()["reports"][0]["after"];
+    assert_eq!(kept[0]["task"], p.composer);
+    let mut entries = view["journal"]["entries"].as_array().unwrap().iter();
+    let command = |e: &Value| e["request"]["command"].clone();
+    let wait = entries.find(|e| command(e)["operation"] == "wait").unwrap();
+    assert_eq!(command(wait)["after"], json!([p.composer]));
 }

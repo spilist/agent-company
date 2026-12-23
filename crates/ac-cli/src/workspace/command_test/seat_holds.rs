@@ -1,93 +1,9 @@
 use super::Workspace;
 use super::delivery::Overlord;
-use super::delivery::worker::{AGENT, STARTER, register_starter};
+use super::delivery::worker::STARTER;
 use super::seat_loop;
 use serde_json::json;
 use std::process::Command;
-
-#[test]
-fn landing_ready_reports_block_starts_at_the_tick() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    crate::fixture::executable::script(root.join("bin/codex"), AGENT);
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    register_starter(&w);
-    let mut source: Option<serde_json::Value> = None;
-    for i in 1..=3 {
-        let opened = w.apply(
-            &format!("request-{i}"),
-            "commander",
-            json!({"operation":"open","title":format!("Land {i}"),"body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-        );
-        if source.is_none() {
-            source = Some(w.show()["comments"][0]["source"].clone());
-        }
-        let task = opened["result"]["object"].as_str().unwrap();
-        let worker = format!("land-{i}");
-        w.apply(
-            &format!("register-{i}"),
-            "commander",
-            json!({"operation":"register","session":worker,"engine":"claude","provider_session":format!("land-{i}"),"label":worker}),
-        );
-        assert!(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "key"])
-                .arg(&w.store)
-                .arg(&worker)
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
-        w.apply(
-            &format!("grant-{i}"),
-            "commander",
-            json!({"operation":"grant","session":worker,"scope":{"kind":"company"},"capabilities":["work"],"source":source.clone().unwrap(),"reason":"Landing fixture"}),
-        );
-        let taken = w.apply(
-            &format!("take-{i}"),
-            worker.as_str(),
-            json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
-        );
-        let sortie = &taken["result"]["key"];
-        w.apply(
-            &format!("report-{i}"),
-            worker.as_str(),
-            json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":format!("Landed {i}"),"commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Reported"}]}),
-        );
-    }
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute_batch("CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
-        CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT, status TEXT);
-        CREATE TABLE landing_install_fence(task TEXT,report TEXT);
-        INSERT INTO landing_progress SELECT id,json_extract(document,'$.latest_report'),'active' FROM tasks;
-        INSERT INTO landing_checks SELECT report,'{\"ready\":true}' FROM landing_progress;").unwrap();
-    assert_eq!(
-        db.changes(),
-        3,
-        "exactly three reports ready before the tick"
-    );
-    w.apply(
-        "request-4",
-        "commander",
-        json!({"operation":"open","title":"Fresh","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    seat_loop::bind_main(&w, source.unwrap());
-    assert!(w.show()["seat"]["reason"].is_null());
-    seat_loop::enable(&w);
-    seat_loop::held_after(&w, &stand, "", "landing");
-    w.stop();
-}
 
 #[test]
 fn ten_recorded_slots_count_only_the_claimable_five() {
@@ -174,6 +90,14 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
         .unwrap();
     assert_eq!(row["start"]["grounds"], grounds);
     assert!(view["home"]["blocked"].to_string().contains(&earlier));
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
+        CREATE TABLE landing_progress(task TEXT PRIMARY KEY,report TEXT,status TEXT);
+        CREATE TABLE landing_install_fence(task TEXT,report TEXT);
+        INSERT INTO landing_progress VALUES('l1','r1','active'),('l2','r2','active'),('l3','r3','active');
+        INSERT INTO landing_checks SELECT report,'{\"ready\":true}' FROM landing_progress;
+        INSERT INTO tasks SELECT p.task,t.mission,json_set(t.document,'$.id',p.task,'$.state.phase','reported','$.latest_report',p.report) FROM landing_progress p,tasks t;").unwrap();
+    seat_loop::held_after(&w, &stand, &grounds, "landing");
     w.stop();
 }
 

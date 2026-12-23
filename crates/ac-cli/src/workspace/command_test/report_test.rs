@@ -265,6 +265,9 @@ fn rejected_verdict_reaches_next_taker_in_result_and_thread() {
     w.apply("reject", "commander", json!({"operation":"assess","task":"ws-request-task","expected":basis_after_report,"report":report_id,"verdict":"reject","summary":"Still needs the verdict comment.","evidence":[{"reference":"consumer:check","observation":"Rejected because X missing."}]}));
     let generation = w.show()["threads"][0]["generation"].as_u64().unwrap();
     w.apply("unroute", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":generation,"expected":w.basis(),"session":null,"reason":"Free for next taker after reject"}));
+    w.apply("route", "commander", json!({"operation":"assign","thread":"ws-request-task","generation":generation + 1,"expected":w.basis(),"session":"worker-b","reason":"Assign only"}));
+    let assigned = w.show()["comments"].to_string();
+    assert!(!assigned.contains("-verdict"), "{assigned}");
     let basis_ready = w.basis();
     let second = w.apply(
         "second-take",
@@ -310,6 +313,11 @@ fn rejected_verdict_reaches_next_taker_in_result_and_thread() {
             .count(),
         1
     );
+    w.apply("change","commander",json!({"operation":"revise","task":"ws-request-task","expected":w.basis(),"title":"Changed","requirements":"Changed","consumer":"commander","reason":"New text"}));
+    assert_eq!(w.show()["goals"][0]["work"][0]["title"], "Changed");
+    w.apply("stop","commander",json!({"operation":"cancel","task":"ws-request-task","expected":w.basis(),"reason":"Stop work"}));
+    let comments = w.show()["comments"].to_string();
+    assert!(!comments.contains("ws-stop-verdict"));
 }
 
 #[test]
@@ -400,6 +408,9 @@ fn report_omitted_gate_is_not_run_and_blank_is_refused_with_shape() {
     );
 }
 
+#[path = "queue_pass.rs"]
+mod queue_pass;
+
 #[test]
 fn cancel_and_assign_alone_deliver_no_verdict() {
     let w = Workspace::new();
@@ -440,6 +451,3 @@ fn cancel_and_assign_alone_deliver_no_verdict() {
             .all(|c| c["id"].as_str().is_none_or(|s| !s.contains("-verdict")))
     );
 }
-
-#[path = "queue_pass.rs"]
-mod queue_pass;

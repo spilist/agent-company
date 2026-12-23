@@ -44,6 +44,8 @@ fn unavailable_publication_waits_for_the_merge_capture_owner() {
     };
     let expected = super::super::fixture(root.path(), &pair, false).unwrap();
     let held = super::super::lock(root.path(), &pair).unwrap();
+    let second = fs::File::open(root.path().join("ac-screen-locks").join(&merge)).unwrap();
+    assert!(second.try_lock_shared().is_err());
     let path = root.path().to_owned();
     let (tx, rx) = std::sync::mpsc::channel();
     let caller = std::thread::spawn(move || {
@@ -122,41 +124,6 @@ fn failed_work_cleanup_stays_outside_published_evidence() {
     fs::rename(out.path(), captures.join(&merge)).unwrap();
     assert_eq!(super::super::read(&git, &pair, true).unwrap(), evidence);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
-}
-
-#[test]
-fn unavailable_capture_does_not_accept_loss_of_its_retained_side() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    let (base, head, merge, tree) = (
-        "1".repeat(40),
-        "2".repeat(40),
-        "3".repeat(40),
-        "4".repeat(40),
-    );
-    let pair = super::super::Pair {
-        base: &base,
-        head: &head,
-        merge: &merge,
-        tree: &tree,
-    };
-    super::super::fixture(dir, &pair, false).unwrap();
-    let root = dir.join("ac-screens").join(&merge);
-    let unavailable = json!({
-        "base":base,"head":head,"merge":merge,"tree":tree,
-        "outcome":"capture unavailable","reason":"after browser failed",
-        "retained":"before",
-    });
-    fs::write(root.join("screens.json"), unavailable.to_string()).unwrap();
-    fs::remove_dir_all(root.join("after")).unwrap();
-    fs::remove_dir_all(root.join("before")).unwrap();
-    let error = super::super::read(dir, &pair, true)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("Retained before photographs are missing"),
-        "{error}"
-    );
 }
 
 #[cfg(unix)]

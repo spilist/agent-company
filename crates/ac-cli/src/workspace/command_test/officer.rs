@@ -312,14 +312,20 @@ fn a_former_main_reading_after_its_tenure_does_not_clear_the_vacant_seat() {
     ack("held", "intent", &left(&w)[0].2);
     vacate(&w);
     assert_eq!(left(&w), [], "a main held the first request in its tenure");
+    assert_eq!(officer(&w)["state"], "vacant");
+    w.apply(
+        "corrected",
+        "commander",
+        json!({"operation":"amend","thread":thread,"comment":"intent","body":"Corrected."}),
+    );
     w.apply(
         "unheld",
         "commander",
         json!({"operation":"comment","thread":thread,"body":"Nobody is seated."}),
     );
     let waiting = left(&w);
-    assert_eq!(waiting.len(), 1);
-    ack("too-late", "unheld", &waiting[0].2);
+    assert_eq!((waiting.len(), &*waiting[0].0), (2, "intent"));
+    ack("too-late", "unheld", &waiting[1].2);
     assert_eq!(left(&w), waiting);
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
@@ -332,13 +338,14 @@ fn a_former_main_reading_after_its_tenure_does_not_clear_the_vacant_seat() {
         "worker-b",
         json!({"operation":"bind","commission":"next","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}),
     );
+    assert_eq!(officer(&w)["state"], "seated");
     assert_eq!(left(&w), waiting);
     w.apply(
         "read-now",
         "worker-b",
-        json!({"operation":"acknowledge","thread":thread,"comment":"unheld","digest":waiting[0].2}),
+        json!({"operation":"acknowledge","thread":thread,"comment":"unheld","digest":waiting[1].2}),
     );
-    assert_eq!(left(&w), []);
+    assert_eq!(left(&w), waiting[..1]);
 }
 
 #[test]

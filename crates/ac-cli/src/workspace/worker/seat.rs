@@ -157,14 +157,14 @@ pub(crate) struct Status {
 pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     let seat = seat_settings::settings(db).unwrap_or_default();
     let missing = seat.enabled && std::env::var_os("AC_SEAT_KEY").is_none_or(|v| v.is_empty());
-    let failing =
-        seat.enabled && (missing || read_state(store, "failing").as_deref() == Some("true"));
     let current = missing.then_some("needs AC_SEAT_KEY".to_owned());
     let stored = match (read_state(store, "reason"), read_state(store, "reason_at")) {
         (Some(reason), Some(at)) => Some(format!("{reason} (at {at} UTC)")),
         (Some(reason), None) => Some(reason),
         _ => None,
     };
+    let failing =
+        seat.enabled && (missing || read_state(store, "failing").as_deref() == Some("true"));
     // The latest claim's preparation failures, from the record as last saved.
     let list = slots::peek().unwrap_or_default();
     let failed = list["slots"].as_array().into_iter().flatten();

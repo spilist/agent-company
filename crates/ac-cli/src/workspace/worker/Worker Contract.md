@@ -173,7 +173,7 @@ Then run `ac worker list` from a shell that exports the same two values and chec
 The free model must be `opencode/NAME-free` for the Go model `opencode-go/NAME`, without a `#variant`, because the configuration's default model drops variants.
 Without both, rotation excludes OpenCode.
 A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
-The shared OpenCode database does not associate historical free-limit events with the current login. Selection treats that history as unknown and keeps the free route first, including after an account change. An older saved `free_exhausted` flag is cleared at entry before constructing either configuration or legacy arguments. An actual session free-limit response is handled by the existing recovery path below.
+The shared OpenCode database does not associate historical free-limit events with the current login. Selection treats that history as unknown and keeps the free route first, including after an account change. A `free_exhausted` flag in an older saved record is ignored. An actual session free-limit response is handled by the existing recovery path below.
 
 Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`, with the Go provider enabled only when its checks pass.
 The [quota reader](rotation.rs) checks that the Go reading is fresh and every window has credit.
